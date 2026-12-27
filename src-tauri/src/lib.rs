@@ -4,7 +4,7 @@ use fettle_core::{
     issue::{Issue, IssueDetails, search},
     store::{Store, StoreError},
 };
-use tauri::{State, Url, Wry, plugin::TauriPlugin};
+use tauri::{Manager, State, Url, Wry, plugin::TauriPlugin};
 
 #[cfg(feature = "measure")]
 mod measure;
@@ -53,13 +53,20 @@ fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, St
 /// otherwise replace the app with that page.
 fn stay_in_app() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("stay-in-app")
-        .on_navigation(|_, url| is_app_url(url))
+        .on_navigation(|webview, url| {
+            let dev_url = webview
+                .config()
+                .build
+                .dev_url
+                .as_ref()
+                .filter(|_| cfg!(dev));
+            is_app_url(url, dev_url)
+        })
         .build()
 }
 
-fn is_app_url(url: &Url) -> bool {
-    let is_dev_server = cfg!(dev) && url.host_str() == Some("localhost");
-    url.scheme() == "tauri" || is_dev_server
+fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
+    url.scheme() == "tauri" || dev_url.is_some_and(|dev_url| dev_url.origin() == url.origin())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -85,8 +92,15 @@ mod tests {
 
     #[test]
     fn only_the_app_itself_may_fill_the_window() {
-        assert!(is_app_url(&"tauri://localhost".parse().unwrap()));
-        assert!(!is_app_url(&"https://example.com".parse().unwrap()));
-        assert!(!is_app_url(&"file:///etc/passwd".parse().unwrap()));
+        let allowed = |url: &str, dev_url: Option<&Url>| is_app_url(&url.parse().unwrap(), dev_url);
+        let dev_url = "http://localhost:1420".parse().unwrap();
+
+        assert!(allowed("tauri://localhost", None));
+        assert!(!allowed("https://example.com", None));
+        assert!(!allowed("file:///etc/passwd", None));
+        assert!(!allowed("http://localhost:1420", None));
+
+        assert!(allowed("http://localhost:1420/index.html", Some(&dev_url)));
+        assert!(!allowed("http://localhost:3000", Some(&dev_url)));
     }
 }
