@@ -1,0 +1,14 @@
+{
+  "issues": [
+    {
+      "id": "10003",
+      "key": "DEMO-3",
+      "self": "https://example.atlassian.net/rest/api/3/issue/10003",
+      "fields": {
+        "summary": "Descale the kettle",
+        "status": { "id": "5", "name": "Done" }
+      }
+    }
+  ],
+  "isLast": true
+}

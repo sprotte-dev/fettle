@@ -1,0 +1,245 @@
+//! Runs the Jira client against a simulated Jira server.
+
+use std::{net::TcpListener, time::Duration};
+
+use fettle_core::{
+    issue::Issue,
+    jira::{JiraClient, JiraError},
+};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{basic_auth, method, path, query_param, query_param_is_missing},
+};
+
+const EMAIL: &str = "demo@example.com";
+const TOKEN: &str = "demo-token";
+const MYSELF: &str = "/rest/api/3/myself";
+const SEARCH: &str = "/rest/api/3/search/jql";
+
+const FIRST_PAGE: &str = include_str!("fixtures/search_first_page.json");
+const LAST_PAGE: &str = include_str!("fixtures/search_last_page.json");
+
+fn issue(key: &str, summary: &str, status: &str, priority: Option<&str>) -> Issue {
+    Issue {
+        key: key.into(),
+        summary: summary.into(),
+        status: status.into(),
+        priority: priority.map(Into::into),
+    }
+}
+
+fn client(site: &str) -> JiraClient {
+    JiraClient::new(site, EMAIL.into(), TOKEN.into()).expect("the site is valid")
+}
+
+fn json(body: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(body, "application/json")
+}
+
+/// A Jira that accepts the demo login and answers searches with `search`.
+async fn jira_answering(search: ResponseTemplate) -> MockServer {
+    let server = MockServer::start().await;
+    accept_login(&server).await;
+    Mock::given(path(SEARCH))
+        .respond_with(search)
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn accept_login(server: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path(MYSELF))
+        .and(basic_auth(EMAIL, TOKEN))
+        .respond_with(json("{}"))
+        .mount(server)
+        .await;
+}
+
+async fn search_error(search: ResponseTemplate) -> JiraError {
+    let server = jira_answering(search).await;
+    load_error(&server.uri()).await
+}
+
+async fn load_error(site: &str) -> JiraError {
+    client(site)
+        .assigned_issues()
+        .await
+        .expect_err("loading fails")
+}
+
+#[tokio::test]
+async fn loads_all_pages_of_assigned_issues() {
+    let server = MockServer::start().await;
+    accept_login(&server).await;
+    let search = || {
+        Mock::given(method("GET"))
+            .and(path(SEARCH))
+            .and(basic_auth(EMAIL, TOKEN))
+            .and(query_param(
+                "jql",
+                "assignee = currentUser() ORDER BY updated DESC",
+            ))
+            .and(query_param("fields", "summary,status,priority"))
+    };
+    search()
+        .and(query_param_is_missing("nextPageToken"))
+        .respond_with(json(FIRST_PAGE))
+        .expect(1)
+        .mount(&server)
+        .await;
+    search()
+        .and(query_param("nextPageToken", "page+2/token=="))
+        .respond_with(json(LAST_PAGE))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let issues = client(&server.uri()).assigned_issues().await.unwrap();
+
+    assert_eq!(
+        issues,
+        [
+            issue(
+                "DEMO-1",
+                "Kettle does not whistle",
+                "In Progress",
+                Some("High")
+            ),
+            issue("DEMO-2", "Order more tea", "To Do", None),
+            issue("DEMO-3", "Descale the kettle", "Done", None),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn accepts_a_link_to_any_page_of_the_site() {
+    let server = jira_answering(json(LAST_PAGE)).await;
+    let link = format!("{}/jira/your-work?filter=1#top", server.uri());
+
+    let issues = client(&link).assigned_issues().await.unwrap();
+
+    assert_eq!(issues.len(), 1);
+}
+
+#[tokio::test]
+async fn reports_a_wrong_token_even_when_the_search_would_answer_anonymously() {
+    let server = MockServer::start().await;
+    Mock::given(path(MYSELF))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&server)
+        .await;
+    Mock::given(path(SEARCH))
+        .respond_with(json(r#"{"issues": [], "isLast": true}"#))
+        .mount(&server)
+        .await;
+
+    let error = load_error(&server.uri()).await;
+
+    assert!(matches!(error, JiraError::LoginRejected), "{error:?}");
+}
+
+#[tokio::test]
+async fn reports_how_long_to_wait_when_rate_limited() {
+    let error = search_error(ResponseTemplate::new(429).insert_header("Retry-After", "30")).await;
+
+    assert!(
+        matches!(error, JiraError::RateLimited { retry_after: Some(wait) } if wait == Duration::from_secs(30)),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        "Jira is limiting requests. Try again in 30 seconds."
+    );
+}
+
+#[tokio::test]
+async fn reports_rate_limiting_without_a_wait_time() {
+    let error = search_error(ResponseTemplate::new(429)).await;
+
+    assert_eq!(
+        error.to_string(),
+        "Jira is limiting requests. Try again in a moment."
+    );
+}
+
+#[tokio::test]
+async fn passes_on_the_reason_jira_gives() {
+    let body = r#"{"errorMessages": ["The search is not valid."], "errors": {}}"#;
+    let error = search_error(ResponseTemplate::new(400).set_body_string(body)).await;
+
+    assert_eq!(
+        error.to_string(),
+        "Jira could not process the request (HTTP 400). The search is not valid."
+    );
+}
+
+#[tokio::test]
+async fn suggests_what_to_check_when_jira_gives_no_reason() {
+    let body = r#"{"errorMessages": [], "errors": {}}"#;
+    let error = search_error(ResponseTemplate::new(403).set_body_string(body)).await;
+
+    assert_eq!(
+        error.to_string(),
+        "Jira could not process the request (HTTP 403). Check the site address and your Jira permissions."
+    );
+}
+
+#[tokio::test]
+async fn reports_an_outage_that_answers_with_html() {
+    let error = search_error(ResponseTemplate::new(503).set_body_string("<html></html>")).await;
+
+    assert_eq!(
+        error.to_string(),
+        "Jira could not process the request (HTTP 503). Try again in a moment."
+    );
+}
+
+#[tokio::test]
+async fn reports_a_response_that_is_not_json() {
+    let error = search_error(json("<html>Not JSON</html>")).await;
+
+    assert!(
+        matches!(error, JiraError::UnexpectedResponse(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn reports_a_site_that_does_not_exist() {
+    let server = MockServer::start().await;
+
+    let error = load_error(&server.uri()).await;
+
+    assert!(matches!(error, JiraError::SiteNotFound(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn reports_a_missing_connection() {
+    let unused_address = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+
+    let error = load_error(&format!("http://{unused_address}")).await;
+
+    assert!(matches!(error, JiraError::Unreachable { .. }), "{error:?}");
+}
+
+#[test]
+fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
+    for site in [
+        "http://example.atlassian.net",
+        "ftp://example.com",
+        "",
+        "not a site",
+    ] {
+        let result = JiraClient::new(site, EMAIL.into(), TOKEN.into());
+        assert!(matches!(result, Err(JiraError::InvalidSite(_))), "{site:?}");
+    }
+}
+
+#[test]
+fn accepts_a_site_without_https() {
+    assert!(JiraClient::new("example.atlassian.net", EMAIL.into(), TOKEN.into()).is_ok());
+}

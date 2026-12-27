@@ -6,3 +6,9 @@ edition = "2024"
 
 [dependencies]
 fettle-core = { workspace = true }
+rpassword = "8"
+tokio = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+wiremock = { workspace = true }
