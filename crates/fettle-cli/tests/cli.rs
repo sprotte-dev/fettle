@@ -1,13 +1,12 @@
-//! Runs the real program against a simulated Jira server.
+//! Runs the real program against a simulated Jira server and a temporary home folder.
 
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
+use tempfile::TempDir;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
-const TOKEN: &str = "demo-token";
-
-async fn run_against_jira(login_status: u16, search: Value) -> Output {
+async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(path("/rest/api/3/myself"))
         .respond_with(ResponseTemplate::new(login_status))
@@ -17,54 +16,109 @@ async fn run_against_jira(login_status: u16, search: Value) -> Output {
         .respond_with(ResponseTemplate::new(200).set_body_json(search))
         .mount(&server)
         .await;
+    server
+}
 
+fn two_issues() -> Value {
+    json!({ "issues": [
+        { "id": "1", "key": "DEMO-1", "fields": {
+            "summary": "Kettle does not whistle",
+            "status": { "name": "In Prüfung" },
+            "updated": "2026-12-02T10:00:00.000+0100",
+        } },
+        { "id": "12", "key": "DEMO-12", "fields": {
+            "summary": "Order more tea",
+            "status": { "name": "To Do" },
+            "updated": "2026-12-01T10:00:00.000+0100",
+        } },
+    ] })
+}
+
+fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
-        .env("FETTLE_SITE", server.uri())
+        .args(arguments)
+        .env("HOME", home.path())
+        .env("FETTLE_SITE", jira)
         .env("FETTLE_EMAIL", "demo@example.com")
-        .env("FETTLE_TOKEN", TOKEN)
+        .env("FETTLE_TOKEN", "demo-token")
         .output()
         .expect("the program starts")
 }
 
-#[tokio::test]
-async fn prints_key_status_and_summary_in_columns() {
-    let output = run_against_jira(
-        200,
-        json!({ "issues": [
-            { "key": "DEMO-1", "fields": { "summary": "Kettle does not whistle", "status": { "name": "In Prüfung" } } },
-            { "key": "DEMO-12", "fields": { "summary": "Order more tea", "status": { "name": "To Do" } } },
-        ] }),
-    )
-    .await;
+fn text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap()
+}
 
-    assert!(output.status.success());
+#[tokio::test]
+async fn lists_and_searches_fetched_issues_after_jira_is_gone() {
+    let home = TempDir::new().unwrap();
+    let jira = simulated_jira(200, two_issues()).await;
+    let site = jira.uri();
+
+    let fetch = fettle(&home, &site, &["fetch"]);
+    assert_eq!(text(fetch.stderr), "Issues saved: 2\n");
+    drop(jira);
+
+    let list = fettle(&home, &site, &["list"]);
     assert_eq!(
-        String::from_utf8(output.stdout).unwrap(),
+        text(list.stdout),
         "DEMO-1   In Prüfung  Kettle does not whistle\n\
          DEMO-12  To Do       Order more tea\n"
     );
+    let search = fettle(&home, &site, &["search", "tea", "more"]);
+    assert_eq!(text(search.stdout), "DEMO-12  To Do  Order more tea\n");
 }
 
 #[tokio::test]
-async fn says_when_there_are_no_issues() {
-    let output = run_against_jira(200, json!({ "issues": [] })).await;
+async fn a_failed_fetch_keeps_the_saved_issues() {
+    let home = TempDir::new().unwrap();
+    let jira = simulated_jira(200, two_issues()).await;
+    fettle(&home, &jira.uri(), &["fetch"]);
+    let rejecting_jira = simulated_jira(401, json!({ "issues": [] })).await;
 
-    assert!(output.status.success());
-    assert!(output.stdout.is_empty());
+    let fetch = fettle(&home, &rejecting_jira.uri(), &["fetch"]);
+
+    assert!(!fetch.status.success());
     assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        "No issues are assigned to you.\n"
-    );
-}
-
-#[tokio::test]
-async fn fails_with_a_clear_message_for_a_wrong_token() {
-    let output = run_against_jira(401, json!({ "issues": [] })).await;
-
-    assert!(!output.status.success());
-    let message = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(
-        message,
+        text(fetch.stderr),
         "Error: Jira rejected the login. Check your email and API token.\n"
+    );
+    let list = fettle(&home, &jira.uri(), &["list"]);
+    assert_eq!(text(list.stdout).lines().count(), 2);
+}
+
+#[tokio::test]
+async fn tells_an_empty_store_from_a_search_without_matches() {
+    let home = TempDir::new().unwrap();
+    let nothing_saved = "No issues saved. Run `fettle-cli fetch` to load them.\n";
+
+    let list = fettle(&home, "unused", &["list"]);
+    assert_eq!(text(list.stderr), nothing_saved);
+    let search = fettle(&home, "unused", &["search", "tea"]);
+    assert_eq!(text(search.stderr), nothing_saved);
+
+    let jira = simulated_jira(200, two_issues()).await;
+    fettle(&home, &jira.uri(), &["fetch"]);
+    let search = fettle(&home, "unused", &["search", "coffee"]);
+    assert_eq!(text(search.stderr), "No saved issue matches.\n");
+}
+
+#[test]
+fn refuses_an_incomplete_login_from_the_environment() {
+    let home = TempDir::new().unwrap();
+
+    let fetch = Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
+        .arg("fetch")
+        .env("HOME", home.path())
+        .env("FETTLE_SITE", "example.atlassian.net")
+        .env_remove("FETTLE_EMAIL")
+        .env_remove("FETTLE_TOKEN")
+        .output()
+        .expect("the program starts");
+
+    assert!(!fetch.status.success());
+    assert_eq!(
+        text(fetch.stderr),
+        "Error: Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.\n"
     );
 }

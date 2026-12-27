@@ -6,6 +6,7 @@ members = ["crates/fettle-core", "crates/fettle-cli", "src-tauri"]
 fettle-core = { path = "crates/fettle-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt"] }
 wiremock = "0.6"
 

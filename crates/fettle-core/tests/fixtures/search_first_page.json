@@ -7,7 +7,8 @@
       "fields": {
         "summary": "Kettle does not whistle",
         "status": { "id": "3", "name": "In Progress" },
-        "priority": { "id": "2", "name": "High" }
+        "priority": { "id": "2", "name": "High" },
+        "updated": "2026-12-27T14:29:36.885-0500"
       }
     },
     {
@@ -17,7 +18,8 @@
       "fields": {
         "summary": "Order more tea",
         "status": { "id": "1", "name": "To Do" },
-        "priority": null
+        "priority": null,
+        "updated": "2026-12-27T14:12:32.221-0500"
       }
     }
   ],

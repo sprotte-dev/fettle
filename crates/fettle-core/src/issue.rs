@@ -1,9 +1,70 @@
+use jiff::Timestamp;
+
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
+    /// Jira's internal ID. It stays the same when an issue moves to another project, the key
+    /// does not.
+    pub id: String,
     pub key: String,
     pub summary: String,
     pub status: String,
     /// `None` when Jira sends `null` or leaves the field out.
     pub priority: Option<String>,
+    pub updated: Timestamp,
+}
+
+impl Issue {
+    /// Whether every word of `query` appears in the key or summary, ignoring case.
+    fn matches(&self, query: &str) -> bool {
+        let text = format!("{} {}", self.key, self.summary).to_lowercase();
+        query
+            .to_lowercase()
+            .split_whitespace()
+            .all(|word| text.contains(word))
+    }
+}
+
+/// Keeps the issues that match `query`. This runs in Rust because SQLite only ignores case for
+/// ASCII letters, so "prüfung" would not find "PRÜFUNG".
+pub fn search(mut issues: Vec<Issue>, query: &str) -> Vec<Issue> {
+    issues.retain(|issue| issue.matches(query));
+    issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn issue(key: &str, summary: &str) -> Issue {
+        Issue {
+            id: key.into(),
+            key: key.into(),
+            summary: summary.into(),
+            status: "To Do".into(),
+            priority: None,
+            updated: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn finds_issues_by_every_word_in_key_and_summary() {
+        let found = |query: &str| -> Vec<String> {
+            let issues = vec![
+                issue("DEMO-1", "Kettle does not whistle"),
+                issue("DEMO-2", "Order more tea"),
+                issue("SHOP-12", "PRÜFUNG der Rechnung"),
+            ];
+            search(issues, query)
+                .into_iter()
+                .map(|issue| issue.key)
+                .collect()
+        };
+
+        assert_eq!(found("demo-2"), ["DEMO-2"]);
+        assert_eq!(found("WHISTLE kettle"), ["DEMO-1"]);
+        assert_eq!(found("demo tea"), ["DEMO-2"]);
+        assert_eq!(found("prüfung"), ["SHOP-12"]);
+        assert!(found("kettle tea").is_empty());
+    }
 }

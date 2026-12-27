@@ -3,6 +3,7 @@
 use std::{net::TcpListener, time::Duration};
 
 use fettle_core::{
+    credentials::Credentials,
     issue::Issue,
     jira::{JiraClient, JiraError},
 };
@@ -19,17 +20,16 @@ const SEARCH: &str = "/rest/api/3/search/jql";
 const FIRST_PAGE: &str = include_str!("fixtures/search_first_page.json");
 const LAST_PAGE: &str = include_str!("fixtures/search_last_page.json");
 
-fn issue(key: &str, summary: &str, status: &str, priority: Option<&str>) -> Issue {
-    Issue {
-        key: key.into(),
-        summary: summary.into(),
-        status: status.into(),
-        priority: priority.map(Into::into),
+fn credentials(site: &str) -> Credentials {
+    Credentials {
+        site: site.into(),
+        email: EMAIL.into(),
+        token: TOKEN.into(),
     }
 }
 
 fn client(site: &str) -> JiraClient {
-    JiraClient::new(site, EMAIL.into(), TOKEN.into()).expect("the site is valid")
+    JiraClient::new(&credentials(site)).expect("the site is valid")
 }
 
 fn json(body: &str) -> ResponseTemplate {
@@ -80,7 +80,7 @@ async fn loads_all_pages_of_assigned_issues() {
                 "jql",
                 "assignee = currentUser() ORDER BY updated DESC",
             ))
-            .and(query_param("fields", "summary,status,priority"))
+            .and(query_param("fields", "summary,status,priority,updated"))
     };
     search()
         .and(query_param_is_missing("nextPageToken"))
@@ -100,14 +100,30 @@ async fn loads_all_pages_of_assigned_issues() {
     assert_eq!(
         issues,
         [
-            issue(
-                "DEMO-1",
-                "Kettle does not whistle",
-                "In Progress",
-                Some("High")
-            ),
-            issue("DEMO-2", "Order more tea", "To Do", None),
-            issue("DEMO-3", "Descale the kettle", "Done", None),
+            Issue {
+                id: "10001".into(),
+                key: "DEMO-1".into(),
+                summary: "Kettle does not whistle".into(),
+                status: "In Progress".into(),
+                priority: Some("High".into()),
+                updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
+            },
+            Issue {
+                id: "10002".into(),
+                key: "DEMO-2".into(),
+                summary: "Order more tea".into(),
+                status: "To Do".into(),
+                priority: None,
+                updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
+            },
+            Issue {
+                id: "10003".into(),
+                key: "DEMO-3".into(),
+                summary: "Descale the kettle".into(),
+                status: "Done".into(),
+                priority: None,
+                updated: "2026-07-01T07:00:00Z".parse().unwrap(),
+            },
         ]
     );
 }
@@ -234,12 +250,12 @@ fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
         "",
         "not a site",
     ] {
-        let result = JiraClient::new(site, EMAIL.into(), TOKEN.into());
+        let result = JiraClient::new(&credentials(site));
         assert!(matches!(result, Err(JiraError::InvalidSite(_))), "{site:?}");
     }
 }
 
 #[test]
 fn accepts_a_site_without_https() {
-    assert!(JiraClient::new("example.atlassian.net", EMAIL.into(), TOKEN.into()).is_ok());
+    assert!(JiraClient::new(&credentials("example.atlassian.net")).is_ok());
 }

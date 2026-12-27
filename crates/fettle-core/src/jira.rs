@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use jiff::Timestamp;
 use reqwest::{
     Client, RequestBuilder, Response, StatusCode, Url,
     header::{HeaderMap, RETRY_AFTER},
@@ -7,10 +8,10 @@ use reqwest::{
 };
 use serde::Deserialize;
 
-use crate::issue::Issue;
+use crate::{credentials::Credentials, issue::Issue};
 
 const ASSIGNED_ISSUES: &str = "assignee = currentUser() ORDER BY updated DESC";
-const FIELDS: &str = "summary,status,priority";
+const FIELDS: &str = "summary,status,priority,updated";
 const PAGE_SIZE: &str = "100";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -48,8 +49,8 @@ pub struct JiraClient {
 }
 
 impl JiraClient {
-    /// `site` may leave out `https://` and may be a link to any page of the site.
-    pub fn new(site: &str, email: String, token: String) -> Result<Self, JiraError> {
+    /// The site may leave out `https://` and may be a link to any page of the site.
+    pub fn new(credentials: &Credentials) -> Result<Self, JiraError> {
         Ok(Self {
             http: Client::builder()
                 .timeout(TIMEOUT)
@@ -57,9 +58,9 @@ impl JiraClient {
                 .redirect(Policy::none())
                 .build()
                 .expect("the HTTP client settings are valid"),
-            site: parse_site(site)?,
-            email,
-            token,
+            site: parse_site(&credentials.site)?,
+            email: credentials.email.clone(),
+            token: credentials.token.clone(),
         })
     }
 
@@ -88,9 +89,9 @@ impl JiraClient {
         }
     }
 
-    /// The search also accepts anonymous requests, so a wrong token can look like an empty
-    /// result there. This endpoint always requires a valid login.
-    async fn check_login(&self) -> Result<(), JiraError> {
+    /// Fails when Jira does not accept the login. The search alone cannot tell, because it also
+    /// answers anonymous requests.
+    pub async fn check_login(&self) -> Result<(), JiraError> {
         self.send(self.get("/rest/api/3/myself")).await?;
         Ok(())
     }
@@ -203,6 +204,7 @@ struct ErrorBody {
 
 #[derive(Deserialize)]
 struct RawIssue {
+    id: String,
     key: String,
     fields: RawFields,
 }
@@ -212,6 +214,7 @@ struct RawFields {
     summary: String,
     status: Named,
     priority: Option<Named>,
+    updated: Timestamp,
 }
 
 #[derive(Deserialize)]
@@ -222,10 +225,12 @@ struct Named {
 impl From<RawIssue> for Issue {
     fn from(raw: RawIssue) -> Self {
         Self {
+            id: raw.id,
             key: raw.key,
             summary: raw.fields.summary,
             status: raw.fields.status.name,
             priority: raw.fields.priority.map(|priority| priority.name),
+            updated: raw.fields.updated,
         }
     }
 }
