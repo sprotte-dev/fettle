@@ -175,3 +175,4 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 | 2026-12-27 | Compact and quiet look, like Linear | Suits a keyboard-driven app and shows many issues at once |
 | 2026-12-27 | Migrations may empty the issue table | It is a copy of Jira, so fetching again is safer than showing outdated guesses |
 | 2026-12-27 | Mac first, Windows after the checkpoint | One system keeps the first version small, and Tauri supports both |
+| 2026-12-27 | Only `*.atlassian.net` sites are accepted | The token must never go to a lookalike address |
