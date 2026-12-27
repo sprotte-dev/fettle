@@ -15,6 +15,10 @@ cargo run -p fettle-cli    # command-line program
 cargo test -p fettle-core  # core tests
 ```
 
+### Command-line program
+
+`cargo run -p fettle-cli` prints the issues assigned to you. It asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and stores none of them. To skip the questions, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`.
+
 ## Layout
 
 | Path | Purpose |
