@@ -1,26 +1,33 @@
 use std::{
-    collections::{BTreeSet, HashMap},
-    time::Duration,
+    collections::{BTreeMap, BTreeSet, HashMap},
+    time::{Duration, Instant},
 };
 
 use jiff::Timestamp;
 use reqwest::{
-    Client, RequestBuilder, Response, StatusCode, Url,
+    Client, Method, RequestBuilder, Response, StatusCode, Url,
     header::{HeaderMap, RETRY_AFTER},
     redirect::Policy,
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
+    change::document,
     credentials::Credentials,
-    issue::{Issue, IssueDetails, StatusCategory},
+    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
 };
 
-const FIELDS: &str = "summary,status,priority,assignee,updated,description";
+const FIELDS: &str = "summary,status,priority,assignee,updated,description,comment";
 const PAGE_SIZE: &str = "100";
 const ID_PAGE_SIZE: &str = "5000";
 const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
+/// The property that marks comments from Fettle.
+const COMMENT_MARK: &str = "dev.sprotte.fettle";
+/// Jira's search catches up within seconds, this leaves plenty of room.
+const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
+/// Jira does not accept more in one search.
+const MAX_RECONCILED: usize = 50;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
@@ -56,6 +63,8 @@ pub struct JiraClient {
     site: Url,
     email: String,
     token: String,
+    /// The issues Fettle has changed lately, latest last.
+    changed: Vec<(String, Instant)>,
 }
 
 impl JiraClient {
@@ -71,6 +80,7 @@ impl JiraClient {
             site: parse_site(&credentials.site)?,
             email: credentials.email.clone(),
             token: credentials.token.clone(),
+            changed: Vec::new(),
         })
     }
 
@@ -118,13 +128,25 @@ impl JiraClient {
         fields: &str,
         page_size: &str,
     ) -> Result<Vec<T>, JiraError> {
+        // Only an answer with full issues needs the allowed status changes.
+        let expand = (fields == FIELDS).then_some("transitions");
+        // The search can lag behind. Without this, a change would vanish again for a moment.
+        let reconciled: Vec<_> = self
+            .changed
+            .iter()
+            .rev()
+            .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
+            .take(MAX_RECONCILED)
+            .map(|(id, _)| ("reconcileIssues", id))
+            .collect();
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;
         loop {
             let request = self
                 .get("/rest/api/3/search/jql")
                 .query(&[("jql", jql), ("fields", fields), ("maxResults", page_size)])
-                .query(&[("nextPageToken", &page_token)]);
+                .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
+                .query(&reconciled);
             let page: SearchPage<T> = self.send(request).await?;
             issues.extend(page.issues);
 
@@ -138,39 +160,164 @@ impl JiraClient {
         }
     }
 
-    /// Fails when Jira does not accept the login. The search alone cannot tell, because it also
-    /// answers anonymous requests.
-    pub async fn check_login(&self) -> Result<(), JiraError> {
+    /// The user this login belongs to. Fails when Jira does not accept the login. The search alone
+    /// cannot tell, because it also answers anonymous requests.
+    pub async fn current_user(&self) -> Result<Person, JiraError> {
         // Other websites and Wi-Fi login pages answer with success as well, but not with a user.
-        self.send::<CurrentUser>(self.get("/rest/api/3/myself"))
+        let user: RawUser = self.send(self.get("/rest/api/3/myself")).await?;
+        Ok(user.into())
+    }
+
+    /// Everyone who can work on issues of this project. Jira looks only at the first 1,000 users
+    /// of the site.
+    pub async fn assignable_people(&self, project: &str) -> Result<Vec<Person>, JiraError> {
+        let request = self
+            .get("/rest/api/3/user/assignable/search")
+            .query(&[("project", project), ("maxResults", "1000")]);
+        let users: Vec<RawUser> = self.send(request).await?;
+        Ok(users
+            .into_iter()
+            // The others are apps and customers of a help desk.
+            .filter(|user| user.active && user.account_type == "atlassian")
+            .map(Person::from)
+            .collect())
+    }
+
+    /// One issue as it is right now. Unlike the search, this never lags behind.
+    pub async fn issue(&self, id: &str) -> Result<IssueDetails, JiraError> {
+        let request = self
+            .get(&format!("/rest/api/3/issue/{id}"))
+            .query(&[("fields", FIELDS), ("expand", "transitions")]);
+        let issue: RawIssue = self.send(request).await?;
+        Ok(issue.into())
+    }
+
+    pub async fn change_status(
+        &mut self,
+        issue_id: &str,
+        transition_id: &str,
+    ) -> Result<(), JiraError> {
+        let body = json!({ "transition": { "id": transition_id } });
+        self.change(Method::POST, issue_id, "transitions", &body)
             .await?;
         Ok(())
     }
 
+    pub async fn assign(
+        &mut self,
+        issue_id: &str,
+        assignee: Option<&Person>,
+    ) -> Result<(), JiraError> {
+        let body = json!({ "accountId": assignee.map(|person| &person.id) });
+        self.change(Method::PUT, issue_id, "assignee", &body)
+            .await?;
+        Ok(())
+    }
+
+    /// Adds a comment in plain text. `find_comment` finds it again by its mark.
+    pub async fn add_comment(
+        &mut self,
+        issue_id: &str,
+        text: &str,
+        mark: &str,
+    ) -> Result<Comment, JiraError> {
+        let body = json!({
+            "body": document(text),
+            "properties": [{ "key": COMMENT_MARK, "value": { "id": mark } }],
+        });
+        let response = self
+            .change(Method::POST, issue_id, "comment", &body)
+            .await?;
+        let comment: RawComment = self.read(response).await?;
+        Ok(comment.into())
+    }
+
+    /// Jira documents the properties for other requests only. If it stopped sending them, this
+    /// would fail instead of missing the comment.
+    pub async fn find_comment(
+        &self,
+        issue_id: &str,
+        mark: &str,
+    ) -> Result<Option<Comment>, JiraError> {
+        let request = self
+            .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
+            .query(&[
+                ("orderBy", "-created"),
+                ("maxResults", "100"),
+                ("expand", "properties"),
+            ]);
+        let page: MarkedComments = self.send(request).await?;
+        let has_mark = |comment: &MarkedComment| {
+            comment
+                .properties
+                .iter()
+                .any(|property| property.key == COMMENT_MARK && property.value["id"] == mark)
+        };
+        let found = page.comments.into_iter().find(has_mark);
+        Ok(found.map(|marked| marked.comment.into()))
+    }
+
+    /// The address of the site, for links to its pages.
+    pub(crate) fn site(&self) -> String {
+        self.site.origin().ascii_serialization()
+    }
+
+    async fn change(
+        &mut self,
+        method: Method,
+        issue_id: &str,
+        what: &str,
+        body: &Value,
+    ) -> Result<Response, JiraError> {
+        // Even a failed request may have changed the issue.
+        self.changed.retain(|(id, _)| id != issue_id);
+        self.changed.push((issue_id.to_owned(), Instant::now()));
+        let request = self
+            .request(method, &format!("/rest/api/3/issue/{issue_id}/{what}"))
+            .json(body);
+        self.respond(request).await
+    }
+
     fn get(&self, path: &str) -> RequestBuilder {
+        self.request(Method::GET, path)
+    }
+
+    fn request(&self, method: Method, path: &str) -> RequestBuilder {
         let url = self.site.join(path).expect("API paths are valid");
         self.http
-            .get(url)
+            .request(method, url)
             .basic_auth(&self.email, Some(&self.token))
     }
 
     async fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, JiraError> {
+        let response = self.respond(request).await?;
+        self.read(response).await
+    }
+
+    async fn read<T: DeserializeOwned>(&self, response: Response) -> Result<T, JiraError> {
+        let body = response.text().await.map_err(|e| self.network_error(e))?;
+        Ok(serde_json::from_str(&body)?)
+    }
+
+    async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
         let response = request.send().await.map_err(|e| self.network_error(e))?;
         let status = response.status();
         if status.is_success() {
-            let body = response.text().await.map_err(|e| self.network_error(e))?;
-            return Ok(serde_json::from_str(&body)?);
+            return Ok(response);
         }
 
         Err(match status {
             StatusCode::UNAUTHORIZED => JiraError::LoginRejected,
-            StatusCode::NOT_FOUND => JiraError::SiteNotFound(self.host()),
             StatusCode::TOO_MANY_REQUESTS => JiraError::RateLimited {
                 retry_after: retry_after(response.headers()),
             },
-            _ => JiraError::RequestFailed {
-                status: status.as_u16(),
-                message: error_message(response).await,
+            _ => match (reason(response).await, status) {
+                // A site that exists explains what else it could not find.
+                (None, StatusCode::NOT_FOUND) => JiraError::SiteNotFound(self.host()),
+                (reason, _) => JiraError::RequestFailed {
+                    status: status.as_u16(),
+                    message: reason.unwrap_or_else(|| hint(status).to_owned()),
+                },
             },
         })
     }
@@ -223,20 +370,22 @@ fn retry_hint(retry_after: Option<Duration>) -> String {
     }
 }
 
-/// Jira explains most errors in `errorMessages`. Outages often return HTML instead.
-async fn error_message(response: Response) -> String {
-    let status = response.status();
-    let body = response.text().await.unwrap_or_default();
-    let reason = serde_json::from_str::<ErrorBody>(&body)
-        .map(|body| body.error_messages.join(" "))
-        .unwrap_or_default();
+/// Jira explains most errors. Outages often return HTML instead.
+async fn reason(response: Response) -> Option<String> {
+    let body = response.text().await.ok()?;
+    let ErrorBody {
+        mut error_messages,
+        errors,
+    } = serde_json::from_str(&body).ok()?;
+    error_messages.extend(errors.into_values());
+    Some(error_messages.join(" ")).filter(|reason| !reason.is_empty())
+}
 
-    if !reason.is_empty() {
-        reason
-    } else if status.is_server_error() {
-        "Try again in a moment.".to_owned()
+fn hint(status: StatusCode) -> &'static str {
+    if status.is_server_error() {
+        "Try again in a moment."
     } else {
-        "Check the site address and your Jira permissions.".to_owned()
+        "Check the site address and your Jira permissions."
     }
 }
 
@@ -252,16 +401,12 @@ struct SearchPage<T> {
     is_last: Option<bool>,
 }
 
-#[derive(Deserialize)]
-struct CurrentUser {
-    #[serde(rename = "accountId")]
-    _account_id: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 struct ErrorBody {
     error_messages: Vec<String>,
+    /// Explanations for single fields.
+    errors: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -269,6 +414,8 @@ struct RawIssue {
     id: String,
     key: String,
     fields: RawFields,
+    #[serde(default)]
+    transitions: Vec<RawTransition>,
 }
 
 #[derive(Deserialize)]
@@ -279,11 +426,56 @@ struct RawFields {
     assignee: Option<RawUser>,
     updated: Timestamp,
     description: Option<Value>,
+    #[serde(default)]
+    comment: RawComments,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawTransition {
+    id: String,
+    to: RawStatus,
+    #[serde(default)]
+    has_screen: bool,
+}
+
+/// One page of comments.
+#[derive(Default, Deserialize)]
+struct RawComments {
+    comments: Vec<RawComment>,
+    total: u32,
+}
+
+#[derive(Deserialize)]
+struct RawComment {
+    id: String,
+    author: Option<Named>,
+    created: Timestamp,
+    body: Value,
+}
+
+#[derive(Deserialize)]
+struct MarkedComments {
+    comments: Vec<MarkedComment>,
+}
+
+#[derive(Deserialize)]
+struct MarkedComment {
+    #[serde(flatten)]
+    comment: RawComment,
+    properties: Vec<RawProperty>,
+}
+
+#[derive(Deserialize)]
+struct RawProperty {
+    key: String,
+    value: Value,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawStatus {
+    id: String,
     name: String,
     status_category: RawStatusCategory,
 }
@@ -296,7 +488,12 @@ struct RawStatusCategory {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawUser {
+    account_id: String,
     display_name: String,
+    #[serde(default)]
+    active: bool,
+    #[serde(default)]
+    account_type: String,
 }
 
 #[derive(Deserialize)]
@@ -330,7 +527,60 @@ struct RawSprint {
 
 #[derive(Deserialize)]
 struct Named {
+    #[serde(alias = "displayName")]
     name: String,
+}
+
+impl From<RawUser> for Person {
+    fn from(raw: RawUser) -> Self {
+        Self {
+            id: raw.account_id,
+            name: raw.display_name,
+        }
+    }
+}
+
+impl From<RawStatus> for Status {
+    fn from(raw: RawStatus) -> Self {
+        Self {
+            id: raw.id,
+            name: raw.name,
+            category: StatusCategory::from_jira_key(&raw.status_category.key),
+        }
+    }
+}
+
+impl From<RawComment> for Comment {
+    fn from(raw: RawComment) -> Self {
+        Self {
+            id: raw.id,
+            author: raw.author.map(|author| author.name),
+            created: raw.created,
+            body: raw.body,
+            is_waiting: false,
+        }
+    }
+}
+
+/// Different ways can lead to the same status. One that needs no input is the best.
+fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
+    let mut transitions: Vec<Transition> = Vec::new();
+    for raw in raw {
+        let new = Transition {
+            id: raw.id,
+            to: raw.to.into(),
+            needs_input: raw.has_screen,
+        };
+        match transitions
+            .iter_mut()
+            .find(|known| known.to.id == new.to.id)
+        {
+            Some(known) if known.needs_input => *known = new,
+            Some(_) => {}
+            None => transitions.push(new),
+        }
+    }
+    transitions
 }
 
 /// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
@@ -342,15 +592,22 @@ impl From<RawIssue> for IssueDetails {
                 id: raw.id,
                 key: raw.key,
                 summary: fields.summary,
-                status_category: StatusCategory::from_jira_key(&fields.status.status_category.key),
-                status: fields.status.name,
+                status: fields.status.into(),
                 priority: fields.priority.map(|priority| priority.name),
-                assignee: fields.assignee.map(|user| user.display_name),
+                assignee: fields.assignee.map(Person::from),
                 updated: fields.updated,
                 is_mine: false,
                 in_sprint: false,
             },
             description: fields.description,
+            transitions: transitions(raw.transitions),
+            comment_count: fields.comment.total,
+            comments: fields
+                .comment
+                .comments
+                .into_iter()
+                .map(Comment::from)
+                .collect(),
         }
     }
 }

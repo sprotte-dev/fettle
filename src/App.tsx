@@ -1,8 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Issue, SyncStatus } from "./backend";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  changeIssue,
+  discardChange,
+  retryChange,
+  type Changes,
+  type Edit,
+  type Issue,
+  type SyncStatus,
+} from "./backend";
+import { AssigneeDialog, StatusDialog } from "./ChangeDialogs";
 import { shortDate } from "./dates";
 import { groupByStatus, IssueList } from "./IssueList";
 import { IssueView } from "./IssueView";
+import { RejectedChanges } from "./RejectedChanges";
 import { SearchDialog } from "./SearchDialog";
 import { useSavedIssues } from "./useSavedIssues";
 
@@ -38,11 +48,15 @@ const VIEWS: View[] = [
 const VIEW_KEYS = VIEWS.map((_, index) => `⌘${index + 1}`).join(" ");
 
 export function App() {
-  const { issues, error, sync, reload } = useSavedIssues();
+  const { issues, changes, error, sync, reload } = useSavedIssues();
   const [viewId, setViewId] = useState<ViewId>("assigned");
   const [selectedIds, setSelectedIds] = useState<Partial<Record<ViewId, string>>>({});
-  const [isIssueOpen, setIssueOpen] = useState(false);
+  /** Usually the selected issue. The search also finds some that are in neither list. */
+  const [openId, setOpenId] = useState<string>();
   const [isSearchOpen, setSearchOpen] = useState(false);
+  /** Keeps its issue even if a sync moves the selection meanwhile. */
+  const [dialog, setDialog] = useState<{ field: "status" | "assignee"; issue: Issue }>();
+  const commentField = useRef<HTMLTextAreaElement>(null);
 
   const view = VIEWS.find((view) => view.id === viewId)!;
   const groups = useMemo(
@@ -52,14 +66,12 @@ export function App() {
   const ordered = useMemo(() => groups.flatMap((group) => group.issues), [groups]);
   const selectedIndex = ordered.findIndex((issue) => issue.id === selectedIds[viewId]);
   const selected: Issue | undefined = ordered[selectedIndex];
-  const openIssue = isIssueOpen ? selected : undefined;
+  const openIssue = openId === undefined ? undefined : issues?.find(({ id }) => id === openId);
 
   // At the start, and when the selected issue disappears. Fixing the selection to an issue also
   // keeps it in place when a sync puts another one at the top.
-  if (issues && !selected) {
-    if (isIssueOpen) setIssueOpen(false);
-    if (ordered.length > 0) setSelected(viewId, ordered[0].id);
-  }
+  if (issues && !selected && ordered.length > 0) setSelected(viewId, ordered[0].id);
+  if (issues && openId !== undefined && !openIssue) setOpenId(undefined);
 
   function setSelected(viewId: ViewId, id: string) {
     setSelectedIds((current) => ({ ...current, [viewId]: id }));
@@ -67,18 +79,33 @@ export function App() {
 
   function select(index: number) {
     const target = ordered[Math.min(Math.max(index, 0), ordered.length - 1)];
-    if (target) setSelected(viewId, target.id);
+    if (!target) return;
+    setSelected(viewId, target.id);
+    if (openIssue) setOpenId(target.id);
   }
 
   function showView(id: ViewId) {
     setViewId(id);
-    setIssueOpen(false);
+    setOpenId(undefined);
   }
 
   function open(id: string, target = viewId) {
     setViewId(target);
     setSelected(target, id);
-    setIssueOpen(true);
+    setOpenId(id);
+  }
+
+  async function change(issue: Issue, edit: Edit) {
+    await changeIssue(issue.id, edit);
+    const issues = await reload();
+    const index = ordered.findIndex(({ id }) => id === issue.id);
+    const hasLeftList =
+      index >= 0 && !issues.some((changed) => changed.id === issue.id && view.contains(changed));
+    if (!hasLeftList) return;
+    // Continue with the issue that takes its place.
+    const next = ordered[index + 1] ?? ordered[index - 1];
+    if (next) setSelected(viewId, next.id);
+    setOpenId(undefined);
   }
 
   async function openFound(id: string) {
@@ -87,11 +114,13 @@ export function App() {
     const issue = issues?.find(isFound) ?? (await reload()).find(isFound);
     const target = [view, ...VIEWS].find((view) => issue && view.contains(issue));
     if (target) open(id, target.id);
+    else if (issue) setOpenId(id);
     setSearchOpen(false);
   }
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (dialog) return;
       if (event.metaKey && event.key === "k") {
         event.preventDefault();
         setSearchOpen((isOpen) => !isOpen);
@@ -105,6 +134,7 @@ export function App() {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof HTMLTextAreaElement) return;
       if (event.key === "Enter" && event.target instanceof HTMLButtonElement) return;
 
       const action = openIssue ? issueKeys[event.key] : listKeys[event.key];
@@ -116,12 +146,20 @@ export function App() {
 
     const next = () => select(selectedIndex + 1);
     const previous = () => select(selectedIndex - 1);
+    const target = openIssue ?? selected;
+    const changeKeys: Record<string, () => void> = {
+      s: () => target && setDialog({ field: "status", issue: target }),
+      a: () => target && setDialog({ field: "assignee", issue: target }),
+    };
     const issueKeys: Record<string, () => void> = {
+      ...changeKeys,
+      c: () => commentField.current?.focus(),
       j: next,
       k: previous,
-      Escape: () => setIssueOpen(false),
+      Escape: () => setOpenId(undefined),
     };
     const listKeys: Record<string, () => void> = {
+      ...changeKeys,
       j: next,
       k: previous,
       ArrowDown: next,
@@ -134,6 +172,14 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   });
+
+  const closeDialog = () => setDialog(undefined);
+  const footer = {
+    sync,
+    changes,
+    onRetry: (id: number) => retryChange(id).then(reload),
+    onDiscard: (id: number) => discardChange(id).then(reload),
+  };
 
   return (
     <>
@@ -167,26 +213,58 @@ export function App() {
             showsAssignee={view.showsAssignee}
             isFocused={openIssue === undefined}
             groups={groups}
-            selectedId={selected?.id}
+            selected={selected}
             onOpen={open}
           />
         )}
-        <Footer keys={[["↑ ↓", "Move"], ["↵", "Open"], [VIEW_KEYS, "Switch list"]]} sync={sync} />
+        <Footer
+          keys={[
+            ["↑ ↓", "Move"],
+            ["↵", "Open"],
+            ["S", "Status"],
+            ["A", "Assign"],
+            [VIEW_KEYS, "Switch list"],
+          ]}
+          {...footer}
+        />
       </div>
 
       {openIssue && (
         <div className="screen">
           <header className="toolbar" data-tauri-drag-region="deep">
-            <button onClick={() => setIssueOpen(false)}>‹ {view.title}</button>
-            <span className="position">
-              {selectedIndex + 1} of {ordered.length}
-            </span>
+            <button onClick={() => setOpenId(undefined)}>‹ {view.title}</button>
+            {openIssue === selected && (
+              <span className="position">
+                {selectedIndex + 1} of {ordered.length}
+              </span>
+            )}
           </header>
-          <IssueView key={openIssue.id} issue={openIssue} />
-          <Footer keys={[["J", "Next"], ["K", "Previous"], ["Esc", "Back"]]} sync={sync} />
+          <IssueView
+            key={openIssue.id}
+            issue={openIssue}
+            commentField={commentField}
+            onComment={(text) => change(openIssue, { field: "comment", value: text })}
+          />
+          <Footer
+            keys={[
+              ["J", "Next"],
+              ["K", "Previous"],
+              ["S", "Status"],
+              ["A", "Assign"],
+              ["C", "Comment"],
+              ["Esc", "Back"],
+            ]}
+            {...footer}
+          />
         </div>
       )}
 
+      {dialog?.field === "status" && (
+        <StatusDialog issue={dialog.issue} onChange={change} onClose={closeDialog} />
+      )}
+      {dialog?.field === "assignee" && (
+        <AssigneeDialog issue={dialog.issue} onChange={change} onClose={closeDialog} />
+      )}
       {isSearchOpen && (
         <SearchDialog saved={issues} onOpen={openFound} onClose={() => setSearchOpen(false)} />
       )}
@@ -212,20 +290,33 @@ function Message({ title, text }: { title: string; text: string }) {
 interface FooterProps {
   keys: [key: string, action: string][];
   sync: SyncStatus | undefined;
+  changes: Changes | undefined;
+  onRetry: (id: number) => Promise<unknown>;
+  onDiscard: (id: number) => Promise<unknown>;
 }
 
-function Footer({ keys, sync }: FooterProps) {
-  const lastSync = sync?.lastSync && `Synced ${shortDate(sync.lastSync)}`;
+function Footer({ keys, sync, changes, onRetry, onDiscard }: FooterProps) {
+  const waiting = changes?.waiting;
+  const state = [
+    waiting && (waiting === 1 ? "1 change waiting." : `${waiting} changes waiting.`),
+    sync?.error,
+    sync?.lastSync && `Synced ${shortDate(sync.lastSync)}`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <footer className="footer">
-      {keys.map(([key, action]) => (
-        <span key={key}>
-          <kbd>{key}</kbd> {action}
+    <div>
+      <RejectedChanges rejected={changes?.rejected ?? []} onRetry={onRetry} onDiscard={onDiscard} />
+      <footer className="footer">
+        {keys.map(([key, action]) => (
+          <span key={key}>
+            <kbd>{key}</kbd> {action}
+          </span>
+        ))}
+        <span className="sync" role="status" title={state}>
+          {state}
         </span>
-      ))}
-      <span className="sync" role="status" title={sync?.error ?? undefined}>
-        {[sync?.error, lastSync].filter(Boolean).join(" ")}
-      </span>
-    </footer>
+      </footer>
+    </div>
   );
 }

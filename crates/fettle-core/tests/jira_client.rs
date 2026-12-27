@@ -4,7 +4,7 @@ use std::{net::TcpListener, time::Duration};
 
 use fettle_core::{
     credentials::Credentials,
-    issue::{Issue, IssueDetails, StatusCategory},
+    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
     jira::{JiraClient, JiraError},
 };
 use serde_json::json;
@@ -27,6 +27,14 @@ fn credentials(site: &str) -> Credentials {
         site: site.into(),
         email: EMAIL.into(),
         token: TOKEN.into(),
+    }
+}
+
+fn status(id: &str, name: &str, category: StatusCategory) -> Status {
+    Status {
+        id: id.into(),
+        name: name.into(),
+        category,
     }
 }
 
@@ -53,7 +61,9 @@ async fn accept_login(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path(MYSELF))
         .and(basic_auth(EMAIL, TOKEN))
-        .respond_with(json_response(r#"{"accountId": "demo"}"#))
+        .respond_with(json_response(
+            r#"{"accountId": "demo", "displayName": "Demo Person"}"#,
+        ))
         .mount(server)
         .await;
 }
@@ -76,9 +86,10 @@ async fn loads_all_pages_of_a_search() {
             .and(path(SEARCH))
             .and(basic_auth(EMAIL, TOKEN))
             .and(query_param("jql", JQL))
+            .and(query_param("expand", "transitions"))
             .and(query_param(
                 "fields",
-                "summary,status,priority,assignee,updated,description",
+                "summary,status,priority,assignee,updated,description,comment",
             ))
     };
     search()
@@ -104,45 +115,71 @@ async fn loads_all_pages_of_a_search() {
                     id: "10001".into(),
                     key: "DEMO-1".into(),
                     summary: "Kettle does not whistle".into(),
-                    status: "In Progress".into(),
-                    status_category: StatusCategory::InProgress,
+                    status: status("3", "In Progress", StatusCategory::InProgress),
                     priority: Some("High".into()),
-                    assignee: Some("Sam Potter".into()),
+                    assignee: Some(Person {
+                        id: "demo".into(),
+                        name: "Sam Potter".into(),
+                    }),
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
                 },
-                description: Some(json!({ "type": "doc", "version": 1, "content": [] }))
+                description: Some(json!({ "type": "doc", "version": 1, "content": [] })),
+                transitions: vec![
+                    Transition {
+                        id: "31".into(),
+                        to: status("5", "Done", StatusCategory::Done),
+                        needs_input: false,
+                    },
+                    Transition {
+                        id: "41".into(),
+                        to: status("1", "To Do", StatusCategory::ToDo),
+                        needs_input: true,
+                    },
+                ],
+                comments: vec![Comment {
+                    id: "7".into(),
+                    author: Some("Alex Mug".into()),
+                    created: "2026-12-27T13:00:00Z".parse().unwrap(),
+                    body: json!({ "type": "doc", "version": 1, "content": [] }),
+                    is_waiting: false,
+                }],
+                comment_count: 21,
             },
             IssueDetails {
                 issue: Issue {
                     id: "10002".into(),
                     key: "DEMO-2".into(),
                     summary: "Order more tea".into(),
-                    status: "To Do".into(),
-                    status_category: StatusCategory::ToDo,
+                    status: status("1", "To Do", StatusCategory::ToDo),
                     priority: None,
                     assignee: None,
                     updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
                 },
-                description: None
+                description: None,
+                transitions: Vec::new(),
+                comments: Vec::new(),
+                comment_count: 0,
             },
             IssueDetails {
                 issue: Issue {
                     id: "10003".into(),
                     key: "DEMO-3".into(),
                     summary: "Descale the kettle".into(),
-                    status: "Done".into(),
-                    status_category: StatusCategory::Done,
+                    status: status("5", "Done", StatusCategory::Done),
                     priority: None,
                     assignee: None,
                     updated: "2026-07-01T07:00:00Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
                 },
-                description: None
+                description: None,
+                transitions: Vec::new(),
+                comments: Vec::new(),
+                comment_count: 0,
             },
         ]
     );
@@ -166,7 +203,7 @@ async fn reports_a_wrong_token() {
         .mount(&server)
         .await;
 
-    let error = client(&server.uri()).check_login().await.unwrap_err();
+    let error = client(&server.uri()).current_user().await.unwrap_err();
 
     assert!(matches!(error, JiraError::LoginRejected), "{error:?}");
 }
@@ -179,7 +216,7 @@ async fn rejects_a_login_page_that_answers_with_success() {
         .mount(&server)
         .await;
 
-    let result = client(&server.uri()).check_login().await;
+    let result = client(&server.uri()).current_user().await;
 
     assert!(matches!(result, Err(JiraError::UnexpectedResponse(_))));
 }

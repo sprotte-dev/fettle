@@ -1,7 +1,7 @@
 //! Runs the store against a temporary database.
 
 use fettle_core::{
-    issue::{Issue, IssueDetails, StatusCategory},
+    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory},
     store::{Store, SyncState, Update},
 };
 use serde_json::json;
@@ -13,15 +13,32 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
             id: id.into(),
             key: key.into(),
             summary: summary.into(),
-            status: "To Do".into(),
-            status_category: StatusCategory::ToDo,
+            status: status("To Do", StatusCategory::ToDo),
             priority: None,
-            assignee: None,
+            assignee: Some(me()),
             updated: updated.parse().unwrap(),
             is_mine: true,
             in_sprint: false,
         },
         description: None,
+        transitions: Vec::new(),
+        comments: Vec::new(),
+        comment_count: 0,
+    }
+}
+
+fn status(name: &str, category: StatusCategory) -> Status {
+    Status {
+        id: name.into(),
+        name: name.into(),
+        category,
+    }
+}
+
+fn me() -> Person {
+    Person {
+        id: "me".into(),
+        name: "Demo Person".into(),
     }
 }
 
@@ -53,6 +70,8 @@ fn update(issues: &[IssueDetails]) -> Update {
         in_sprint: Vec::new(),
         state: SyncState {
             account: "demo".into(),
+            site: "https://example.atlassian.net".into(),
+            user: me(),
             synced: "2026-12-27T10:00:00Z".parse().unwrap(),
             fully_synced: "2026-12-27T09:00:00Z".parse().unwrap(),
         },
@@ -64,8 +83,17 @@ fn keeps_everything_after_closing_and_sorts_issues_by_last_update() {
     let folder = TempDir::new().unwrap();
     let mut kettle = kettle();
     kettle.issue.priority = Some("High".into());
-    kettle.issue.assignee = Some("Sam Potter".into());
-    kettle.issue.status_category = StatusCategory::InProgress;
+    kettle.issue.assignee = None;
+    kettle.issue.is_mine = false;
+    kettle.issue.status.category = StatusCategory::InProgress;
+    kettle.comment_count = 21;
+    kettle.comments.push(Comment {
+        id: "7".into(),
+        author: None,
+        created: "2026-12-01T10:00:00Z".parse().unwrap(),
+        body: json!({ "type": "doc", "content": [] }),
+        is_waiting: false,
+    });
     kettle.description = Some(json!({ "type": "doc", "content": [] }));
     let update = update(&[kettle.clone(), tea()]);
     open(&folder).apply(&update).unwrap();
@@ -86,14 +114,17 @@ fn updates_a_known_issue_even_when_its_key_changed() {
     store.apply(&update(&[kettle()])).unwrap();
     let mut moved = kettle();
     moved.issue.key = "KITCHEN-7".into();
-    moved.issue.status = "Done".into();
-    moved.issue.status_category = StatusCategory::Done;
+    moved.issue.status = status("Done", StatusCategory::Done);
     moved.description = Some(json!({ "type": "doc", "content": [] }));
 
     store.apply(&update(std::slice::from_ref(&moved))).unwrap();
 
     assert_eq!(store.issues().unwrap().len(), 1);
     assert_eq!(store.issue("1").unwrap(), Some(moved));
+    assert_eq!(
+        store.issue_url("1").unwrap(),
+        "https://example.atlassian.net/browse/KITCHEN-7"
+    );
 }
 
 #[test]

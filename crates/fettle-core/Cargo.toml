@@ -6,7 +6,7 @@ edition = "2024"
 
 [dependencies]
 jiff = { workspace = true }
-reqwest = { version = "0.13", features = ["query"] }
+reqwest = { version = "0.13", features = ["json", "query"] }
 rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }
 security-framework = "3"
 serde = { workspace = true }

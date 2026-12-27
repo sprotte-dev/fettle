@@ -71,7 +71,7 @@ async fn login() -> Result<(), Box<dyn Error>> {
         email: ask("Email", read_line)?,
         token: ask("API token (hidden)", rpassword::read_password)?,
     };
-    JiraClient::new(&credentials)?.check_login().await?;
+    JiraClient::new(&credentials)?.current_user().await?;
     credentials.save()?;
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
     Ok(())
@@ -117,12 +117,12 @@ fn print_issues(issues: &[Issue]) {
             .unwrap_or_default()
     };
     let key_width = width(|issue| &issue.key);
-    let status_width = width(|issue| &issue.status);
+    let status_width = width(|issue| &issue.status.name);
 
     for issue in issues {
         println!(
             "{:key_width$}  {:status_width$}  {}",
-            issue.key, issue.status, issue.summary
+            issue.key, issue.status.name, issue.summary
         );
     }
 }

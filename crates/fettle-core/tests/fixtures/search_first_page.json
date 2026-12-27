@@ -10,8 +10,36 @@
         "priority": { "id": "2", "name": "High" },
         "assignee": { "accountId": "demo", "displayName": "Sam Potter" },
         "updated": "2026-12-27T14:29:36.885-0500",
-        "description": { "type": "doc", "version": 1, "content": [] }
-      }
+        "description": { "type": "doc", "version": 1, "content": [] },
+        "comment": {
+          "total": 21,
+          "comments": [
+            {
+              "id": "7",
+              "author": { "accountId": "alex", "displayName": "Alex Mug" },
+              "created": "2026-12-27T08:00:00.000-0500",
+              "body": { "type": "doc", "version": 1, "content": [] }
+            }
+          ]
+        }
+      },
+      "transitions": [
+        {
+          "id": "21",
+          "to": { "id": "5", "name": "Done", "statusCategory": { "key": "done" } },
+          "hasScreen": true
+        },
+        {
+          "id": "31",
+          "to": { "id": "5", "name": "Done", "statusCategory": { "key": "done" } },
+          "hasScreen": false
+        },
+        {
+          "id": "41",
+          "to": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
+          "hasScreen": true
+        }
+      ]
     },
     {
       "id": "10002",

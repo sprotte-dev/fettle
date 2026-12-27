@@ -1,5 +1,5 @@
 use jiff::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
@@ -11,12 +11,10 @@ pub struct Issue {
     pub id: String,
     pub key: String,
     pub summary: String,
-    /// The name in the user's language. Use `status_category` for decisions.
-    pub status: String,
-    pub status_category: StatusCategory,
+    pub status: Status,
     /// `None` when Jira sends `null` or leaves the field out.
     pub priority: Option<String>,
-    pub assignee: Option<String>,
+    pub assignee: Option<Person>,
     pub updated: Timestamp,
     /// Assigned to the user.
     pub is_mine: bool,
@@ -26,15 +24,59 @@ pub struct Issue {
 
 /// An issue with everything its own page shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IssueDetails {
     #[serde(flatten)]
     pub issue: Issue,
     /// Rich text in the Atlassian Document Format.
     pub description: Option<Value>,
+    /// The status changes Jira allows.
+    pub transitions: Vec<Transition>,
+    /// The latest comments, oldest first. Jira's search sends at most 20.
+    pub comments: Vec<Comment>,
+    /// The number of all comments, including those that are not in `comments`.
+    pub comment_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub id: String,
+    /// The name in the user's language. Use `category` for decisions.
+    pub name: String,
+    pub category: StatusCategory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+}
+
+/// A way to change the status of an issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Transition {
+    pub id: String,
+    pub to: Status,
+    /// Jira asks for more information first, which only works in the browser.
+    pub needs_input: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: String,
+    /// `None` when Jira does not tell, for example for a deleted account.
+    pub author: Option<String>,
+    pub created: Timestamp,
+    /// Rich text in the Atlassian Document Format.
+    pub body: Value,
+    /// Jira does not have it yet.
+    pub is_waiting: bool,
 }
 
 /// Jira sorts every status, including custom ones, into one of these.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StatusCategory {
     ToDo,
@@ -49,14 +91,6 @@ impl StatusCategory {
             "done" => Self::Done,
             // "new", or "undefined" for a status without a category.
             _ => Self::ToDo,
-        }
-    }
-
-    pub(crate) fn jira_key(self) -> &'static str {
-        match self {
-            Self::ToDo => "new",
-            Self::InProgress => "indeterminate",
-            Self::Done => "done",
         }
     }
 }
@@ -88,8 +122,11 @@ mod tests {
             id: key.into(),
             key: key.into(),
             summary: summary.into(),
-            status: "To Do".into(),
-            status_category: StatusCategory::ToDo,
+            status: Status {
+                id: "1".into(),
+                name: "To Do".into(),
+                category: StatusCategory::ToDo,
+            },
             priority: None,
             assignee: None,
             updated: Timestamp::UNIX_EPOCH,

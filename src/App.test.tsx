@@ -5,17 +5,25 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { App } from "./App";
-import type { Issue, SyncEvent, SyncStatus } from "./backend";
+import type { Changes, Comment, Edit, Issue, Status, SyncEvent, SyncStatus } from "./backend";
 
-function issue(id: number, summary: string, statusCategory: Issue["statusCategory"]): Issue {
+const STATUSES: Status[] = [
+  { id: "1", name: "To Do", category: "toDo" },
+  { id: "2", name: "In Progress", category: "inProgress" },
+  { id: "3", name: "Done", category: "done" },
+];
+
+const ME = { id: "me", name: "Demo Person" };
+const SAM = { id: "sam", name: "Sam Potter" };
+
+function issue(id: number, summary: string, category: Status["category"]): Issue {
   return {
     id: String(id),
     key: `DEMO-${id}`,
     summary,
-    status: statusCategory,
-    statusCategory,
+    status: STATUSES.find((status) => status.category === category)!,
     priority: "High",
-    assignee: "Sam Potter",
+    assignee: ME,
     updated: "2026-12-01T10:00:00Z",
     isMine: true,
     inSprint: false,
@@ -31,13 +39,35 @@ const ISSUES = [
 
 let saved: Issue[] | Error;
 let status: SyncStatus;
+let changes: Changes;
+let comments: Comment[];
+/** Every edit, retry and discard the app has asked for. */
+let requests: unknown[];
+let opened: string[];
+
+/** Saves an edit like the real backend does. */
+function save(id: string, edit: Edit) {
+  requests.push([id, edit]);
+  saved = (saved as Issue[]).map((issue) => {
+    if (issue.id !== id || edit.field === "comment") return { ...issue };
+    const changed = { ...issue, [edit.field]: edit.value };
+    return { ...changed, isMine: changed.assignee?.id === ME.id };
+  });
+  if (edit.field === "comment") {
+    const body = { type: "doc", content: [{ type: "text", text: edit.value }] };
+    const created = "2026-12-01T10:00:00Z";
+    comments.push({ id: "new", author: ME.name, created, body, isWaiting: true });
+  }
+}
 
 beforeAll(() => {
   // jsdom has no layout and no dialogs.
   Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
   Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
+  Element.prototype.scrollIntoView = () => {};
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
+    this.querySelector("input")?.focus();
   };
   HTMLDialogElement.prototype.close = function () {
     this.open = false;
@@ -46,17 +76,24 @@ beforeAll(() => {
 
 beforeEach(() => {
   saved = ISSUES;
+  changes = { waiting: 0, rejected: [] };
+  comments = [];
+  requests = [];
+  opened = [];
   status = { lastSync: "2026-12-01T10:00:00Z", error: null };
   mockIPC((command, payload) => {
     if (command === "sync_status") return status;
     if (saved instanceof Error) throw saved.message;
-    const { id, query } = (payload ?? {}) as { id?: string; query?: string };
+    const { id, query, edit, url } = (payload ?? {}) as Record<string, string> & { edit: Edit };
     switch (command) {
       case "list_issues":
         return saved;
       case "read_issue":
         return {
           ...saved.find((issue) => issue.id === id),
+          comments: [...comments],
+          commentCount: comments.length,
+          transitions: STATUSES.map((to) => ({ to, needsInput: to.name === "Done" })),
           description: {
             type: "doc",
             content: [
@@ -64,10 +101,27 @@ beforeEach(() => {
             ],
           },
         };
+      case "list_changes":
+        return changes;
+      case "change_issue":
+        if (edit.value === "Too much") throw "The disk is full";
+        return save(id, edit);
+      case "retry_change":
+      case "discard_change":
+        requests.push([command, id]);
+        changes = { waiting: 0, rejected: changes.rejected.slice(1) };
+        return;
+      case "assignable_people":
+        return [ME, SAM];
+      case "issue_url":
+        return `https://example.atlassian.net/browse/DEMO-${id}`;
+      case "plugin:opener|open_url":
+        opened.push(url);
+        return;
       case "search_issues":
         if (query === "broken") throw "The disk is full";
         if (query === "tea tins") return new Promise(() => {});
-        return saved.filter((issue) => issue.summary.toLowerCase().includes(query!));
+        return saved.filter((issue) => issue.summary.toLowerCase().includes(query));
     }
   }, { shouldMockEvents: true });
 });
@@ -249,7 +303,7 @@ test("shows when the last sync was and why the latest one failed", async () => {
 test("switches to the current sprint and back, keeping each selection", async () => {
   const sprint = [
     { ...issue(6, "Fix the spout", "toDo"), isMine: false, inSprint: true, assignee: null },
-    { ...issue(7, "Warm the pot", "toDo"), isMine: false, inSprint: true, assignee: "Alex Mug" },
+    { ...issue(7, "Warm the pot", "toDo"), isMine: false, inSprint: true, assignee: { id: "alex", name: "Alex Mug" } },
   ];
   saved = [...ISSUES, ...sprint];
   const user = await renderApp();
@@ -331,4 +385,124 @@ test("shows why the issues could not be loaded", async () => {
   render(<App />);
 
   await screen.findByText("The local database could not be used");
+});
+
+test("changes the status of the selected issue from the list", async () => {
+  const user = await renderApp();
+
+  await user.keyboard("s");
+  const dialog = await screen.findByRole("dialog", { name: "Change status of DEMO-2" });
+  await within(dialog).findByText("To Do");
+  // The current status is not a choice.
+  expect(within(dialog).queryByText("In Progress")).toBeNull();
+  await user.keyboard("to{Enter}");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests).toEqual([["2", { field: "status", value: STATUSES[0] }]]);
+  expect(selected()).toContain("DEMO-2");
+  expect(within(screen.getByRole("option", { selected: true })).getByTitle("To Do")).toBeTruthy();
+});
+
+test("opens Jira for a status that needs more information", async () => {
+  const user = await renderApp();
+
+  await user.keyboard("s");
+  await user.click(await screen.findByText("Opens in Jira"));
+
+  await waitFor(() => expect(opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]));
+  expect(requests).toEqual([]);
+});
+
+test("assigns an open issue and continues with the next one", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("heading", { name: "Kettle does not whistle" });
+
+  await user.keyboard("a");
+  await screen.findByRole("dialog", { name: "Assign DEMO-2" });
+  await screen.findByText("Sam Potter");
+  await user.keyboard("{ArrowDown}{Enter}");
+
+  // It belongs to someone else now, so it leaves the list.
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
+  expect(requests).toEqual([["2", { field: "assignee", value: SAM }]]);
+  expect(selected()).toContain("DEMO-4");
+});
+
+test("adds a comment and keeps an unfinished one", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByText("Description 2");
+
+  await user.keyboard("c");
+  await user.keyboard("The jug is fine{Meta>}{Enter}{/Meta}");
+
+  await screen.findByText("The jug is fine");
+  await screen.findByText("Not sent yet");
+  expect(requests).toEqual([["2", { field: "comment", value: "The jug is fine" }]]);
+
+  // Leaving the field makes the shortcuts work again.
+  await user.keyboard("jk{Escape}");
+  await user.keyboard("j");
+  await screen.findByText("Description 4");
+  await user.keyboard("k");
+  await screen.findByText("Description 2");
+  expect(screen.getByRole("textbox")).toHaveProperty("value", "jk");
+});
+
+test("keeps the text of a comment that could not be saved", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByText("Description 2");
+  await user.clear(screen.getByRole("textbox"));
+
+  await user.keyboard("Too much{Meta>}{Enter}{/Meta}");
+
+  await screen.findByText("The disk is full");
+  expect(screen.getByRole("textbox")).toHaveProperty("value", "Too much");
+});
+
+test("opens a found issue that is in neither list", async () => {
+  saved = [...ISSUES, { ...issue(6, "Fix the spout", "toDo"), isMine: false }];
+  const user = await renderApp();
+
+  await openOnlyResult(user, "spout");
+  await screen.findByRole("heading", { name: "Fix the spout" });
+  await user.keyboard("a");
+  await screen.findByRole("dialog", { name: "Assign DEMO-6" });
+});
+
+test("explains rejected changes one after another", async () => {
+  changes = {
+    waiting: 2,
+    rejected: [
+      {
+        id: 7,
+        issueKey: "DEMO-2",
+        edit: { field: "status", value: STATUSES[2] },
+        reason: "Someone else changed the status to To Do.",
+        isConflict: true,
+      },
+      {
+        id: 8,
+        issueKey: "DEMO-3",
+        edit: { field: "comment", value: "Hello" },
+        reason: "Jira says no.",
+        isConflict: false,
+      },
+    ],
+  };
+  const user = await renderApp();
+  await screen.findByText(/2 changes waiting/);
+  await screen.findByText("DEMO-2: Status not changed to Done.");
+
+  await user.click(screen.getByRole("button", { name: "Change anyway" }));
+  await screen.findByText('DEMO-3: Comment not added: "Hello".');
+  await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull());
+  expect(requests).toEqual([
+    ["retry_change", 7],
+    ["discard_change", 8],
+  ]);
 });

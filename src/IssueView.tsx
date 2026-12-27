@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { readIssue, type Issue, type IssueDetails } from "./backend";
+import { Comments } from "./Comments";
 import { fullDate } from "./dates";
 import { RichText } from "./RichText";
 import { StatusIcon } from "./StatusIcon";
 
-/** Shows what the list already knows at once and adds the description when it arrives. */
-export function IssueView({ issue }: { issue: Issue }) {
+interface Props {
+  issue: Issue;
+  commentField: RefObject<HTMLTextAreaElement | null>;
+  /** Rejects with a message for the user. */
+  onComment: (text: string) => Promise<unknown>;
+}
+
+/** Shows what the list already knows at once and adds the rest when it arrives. */
+export function IssueView({ issue, commentField, onComment }: Props) {
   const scroller = useRef<HTMLElement>(null);
   const [details, setDetails] = useState<IssueDetails | null>();
   const [error, setError] = useState<string>();
@@ -36,7 +44,7 @@ export function IssueView({ issue }: { issue: Issue }) {
         <dl>
           <dt>Status</dt>
           <dd>
-            <StatusIcon category={issue.statusCategory} /> {issue.status}
+            <StatusIcon category={issue.status.category} /> {issue.status.name}
           </dd>
           {issue.priority && (
             <>
@@ -45,7 +53,7 @@ export function IssueView({ issue }: { issue: Issue }) {
             </>
           )}
           <dt>Assignee</dt>
-          <dd>{issue.assignee ?? "Unassigned"}</dd>
+          <dd>{issue.assignee?.name ?? "Unassigned"}</dd>
           <dt>Updated</dt>
           <dd>{fullDate(issue.updated)}</dd>
         </dl>
@@ -60,6 +68,14 @@ export function IssueView({ issue }: { issue: Issue }) {
           ) : (
             <p className="muted">No description</p>
           ))}
+        {details && (
+          <Comments
+            details={details}
+            field={commentField}
+            onComment={onComment}
+            onLeave={() => scroller.current?.focus()}
+          />
+        )}
       </div>
     </article>
   );

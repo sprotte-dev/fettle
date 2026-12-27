@@ -34,12 +34,18 @@ struct SyncEvent {
 pub struct Background {
     status: watch::Sender<SyncStatus>,
     focus: watch::Sender<()>,
+    edits: watch::Sender<()>,
 }
 
 impl Background {
     /// Syncs soon, because the user is about to look at the issues.
     pub fn window_focused(&self) {
         self.focus.send_replace(());
+    }
+
+    /// Sends the change right away.
+    pub fn issue_changed(&self) {
+        self.edits.send_replace(());
     }
 }
 
@@ -52,6 +58,7 @@ pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let background = app.state::<Background>();
         let mut focus = background.focus.subscribe();
+        let mut edits = background.edits.subscribe();
         // A database that cannot be opened is reported below.
         if let Ok(Some(state)) = crate::open_store().and_then(|store| store.sync_state()) {
             background
@@ -63,11 +70,11 @@ pub fn start(app: AppHandle) {
         loop {
             match connect(&rejected).await {
                 Ok(Some((credentials, syncer))) => {
-                    sync_until_rejected(&app, syncer, &mut focus).await;
+                    sync_until_rejected(&app, syncer, &mut focus, &mut edits).await;
                     rejected = Some((credentials, Instant::now()));
                 }
                 Ok(None) => {}
-                Err(error) => publish(&app, None, Err(&error)),
+                Err(error) => publish(&app, None, false, Some(&error)),
             }
             // Only the user can solve this, by logging in again or by unlocking the Keychain. The
             // window also gets focus when a Keychain prompt closes, which must not open the next.
@@ -97,18 +104,30 @@ async fn connect(
     Ok(Some((credentials, syncer)))
 }
 
-async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, focus: &mut watch::Receiver<()>) {
+async fn sync_until_rejected(
+    app: &AppHandle,
+    mut syncer: Syncer,
+    focus: &mut watch::Receiver<()>,
+    edits: &mut watch::Receiver<()>,
+) {
     let mut failures = 0;
     loop {
-        // The sync that starts now covers every earlier focus.
+        // The sync that starts now covers everything that happened before.
         focus.mark_unchanged();
+        edits.mark_unchanged();
         let result = syncer.sync().await;
         failures = if result.is_ok() { 0 } else { failures + 1 };
         publish(
             app,
             syncer.last_sync().ok().flatten(),
-            result.as_ref().copied(),
+            // A failed sync may still have sent some changes.
+            *result.as_ref().unwrap_or(&syncer.has_sent()),
+            result.as_ref().err(),
         );
+        if result.is_ok() {
+            // The next sync tries again.
+            let _ = syncer.load_people().await;
+        }
 
         let wait = wait_before_next_sync(&result, failures);
         match result {
@@ -116,26 +135,36 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, focus: &mut wa
             // Jira decides when it accepts requests again, even if the user is waiting.
             Err(SyncError::Jira(JiraError::RateLimited { .. })) => sleep(wait).await,
             _ => {
-                sleep(SHORTEST_WAIT).await;
+                let next_focus = async {
+                    sleep(SHORTEST_WAIT).await;
+                    focus.changed().await
+                };
                 tokio::select! {
-                    () = sleep(wait - SHORTEST_WAIT) => {}
-                    _ = focus.changed() => {}
+                    () = sleep(wait) => {}
+                    _ = next_focus => {}
+                    _ = edits.changed() => {}
                 }
             }
         }
     }
 }
 
-/// Tells the window how a sync ended. Without a `last_sync`, the known one stays.
-pub fn publish(app: &AppHandle, last_sync: Option<Timestamp>, result: Result<bool, &SyncError>) {
+/// Tells the window how a sync ended and whether it has to load the issues again. Without a
+/// `last_sync`, the known one stays.
+pub fn publish(
+    app: &AppHandle,
+    last_sync: Option<Timestamp>,
+    changed: bool,
+    error: Option<&SyncError>,
+) {
     let background = app.state::<Background>();
     background.status.send_modify(|status| {
         status.last_sync = last_sync.or(status.last_sync);
-        status.error = result.err().map(ToString::to_string);
+        status.error = error.map(ToString::to_string);
     });
     let event = SyncEvent {
         status: background.status.borrow().clone(),
-        changed: result.unwrap_or(false),
+        changed,
     };
     app.emit("sync", event).expect("the event is valid JSON");
 }

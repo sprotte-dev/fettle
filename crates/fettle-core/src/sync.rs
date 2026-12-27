@@ -1,14 +1,14 @@
-use std::{
-    collections::{BTreeSet, HashSet},
-    time::Duration,
-};
+use std::{collections::BTreeSet, time::Duration};
 
 use jiff::{SignedDuration, Timestamp};
+use tokio::task::spawn_blocking;
 
 use crate::{
+    change::{Change, Edit, Rejection},
     credentials::{Credentials, CredentialsError},
+    issue::{IssueDetails, Status},
     jira::{JiraClient, JiraError},
-    store::{Store, StoreError, SyncState, Update},
+    store::{Store, StoreError, SyncState, Update, queue::Outcome},
 };
 
 const MINE: &str = "assignee = currentUser()";
@@ -21,6 +21,10 @@ const IDS_PER_SEARCH: usize = 100;
 
 const SYNC_INTERVAL: Duration = Duration::from_secs(60);
 pub const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
+/// A change that fails this often is given up, because it blocks everything behind it.
+const MOST_ATTEMPTS: u32 = 5;
+/// Without a connection there is no server to spare, and changes should leave soon after it is back.
+const OFFLINE_WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -32,31 +36,39 @@ pub enum SyncError {
     Store(#[from] StoreError),
 }
 
-/// Keeps the saved issues in step with Jira.
+/// Keeps the saved issues in step with Jira, in both directions.
 pub struct Syncer {
     jira: JiraClient,
     store: Store,
-    account: String,
+    has_sent: bool,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
 }
 
 impl Syncer {
     pub fn new(credentials: &Credentials, store: Store) -> Result<Self, SyncError> {
-        let jira = JiraClient::new(credentials)?;
         Ok(Self {
-            account: format!("{} {}", credentials.email, jira.host()),
-            jira,
+            jira: JiraClient::new(credentials)?,
             store,
+            has_sent: false,
             sprint_field: None,
         })
     }
 
-    /// Returns whether anything visible changed. When this fails, the saved issues stay as they
-    /// were.
+    /// Sends the user's changes and then loads those of others. Returns whether anything visible
+    /// changed. When loading fails, the saved issues stay as they were.
     pub async fn sync(&mut self) -> Result<bool, SyncError> {
+        let _lock = spawn_blocking(self.store.lock_sync())
+            .await
+            .expect("waiting for the lock does not panic")
+            .map_err(StoreError::Folder)?;
+        self.has_sent = false;
+        let user = self.jira.current_user().await?;
+        // The email address can change, the user ID cannot.
+        let account = format!("{} {}", user.id, self.jira.host());
+        self.send_changes(&account).await?;
+        // Later, so that the search looks back far enough for the changes of others.
         let started = Timestamp::now();
-        self.jira.check_login().await?;
 
         let sprints = self.current_sprints().await?;
         let in_sprint = (!sprints.is_empty()).then(|| {
@@ -69,7 +81,7 @@ impl Syncer {
         };
 
         let previous = self.store.sync_state()?;
-        let previous = previous.filter(|state| can_continue(state, &self.account, started));
+        let previous = previous.filter(|state| can_continue(state, &account, started));
         let changed = match &previous {
             Some(state) => {
                 let minutes = started.duration_since(state.synced).as_mins() + OVERLAP_MINUTES;
@@ -91,16 +103,12 @@ impl Syncer {
         )?;
 
         // A starting sprint brings in issues that have not changed for a long time.
-        let saved = self.store.issues()?;
-        let known: HashSet<&String> = saved
-            .iter()
-            .chain(issues.iter().map(|details| &details.issue))
-            .map(|issue| &issue.id)
-            .collect();
+        let mut known = self.store.issue_ids()?;
+        known.extend(issues.iter().map(|details| details.issue.id.clone()));
         let unknown: BTreeSet<&str> = mine
             .iter()
             .chain(&in_sprint)
-            .filter(|id| !known.contains(id))
+            .filter(|id| !known.contains(*id))
             .map(String::as_str)
             .collect();
         let unknown: Vec<&str> = unknown.into_iter().collect();
@@ -114,12 +122,123 @@ impl Syncer {
             mine,
             in_sprint,
             state: SyncState {
-                account: self.account.clone(),
+                account,
+                site: self.jira.site(),
+                user,
                 synced: started,
                 fully_synced: previous.map_or(started, |state| state.fully_synced),
             },
         })?;
-        Ok(changed)
+        Ok(self.has_sent || changed)
+    }
+
+    /// Whether the latest sync has taken changes out of the queue, even if it failed afterwards.
+    pub fn has_sent(&self) -> bool {
+        self.has_sent
+    }
+
+    async fn send_changes(&mut self, account: &str) -> Result<(), SyncError> {
+        while let Some(change) = self.store.next_change(account)? {
+            let result = match &change.edit {
+                Edit::Comment(text) => self.send_comment(&change, text).await,
+                Edit::Status(_) | Edit::Assignee(_) => self.send_field(&change).await,
+            };
+            let outcome = match result {
+                Ok(Some(outcome)) => outcome,
+                Ok(None) => continue,
+                // Jira refuses this change, so trying it again would not help.
+                Err(SyncError::Jira(JiraError::RequestFailed {
+                    status: 400..=499,
+                    message,
+                })) => rejected(message, None),
+                // The login has just worked, so the change itself may be the cause.
+                Err(SyncError::Jira(
+                    error @ (JiraError::RequestFailed { .. }
+                    | JiraError::SiteNotFound(_)
+                    | JiraError::UnexpectedResponse(_)),
+                )) => {
+                    if change.attempts < MOST_ATTEMPTS {
+                        self.store.count_failure(&change)?;
+                        return Err(error.into());
+                    }
+                    rejected(error.to_string(), None)
+                }
+                Err(error) => return Err(error),
+            };
+            self.store.settle(&change, outcome)?;
+            self.has_sent = true;
+        }
+        Ok(())
+    }
+
+    /// Returns `None` when the change is no longer in the queue.
+    async fn send_comment(
+        &mut self,
+        change: &Change,
+        text: &str,
+    ) -> Result<Option<Outcome>, SyncError> {
+        let id = &change.issue_id;
+        let mark = change.mark();
+        // After a lost response, the comment may be there already.
+        if change.attempts > 0
+            && let Some(comment) = self.jira.find_comment(id, &mark).await?
+        {
+            return Ok(Some(Outcome::Commented(comment)));
+        }
+        if !self.store.begin_attempt(change)? {
+            return Ok(None);
+        }
+        let comment = self.jira.add_comment(id, text, &mark).await?;
+        Ok(Some(Outcome::Commented(comment)))
+    }
+
+    /// Returns `None` when the user has replaced the change in the meantime.
+    async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, SyncError> {
+        let id = &change.issue_id;
+        let current = self.jira.issue(id).await?;
+        let value = change.edit.current(&current.issue);
+        if change.edit.is_same_value(value.as_ref()) {
+            return Ok(Some(Outcome::Applied));
+        }
+        let before = change.before.as_ref();
+        if !before.is_some_and(|before| before.is_same_value(value.as_ref())) {
+            return Ok(Some(Outcome::Rejected {
+                rejection: Rejection {
+                    reason: conflict(value.as_ref()),
+                    is_conflict: true,
+                },
+                current: Some(Box::new(current)),
+            }));
+        }
+        if !self.store.begin_attempt(change)? {
+            return Ok(None);
+        }
+        match &change.edit {
+            // The user may have picked from an outdated list.
+            Edit::Status(status) => match transition_to(&current, status) {
+                Ok(transition) => self.jira.change_status(id, &transition).await?,
+                Err(reason) => return Ok(Some(rejected(reason, Some(current)))),
+            },
+            Edit::Assignee(assignee) => self.jira.assign(id, assignee.as_ref()).await?,
+            Edit::Comment(_) => {}
+        }
+        Ok(Some(Outcome::Applied))
+    }
+
+    /// Loads who can be assigned, so that this works offline as well. Usually there is nothing to
+    /// do. The issues do not wait for it, because this can take a while on a large site.
+    pub async fn load_people(&mut self) -> Result<(), SyncError> {
+        for project in self.store.projects_without_people()? {
+            let people = match self.jira.assignable_people(&project).await {
+                // Not everyone may see other users.
+                Err(JiraError::RequestFailed {
+                    status: 400..=499, ..
+                }) => Vec::new(),
+                people => people?,
+            };
+            self.store.save_people(&project, &people)?;
+        }
+        Ok(())
     }
 
     /// The time of the last successful sync, also from an earlier start of the app.
@@ -156,17 +275,62 @@ pub fn wait_before_next_sync(result: &Result<bool, SyncError>, failures: u32) ->
         Err(SyncError::Jira(JiraError::RateLimited {
             retry_after: Some(wait),
         })) => backoff.max(*wait),
+        Err(SyncError::Jira(JiraError::Unreachable { .. })) => OFFLINE_WAIT,
         _ => backoff,
+    }
+}
+
+fn rejected(reason: String, current: Option<IssueDetails>) -> Outcome {
+    Outcome::Rejected {
+        rejection: Rejection {
+            reason,
+            is_conflict: false,
+        },
+        current: current.map(Box::new),
+    }
+}
+
+/// Finds the way to a status. The error explains to the user why there is none.
+fn transition_to(issue: &IssueDetails, status: &Status) -> Result<String, String> {
+    let transition = issue.transitions.iter().find(|way| way.to.id == status.id);
+    match transition {
+        None => Err(format!(
+            "Jira does not allow this change from {}.",
+            issue.issue.status.name
+        )),
+        Some(transition) if transition.needs_input => {
+            Err("Jira needs more information for this. Change it in the browser.".to_owned())
+        }
+        Some(transition) => Ok(transition.id.clone()),
+    }
+}
+
+/// Describes what someone else has done to the same field.
+fn conflict(current: Option<&Edit>) -> String {
+    match current {
+        Some(Edit::Status(status)) => {
+            format!("Someone else changed the status to {}.", status.name)
+        }
+        Some(Edit::Assignee(Some(person))) => {
+            format!("Someone else assigned it to {}.", person.name)
+        }
+        _ => "Someone else removed the assignee.".to_owned(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::issue::Person;
 
     fn state(synced: &str, fully_synced: &str) -> SyncState {
         SyncState {
             account: "demo".into(),
+            site: "https://example.atlassian.net".into(),
+            user: Person {
+                id: "me".into(),
+                name: "Demo Person".into(),
+            },
             synced: synced.parse().unwrap(),
             fully_synced: fully_synced.parse().unwrap(),
         }

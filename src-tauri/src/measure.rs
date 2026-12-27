@@ -3,7 +3,7 @@
 use std::{env, path::PathBuf, thread, time::Duration};
 
 use fettle_core::{
-    issue::{Issue, IssueDetails, StatusCategory},
+    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
     store::{Store, StoreError, SyncState, Update},
 };
 use jiff::Timestamp;
@@ -39,6 +39,8 @@ fn update(round: usize) -> Update {
         issues,
         state: SyncState {
             account: "demo".into(),
+            site: "https://example.atlassian.net".into(),
+            user: demo_person(),
             synced: Timestamp::now(),
             fully_synced: Timestamp::now(),
         },
@@ -53,18 +55,23 @@ pub fn change_issues(app: AppHandle) {
         let mut store = Store::open(&database()).expect("the database is open already");
         for round in 1..=10 {
             store.apply(&update(round)).expect("the update is valid");
-            publish(&app, None, Ok(true));
+            publish(&app, None, true, None);
             thread::sleep(Duration::from_millis(100));
         }
     });
 }
 
 fn made_up_issue(number: usize, round: usize) -> IssueDetails {
-    let (status, status_category) = match number % 3 {
-        0 => ("In Progress", StatusCategory::InProgress),
-        1 => ("To Do", StatusCategory::ToDo),
-        _ => ("Done", StatusCategory::Done),
-    };
+    let statuses = [
+        ("In Progress", StatusCategory::InProgress),
+        ("To Do", StatusCategory::ToDo),
+        ("Done", StatusCategory::Done),
+    ]
+    .map(|(name, category)| Status {
+        id: name.into(),
+        name: name.into(),
+        category,
+    });
     let paragraph = json!({ "type": "paragraph", "content": [
         { "type": "text", "text": "The kettle should whistle as soon as the water boils. ".repeat(5) },
     ] });
@@ -73,17 +80,41 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             id: number.to_string(),
             key: format!("DEMO-{number}"),
             summary: format!("Kettle number {number} did not whistle {round} times"),
-            status: status.into(),
-            status_category,
+            status: statuses[number % 3].clone(),
             priority: Some("Medium".into()),
-            assignee: Some("Sam Potter".into()),
+            assignee: Some(demo_person()),
             updated: format!("2026-12-01T{:02}:{:02}:00Z", number / 60 % 24, number % 60)
                 .parse()
                 .expect("the time is valid"),
             is_mine: true,
             in_sprint: false,
         },
-        description: Some(json!({ "type": "doc", "content": vec![paragraph; 10] })),
+        description: Some(json!({ "type": "doc", "content": vec![&paragraph; 10] })),
+        transitions: statuses
+            .into_iter()
+            .map(|to| Transition {
+                id: to.id.clone(),
+                to,
+                needs_input: false,
+            })
+            .collect(),
+        comments: (0..20)
+            .map(|index| Comment {
+                id: index.to_string(),
+                author: Some("Sam Potter".into()),
+                created: Timestamp::now(),
+                body: json!({ "type": "doc", "content": [paragraph] }),
+                is_waiting: false,
+            })
+            .collect(),
+        comment_count: 20,
+    }
+}
+
+fn demo_person() -> Person {
+    Person {
+        id: "demo".into(),
+        name: "Demo Person".into(),
     }
 }
 

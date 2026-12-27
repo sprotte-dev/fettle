@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listIssues, onSync, syncStatus, type Issue, type SyncStatus } from "./backend";
+import {
+  listChanges,
+  listIssues,
+  onSync,
+  syncStatus,
+  type Changes,
+  type Issue,
+  type SyncStatus,
+} from "./backend";
 
-/** The saved issues and the state of the sync, both kept up to date. */
+/**
+ * The saved issues, the changes Jira does not have yet and the state of the sync, all kept up
+ * to date.
+ */
 export function useSavedIssues() {
   const [issues, setIssues] = useState<Issue[]>();
+  const [changes, setChanges] = useState<Changes>();
   const [error, setError] = useState<string>();
   const [sync, setSync] = useState<SyncStatus>();
   const latestRequest = useRef(0);
@@ -11,10 +23,11 @@ export function useSavedIssues() {
   const reload = useCallback(async () => {
     const request = ++latestRequest.current;
     try {
-      const issues = await listIssues();
+      const [issues, changes] = await Promise.all([listIssues(), listChanges()]);
       // A slow older answer must not replace a newer one.
       if (request === latestRequest.current) {
         setIssues(issues);
+        setChanges(changes);
         setError(undefined);
       }
       return issues;
@@ -42,5 +55,5 @@ export function useSavedIssues() {
     };
   }, [reload]);
 
-  return { issues, error, sync, reload };
+  return { issues, changes, error, sync, reload };
 }

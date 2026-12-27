@@ -9,32 +9,38 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(path("/rest/api/3/myself"))
-        .respond_with(
-            ResponseTemplate::new(login_status).set_body_json(json!({ "accountId": "demo" })),
-        )
+        .respond_with(ResponseTemplate::new(login_status).set_body_json(demo_user()))
         .mount(&server)
         .await;
     Mock::given(path("/rest/api/3/search/jql"))
         .respond_with(ResponseTemplate::new(200).set_body_json(search))
         .mount(&server)
         .await;
-    Mock::given(path("/rest/api/3/field"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
-        .mount(&server)
-        .await;
+    for nothing in ["/rest/api/3/field", "/rest/api/3/user/assignable/search"] {
+        Mock::given(path(nothing))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+            .mount(&server)
+            .await;
+    }
     server
+}
+
+fn demo_user() -> Value {
+    json!({ "accountId": "demo", "displayName": "Demo Person" })
 }
 
 fn two_issues() -> Value {
     json!({ "issues": [
         { "id": "1", "key": "DEMO-1", "fields": {
             "summary": "Kettle does not whistle",
-            "status": { "name": "In Prüfung", "statusCategory": { "key": "indeterminate" } },
+            "assignee": demo_user(),
+            "status": { "id": "2", "name": "In Prüfung", "statusCategory": { "key": "indeterminate" } },
             "updated": "2026-12-02T10:00:00.000+0100",
         } },
         { "id": "12", "key": "DEMO-12", "fields": {
             "summary": "Order more tea",
-            "status": { "name": "To Do", "statusCategory": { "key": "new" } },
+            "assignee": demo_user(),
+            "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
             "updated": "2026-12-01T10:00:00.000+0100",
         } },
     ] })

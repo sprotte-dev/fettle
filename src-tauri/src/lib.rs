@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
 use fettle_core::{
-    issue::{Issue, IssueDetails, search},
+    change::{Changes, Edit},
+    issue::{Issue, IssueDetails, Person, search},
     store::{Store, StoreError},
 };
 use tauri::{Manager, State, Url, WindowEvent, Wry, plugin::TauriPlugin};
@@ -15,7 +16,10 @@ mod sync;
 struct LocalStore(Mutex<Option<Store>>);
 
 impl LocalStore {
-    fn read<T>(&self, query: impl FnOnce(&Store) -> Result<T, StoreError>) -> Result<T, String> {
+    fn with<T>(
+        &self,
+        query: impl FnOnce(&mut Store) -> Result<T, StoreError>,
+    ) -> Result<T, String> {
         let mut slot = self.0.lock().expect("no earlier query panicked");
         let store = match &mut *slot {
             Some(store) => store,
@@ -37,17 +41,60 @@ use measure::open_store;
 
 #[tauri::command(async)]
 fn list_issues(store: State<LocalStore>) -> Result<Vec<Issue>, String> {
-    store.read(Store::issues)
+    store.with(|store| store.issues())
 }
 
 #[tauri::command(async)]
 fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
-    store.read(|store| store.issue(id))
+    store.with(|store| store.issue(id))
 }
 
 #[tauri::command(async)]
 fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, String> {
-    Ok(search(store.read(Store::issues)?, query))
+    Ok(search(store.with(|store| store.issues())?, query))
+}
+
+#[tauri::command(async)]
+fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Person>, String> {
+    store.with(|store| store.assignable_people(id))
+}
+
+#[tauri::command(async)]
+fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
+    store.with(|store| store.issue_url(id))
+}
+
+#[tauri::command(async)]
+fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
+    store.with(|store| store.changes())
+}
+
+#[tauri::command(async)]
+fn change_issue(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: &str,
+    edit: Edit,
+) -> Result<(), String> {
+    store.with(|store| store.change(id, edit))?;
+    background.issue_changed();
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn retry_change(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: i64,
+) -> Result<(), String> {
+    store.with(|store| store.retry_change(id))?;
+    background.issue_changed();
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn discard_change(store: State<LocalStore>, id: i64) -> Result<(), String> {
+    store.with(|store| store.discard_change(id))
 }
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
@@ -92,6 +139,12 @@ pub fn run() {
             list_issues,
             read_issue,
             search_issues,
+            assignable_people,
+            issue_url,
+            list_changes,
+            change_issue,
+            retry_change,
+            discard_change,
             sync::sync_status,
             #[cfg(feature = "measure")]
             measure::report,
