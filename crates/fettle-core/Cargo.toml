@@ -1,0 +1,9 @@
+[package]
+name = "fettle-core"
+version = "0.1.0"
+description = "Jira client, storage and sync for Fettle"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

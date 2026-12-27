@@ -1,0 +1,21 @@
+[package]
+name = "fettle"
+version = "0.1.0"
+description = "A fast, keyboard-driven Mac client for Jira Cloud"
+authors = ["Tony David Sprotte"]
+edition = "2024"
+
+[lib]
+# The `_lib` suffix keeps the library name distinct from the binary name.
+# See https://github.com/rust-lang/cargo/issues/8519
+name = "fettle_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
