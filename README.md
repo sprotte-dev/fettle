@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development and not usable yet. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It can show and search your assigned issues, but not change them yet. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Development
 
@@ -12,8 +12,36 @@ Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command 
 bun install
 bun run tauri dev          # desktop app
 cargo run -p fettle-cli    # command-line program, see below
-cargo test -p fettle-core  # core tests
+bun run test               # interface tests
+cargo test                 # Rust tests
 ```
+
+### Desktop app
+
+The app shows the issues saved by `fettle-cli fetch` (see below) and loads them again whenever its window gets focus.
+
+| Key | Action |
+|---|---|
+| ↑ ↓ or J K | Move through the list |
+| Enter | Open the issue |
+| J K | Next or previous issue while one is open |
+| Esc | Back to the list |
+| Cmd+K | Search |
+
+### Speed
+
+Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 5,000 made-up issues, presses keys and waits for the result to be drawn. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On a 60 Hz screen, about 15 ms means the result was ready for the next frame.
+
+| Action | Median | Slowest |
+|---|---|---|
+| Move the selection | 14 ms | 15 ms |
+| Open an issue | 14 ms | 15 ms |
+| Switch to the next issue | 14 ms | 15 ms |
+| Back to the list | 13 ms | 14 ms |
+| Open the search | 28 ms | 31 ms |
+| Search | 14 ms | 15 ms |
+
+Measured on 2026-12-27 on an Apple M5 Pro.
 
 ### Command-line program
 

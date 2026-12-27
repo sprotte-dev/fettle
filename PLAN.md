@@ -74,12 +74,12 @@ The Tauri window shows the local issues instantly.
 
 **Be able to explain:** what runs in Rust, what runs in the UI, and why it feels instant
 
-- [ ] Connect `src-tauri` to `fettle-core`
-- [ ] Add commands for listing, reading and searching issues
-- [ ] Build the issue list and render only visible rows
-- [ ] Build the detail view with read-only rich text
-- [ ] Add Cmd+K search and full keyboard navigation
-- [ ] Measure the time from key press to visible result
+- [x] Connect `src-tauri` to `fettle-core`
+- [x] Add commands for listing, reading and searching issues
+- [x] Build the issue list and render only visible rows
+- [x] Build the detail view with read-only rich text
+- [x] Add Cmd+K search and full keyboard navigation
+- [x] Measure the time from key press to visible result
 
 **Done when:** opening, searching and switching issues works by keyboard alone and stays under 50 ms.
 
@@ -155,3 +155,5 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 | 2026-12-27 | `rusqlite` instead of `sqlx` | Smaller and simpler for one local file, ships its own SQLite |
 | 2026-12-27 | Issues are stored under Jira's internal ID | The key changes when an issue moves to another project |
 | 2026-12-27 | Search runs in Rust, not in SQL | SQLite ignores case only for ASCII, so umlauts would not match |
+| 2026-12-27 | Compact and quiet look, like Linear | Suits a keyboard-driven app and shows many issues at once |
+| 2026-12-27 | Migrations may empty the issue table | It is a copy of Jira, so fetching again is safer than showing outdated guesses |
