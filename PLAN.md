@@ -104,14 +104,14 @@ Edits show immediately and also work offline.
 
 **Be able to explain:** what happens to a change made offline, from key press to Jira
 
-- [ ] Save changes in a local queue that survives a restart
-- [ ] Change status using the transitions Jira allows for that issue
-- [ ] Assign issues
-- [ ] Add plain-text comments
-- [ ] Keep pending changes visible when an older sync result arrives
-- [ ] Undo a rejected change in the UI and explain why
-- [ ] Decide what happens when someone else changed the same field
-- [ ] Test the queue: offline, restart, rejection, conflict and a lost response (no duplicate comments)
+- [x] Save changes in a local queue that survives a restart
+- [x] Change status using the transitions Jira allows for that issue
+- [x] Assign issues
+- [x] Add plain-text comments
+- [x] Keep pending changes visible when an older sync result arrives
+- [x] Undo a rejected change in the UI and explain why
+- [x] Decide what happens when someone else changed the same field
+- [x] Test the queue: offline, restart, rejection, conflict and a lost response (no duplicate comments)
 
 **Done when:** a status change made offline shows instantly, survives a restart and reaches Jira once the connection is back.
 
@@ -151,6 +151,10 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 - Search results [can lag behind recent changes](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/). `reconcileIssues` requests up-to-date results for specific issues.
 - The search also answers anonymous requests, so a wrong token can look like "no issues". Fettle checks the login with `/rest/api/3/myself` first.
 - Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category.
+- After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
+- The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
+- Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
+- In Jira Service Management projects, comments from Fettle are visible to customers. Internal notes need another API.
 - Webhooks need a public server, so Fettle has to poll.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 
@@ -180,3 +184,8 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 | 2026-12-27 | "Current sprint" means every running sprint that contains one of your issues | Works without choosing a board first |
 | 2026-12-27 | Every sync compares the list of issue IDs | Deleted and reassigned issues never show up as changed |
 | 2026-12-27 | Load everything again once a day | Some changes, such as a renamed status, do not count as an update of the issue |
+| 2026-12-27 | Unsent changes are kept apart from the saved issues and laid over them when reading | A sync can never overwrite them, and undoing one means deleting it |
+| 2026-12-27 | If someone else changed the same field, their change stays and Fettle tells the user | Nobody's work is replaced unnoticed. One click applies the own change anyway |
+| 2026-12-27 | Only the latest unsent value of a field is sent | Colleagues do not get notifications about steps in between |
+| 2026-12-27 | A change that fails five times because of an error in Jira is given up | It would block all changes behind it |
+| 2026-12-27 | Status changes that need more information open in the browser | Their forms differ in every project |

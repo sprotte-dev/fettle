@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues and the current sprint up to date and searchable, but cannot change them yet. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues and the current sprint up to date and searchable. You can change the status, assign issues and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Development
 
@@ -31,6 +31,11 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Cmd+1 | Issues assigned to you |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+K | Search |
+| S | Change the status |
+| A | Assign to someone |
+| C | Write a comment on the open issue, Cmd+Enter sends it |
+
+Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again or dismiss the message.
 
 ### Speed
 
@@ -40,12 +45,14 @@ The last row is the time between two frames while the list scrolls and all 5,000
 
 | Action | Median | Slowest |
 |---|---|---|
-| Move the selection | 14 ms | 15 ms |
+| Move the selection | 12 ms | 13 ms |
 | Open an issue | 14 ms | 15 ms |
-| Switch to the next issue | 14 ms | 16 ms |
+| Switch to the next issue | 14 ms | 15 ms |
 | Back to the list | 13 ms | 14 ms |
-| Open the search | 28 ms | 37 ms |
-| Search | 14 ms | 28 ms |
+| Open the search | 28 ms | 29 ms |
+| Search | 14 ms | 14 ms |
+| Open the status choices | 14 ms | 15 ms |
+| Change the status | 16 ms | 17 ms |
 | Scroll during a sync | 14 ms | 15 ms |
 
 Measured on 2026-12-27 on an Apple M5 Pro.
@@ -67,7 +74,7 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 
 | Path | Purpose |
 |---|---|
-| `crates/fettle-core` | Jira client, storage and sync |
+| `crates/fettle-core` | Jira client, storage, sync and unsent changes |
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
 | `src` | React UI |
