@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "fettle",
+  "productName": "Fettle",
   "version": "0.1.0",
   "identifier": "dev.sprotte.fettle",
   "build": {
@@ -12,13 +12,18 @@
   "app": {
     "windows": [
       {
-        "title": "fettle",
-        "width": 800,
-        "height": 600
+        "title": "Fettle",
+        "width": 960,
+        "height": 680,
+        "minWidth": 560,
+        "minHeight": 360,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": { "x": 16, "y": 20 },
+        "hiddenTitle": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

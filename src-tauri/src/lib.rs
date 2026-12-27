@@ -1,14 +1,92 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+use std::sync::Mutex;
+
+use fettle_core::{
+    issue::{Issue, IssueDetails, search},
+    store::{Store, StoreError},
+};
+use tauri::{State, Url, Wry, plugin::TauriPlugin};
+
+#[cfg(feature = "measure")]
+mod measure;
+
+/// The database, opened on first use so that the window can show why opening it failed.
+#[derive(Default)]
+struct LocalStore(Mutex<Option<Store>>);
+
+impl LocalStore {
+    fn read<T>(&self, query: impl FnOnce(&Store) -> Result<T, StoreError>) -> Result<T, String> {
+        let mut slot = self.0.lock().expect("no earlier query panicked");
+        let store = match &mut *slot {
+            Some(store) => store,
+            empty => empty.insert(open_store().map_err(|error| error.to_string())?),
+        };
+        query(store).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(not(feature = "measure"))]
+fn open_store() -> Result<Store, StoreError> {
+    Store::open(&Store::default_path())
+}
+
+#[cfg(feature = "measure")]
+use measure::open_store;
+
+// The commands are async so that a slow disk never blocks the window.
+
+#[tauri::command(async)]
+fn list_issues(store: State<LocalStore>) -> Result<Vec<Issue>, String> {
+    store.read(Store::issues)
+}
+
+#[tauri::command(async)]
+fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
+    store.read(|store| store.issue(id))
+}
+
+#[tauri::command(async)]
+fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, String> {
+    Ok(search(store.read(Store::issues)?, query))
+}
+
+/// Keeps websites out of the Fettle window. The context menu of a link in a description could
+/// otherwise replace the app with that page.
+fn stay_in_app() -> TauriPlugin<Wry> {
+    tauri::plugin::Builder::new("stay-in-app")
+        .on_navigation(|_, url| is_app_url(url))
+        .build()
+}
+
+fn is_app_url(url: &Url) -> bool {
+    let is_dev_server = cfg!(dev) && url.host_str() == Some("localhost");
+    url.scheme() == "tauri" || is_dev_server
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(stay_in_app())
+        .manage(LocalStore::default())
+        .invoke_handler(tauri::generate_handler![
+            list_issues,
+            read_issue,
+            search_issues,
+            #[cfg(feature = "measure")]
+            measure::report,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_app_itself_may_fill_the_window() {
+        assert!(is_app_url(&"tauri://localhost".parse().unwrap()));
+        assert!(!is_app_url(&"https://example.com".parse().unwrap()));
+        assert!(!is_app_url(&"file:///etc/passwd".parse().unwrap()));
+    }
 }

@@ -1113,7 +1113,7 @@ dependencies = [
 name = "fettle"
 version = "0.1.0"
 dependencies = [
- "serde",
+ "fettle-core",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -3195,6 +3195,7 @@ dependencies = [
  "fallible-streaming-iterator",
  "hashlink",
  "libsqlite3-sys",
+ "serde_json",
  "smallvec",
 ]
 

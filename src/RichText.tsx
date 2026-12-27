@@ -1,0 +1,158 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Fragment, type ReactNode } from "react";
+
+/** A node of the Atlassian Document Format, which Jira uses for all rich text. */
+export interface AdfNode {
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  marks?: { type: string; attrs?: Record<string, unknown> }[];
+  content?: AdfNode[];
+}
+
+export function RichText({ node }: { node: AdfNode }) {
+  const children = node.content?.map((child, index) => <RichText key={index} node={child} />);
+  const attr = (name: string) => {
+    const value = node.attrs?.[name];
+    return value === undefined || value === null ? undefined : String(value);
+  };
+
+  switch (node.type) {
+    case "text":
+      return withMarks(node);
+    case "paragraph":
+      return <p>{children}</p>;
+    case "heading": {
+      // The issue title is the only first-level heading on the page.
+      const level = Math.min(Number(attr("level") ?? 1) + 1, 6);
+      const Heading = `h${level}` as "h2";
+      return <Heading>{children}</Heading>;
+    }
+    case "bulletList":
+      return <ul>{children}</ul>;
+    case "orderedList":
+      return <ol start={Number(attr("order") ?? 1)}>{children}</ol>;
+    case "listItem":
+      return <li>{children}</li>;
+    case "taskList":
+    case "decisionList":
+      return <ul className="tasks">{children}</ul>;
+    case "taskItem":
+      return (
+        <li>
+          <label>
+            <input type="checkbox" checked={attr("state") === "DONE"} disabled />
+            <span>{children}</span>
+          </label>
+        </li>
+      );
+    case "decisionItem":
+      return <li>{children}</li>;
+    case "codeBlock":
+      return (
+        <pre>
+          <code>{children}</code>
+        </pre>
+      );
+    case "blockquote":
+      return <blockquote>{children}</blockquote>;
+    case "panel":
+      return <aside className="panel">{children}</aside>;
+    case "expand":
+    case "nestedExpand":
+      return (
+        <details>
+          <summary>{attr("title") || "Details"}</summary>
+          {children}
+        </details>
+      );
+    case "rule":
+      return <hr />;
+    case "hardBreak":
+      return <br />;
+    case "table":
+      return (
+        <div className="table">
+          <table>
+            <tbody>{children}</tbody>
+          </table>
+        </div>
+      );
+    case "tableRow":
+      return <tr>{children}</tr>;
+    case "tableHeader":
+      return <th {...cellSpan(node)}>{children}</th>;
+    case "tableCell":
+      return <td {...cellSpan(node)}>{children}</td>;
+    case "mention":
+      return <span className="mention">{attr("text") ?? "@unknown"}</span>;
+    case "emoji":
+      return attr("text") ?? attr("shortName");
+    case "status":
+      return <span className="lozenge">{attr("text")}</span>;
+    case "date":
+      return new Date(Number(attr("timestamp"))).toLocaleDateString("en-GB", {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      });
+    case "inlineCard":
+    case "blockCard":
+    case "embedCard": {
+      const url = attr("url");
+      return url ? <ExternalLink url={url}>{url}</ExternalLink> : null;
+    }
+    case "media":
+    case "mediaInline":
+      return <span className="muted">{attr("alt") ?? "Attachment"} (not shown)</span>;
+    default:
+      // Containers such as "doc" and "layoutSection", and anything Jira adds later.
+      return children ? <>{children}</> : <Fragment>{attr("text")}</Fragment>;
+  }
+}
+
+function withMarks({ text, marks = [] }: AdfNode): ReactNode {
+  return marks.reduce<ReactNode>((content, { type, attrs }) => {
+    switch (type) {
+      case "strong":
+        return <strong>{content}</strong>;
+      case "em":
+        return <em>{content}</em>;
+      case "underline":
+        return <u>{content}</u>;
+      case "strike":
+        return <s>{content}</s>;
+      case "code":
+        return <code>{content}</code>;
+      case "subsup":
+        return attrs?.type === "sub" ? <sub>{content}</sub> : <sup>{content}</sup>;
+      case "link":
+        return <ExternalLink url={String(attrs?.href)}>{content}</ExternalLink>;
+      default:
+        return content;
+    }
+  }, text);
+}
+
+/** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
+function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+  if (!/^(https?|mailto):/i.test(url)) return children;
+  return (
+    <a
+      href={url}
+      title={url}
+      onClick={(event) => {
+        event.preventDefault();
+        openUrl(url);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function cellSpan({ attrs }: AdfNode) {
+  return {
+    colSpan: Number(attrs?.colspan ?? 1),
+    rowSpan: Number(attrs?.rowspan ?? 1),
+  };
+}
