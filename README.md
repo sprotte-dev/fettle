@@ -11,13 +11,22 @@ Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command 
 ```sh
 bun install
 bun run tauri dev          # desktop app
-cargo run -p fettle-cli    # command-line program
+cargo run -p fettle-cli    # command-line program, see below
 cargo test -p fettle-core  # core tests
 ```
 
 ### Command-line program
 
-`cargo run -p fettle-cli` prints the issues assigned to you. It asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and stores none of them. To skip the questions, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`.
+```sh
+cargo run -p fettle-cli login         # check your Jira login and save it
+cargo run -p fettle-cli fetch         # load your assigned issues
+cargo run -p fettle-cli list          # list them, also offline
+cargo run -p fettle-cli search kettle # search by key and summary, also offline
+```
+
+`login` asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and saves them in the macOS Keychain. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
+
+For scripts, `fetch` uses `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
 
 ## Layout
 

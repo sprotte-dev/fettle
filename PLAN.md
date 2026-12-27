@@ -20,7 +20,7 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 
 - **Rust** owns Jira requests, SQLite, sync and the offline queue.
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
-- **The API token** lives in the macOS Keychain (service `dev.sprotte.fettle`). It never reaches the UI, the database, logs or git.
+- **The Jira login** (site, email and API token) lives in one macOS Keychain item (service `dev.sprotte.fettle`). The token never reaches the UI, the database, logs or git.
 - **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
 
 Planned layout (a Cargo workspace):
@@ -59,12 +59,12 @@ Issues are saved in SQLite and can be read without a network connection.
 
 **Be able to explain:** why the data is stored locally, and how the schema can change safely
 
-- [ ] Choose a SQLite library (`rusqlite` or `sqlx`) and note the reason under Decisions
-- [ ] Create the schema with versioned migrations
-- [ ] Insert new issues and update existing ones without duplicates
-- [ ] Add local search by key and summary
-- [ ] Move the token into the Keychain
-- [ ] Test storage against a temporary database
+- [x] Choose a SQLite library (`rusqlite` or `sqlx`) and note the reason under Decisions
+- [x] Create the schema with versioned migrations
+- [x] Insert new issues and update existing ones without duplicates
+- [x] Add local search by key and summary
+- [x] Move the token into the Keychain
+- [x] Test storage against a temporary database
 
 **Done when:** after one fetch, the CLI lists and searches issues with Wi-Fi turned off.
 
@@ -152,3 +152,6 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 | 2026-12-27 | Name Fettle, identifier `dev.sprotte.fettle` | No Mac app with that name found in a US App Store search |
 | 2026-12-27 | API token before OAuth | No backend needed for personal use |
 | 2026-12-27 | AI writes the code | The goal is to ship with Rust, not to learn writing it by hand |
+| 2026-12-27 | `rusqlite` instead of `sqlx` | Smaller and simpler for one local file, ships its own SQLite |
+| 2026-12-27 | Issues are stored under Jira's internal ID | The key changes when an issue moves to another project |
+| 2026-12-27 | Search runs in Rust, not in SQL | SQLite ignores case only for ASCII, so umlauts would not match |
