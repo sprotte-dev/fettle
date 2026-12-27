@@ -89,12 +89,12 @@ The data stays current in the background.
 
 **Be able to explain:** how Fettle finds changes and deletions without loading everything again
 
-- [ ] Fetch only issues changed since the last sync, with some overlap so none are missed
-- [ ] Detect issues that were deleted, reassigned or moved out of the sprint
-- [ ] Add the current sprint to the synced data
-- [ ] Slow down and retry on errors and rate limits
-- [ ] Tell the UI what changed so it updates without a reload
-- [ ] Show the last sync time and any sync error
+- [x] Fetch only issues changed since the last sync, with some overlap so none are missed
+- [x] Detect issues that were deleted, reassigned or moved out of the sprint
+- [x] Add the current sprint to the synced data
+- [x] Slow down and retry on errors and rate limits
+- [x] Tell the UI what changed so it updates without a reload
+- [x] Show the last sync time and any sync error
 
 **Done when:** a change made in the browser appears in Fettle without a manual refresh, and scrolling stays smooth during a sync.
 
@@ -176,3 +176,7 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 | 2026-12-27 | Migrations may empty the issue table | It is a copy of Jira, so fetching again is safer than showing outdated guesses |
 | 2026-12-27 | Mac first, Windows after the checkpoint | One system keeps the first version small, and Tauri supports both |
 | 2026-12-27 | Only `*.atlassian.net` sites are accepted | The token must never go to a lookalike address |
+| 2026-12-27 | Sync every 60 seconds and when the window gets focus | Jira Cloud cannot notify a desktop app, and this keeps the data fresh with few requests |
+| 2026-12-27 | "Current sprint" means every running sprint that contains one of your issues | Works without choosing a board first |
+| 2026-12-27 | Every sync compares the list of issue IDs | Deleted and reassigned issues never show up as changed |
+| 2026-12-27 | Load everything again once a day | Some changes, such as a renamed status, do not count as an update of the issue |
