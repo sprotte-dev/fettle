@@ -23,7 +23,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 #[derive(Debug, thiserror::Error)]
 pub enum JiraError {
     #[error(
-        "\"{0}\" is not a valid Jira site. Use an address like https://your-site.atlassian.net."
+        "\"{0}\" is not a Jira Cloud site. Use an address like https://your-site.atlassian.net."
     )]
     InvalidSite(String),
     #[error("Jira rejected the login. Check your email and API token.")]
@@ -41,6 +41,8 @@ pub enum JiraError {
     },
     #[error("Jira took too long to respond. Try again in a moment.")]
     TimedOut(#[source] reqwest::Error),
+    #[error("Jira did not send the complete list of issues. Try again in a moment.")]
+    IncompleteResults,
     #[error("Jira sent a response Fettle does not understand: {0}")]
     UnexpectedResponse(#[from] serde_json::Error),
 }
@@ -86,9 +88,12 @@ impl JiraClient {
             let page: SearchPage = serde_json::from_str(&self.send(request).await?)?;
             issues.extend(page.issues.into_iter().map(IssueDetails::from));
 
-            page_token = page.next_page_token;
-            if page_token.is_none() {
-                return Ok(issues);
+            // A partial list must not pass as complete, because saving it removes the rest.
+            match page.next_page_token {
+                None if page.is_last == Some(false) => return Err(JiraError::IncompleteResults),
+                None => return Ok(issues),
+                next if next == page_token => return Err(JiraError::IncompleteResults),
+                next => page_token = next,
             }
         }
     }
@@ -96,7 +101,9 @@ impl JiraClient {
     /// Fails when Jira does not accept the login. The search alone cannot tell, because it also
     /// answers anonymous requests.
     pub async fn check_login(&self) -> Result<(), JiraError> {
-        self.send(self.get("/rest/api/3/myself")).await?;
+        let body = self.send(self.get("/rest/api/3/myself")).await?;
+        // Other websites and Wi-Fi login pages answer with success as well, but not with a user.
+        serde_json::from_str::<CurrentUser>(&body)?;
         Ok(())
     }
 
@@ -152,9 +159,12 @@ fn parse_site(input: &str) -> Result<Url, JiraError> {
     };
 
     let url = Url::parse(&with_scheme).map_err(|_| JiraError::InvalidSite(input.to_owned()))?;
-    // Plain HTTP would expose the token. Only a simulated Jira on this Mac may use it.
-    let is_local = matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
-    if url.scheme() != "https" && !(url.scheme() == "http" && is_local) {
+    // The token goes to this address, so a misleading link or plain HTTP must not get through.
+    // The exception is a simulated Jira on this Mac.
+    let host = url.host_str().unwrap_or_default();
+    let is_jira_cloud = url.scheme() == "https" && host.ends_with(".atlassian.net");
+    let is_simulated = url.scheme() == "http" && matches!(host, "127.0.0.1" | "localhost");
+    if !is_jira_cloud && !is_simulated {
         return Err(JiraError::InvalidSite(input.to_owned()));
     }
     Ok(url)
@@ -198,6 +208,13 @@ struct SearchPage {
     issues: Vec<RawIssue>,
     /// Missing on the last page.
     next_page_token: Option<String>,
+    is_last: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct CurrentUser {
+    #[serde(rename = "accountId")]
+    _account_id: String,
 }
 
 #[derive(Deserialize)]

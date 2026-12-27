@@ -52,7 +52,7 @@ async fn accept_login(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path(MYSELF))
         .and(basic_auth(EMAIL, TOKEN))
-        .respond_with(json_response("{}"))
+        .respond_with(json_response(r#"{"accountId": "demo"}"#))
         .mount(server)
         .await;
 }
@@ -172,6 +172,31 @@ async fn reports_a_wrong_token_even_when_the_search_would_answer_anonymously() {
 }
 
 #[tokio::test]
+async fn rejects_a_login_page_that_answers_with_success() {
+    let server = MockServer::start().await;
+    Mock::given(path(MYSELF))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>Welcome</html>"))
+        .mount(&server)
+        .await;
+
+    let result = client(&server.uri()).check_login().await;
+
+    assert!(matches!(result, Err(JiraError::UnexpectedResponse(_))));
+}
+
+#[tokio::test]
+async fn reports_an_incomplete_list_instead_of_accepting_it() {
+    for page in [
+        r#"{"issues": [], "isLast": false}"#,
+        // The same page again and again.
+        r#"{"issues": [], "isLast": false, "nextPageToken": "again"}"#,
+    ] {
+        let error = search_error(json_response(page)).await;
+        assert!(matches!(error, JiraError::IncompleteResults), "{error:?}");
+    }
+}
+
+#[tokio::test]
 async fn reports_how_long_to_wait_when_rate_limited() {
     let error = search_error(ResponseTemplate::new(429).insert_header("Retry-After", "30")).await;
 
@@ -263,6 +288,10 @@ fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
     for site in [
         "http://example.atlassian.net",
         "ftp://example.com",
+        "https://example.com",
+        "https://example.atlassian.net.example.org/browse/DEMO-1",
+        "https://example.atlassian.net@example.org",
+        "https://fakeatlassian.net",
         "",
         "not a site",
     ] {

@@ -9,7 +9,9 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(path("/rest/api/3/myself"))
-        .respond_with(ResponseTemplate::new(login_status))
+        .respond_with(
+            ResponseTemplate::new(login_status).set_body_json(json!({ "accountId": "demo" })),
+        )
         .mount(&server)
         .await;
     Mock::given(path("/rest/api/3/search/jql"))
