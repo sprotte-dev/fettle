@@ -150,8 +150,47 @@ test("does not open an old result while a new search is running", async () => {
 
   fireEvent.change(within(dialog).getByRole("combobox"), { target: { value: "tea tins" } });
   await user.type(within(dialog).getByRole("combobox"), "{Enter}");
+  await user.click(within(dialog).getAllByRole("option")[0]);
 
   expect(screen.queryByRole("article")).toBeNull();
+});
+
+test("starts at the top for every new search", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}k{/Meta}");
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findAllByRole("option");
+  const results = within(dialog).getByRole("listbox");
+  results.scrollTop = 500;
+
+  await user.type(within(dialog).getByRole("combobox"), "k");
+
+  expect(results.scrollTop).toBe(0);
+});
+
+test("updates an open search when the window gets focus", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}k{/Meta}");
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(4));
+
+  saved = ISSUES.slice(0, 1);
+  fireEvent.focus(window);
+
+  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(1));
+});
+
+test("opens a found issue that the list does not have yet", async () => {
+  const user = await renderApp();
+  saved = [...ISSUES, issue(99, "Polish the spoons", "toDo")];
+
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.type(screen.getByRole("combobox"), "spoons");
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(1));
+  await user.keyboard("{Enter}");
+
+  await screen.findByRole("heading", { name: "Polish the spoons" });
 });
 
 test("recovers after a failed search", async () => {

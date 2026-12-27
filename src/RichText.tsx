@@ -95,12 +95,17 @@ export function RichText({ node }: { node: AdfNode }) {
         dateStyle: "medium",
         timeZone: "UTC",
       });
-    case "inlineCard":
-    case "blockCard":
-    case "embedCard": {
+    case "inlineCard": {
       const url = attr("url");
       return url ? <ExternalLink url={url}>{url}</ExternalLink> : null;
     }
+    case "blockCard":
+    case "embedCard":
+      return (
+        <p>
+          <RichText node={{ ...node, type: "inlineCard" }} />
+        </p>
+      );
     case "media":
     case "mediaInline":
       return <span className="muted">{attr("alt") ?? "Attachment"} (not shown)</span>;
@@ -135,14 +140,16 @@ function withMarks({ text, marks = [] }: AdfNode): ReactNode {
 
 /** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
 function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
-  if (!/^(https?|mailto):/i.test(url)) return children;
+  // The parsed form also has a lowercase scheme, which the opener plugin insists on.
+  const target = URL.parse(url);
+  if (!target || !["http:", "https:", "mailto:"].includes(target.protocol)) return children;
   return (
     <a
-      href={url}
+      href={target.href}
       title={url}
       onClick={(event) => {
         event.preventDefault();
-        openUrl(url);
+        openUrl(target.href);
       }}
     >
       {children}

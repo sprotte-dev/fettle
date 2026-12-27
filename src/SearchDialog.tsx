@@ -3,11 +3,13 @@ import { searchIssues, type Issue } from "./backend";
 import { IssueList, rowId } from "./IssueList";
 
 interface Props {
+  /** Searches again whenever the saved issues are reloaded. */
+  saved: Issue[] | undefined;
   onOpen: (id: string) => void;
   onClose: () => void;
 }
 
-export function SearchDialog({ onOpen, onClose }: Props) {
+export function SearchDialog({ saved, onOpen, onClose }: Props) {
   const listId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
@@ -30,28 +32,45 @@ export function SearchDialog({ onOpen, onClose }: Props) {
         if (!isCurrent) return;
         setFound({ query, issues });
         setError(undefined);
-        setSelectedIndex(0);
       },
-      (error) => isCurrent && setError(String(error)),
+      (error) => {
+        if (!isCurrent) return;
+        setFound(undefined);
+        setError(String(error));
+      },
     );
     return () => {
       isCurrent = false;
     };
-  }, [query]);
+  }, [query, saved]);
 
   const groups = useMemo(() => [{ issues: found?.issues ?? [] }], [found]);
-  const selected = found?.issues[selectedIndex];
+  const lastIndex = (found?.issues.length ?? 0) - 1;
+  // The results can shrink when the saved issues are reloaded.
+  const index = Math.min(selectedIndex, lastIndex);
+  const selected = found?.issues[index];
+
+  function changeQuery(query: string) {
+    setQuery(query);
+    setSelectedIndex(0);
+    const list = document.getElementById(listId);
+    if (list) list.scrollTop = 0;
+  }
+
+  function openResult(id: string) {
+    // The results may still belong to what was typed before.
+    if (found?.query === query) onOpen(id);
+  }
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") {
-      // The results may still belong to what was typed before.
-      if (selected && found?.query === query) onOpen(selected.id);
+      if (selected) openResult(selected.id);
     } else if (event.key === "ArrowDown") {
-      setSelectedIndex(Math.max(0, Math.min(selectedIndex + 1, (found?.issues.length ?? 0) - 1)));
+      setSelectedIndex(Math.max(0, Math.min(index + 1, lastIndex)));
     } else if (event.key === "ArrowUp") {
-      setSelectedIndex(Math.max(selectedIndex - 1, 0));
+      setSelectedIndex(Math.max(index - 1, 0));
     } else {
       return;
     }
@@ -80,7 +99,7 @@ export function SearchDialog({ onOpen, onClose }: Props) {
           aria-label="Search by key or summary"
           spellCheck={false}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => changeQuery(event.target.value)}
         />
         {error !== undefined ? (
           <p role="alert">The search failed: {error}</p>
@@ -92,7 +111,7 @@ export function SearchDialog({ onOpen, onClose }: Props) {
             label="Search results"
             groups={groups}
             selectedId={selected?.id}
-            onOpen={onOpen}
+            onOpen={openResult}
           />
         )}
       </div>

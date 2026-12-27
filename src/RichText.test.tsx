@@ -67,6 +67,20 @@ test("opens web links in the browser", () => {
   ]);
 });
 
+test("accepts links whose scheme is not written in lowercase", () => {
+  html(link("HTTPS://Example.com/Tea"));
+
+  expect(screen.getByRole("link").getAttribute("href")).toBe("https://example.com/Tea");
+});
+
+test("puts every link card on its own line", () => {
+  const card = (url: string) => ({ type: "blockCard", attrs: { url } });
+  html(card("https://example.com/a"), card("https://example.com/b"));
+
+  const paragraphs = screen.getAllByRole("paragraph").map((element) => element.textContent);
+  expect(paragraphs).toEqual(["https://example.com/a", "https://example.com/b"]);
+});
+
 test("shows dangerous links as plain text", () => {
   expect(html(link("javascript:alert(1)"), link("file:///etc/passwd"))).toBe("a linka link");
 });

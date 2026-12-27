@@ -51,7 +51,7 @@ export function IssueView({ issue }: { issue: Issue }) {
           <p role="alert">The description could not be loaded: {error}</p>
         )}
         {details &&
-          (details.description ? (
+          (details.description?.content?.length ? (
             <div className="rich-text">
               <RichText node={details.description} />
             </div>

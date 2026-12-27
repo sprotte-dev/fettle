@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listIssues, type Issue } from "./backend";
 import { groupByStatus, IssueList } from "./IssueList";
 import { IssueView } from "./IssueView";
 import { SearchDialog } from "./SearchDialog";
 
 export function App() {
-  const { issues, error } = useSavedIssues();
+  const { issues, error, reload } = useSavedIssues();
   const [selectedId, setSelectedId] = useState<string>();
   const [isIssueOpen, setIssueOpen] = useState(false);
   const [isSearchOpen, setSearchOpen] = useState(false);
@@ -28,6 +28,12 @@ export function App() {
     setSelectedId(id);
     setIssueOpen(true);
     setSearchOpen(false);
+  }
+
+  async function openFound(id: string) {
+    // The search reads the database directly and can know issues the list does not have yet.
+    if (!ordered.some((issue) => issue.id === id)) await reload();
+    open(id);
   }
 
   useEffect(() => {
@@ -113,7 +119,7 @@ export function App() {
       )}
 
       {isSearchOpen && (
-        <SearchDialog onOpen={open} onClose={() => setSearchOpen(false)} />
+        <SearchDialog saved={issues} onOpen={openFound} onClose={() => setSearchOpen(false)} />
       )}
     </>
   );
@@ -123,18 +129,22 @@ export function App() {
 function useSavedIssues() {
   const [state, setState] = useState<{ issues?: Issue[]; error?: string }>({});
 
-  useEffect(() => {
-    const load = () =>
+  const reload = useCallback(
+    () =>
       listIssues().then(
         (issues) => setState({ issues }),
         (error) => setState({ error: String(error) }),
-      );
-    load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, []);
+      ),
+    [],
+  );
 
-  return state;
+  useEffect(() => {
+    reload();
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [reload]);
+
+  return { ...state, reload };
 }
 
 function Message({ title, text }: { title: string; text: string }) {
