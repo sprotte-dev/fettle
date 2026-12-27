@@ -33,7 +33,7 @@ export async function measure() {
     await shown(() => find(".search") === null);
   }
 
-  const results = { move, open, next, back, openSearch, search };
+  const results = { move, open, next, back, openSearch, search, scroll: await scrollDuringSync() };
   const lines = Object.entries(results).map(([action, times]) => {
     times.sort((a, b) => a - b);
     const median = times[Math.floor(times.length / 2)].toFixed(0);
@@ -42,6 +42,24 @@ export async function measure() {
   });
   await invoke("report", { results: lines.join("\n") });
 }
+
+/** The time between two frames while the list scrolls and syncs change every issue 10 times. */
+async function scrollDuringSync() {
+  const list = document.querySelector(".list")!;
+  await invoke("change_issues");
+
+  const gaps: number[] = [];
+  let previous = await frame();
+  while (!find(".summary")!.textContent!.endsWith(" 10 times")) {
+    list.scrollTop += 20;
+    const now = await frame();
+    gaps.push(now - previous);
+    previous = now;
+  }
+  return gaps;
+}
+
+const frame = () => new Promise<number>(requestAnimationFrame);
 
 async function time(act: () => void, isDone: () => boolean) {
   const start = performance.now();
@@ -53,7 +71,7 @@ async function time(act: () => void, isDone: () => boolean) {
 /** Resolves once the condition holds and the browser has painted that state. */
 async function shown(isDone: () => boolean) {
   do {
-    await new Promise(requestAnimationFrame);
+    await frame();
   } while (!isDone());
   await new Promise((resolve) => setTimeout(resolve));
 }

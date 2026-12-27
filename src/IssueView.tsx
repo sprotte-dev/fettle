@@ -44,6 +44,8 @@ export function IssueView({ issue }: { issue: Issue }) {
               <dd>{issue.priority}</dd>
             </>
           )}
+          <dt>Assignee</dt>
+          <dd>{issue.assignee ?? "Unassigned"}</dd>
           <dt>Updated</dt>
           <dd>{fullDate(issue.updated)}</dd>
         </dl>

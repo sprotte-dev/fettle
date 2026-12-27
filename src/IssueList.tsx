@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef } from "react";
 import type { Issue, StatusCategory } from "./backend";
 import { shortDate } from "./dates";
 import { StatusIcon } from "./StatusIcon";
@@ -32,6 +32,7 @@ interface Props {
   groups: IssueGroup[];
   selectedId: string | undefined;
   onOpen: (id: string) => void;
+  showsAssignee?: boolean;
   /** Takes the keyboard focus whenever this becomes true. */
   isFocused?: boolean;
 }
@@ -40,7 +41,8 @@ interface Props {
 export const rowId = (listId: string, issueId: string) => `${listId}-${issueId}`;
 
 /** Renders only the visible rows, so thousands of issues stay fast. */
-export function IssueList({ id, label, groups, selectedId, onOpen, isFocused }: Props) {
+export function IssueList(props: Props) {
+  const { id, label, groups, selectedId, onOpen, showsAssignee, isFocused } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useMemo(
     () =>
@@ -54,8 +56,6 @@ export function IssueList({ id, label, groups, selectedId, onOpen, isFocused }: 
     () => Math.max(0, ...groups.map(({ issues }) => longestKey(issues))),
     [groups],
   );
-  const selectedRow = rows.findIndex((row) => "id" in row && row.id === selectedId);
-
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
@@ -63,11 +63,13 @@ export function IssueList({ id, label, groups, selectedId, onOpen, isFocused }: 
     overscan: 10,
   });
 
-  useEffect(() => {
-    if (selectedRow < 0) return;
+  // Does not depend on the rows, because a sync must not scroll the list away from the user.
+  const scrollToSelected = useEffectEvent(() => {
+    const index = rows.findIndex((row) => "id" in row && row.id === selectedId);
     // Selecting the first issue also shows the group title above it.
-    virtualizer.scrollToIndex(selectedRow === 1 ? 0 : selectedRow);
-  }, [virtualizer, selectedRow]);
+    if (index >= 0) virtualizer.scrollToIndex(index === 1 ? 0 : index);
+  });
+  useEffect(() => scrollToSelected(), [id, selectedId]);
 
   useEffect(() => {
     if (isFocused) scroller.current?.focus();
@@ -77,7 +79,7 @@ export function IssueList({ id, label, groups, selectedId, onOpen, isFocused }: 
     <div
       ref={scroller}
       id={id}
-      className="list"
+      className={showsAssignee ? "list with-assignee" : "list"}
       role="listbox"
       aria-label={label}
       aria-activedescendant={selectedId && rowId(id, selectedId)}
@@ -110,6 +112,9 @@ export function IssueList({ id, label, groups, selectedId, onOpen, isFocused }: 
               <StatusIcon category={row.statusCategory} name={row.status} />
               <span className="key muted">{row.key}</span>
               <span className="summary">{row.summary}</span>
+              {showsAssignee && (
+                <span className="assignee muted">{row.assignee ?? "Unassigned"}</span>
+              )}
               <span className="priority muted">{row.priority}</span>
               <time className="muted" dateTime={row.updated}>
                 {shortDate(row.updated)}

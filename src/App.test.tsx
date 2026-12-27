@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
+import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { App } from "./App";
-import type { Issue } from "./backend";
+import type { Issue, SyncEvent, SyncStatus } from "./backend";
 
 function issue(id: number, summary: string, statusCategory: Issue["statusCategory"]): Issue {
   return {
@@ -14,7 +15,10 @@ function issue(id: number, summary: string, statusCategory: Issue["statusCategor
     status: statusCategory,
     statusCategory,
     priority: "High",
+    assignee: "Sam Potter",
     updated: "2026-12-01T10:00:00Z",
+    isMine: true,
+    inSprint: false,
   };
 }
 
@@ -26,6 +30,7 @@ const ISSUES = [
 ];
 
 let saved: Issue[] | Error;
+let status: SyncStatus;
 
 beforeAll(() => {
   // jsdom has no layout and no dialogs.
@@ -41,7 +46,9 @@ beforeAll(() => {
 
 beforeEach(() => {
   saved = ISSUES;
+  status = { lastSync: "2026-12-01T10:00:00Z", error: null };
   mockIPC((command, payload) => {
+    if (command === "sync_status") return status;
     if (saved instanceof Error) throw saved.message;
     const { id, query } = (payload ?? {}) as { id?: string; query?: string };
     switch (command) {
@@ -62,13 +69,26 @@ beforeEach(() => {
         if (query === "tea tins") return new Promise(() => {});
         return saved.filter((issue) => issue.summary.toLowerCase().includes(query!));
     }
-  });
+  }, { shouldMockEvents: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Lets the app stop listening for events before the backend is gone.
+  await new Promise((resolve) => setTimeout(resolve));
   clearMocks();
 });
+
+const finishSync = (event: Partial<SyncEvent>) =>
+  act(() => emit("sync", { status, changed: false, ...event }));
+
+async function openOnlyResult(user: UserEvent, query: string) {
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.type(screen.getByRole("combobox"), query);
+  const dialog = screen.getByRole("dialog");
+  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(1));
+  await user.keyboard("{Enter}");
+}
 
 const selected = () => screen.getByRole("option", { selected: true }).textContent;
 
@@ -184,11 +204,7 @@ test("opens a found issue that the list does not have yet", async () => {
   const user = await renderApp();
   saved = [...ISSUES, issue(99, "Polish the spoons", "toDo")];
 
-  await user.keyboard("{Meta>}k{/Meta}");
-  await user.type(screen.getByRole("combobox"), "spoons");
-  const dialog = screen.getByRole("dialog");
-  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(1));
-  await user.keyboard("{Enter}");
+  await openOnlyResult(user, "spoons");
 
   await screen.findByRole("heading", { name: "Polish the spoons" });
 });
@@ -207,10 +223,80 @@ test("recovers after a failed search", async () => {
   );
 });
 
-test("explains how to load issues when none are saved, then shows them on return", async () => {
+test("shows changes from a sync without losing the place in the list", async () => {
+  const user = await renderApp();
+  expect(selected()).toContain("DEMO-2");
+
+  saved = [issue(5, "Boil the water", "inProgress"), ...ISSUES];
+  await finishSync({ changed: true });
+
+  await screen.findByText("Boil the water");
+  expect(selected()).toContain("DEMO-2");
+  await user.keyboard("k");
+  expect(selected()).toContain("DEMO-5");
+});
+
+test("shows when the last sync was and why the latest one failed", async () => {
+  await renderApp();
+  await screen.findByText("Synced 1 Dec");
+
+  const error = "Could not reach Jira.";
+  await finishSync({ status: { ...status, error } });
+
+  await screen.findByText("Could not reach Jira. Synced 1 Dec");
+});
+
+test("switches to the current sprint and back, keeping each selection", async () => {
+  const sprint = [
+    { ...issue(6, "Fix the spout", "toDo"), isMine: false, inSprint: true, assignee: null },
+    { ...issue(7, "Warm the pot", "toDo"), isMine: false, inSprint: true, assignee: "Alex Mug" },
+  ];
+  saved = [...ISSUES, ...sprint];
+  const user = await renderApp();
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+  await user.keyboard("j");
+
+  await user.keyboard("{Meta>}2{/Meta}j");
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(selected()).toContain("Alex Mug");
+  await user.keyboard("{Meta>}1{/Meta}");
+  expect(selected()).toContain("DEMO-4");
+  await user.keyboard("{Meta>}2{/Meta}");
+  expect(selected()).toContain("DEMO-7");
+});
+
+test("opens a found issue from the other list", async () => {
+  saved = [...ISSUES, { ...issue(6, "Fix the spout", "toDo"), isMine: false, inSprint: true }];
+  const user = await renderApp();
+
+  await openOnlyResult(user, "spout");
+
+  await screen.findByRole("heading", { name: "Fix the spout" });
+  expect(screen.getByRole("button", { name: /‹ Current sprint/ })).toBeTruthy();
+});
+
+test("explains why there are no issues", async () => {
+  saved = [];
+  status = { lastSync: null, error: null };
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("Loading your issues");
+
+  status = { lastSync: null, error: "You are not logged in." };
+  await finishSync({ status });
+  await screen.findByRole("heading", { name: "No issues yet" });
+
+  status = { lastSync: "2026-12-01T10:00:00Z", error: null };
+  await finishSync({ status });
+  await screen.findByText("Nothing assigned to you");
+  await user.keyboard("{Meta>}2{/Meta}");
+  await screen.findByText("No current sprint");
+});
+
+test("shows issues that the CLI fetched when the window gets focus", async () => {
   saved = [];
   render(<App />);
-  await screen.findByText("No issues saved");
+  await screen.findByText("Nothing assigned to you");
 
   saved = ISSUES;
   fireEvent.focus(window);
