@@ -4,7 +4,7 @@ A fast, keyboard-driven Mac client for Jira Cloud. Jira stays the source of trut
 
 ## Goals
 
-1. **Learn Rust** by building the sync engine by hand.
+1. **Get into the Rust ecosystem** by shipping a real app with it. AI writes the code, Tony makes the product and architecture decisions.
 2. **Use it daily** for real work issues instead of the browser.
 3. **Show it as a portfolio project**: local-first sync, offline changes, measured speed.
 
@@ -40,15 +40,15 @@ Each step is usable on its own. Finish one before starting the next.
 
 A command-line program that prints your assigned issues. No Tauri yet.
 
-**Rust topics:** structs, `Option` and `Result`, JSON with `serde`, async
+**Be able to explain:** why the Jira client is separate from the app, and how errors are handled
 
 - [x] Create the workspace with `fettle-core` and `fettle-cli`
 - [ ] Read the site URL, email and API token without storing them in the project
 - [ ] Load assigned issues from `/rest/api/3/search/jql`
 - [ ] Follow `nextPageToken` until all pages are loaded
-- [ ] Turn the JSON into typed Rust structs, including missing fields such as no priority
+- [x] Turn the JSON into typed Rust structs, including missing fields such as no priority
 - [ ] Show clear errors for a wrong token, no network and rate limiting
-- [ ] Test the parsing with saved sample responses (made-up data)
+- [x] Test the parsing with saved sample responses (made-up data)
 
 **Done when:** `cargo run -p fettle-cli` prints key, status and summary for every assigned issue.
 
@@ -56,7 +56,7 @@ A command-line program that prints your assigned issues. No Tauri yet.
 
 Issues are saved in SQLite and can be read without a network connection.
 
-**Rust topics:** ownership and borrowing, error types, modules, tests
+**Be able to explain:** why the data is stored locally, and how the schema can change safely
 
 - [ ] Choose a SQLite library (`rusqlite` or `sqlx`) and note the reason under Decisions
 - [ ] Create the schema with versioned migrations
@@ -71,7 +71,7 @@ Issues are saved in SQLite and can be read without a network connection.
 
 The Tauri window shows the local issues instantly.
 
-**Rust topics:** Tauri commands, shared state, passing data between Rust and TypeScript
+**Be able to explain:** what runs in Rust, what runs in the UI, and why it feels instant
 
 - [ ] Connect `src-tauri` to `fettle-core`
 - [ ] Add commands for listing, reading and searching issues
@@ -86,7 +86,7 @@ The Tauri window shows the local issues instantly.
 
 The data stays current in the background.
 
-**Rust topics:** tasks, channels, cancellation
+**Be able to explain:** how Fettle finds changes and deletions without loading everything again
 
 - [ ] Fetch only issues changed since the last sync, with some overlap so none are missed
 - [ ] Detect issues that were deleted, reassigned or moved out of the sprint
@@ -101,7 +101,7 @@ The data stays current in the background.
 
 Edits show immediately and also work offline.
 
-**Rust topics:** enums as state machines, transactions
+**Be able to explain:** what happens to a change made offline, from key press to Jira
 
 - [ ] Save changes in a local queue that survives a restart
 - [ ] Change status using the transitions Jira allows for that issue
@@ -136,6 +136,7 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 
 ## Working rules
 
+- AI writes the code, so every behavior needs an automated test. A step is finished only when its "Done when" check also passes in the real app.
 - Develop against a free Jira site with made-up issues. Screenshots and demos use only that data.
 - Connect the work Jira only after the employer has approved it. Also check who owns side projects under the contract.
 - Keep "Jira" out of the app name. "A Mac client for Jira Cloud" is fine as a description.
@@ -144,6 +145,7 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 
 | Date | Decision | Reason |
 |---|---|---|
-| 2026-12-27 | Tauri 2 instead of SwiftUI or Electron | Learning Rust, small app, web tools for rich text |
+| 2026-12-27 | Tauri 2 instead of SwiftUI or Electron | Rust ecosystem, small app, web tools for rich text |
 | 2026-12-27 | Name Fettle, identifier `dev.sprotte.fettle` | No Mac app with that name found in a US App Store search |
 | 2026-12-27 | API token before OAuth | No backend needed for personal use |
+| 2026-12-27 | AI writes the code | The goal is to ship with Rust, not to learn writing it by hand |
