@@ -1,20 +1,28 @@
 //! Runs the store against a temporary database.
 
-use fettle_core::{issue::Issue, store::Store};
+use fettle_core::{
+    issue::{Issue, IssueDetails, StatusCategory},
+    store::Store,
+};
+use serde_json::json;
 use tempfile::TempDir;
 
-fn issue(id: &str, key: &str, summary: &str, updated: &str) -> Issue {
-    Issue {
-        id: id.into(),
-        key: key.into(),
-        summary: summary.into(),
-        status: "To Do".into(),
-        priority: None,
-        updated: updated.parse().unwrap(),
+fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
+    IssueDetails {
+        issue: Issue {
+            id: id.into(),
+            key: key.into(),
+            summary: summary.into(),
+            status: "To Do".into(),
+            status_category: StatusCategory::ToDo,
+            priority: None,
+            updated: updated.parse().unwrap(),
+        },
+        description: None,
     }
 }
 
-fn kettle() -> Issue {
+fn kettle() -> IssueDetails {
     issue(
         "1",
         "DEMO-1",
@@ -23,7 +31,7 @@ fn kettle() -> Issue {
     )
 }
 
-fn tea() -> Issue {
+fn tea() -> IssueDetails {
     issue("2", "DEMO-2", "Order more tea", "2026-12-02T10:00:00Z")
 }
 
@@ -34,15 +42,20 @@ fn open(folder: &TempDir) -> Store {
 #[test]
 fn keeps_issues_after_closing_and_sorts_them_by_last_update() {
     let folder = TempDir::new().unwrap();
-    let high_priority = Issue {
-        priority: Some("High".into()),
-        ..kettle()
-    };
+    let mut kettle = kettle();
+    kettle.issue.priority = Some("High".into());
+    kettle.issue.status_category = StatusCategory::InProgress;
+    kettle.description = Some(json!({ "type": "doc", "content": [] }));
     open(&folder)
-        .replace_issues(&[high_priority.clone(), tea()])
+        .replace_issues(&[kettle.clone(), tea()])
         .unwrap();
 
-    assert_eq!(open(&folder).issues().unwrap(), [tea(), high_priority]);
+    let store = open(&folder);
+
+    assert_eq!(store.issues().unwrap(), [tea().issue, kettle.issue.clone()]);
+    assert_eq!(store.issue("1").unwrap(), Some(kettle));
+    assert_eq!(store.issue("2").unwrap(), Some(tea()));
+    assert_eq!(store.issue("unknown").unwrap(), None);
 }
 
 #[test]
@@ -50,15 +63,16 @@ fn updates_a_known_issue_even_when_its_key_changed() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);
     store.replace_issues(&[kettle()]).unwrap();
-    let moved = Issue {
-        key: "KITCHEN-7".into(),
-        status: "Done".into(),
-        ..kettle()
-    };
+    let mut moved = kettle();
+    moved.issue.key = "KITCHEN-7".into();
+    moved.issue.status = "Done".into();
+    moved.issue.status_category = StatusCategory::Done;
+    moved.description = Some(json!({ "type": "doc", "content": [] }));
 
     store.replace_issues(std::slice::from_ref(&moved)).unwrap();
 
-    assert_eq!(store.issues().unwrap(), [moved]);
+    assert_eq!(store.issues().unwrap().len(), 1);
+    assert_eq!(store.issue("1").unwrap(), Some(moved));
 }
 
 #[test]
@@ -68,7 +82,7 @@ fn removes_issues_that_are_no_longer_assigned() {
     store.replace_issues(&[kettle(), tea()]).unwrap();
 
     store.replace_issues(&[tea()]).unwrap();
-    assert_eq!(store.issues().unwrap(), [tea()]);
+    assert_eq!(store.issues().unwrap(), [tea().issue]);
 
     store.replace_issues(&[]).unwrap();
     assert!(store.issues().unwrap().is_empty());

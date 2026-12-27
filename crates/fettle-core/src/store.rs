@@ -4,20 +4,27 @@ use std::{
 };
 
 use jiff::Timestamp;
-use rusqlite::{Connection, Row, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
-use crate::issue::Issue;
+use crate::issue::{Issue, IssueDetails, StatusCategory};
 
 /// Each entry upgrades the database by one version. Never edit an entry that has been released,
 /// add a new one instead.
-const MIGRATIONS: &[&str] = &["CREATE TABLE issues (
-    id TEXT PRIMARY KEY,
-    key TEXT NOT NULL,
-    summary TEXT NOT NULL,
-    status TEXT NOT NULL,
-    priority TEXT,
-    updated_ms INTEGER NOT NULL
-) STRICT"];
+const MIGRATIONS: &[&str] = &[
+    "CREATE TABLE issues (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority TEXT,
+        updated_ms INTEGER NOT NULL
+    ) STRICT",
+    // Issues saved before this version have no category. Jira still has them, so fetching them
+    // again is better than showing a wrong one.
+    "DELETE FROM issues;
+    ALTER TABLE issues ADD COLUMN status_category TEXT NOT NULL DEFAULT 'new';
+    ALTER TABLE issues ADD COLUMN description TEXT;",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -56,31 +63,39 @@ impl Store {
 
     /// Makes the saved issues match a complete fetch: adds new ones, updates known ones and
     /// removes those that are no longer part of it.
-    pub fn replace_issues(&mut self, issues: &[Issue]) -> Result<(), StoreError> {
+    pub fn replace_issues(&mut self, issues: &[IssueDetails]) -> Result<(), StoreError> {
         let transaction = self.db.transaction()?;
         {
             let mut upsert = transaction.prepare(
-                "INSERT INTO issues (id, key, summary, status, priority, updated_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO issues
+                    (id, key, summary, status, status_category, priority, updated_ms, description)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT (id) DO UPDATE SET
                     key = excluded.key,
                     summary = excluded.summary,
                     status = excluded.status,
+                    status_category = excluded.status_category,
                     priority = excluded.priority,
-                    updated_ms = excluded.updated_ms",
+                    updated_ms = excluded.updated_ms,
+                    description = excluded.description",
             )?;
-            for issue in issues {
+            for IssueDetails { issue, description } in issues {
                 upsert.execute(params![
                     issue.id,
                     issue.key,
                     issue.summary,
                     issue.status,
+                    issue.status_category.jira_key(),
                     issue.priority,
                     issue.updated.as_millisecond(),
+                    description,
                 ])?;
             }
         }
-        let ids: Vec<&str> = issues.iter().map(|issue| issue.id.as_str()).collect();
+        let ids: Vec<&str> = issues
+            .iter()
+            .map(|details| details.issue.id.as_str())
+            .collect();
         transaction.execute(
             "DELETE FROM issues WHERE id NOT IN (SELECT value FROM json_each(?1))",
             [serde_json::to_string(&ids).expect("a list of IDs is valid JSON")],
@@ -91,24 +106,41 @@ impl Store {
     /// All saved issues, most recently updated first.
     pub fn issues(&self) -> Result<Vec<Issue>, StoreError> {
         let mut query = self.db.prepare(
-            "SELECT id, key, summary, status, priority, updated_ms
+            "SELECT id, key, summary, status, status_category, priority, updated_ms
              FROM issues ORDER BY updated_ms DESC, id",
         )?;
         let issues = query.query_map([], read_issue)?.collect::<Result<_, _>>()?;
         Ok(issues)
     }
+
+    /// One saved issue with its description. `None` when it is no longer saved.
+    pub fn issue(&self, id: &str) -> Result<Option<IssueDetails>, StoreError> {
+        let details = self
+            .db
+            .query_row("SELECT * FROM issues WHERE id = ?1", [id], |row| {
+                Ok(IssueDetails {
+                    issue: read_issue(row)?,
+                    description: row.get("description")?,
+                })
+            })
+            .optional()?;
+        Ok(details)
+    }
 }
 
 fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
-    let updated_ms = row.get("updated_ms")?;
+    let status_category: String = row.get("status_category")?;
+    let updated_column = row.as_ref().column_index("updated_ms")?;
+    let updated_ms = row.get(updated_column)?;
     Ok(Issue {
         id: row.get("id")?,
         key: row.get("key")?,
         summary: row.get("summary")?,
         status: row.get("status")?,
+        status_category: StatusCategory::from_jira_key(&status_category),
         priority: row.get("priority")?,
         updated: Timestamp::from_millisecond(updated_ms)
-            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(5, updated_ms))?,
+            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(updated_column, updated_ms))?,
     })
 }
 

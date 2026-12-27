@@ -7,11 +7,15 @@ use reqwest::{
     redirect::Policy,
 };
 use serde::Deserialize;
+use serde_json::Value;
 
-use crate::{credentials::Credentials, issue::Issue};
+use crate::{
+    credentials::Credentials,
+    issue::{Issue, IssueDetails, StatusCategory},
+};
 
 const ASSIGNED_ISSUES: &str = "assignee = currentUser() ORDER BY updated DESC";
-const FIELDS: &str = "summary,status,priority,updated";
+const FIELDS: &str = "summary,status,priority,updated,description";
 const PAGE_SIZE: &str = "100";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -65,7 +69,7 @@ impl JiraClient {
     }
 
     /// Loads every issue assigned to the user, most recently updated first.
-    pub async fn assigned_issues(&self) -> Result<Vec<Issue>, JiraError> {
+    pub async fn assigned_issues(&self) -> Result<Vec<IssueDetails>, JiraError> {
         self.check_login().await?;
 
         let mut issues = Vec::new();
@@ -80,7 +84,7 @@ impl JiraClient {
                 ])
                 .query(&[("nextPageToken", &page_token)]);
             let page: SearchPage = serde_json::from_str(&self.send(request).await?)?;
-            issues.extend(page.issues.into_iter().map(Issue::from));
+            issues.extend(page.issues.into_iter().map(IssueDetails::from));
 
             page_token = page.next_page_token;
             if page_token.is_none() {
@@ -212,9 +216,22 @@ struct RawIssue {
 #[derive(Deserialize)]
 struct RawFields {
     summary: String,
-    status: Named,
+    status: RawStatus,
     priority: Option<Named>,
     updated: Timestamp,
+    description: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawStatus {
+    name: String,
+    status_category: RawStatusCategory,
+}
+
+#[derive(Deserialize)]
+struct RawStatusCategory {
+    key: String,
 }
 
 #[derive(Deserialize)]
@@ -222,15 +239,20 @@ struct Named {
     name: String,
 }
 
-impl From<RawIssue> for Issue {
+impl From<RawIssue> for IssueDetails {
     fn from(raw: RawIssue) -> Self {
+        let fields = raw.fields;
         Self {
-            id: raw.id,
-            key: raw.key,
-            summary: raw.fields.summary,
-            status: raw.fields.status.name,
-            priority: raw.fields.priority.map(|priority| priority.name),
-            updated: raw.fields.updated,
+            issue: Issue {
+                id: raw.id,
+                key: raw.key,
+                summary: fields.summary,
+                status_category: StatusCategory::from_jira_key(&fields.status.status_category.key),
+                status: fields.status.name,
+                priority: fields.priority.map(|priority| priority.name),
+                updated: fields.updated,
+            },
+            description: fields.description,
         }
     }
 }

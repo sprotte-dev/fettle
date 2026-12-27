@@ -1,17 +1,59 @@
 use jiff::Timestamp;
+use serde::Serialize;
+use serde_json::Value;
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Issue {
     /// Jira's internal ID. It stays the same when an issue moves to another project, the key
     /// does not.
     pub id: String,
     pub key: String,
     pub summary: String,
+    /// The name in the user's language. Use `status_category` for decisions.
     pub status: String,
+    pub status_category: StatusCategory,
     /// `None` when Jira sends `null` or leaves the field out.
     pub priority: Option<String>,
     pub updated: Timestamp,
+}
+
+/// An issue with everything its own page shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IssueDetails {
+    #[serde(flatten)]
+    pub issue: Issue,
+    /// Rich text in the Atlassian Document Format.
+    pub description: Option<Value>,
+}
+
+/// Jira sorts every status, including custom ones, into one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusCategory {
+    ToDo,
+    InProgress,
+    Done,
+}
+
+impl StatusCategory {
+    pub(crate) fn from_jira_key(key: &str) -> Self {
+        match key {
+            "indeterminate" => Self::InProgress,
+            "done" => Self::Done,
+            // "new", or "undefined" for a status without a category.
+            _ => Self::ToDo,
+        }
+    }
+
+    pub(crate) fn jira_key(self) -> &'static str {
+        match self {
+            Self::ToDo => "new",
+            Self::InProgress => "indeterminate",
+            Self::Done => "done",
+        }
+    }
 }
 
 impl Issue {
@@ -42,6 +84,7 @@ mod tests {
             key: key.into(),
             summary: summary.into(),
             status: "To Do".into(),
+            status_category: StatusCategory::ToDo,
             priority: None,
             updated: Timestamp::UNIX_EPOCH,
         }

@@ -23,12 +23,12 @@ fn two_issues() -> Value {
     json!({ "issues": [
         { "id": "1", "key": "DEMO-1", "fields": {
             "summary": "Kettle does not whistle",
-            "status": { "name": "In Prüfung" },
+            "status": { "name": "In Prüfung", "statusCategory": { "key": "indeterminate" } },
             "updated": "2026-12-02T10:00:00.000+0100",
         } },
         { "id": "12", "key": "DEMO-12", "fields": {
             "summary": "Order more tea",
-            "status": { "name": "To Do" },
+            "status": { "name": "To Do", "statusCategory": { "key": "new" } },
             "updated": "2026-12-01T10:00:00.000+0100",
         } },
     ] })

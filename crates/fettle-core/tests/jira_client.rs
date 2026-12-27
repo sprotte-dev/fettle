@@ -4,9 +4,10 @@ use std::{net::TcpListener, time::Duration};
 
 use fettle_core::{
     credentials::Credentials,
-    issue::Issue,
+    issue::{Issue, IssueDetails, StatusCategory},
     jira::{JiraClient, JiraError},
 };
+use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{basic_auth, method, path, query_param, query_param_is_missing},
@@ -32,7 +33,7 @@ fn client(site: &str) -> JiraClient {
     JiraClient::new(&credentials(site)).expect("the site is valid")
 }
 
-fn json(body: &str) -> ResponseTemplate {
+fn json_response(body: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(body, "application/json")
 }
 
@@ -51,7 +52,7 @@ async fn accept_login(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path(MYSELF))
         .and(basic_auth(EMAIL, TOKEN))
-        .respond_with(json("{}"))
+        .respond_with(json_response("{}"))
         .mount(server)
         .await;
 }
@@ -80,17 +81,20 @@ async fn loads_all_pages_of_assigned_issues() {
                 "jql",
                 "assignee = currentUser() ORDER BY updated DESC",
             ))
-            .and(query_param("fields", "summary,status,priority,updated"))
+            .and(query_param(
+                "fields",
+                "summary,status,priority,updated,description",
+            ))
     };
     search()
         .and(query_param_is_missing("nextPageToken"))
-        .respond_with(json(FIRST_PAGE))
+        .respond_with(json_response(FIRST_PAGE))
         .expect(1)
         .mount(&server)
         .await;
     search()
         .and(query_param("nextPageToken", "page+2/token=="))
-        .respond_with(json(LAST_PAGE))
+        .respond_with(json_response(LAST_PAGE))
         .expect(1)
         .mount(&server)
         .await;
@@ -100,29 +104,41 @@ async fn loads_all_pages_of_assigned_issues() {
     assert_eq!(
         issues,
         [
-            Issue {
-                id: "10001".into(),
-                key: "DEMO-1".into(),
-                summary: "Kettle does not whistle".into(),
-                status: "In Progress".into(),
-                priority: Some("High".into()),
-                updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
+            IssueDetails {
+                issue: Issue {
+                    id: "10001".into(),
+                    key: "DEMO-1".into(),
+                    summary: "Kettle does not whistle".into(),
+                    status: "In Progress".into(),
+                    status_category: StatusCategory::InProgress,
+                    priority: Some("High".into()),
+                    updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
+                },
+                description: Some(json!({ "type": "doc", "version": 1, "content": [] }))
             },
-            Issue {
-                id: "10002".into(),
-                key: "DEMO-2".into(),
-                summary: "Order more tea".into(),
-                status: "To Do".into(),
-                priority: None,
-                updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
+            IssueDetails {
+                issue: Issue {
+                    id: "10002".into(),
+                    key: "DEMO-2".into(),
+                    summary: "Order more tea".into(),
+                    status: "To Do".into(),
+                    status_category: StatusCategory::ToDo,
+                    priority: None,
+                    updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
+                },
+                description: None
             },
-            Issue {
-                id: "10003".into(),
-                key: "DEMO-3".into(),
-                summary: "Descale the kettle".into(),
-                status: "Done".into(),
-                priority: None,
-                updated: "2026-07-01T07:00:00Z".parse().unwrap(),
+            IssueDetails {
+                issue: Issue {
+                    id: "10003".into(),
+                    key: "DEMO-3".into(),
+                    summary: "Descale the kettle".into(),
+                    status: "Done".into(),
+                    status_category: StatusCategory::Done,
+                    priority: None,
+                    updated: "2026-07-01T07:00:00Z".parse().unwrap(),
+                },
+                description: None
             },
         ]
     );
@@ -130,7 +146,7 @@ async fn loads_all_pages_of_assigned_issues() {
 
 #[tokio::test]
 async fn accepts_a_link_to_any_page_of_the_site() {
-    let server = jira_answering(json(LAST_PAGE)).await;
+    let server = jira_answering(json_response(LAST_PAGE)).await;
     let link = format!("{}/jira/your-work?filter=1#top", server.uri());
 
     let issues = client(&link).assigned_issues().await.unwrap();
@@ -146,7 +162,7 @@ async fn reports_a_wrong_token_even_when_the_search_would_answer_anonymously() {
         .mount(&server)
         .await;
     Mock::given(path(SEARCH))
-        .respond_with(json(r#"{"issues": [], "isLast": true}"#))
+        .respond_with(json_response(r#"{"issues": [], "isLast": true}"#))
         .mount(&server)
         .await;
 
@@ -213,7 +229,7 @@ async fn reports_an_outage_that_answers_with_html() {
 
 #[tokio::test]
 async fn reports_a_response_that_is_not_json() {
-    let error = search_error(json("<html>Not JSON</html>")).await;
+    let error = search_error(json_response("<html>Not JSON</html>")).await;
 
     assert!(
         matches!(error, JiraError::UnexpectedResponse(_)),

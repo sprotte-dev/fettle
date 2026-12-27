@@ -6,9 +6,10 @@
       "self": "https://example.atlassian.net/rest/api/3/issue/10001",
       "fields": {
         "summary": "Kettle does not whistle",
-        "status": { "id": "3", "name": "In Progress" },
+        "status": { "id": "3", "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
         "priority": { "id": "2", "name": "High" },
-        "updated": "2026-12-27T14:29:36.885-0500"
+        "updated": "2026-12-27T14:29:36.885-0500",
+        "description": { "type": "doc", "version": 1, "content": [] }
       }
     },
     {
@@ -17,9 +18,10 @@
       "self": "https://example.atlassian.net/rest/api/3/issue/10002",
       "fields": {
         "summary": "Order more tea",
-        "status": { "id": "1", "name": "To Do" },
+        "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } },
         "priority": null,
-        "updated": "2026-12-27T14:12:32.221-0500"
+        "updated": "2026-12-27T14:12:32.221-0500",
+        "description": null
       }
     }
   ],
