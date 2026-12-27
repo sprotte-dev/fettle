@@ -1,4 +1,7 @@
-use std::time::Duration;
+use std::{
+    collections::{BTreeSet, HashMap},
+    time::Duration,
+};
 
 use jiff::Timestamp;
 use reqwest::{
@@ -6,7 +9,7 @@ use reqwest::{
     header::{HeaderMap, RETRY_AFTER},
     redirect::Policy,
 };
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{
@@ -14,9 +17,10 @@ use crate::{
     issue::{Issue, IssueDetails, StatusCategory},
 };
 
-const ASSIGNED_ISSUES: &str = "assignee = currentUser() ORDER BY updated DESC";
-const FIELDS: &str = "summary,status,priority,updated,description";
+const FIELDS: &str = "summary,status,priority,assignee,updated,description";
 const PAGE_SIZE: &str = "100";
+const ID_PAGE_SIZE: &str = "5000";
+const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
@@ -70,23 +74,59 @@ impl JiraClient {
         })
     }
 
-    /// Loads every issue assigned to the user, most recently updated first.
-    pub async fn assigned_issues(&self) -> Result<Vec<IssueDetails>, JiraError> {
-        self.check_login().await?;
+    /// Loads all issues that match the JQL query.
+    pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
+        let issues: Vec<RawIssue> = self.search(jql, FIELDS, PAGE_SIZE).await?;
+        Ok(issues.into_iter().map(IssueDetails::from).collect())
+    }
 
+    /// Loads only the IDs of all matching issues. Jira sends thousands of them at once.
+    pub async fn issue_ids(&self, jql: &str) -> Result<Vec<String>, JiraError> {
+        let issues: Vec<RawId> = self.search(jql, "id", ID_PAGE_SIZE).await?;
+        Ok(issues.into_iter().map(|issue| issue.id).collect())
+    }
+
+    /// The field that holds the sprints of an issue. Its ID differs between sites, and sites
+    /// without Jira Software do not have it.
+    pub async fn sprint_field(&self) -> Result<Option<String>, JiraError> {
+        let fields: Vec<RawField> = self.send(self.get("/rest/api/3/field")).await?;
+        Ok(fields
+            .into_iter()
+            .find(|field| field.schema.custom.as_deref() == Some(SPRINT_FIELD_TYPE))
+            .map(|field| field.id))
+    }
+
+    /// The running sprints that contain at least one issue matching the JQL query.
+    pub async fn active_sprints(
+        &self,
+        jql: &str,
+        sprint_field: &str,
+    ) -> Result<BTreeSet<u64>, JiraError> {
+        let jql = format!("({jql}) AND sprint in openSprints()");
+        let issues: Vec<RawSprints> = self.search(&jql, sprint_field, PAGE_SIZE).await?;
+        Ok(issues
+            .into_iter()
+            .flat_map(|issue| issue.fields.into_values().flatten().flatten())
+            .filter(|sprint| sprint.state == "active")
+            .map(|sprint| sprint.id)
+            .collect())
+    }
+
+    async fn search<T: DeserializeOwned>(
+        &self,
+        jql: &str,
+        fields: &str,
+        page_size: &str,
+    ) -> Result<Vec<T>, JiraError> {
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;
         loop {
             let request = self
                 .get("/rest/api/3/search/jql")
-                .query(&[
-                    ("jql", ASSIGNED_ISSUES),
-                    ("fields", FIELDS),
-                    ("maxResults", PAGE_SIZE),
-                ])
+                .query(&[("jql", jql), ("fields", fields), ("maxResults", page_size)])
                 .query(&[("nextPageToken", &page_token)]);
-            let page: SearchPage = serde_json::from_str(&self.send(request).await?)?;
-            issues.extend(page.issues.into_iter().map(IssueDetails::from));
+            let page: SearchPage<T> = self.send(request).await?;
+            issues.extend(page.issues);
 
             // A partial list must not pass as complete, because saving it removes the rest.
             match page.next_page_token {
@@ -101,9 +141,9 @@ impl JiraClient {
     /// Fails when Jira does not accept the login. The search alone cannot tell, because it also
     /// answers anonymous requests.
     pub async fn check_login(&self) -> Result<(), JiraError> {
-        let body = self.send(self.get("/rest/api/3/myself")).await?;
         // Other websites and Wi-Fi login pages answer with success as well, but not with a user.
-        serde_json::from_str::<CurrentUser>(&body)?;
+        self.send::<CurrentUser>(self.get("/rest/api/3/myself"))
+            .await?;
         Ok(())
     }
 
@@ -114,11 +154,12 @@ impl JiraClient {
             .basic_auth(&self.email, Some(&self.token))
     }
 
-    async fn send(&self, request: RequestBuilder) -> Result<String, JiraError> {
+    async fn send<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, JiraError> {
         let response = request.send().await.map_err(|e| self.network_error(e))?;
         let status = response.status();
         if status.is_success() {
-            return response.text().await.map_err(|e| self.network_error(e));
+            let body = response.text().await.map_err(|e| self.network_error(e))?;
+            return Ok(serde_json::from_str(&body)?);
         }
 
         Err(match status {
@@ -145,7 +186,7 @@ impl JiraClient {
         }
     }
 
-    fn host(&self) -> String {
+    pub(crate) fn host(&self) -> String {
         self.site.host_str().unwrap_or_default().to_owned()
     }
 }
@@ -204,8 +245,8 @@ async fn error_message(response: Response) -> String {
 /// One page of `/rest/api/3/search/jql`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SearchPage {
-    issues: Vec<RawIssue>,
+struct SearchPage<T> {
+    issues: Vec<T>,
     /// Missing on the last page.
     next_page_token: Option<String>,
     is_last: Option<bool>,
@@ -235,6 +276,7 @@ struct RawFields {
     summary: String,
     status: RawStatus,
     priority: Option<Named>,
+    assignee: Option<RawUser>,
     updated: Timestamp,
     description: Option<Value>,
 }
@@ -252,10 +294,46 @@ struct RawStatusCategory {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawUser {
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+struct RawId {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct RawField {
+    id: String,
+    #[serde(default)]
+    schema: RawFieldSchema,
+}
+
+#[derive(Default, Deserialize)]
+struct RawFieldSchema {
+    custom: Option<String>,
+}
+
+/// An issue with only its sprint field, whose name is not known in advance.
+#[derive(Deserialize)]
+struct RawSprints {
+    fields: HashMap<String, Option<Vec<RawSprint>>>,
+}
+
+#[derive(Deserialize)]
+struct RawSprint {
+    id: u64,
+    state: String,
+}
+
+#[derive(Deserialize)]
 struct Named {
     name: String,
 }
 
+/// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
 impl From<RawIssue> for IssueDetails {
     fn from(raw: RawIssue) -> Self {
         let fields = raw.fields;
@@ -267,7 +345,10 @@ impl From<RawIssue> for IssueDetails {
                 status_category: StatusCategory::from_jira_key(&fields.status.status_category.key),
                 status: fields.status.name,
                 priority: fields.priority.map(|priority| priority.name),
+                assignee: fields.assignee.map(|user| user.display_name),
                 updated: fields.updated,
+                is_mine: false,
+                in_sprint: false,
             },
             description: fields.description,
         }

@@ -20,6 +20,9 @@ measure = []
 
 [dependencies]
 fettle-core = { workspace = true }
+jiff = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde_json = { workspace = true }

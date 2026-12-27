@@ -8,6 +8,7 @@
         "summary": "Kettle does not whistle",
         "status": { "id": "3", "name": "In Progress", "statusCategory": { "key": "indeterminate" } },
         "priority": { "id": "2", "name": "High" },
+        "assignee": { "accountId": "demo", "displayName": "Sam Potter" },
         "updated": "2026-12-27T14:29:36.885-0500",
         "description": { "type": "doc", "version": 1, "content": [] }
       }

@@ -18,6 +18,10 @@ async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
         .respond_with(ResponseTemplate::new(200).set_body_json(search))
         .mount(&server)
         .await;
+    Mock::given(path("/rest/api/3/field"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
     server
 }
 

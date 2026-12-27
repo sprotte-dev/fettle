@@ -1,4 +1,4 @@
-use std::{env, error::Error, io, process::ExitCode};
+use std::{error::Error, io, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use fettle_core::{
@@ -6,6 +6,7 @@ use fettle_core::{
     issue::{Issue, search},
     jira::JiraClient,
     store::Store,
+    sync::Syncer,
 };
 
 /// Your Jira issues in the terminal, also without a connection.
@@ -19,9 +20,9 @@ struct Cli {
 enum Command {
     /// Check your Jira login and save it in the macOS Keychain
     Login,
-    /// Load your assigned issues from Jira and save them on this Mac
+    /// Load your issues and the current sprint from Jira and save them on this Mac
     Fetch,
-    /// List the saved issues
+    /// List the saved issues that are assigned to you
     List,
     /// Search the saved issues by key and summary
     Search {
@@ -46,7 +47,9 @@ async fn run(command: Command) -> Result<(), Box<dyn Error>> {
         Command::Login => login().await,
         Command::Fetch => fetch().await,
         Command::List => {
-            print_issues(&saved_issues()?);
+            let mut issues = saved_issues()?;
+            issues.retain(|issue| issue.is_mine);
+            print_issues(&issues);
             Ok(())
         }
         Command::Search { words } => {
@@ -75,27 +78,10 @@ async fn login() -> Result<(), Box<dyn Error>> {
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
-    let credentials = match credentials_from_env()? {
-        Some(credentials) => credentials,
-        None => {
-            Credentials::load()?.ok_or("You are not logged in. Run `fettle-cli login` first.")?
-        }
-    };
-    let issues = JiraClient::new(&credentials)?.assigned_issues().await?;
-    open_store()?.replace_issues(&issues)?;
-    eprintln!("Issues saved: {}", issues.len());
+    let credentials = Credentials::load()?;
+    Syncer::new(&credentials, open_store()?)?.sync().await?;
+    eprintln!("Issues saved: {}", open_store()?.issues()?.len());
     Ok(())
-}
-
-/// Lets scripts and tests run without the Keychain.
-fn credentials_from_env() -> Result<Option<Credentials>, Box<dyn Error>> {
-    match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
-        [Some(site), Some(email), Some(token)] => Ok(Some(Credentials { site, email, token })),
-        [None, None, None] => Ok(None),
-        _ => {
-            Err("Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.".into())
-        }
-    }
 }
 
 fn saved_issues() -> Result<Vec<Issue>, Box<dyn Error>> {

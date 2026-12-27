@@ -1114,10 +1114,13 @@ name = "fettle"
 version = "0.1.0"
 dependencies = [
  "fettle-core",
+ "jiff",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tokio",
 ]
 
 [[package]]

@@ -16,7 +16,12 @@ pub struct Issue {
     pub status_category: StatusCategory,
     /// `None` when Jira sends `null` or leaves the field out.
     pub priority: Option<String>,
+    pub assignee: Option<String>,
     pub updated: Timestamp,
+    /// Assigned to the user.
+    pub is_mine: bool,
+    /// Part of a running sprint that also contains an issue of the user.
+    pub in_sprint: bool,
 }
 
 /// An issue with everything its own page shows.
@@ -86,7 +91,10 @@ mod tests {
             status: "To Do".into(),
             status_category: StatusCategory::ToDo,
             priority: None,
+            assignee: None,
             updated: Timestamp::UNIX_EPOCH,
+            is_mine: true,
+            in_sprint: false,
         }
     }
 

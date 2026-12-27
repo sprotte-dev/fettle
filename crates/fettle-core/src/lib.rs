@@ -4,3 +4,4 @@ pub mod credentials;
 pub mod issue;
 pub mod jira;
 pub mod store;
+pub mod sync;

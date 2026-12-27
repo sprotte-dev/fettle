@@ -1,3 +1,5 @@
+use std::env;
+
 use security_framework::passwords::{get_generic_password, set_generic_password};
 use serde::{Deserialize, Serialize};
 
@@ -8,14 +10,18 @@ const ITEM_NOT_FOUND: i32 = -25300;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
+    #[error("You are not logged in. Run `fettle-cli login` in the terminal.")]
+    NotLoggedIn,
     #[error("The macOS Keychain could not be used: {0}")]
     Keychain(#[from] security_framework::base::Error),
     #[error("The saved login is damaged. Log in again.")]
     Damaged(#[source] serde_json::Error),
+    #[error("Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.")]
+    IncompleteEnvironment,
 }
 
 /// A Jira login. It has no `Debug` so the token cannot end up in logs.
-#[derive(Serialize, Deserialize)]
+#[derive(PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credentials {
     pub site: String,
     pub email: String,
@@ -28,9 +34,14 @@ impl Credentials {
         self.save_as(SERVICE)
     }
 
-    /// Returns `None` when no login is saved.
-    pub fn load() -> Result<Option<Self>, CredentialsError> {
-        Self::load_from(SERVICE)
+    /// The environment variables take precedence over the saved login, so that scripts and tests
+    /// can run without the Keychain.
+    pub fn load() -> Result<Self, CredentialsError> {
+        match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
+            [Some(site), Some(email), Some(token)] => Ok(Self { site, email, token }),
+            [None, None, None] => Self::load_from(SERVICE)?.ok_or(CredentialsError::NotLoggedIn),
+            _ => Err(CredentialsError::IncompleteEnvironment),
+        }
     }
 
     // Site, email and token share one Keychain item so that they always belong together.

@@ -4,10 +4,11 @@ use fettle_core::{
     issue::{Issue, IssueDetails, search},
     store::{Store, StoreError},
 };
-use tauri::{Manager, State, Url, Wry, plugin::TauriPlugin};
+use tauri::{Manager, State, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 #[cfg(feature = "measure")]
 mod measure;
+mod sync;
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -75,12 +76,27 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_in_app())
         .manage(LocalStore::default())
+        .manage(sync::Background::default())
+        .setup(|app| {
+            if cfg!(not(feature = "measure")) {
+                sync::start(app.handle().clone());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::Focused(true) = event {
+                window.state::<sync::Background>().window_focused();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             list_issues,
             read_issue,
             search_issues,
+            sync::sync_status,
             #[cfg(feature = "measure")]
             measure::report,
+            #[cfg(feature = "measure")]
+            measure::change_issues,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

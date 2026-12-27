@@ -16,6 +16,7 @@ use wiremock::{
 const EMAIL: &str = "demo@example.com";
 const TOKEN: &str = "demo-token";
 const MYSELF: &str = "/rest/api/3/myself";
+const JQL: &str = "assignee = currentUser()";
 const SEARCH: &str = "/rest/api/3/search/jql";
 
 const FIRST_PAGE: &str = include_str!("fixtures/search_first_page.json");
@@ -63,27 +64,21 @@ async fn search_error(search: ResponseTemplate) -> JiraError {
 }
 
 async fn load_error(site: &str) -> JiraError {
-    client(site)
-        .assigned_issues()
-        .await
-        .expect_err("loading fails")
+    client(site).issues(JQL).await.expect_err("loading fails")
 }
 
 #[tokio::test]
-async fn loads_all_pages_of_assigned_issues() {
+async fn loads_all_pages_of_a_search() {
     let server = MockServer::start().await;
     accept_login(&server).await;
     let search = || {
         Mock::given(method("GET"))
             .and(path(SEARCH))
             .and(basic_auth(EMAIL, TOKEN))
-            .and(query_param(
-                "jql",
-                "assignee = currentUser() ORDER BY updated DESC",
-            ))
+            .and(query_param("jql", JQL))
             .and(query_param(
                 "fields",
-                "summary,status,priority,updated,description",
+                "summary,status,priority,assignee,updated,description",
             ))
     };
     search()
@@ -99,7 +94,7 @@ async fn loads_all_pages_of_assigned_issues() {
         .mount(&server)
         .await;
 
-    let issues = client(&server.uri()).assigned_issues().await.unwrap();
+    let issues = client(&server.uri()).issues(JQL).await.unwrap();
 
     assert_eq!(
         issues,
@@ -112,7 +107,10 @@ async fn loads_all_pages_of_assigned_issues() {
                     status: "In Progress".into(),
                     status_category: StatusCategory::InProgress,
                     priority: Some("High".into()),
+                    assignee: Some("Sam Potter".into()),
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
+                    is_mine: false,
+                    in_sprint: false,
                 },
                 description: Some(json!({ "type": "doc", "version": 1, "content": [] }))
             },
@@ -124,7 +122,10 @@ async fn loads_all_pages_of_assigned_issues() {
                     status: "To Do".into(),
                     status_category: StatusCategory::ToDo,
                     priority: None,
+                    assignee: None,
                     updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
+                    is_mine: false,
+                    in_sprint: false,
                 },
                 description: None
             },
@@ -136,7 +137,10 @@ async fn loads_all_pages_of_assigned_issues() {
                     status: "Done".into(),
                     status_category: StatusCategory::Done,
                     priority: None,
+                    assignee: None,
                     updated: "2026-07-01T07:00:00Z".parse().unwrap(),
+                    is_mine: false,
+                    in_sprint: false,
                 },
                 description: None
             },
@@ -149,24 +153,20 @@ async fn accepts_a_link_to_any_page_of_the_site() {
     let server = jira_answering(json_response(LAST_PAGE)).await;
     let link = format!("{}/jira/your-work?filter=1#top", server.uri());
 
-    let issues = client(&link).assigned_issues().await.unwrap();
+    let issues = client(&link).issues(JQL).await.unwrap();
 
     assert_eq!(issues.len(), 1);
 }
 
 #[tokio::test]
-async fn reports_a_wrong_token_even_when_the_search_would_answer_anonymously() {
+async fn reports_a_wrong_token() {
     let server = MockServer::start().await;
     Mock::given(path(MYSELF))
         .respond_with(ResponseTemplate::new(401))
         .mount(&server)
         .await;
-    Mock::given(path(SEARCH))
-        .respond_with(json_response(r#"{"issues": [], "isLast": true}"#))
-        .mount(&server)
-        .await;
 
-    let error = load_error(&server.uri()).await;
+    let error = client(&server.uri()).check_login().await.unwrap_err();
 
     assert!(matches!(error, JiraError::LoginRejected), "{error:?}");
 }
