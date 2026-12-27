@@ -49,7 +49,7 @@ A command-line program that prints your assigned issues. No Tauri yet.
 - [x] Turn the JSON into typed Rust structs, including missing fields such as no priority
 - [x] Show clear errors for a wrong token, no network and rate limiting
 - [x] Test the parsing with saved sample responses (made-up data)
-- [ ] Check it against the Jira test site
+- [x] Check it against the Jira test site
 
 **Done when:** `cargo run -p fettle-cli` prints key, status and summary for every assigned issue.
 
@@ -133,6 +133,7 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 - The older `/rest/api/3/search` endpoint [has been removed](https://confluence.atlassian.com/display/JIRAKB/Run+JQL+search+query+using+Jira+Cloud+REST+API), although many tutorials still use it.
 - Search results [can lag behind recent changes](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/). `reconcileIssues` requests up-to-date results for specific issues.
 - The search also answers anonymous requests, so a wrong token can look like "no issues". Fettle checks the login with `/rest/api/3/myself` first.
+- Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category.
 - Webhooks need a public server, so Fettle has to poll.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 
