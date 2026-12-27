@@ -119,6 +119,23 @@ Edits show immediately and also work offline.
 
 Use Fettle for a week of real work. If it doesn't replace the browser for everyday tasks, find out why before adding features.
 
+## Later: Windows
+
+Mac comes first. Windows starts after the checkpoint above, from the same codebase.
+
+**Keep it easy until then:** put new Mac-only code in one place instead of spreading it, and don't build Mac paths or key names into new features.
+
+- [ ] Store the Jira login in the Windows Credential Manager. `credentials.rs` uses Apple's `security-framework` directly, so it needs a Windows version or a library that covers both, such as `keyring`.
+- [ ] Choose the database folder per system. `store.rs` has the Mac path built in. The Mac path must stay the same so existing data is still found.
+- [ ] Use Ctrl+K instead of Cmd+K, and show the right key in the UI
+- [ ] Adapt the window: the title bar overlay is Mac-only, and the UI needs a Windows font
+- [ ] Make the CLI tests work without the `HOME` variable, which Windows doesn't use for the home folder
+- [ ] Build and test on Windows and macOS with GitHub Actions
+- [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
+- [ ] Create an installer and decide on code signing. Without it, Windows will probably warn users.
+
+**Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
+
 ## Not in the first version
 
 - Boards with drag and drop
@@ -126,7 +143,7 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 - Rich text editing
 - Transitions that need extra input: open these in the browser
 - OAuth: it needs a small backend to protect the client secret
-- Windows and Linux
+- Windows (see [Later: Windows](#later-windows)) and Linux
 
 ## Jira details to remember
 
@@ -157,3 +174,4 @@ Use Fettle for a week of real work. If it doesn't replace the browser for everyd
 | 2026-12-27 | Search runs in Rust, not in SQL | SQLite ignores case only for ASCII, so umlauts would not match |
 | 2026-12-27 | Compact and quiet look, like Linear | Suits a keyboard-driven app and shows many issues at once |
 | 2026-12-27 | Migrations may empty the issue table | It is a copy of Jira, so fetching again is safer than showing outdated guesses |
+| 2026-12-27 | Mac first, Windows after the checkpoint | One system keeps the first version small, and Tauri supports both |
