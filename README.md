@@ -16,6 +16,8 @@ bun run test               # interface tests
 cargo test                 # Rust tests
 ```
 
+GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`.
+
 ### Desktop app
 
 Log in once with `cargo run -p fettle-cli login` (see below), then start the app. macOS asks whether Fettle may use the saved login: choose "Always Allow".
