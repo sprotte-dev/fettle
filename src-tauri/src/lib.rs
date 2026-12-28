@@ -10,7 +10,7 @@ mod commands;
 mod measure;
 mod sync;
 
-use commands::{board, issue, lists};
+use commands::{board, create, issue, lists};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -102,6 +102,18 @@ pub fn run() {
             lists::find_in_jira,
             lists::open_issue,
             board::read_board,
+            create::unfinished_issue,
+            create::save_new_issue,
+            create::create_types,
+            create::load_create_types,
+            create::create_form,
+            create::load_create_form,
+            create::people_in_project,
+            create::parents_in_project,
+            create::create_issue,
+            create::find_created_issue,
+            create::forget_attempt,
+            create::project_url,
             issue::read_issue,
             issue::load_issue,
             issue::keep_issue,

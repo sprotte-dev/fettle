@@ -49,7 +49,7 @@ impl Store {
     }
 
     /// `source` is a table, which can have a condition and an order.
-    fn search_in(
+    pub(super) fn search_in(
         &self,
         source: &str,
         params: impl Params,
@@ -244,11 +244,23 @@ impl Store {
                 |row| read_json(row, "people"),
             )
             .optional()?;
-        let mut people = people.unwrap_or_default();
-        people.retain(|person| person.id != user.id);
-        people.sort_by_cached_key(|person| person.name.to_lowercase());
-        people.insert(0, user);
-        Ok(people)
+        Ok(user_first(user, people.unwrap_or_default()))
+    }
+
+    /// Like `assignable_people`, for a new issue. `None` until they were loaded once.
+    pub fn people_in_project(&self, project_key: &str) -> Result<Option<Vec<Person>>, StoreError> {
+        let Some(SyncState { user, .. }) = self.sync_state()? else {
+            return Ok(None);
+        };
+        let people: Option<Vec<Person>> = self
+            .db
+            .query_row(
+                "SELECT people FROM people WHERE project = ?1",
+                [project_key],
+                |row| read_json(row, "people"),
+            )
+            .optional()?;
+        Ok(people.map(|people| user_first(user, people)))
     }
 
     /// The projects whose assignable people are not known yet.
@@ -263,7 +275,7 @@ impl Store {
         )
     }
 
-    pub(crate) fn save_people(&self, project: &str, people: &[Person]) -> Result<(), StoreError> {
+    pub fn save_people(&self, project: &str, people: &[Person]) -> Result<(), StoreError> {
         self.db.execute(
             "INSERT OR REPLACE INTO people (project, people) VALUES (?1, ?2)",
             [project, &json(&people)],
@@ -272,13 +284,20 @@ impl Store {
     }
 }
 
+fn user_first(user: Person, mut people: Vec<Person>) -> Vec<Person> {
+    people.retain(|person| person.id != user.id);
+    people.sort_by_cached_key(|person| person.name.to_lowercase());
+    people.insert(0, user);
+    people
+}
+
 /// Nobody looks through more, typing another word is faster.
-const MOST_PARENTS: usize = 100;
+pub(super) const MOST_PARENTS: usize = 100;
 
 /// The project key at the start of an issue key.
 const PROJECT: &str = "substr(issues.key, 1, instr(issues.key, '-') - 1)";
 
-fn expect_account(db: &Connection, account: &str) -> Result<(), StoreError> {
+pub(super) fn expect_account(db: &Connection, account: &str) -> Result<(), StoreError> {
     match sync_state(db)? {
         Some(state) if state.account == account => Ok(()),
         _ => Err(StoreError::NoAccount),

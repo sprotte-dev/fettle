@@ -1,8 +1,8 @@
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { keepIssue, openIssue, readIssue, type Issue, type Parent } from "../backend";
-import { useActions, useProvide } from "../shared/actions";
+import { ACTIONS, useActions, useProvide } from "../shared/actions";
 import { useUnsent } from "../shared/drafts";
-import { CloseIcon, ExternalIcon, LinkIcon } from "../shared/icons";
+import { CloseIcon, ExternalIcon, LinkIcon, SubtaskIcon } from "../shared/icons";
 import { isPlain } from "../shared/plainText";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -125,6 +125,11 @@ export function IssuePanel({ id, known, back }: Props) {
           </button>
         )}
         <span className="space" />
+        {issue && ACTIONS.createSubtask.prepare?.(actions.context(issue)) && (
+          <ActionButton action="createSubtask">
+            <SubtaskIcon />
+          </ActionButton>
+        )}
         <ActionButton action="copyLink">
           <LinkIcon />
         </ActionButton>

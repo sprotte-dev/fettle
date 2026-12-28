@@ -13,13 +13,22 @@ export const tip = (text: string, action?: ActionId) => ({
   "data-tip-key": action && actionKey(ACTIONS[action]),
 });
 
+/** Puts it above an open dialog as well. */
+const raise = (element: HTMLElement | null) => element?.showPopover();
+
 /** Shows the tooltip of whatever the mouse rests on. The window needs it only once. */
 export function Tooltip() {
   const element = useHover("[data-tip]", DELAY);
   if (!(element instanceof HTMLElement || element instanceof SVGElement)) return null;
   const { tip, tipKey } = element.dataset;
   return (
-    <div className="tooltip" role="tooltip" style={nextTo(element, SIZE)}>
+    <div
+      ref={raise}
+      popover="manual"
+      className="tooltip"
+      role="tooltip"
+      style={nextTo(element, SIZE)}
+    >
       {tip} {tipKey && <kbd>{tipKey}</kbd>}
     </div>
   );

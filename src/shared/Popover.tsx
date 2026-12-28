@@ -71,6 +71,8 @@ interface Props {
 export function Popover(props: Props) {
   const { label, className, anchor, size, onKeyDown, onClose, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
+  /** Selecting text can end outside, which must not close it. */
+  const isPressedOutside = useRef(false);
   const [style] = useState(() => anchor && { ...nextTo(anchor, size), width: size.width });
 
   // Closing the dialog gives the focus back to where it was.
@@ -92,7 +94,12 @@ export function Popover(props: Props) {
         onClose();
       }}
       onKeyDown={onKeyDown}
-      onClick={(event) => event.target === dialog.current && onClose()}
+      onPointerDown={(event) => {
+        isPressedOutside.current = event.target === dialog.current;
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current && isPressedOutside.current) onClose();
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         if (event.target === dialog.current) onClose();

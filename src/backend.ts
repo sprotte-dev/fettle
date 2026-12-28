@@ -209,6 +209,53 @@ export interface Changes {
   rejected: RejectedChange[];
 }
 
+/** A type of issue that the user can create in a project. */
+export interface CreateType extends Kind {
+  /**
+   * An issue belongs below one of the next higher level: subtasks have -1, stories and tasks 0,
+   * epics 1. `null` when Jira does not tell.
+   */
+  level: number | null;
+}
+
+/** The fields of a new issue that Fettle can fill in. */
+export type CreateField = "summary" | "description" | "assignee" | "priority" | "labels" | "parent";
+
+/** What Jira asks for when the user creates an issue of a certain type in a project. */
+export interface CreateForm {
+  fields: CreateField[];
+  /** Those of `fields` that Jira requires and does not fill in itself. */
+  required: CreateField[];
+  /** The priorities of this project. Empty when Jira does not list them. */
+  priorities: Priority[];
+  /** The names of required fields that Fettle cannot fill in. */
+  unsupported: string[];
+  /** Has to be sent along with the issue. */
+  needsReporter: boolean;
+}
+
+/** Leave out what is not on the form. */
+export interface NewIssue {
+  project: Project;
+  kind: Kind;
+  summary: string;
+  description: AdfNode | null;
+  assignee: Person | null;
+  priority: Priority | null;
+  labels: string[];
+  parent: Parent | null;
+  needsReporter: boolean;
+}
+
+/** What became of a new issue. */
+export type Creation =
+  /** Without an ID, Fettle could not load it yet. */
+  | { result: "created"; key: string; id: string | null }
+  /** `fields` has the reasons for single fields, by their name in Jira. `reason` can be empty. */
+  | { result: "refused"; reason: string; fields: Record<string, string> }
+  /** The response got lost, so Jira may have the issue. */
+  | { result: "unknown"; reason: string };
+
 export interface SyncStatus {
   lastSync: string | null;
   /** Why the latest sync failed. */
@@ -311,6 +358,60 @@ export const retryChange = (id: number) => invoke<void>("retry_change", { id });
 
 /** Forgets a rejected change. */
 export const discardChange = (id: number) => invoke<void>("discard_change", { id });
+
+/**
+ * The new issue that the window has saved last, and whether one was sent without learning what
+ * became of it.
+ */
+export const unfinishedIssue = () =>
+  invoke<{ account: string; draft: unknown; attempt: unknown }>("unfinished_issue");
+
+/** Keeps an unfinished new issue of this account, also after a restart. `null` removes it. */
+export const saveNewIssue = (account: string, draft: unknown) =>
+  invoke<void>("save_new_issue", { account, draft });
+
+/** The types of a project as Fettle remembers them. `null` until they were loaded once. */
+export const createTypes = (projectId: string) =>
+  invoke<CreateType[] | null>("create_types", { projectId });
+
+/** Asks Jira for the types and remembers them. */
+export const loadCreateTypes = (projectId: string) =>
+  invoke<CreateType[]>("load_create_types", { projectId });
+
+/** Like `createTypes`, for what a type asks for. */
+export const createForm = (projectId: string, typeId: string) =>
+  invoke<CreateForm | null>("create_form", { projectId, typeId });
+
+export const loadCreateForm = (projectId: string, typeId: string) =>
+  invoke<CreateForm>("load_create_form", { projectId, typeId });
+
+/** Everyone who can work on the project, the user first. */
+export const peopleInProject = (project: Project) =>
+  invoke<Person[]>("people_in_project", { project });
+
+/**
+ * Saved issues of the project that a new one can belong to, at most 100. Those of the preferred
+ * types come first.
+ */
+export const parentsInProject = (projectId: string, preferred: string[], query: string) =>
+  invoke<Issue[]>("parents_in_project", { projectId, preferred, query });
+
+/**
+ * Creates the issue in Jira. If this rejects, Jira does not have it. `isAgain` is for an issue that
+ * Jira may have from the first time, so it is only sent if Jira still does not show it.
+ */
+export const createIssue = (account: string, issue: NewIssue, isAgain: boolean) =>
+  invoke<Creation>("create_issue", { account, issue, isAgain });
+
+/** Looks for an issue after a lost response. `null` when Jira does not show it (yet). */
+export const findCreatedIssue = (account: string) =>
+  invoke<Creation | null>("find_created_issue", { account });
+
+/** Allows sending another issue, because the last one is created or given up. */
+export const forgetAttempt = (account: string) => invoke<void>("forget_attempt", { account });
+
+export const openProjectInJira = async (id: string) =>
+  openUrl(await invoke<string>("project_url", { id }));
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 

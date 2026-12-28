@@ -6,7 +6,7 @@ import { isRealMove } from "./hover";
 import { Popover, type Anchor } from "./Popover";
 import "./Menu.css";
 
-const SIZE = { width: 200, height: 310 };
+const SIZE = { width: 200, height: 340 };
 
 interface Props {
   issue: Issue;

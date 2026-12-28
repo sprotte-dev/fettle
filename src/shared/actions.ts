@@ -22,6 +22,8 @@ export interface Shell {
   /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
   pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
+  /** Opens the dialog for a new issue, or goes on with the unfinished one. */
+  create: (parent?: Issue) => void;
   /** Shows for a moment that something is done, or why it has failed. */
   tell: (work: Promise<unknown>, done?: string) => void;
   toggleSearch: () => void;
@@ -167,6 +169,13 @@ const ALL = {
   labels: pick("Change labels", "labels", "l"),
   due: pick("Change due date", "due", "d"),
   parent: pick("Change parent", "parent", "shift+p"),
+  createSubtask: {
+    name: "Create subtask",
+    keys: ["shift+n"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) =>
+      issue?.project && issue.kind && !issue.kind.isSubtask ? () => shell.create(issue) : undefined,
+  },
   openParent: onPage("Open parent", "openParent", "u"),
   summary: onPage("Edit summary", "editSummary", "e"),
   description: onPage("Edit description", "editDescription", "shift+e"),
@@ -221,6 +230,11 @@ const ALL = {
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  create: {
+    name: "Create issue",
+    keys: ["n"],
+    prepare: ({ shell }) => () => shell.create(),
+  },
   projects: {
     name: "Choose projects",
     keys: ["mod+p"],

@@ -21,6 +21,7 @@ use crate::{
     list::{ListId, ListState},
 };
 
+mod create;
 mod issues;
 mod lists;
 pub(crate) mod queue;
@@ -210,6 +211,10 @@ pub enum StoreError {
     TooNew,
     #[error("This issue is no longer saved in Fettle.")]
     UnknownIssue,
+    #[error("This project is no longer in Jira.")]
+    UnknownProject,
+    #[error("Fettle has already sent a new issue and does not know yet whether Jira has it.")]
+    AlreadyCreating,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
 }

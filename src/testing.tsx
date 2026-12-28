@@ -8,6 +8,9 @@ import type {
   Board,
   Changes,
   Comment,
+  CreateForm,
+  CreateType,
+  Creation,
   Draft,
   Edit,
   Issue,
@@ -99,6 +102,23 @@ export const backend = {
   descriptions: {} as Record<string, AdfNode | null>,
   /** By field and issue ID. */
   drafts: {} as Record<string, Draft>,
+  /** The unfinished new issue, and whether one was sent without an answer. */
+  unfinished: { draft: null, attempt: null } as { draft: unknown; attempt: unknown },
+  /** Whose data this is. */
+  account: "me",
+  /** What Fettle remembers from Jira for new issues. */
+  remembered: { types: null, forms: {} } as {
+    types: CreateType[] | null;
+    forms: Record<string, CreateForm>;
+  },
+  /** What Jira offers for new issues, or why it cannot be reached. Forms are by type ID. */
+  offered: { types: [], forms: {} } as
+    | { types: CreateType[]; forms: Record<string, CreateForm> }
+    | Error,
+  /** What happens to a new issue, which waits for a promise. */
+  onCreate: (): Creation | Promise<Creation> => ({ result: "created", key: "DEMO-9", id: "9" }),
+  /** What looking for a lost issue finds. */
+  onFindCreated: (): Creation | null | Promise<Creation | null> => null,
   /** What every edit was based on, in the order of the edits. */
   before: [] as (Edit | undefined)[],
   transitions: [] as Transition[],
@@ -189,6 +209,22 @@ type Payload = Record<string, string> & {
   isChosen: boolean;
 };
 
+async function create(find: () => Creation | null | Promise<Creation | null>) {
+  backend.unfinished.attempt ??= {};
+  const creation = await find();
+  if (creation && creation.result !== "unknown") backend.unfinished.attempt = null;
+  if (creation?.result === "created") {
+    backend.unfinished.draft = null;
+    const created = issue(9, "Kettle leaks", "toDo");
+    if (creation.id) backend.issues = [created, ...(backend.issues as Issue[])];
+    await emit("sync", {
+      status: backend.status,
+      changed: { issues: ["9"], lists: [{ kind: "mine" }], projects: false },
+    });
+  }
+  return creation;
+}
+
 async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
@@ -270,6 +306,45 @@ async function answer(command: string, payload: Payload) {
       if (draft) backend.drafts[`${field} ${id}`] = draft;
       else delete backend.drafts[`${field} ${id}`];
       return;
+    case "unfinished_issue":
+      if (backend.draftError) throw backend.draftError;
+      return { account: backend.account, ...backend.unfinished };
+    case "save_new_issue":
+      if (backend.draftError) throw backend.draftError;
+      if (payload.account === backend.account) backend.unfinished.draft = draft;
+      return;
+    case "create_types":
+      return backend.remembered.types;
+    case "create_form":
+      return backend.remembered.forms[payload.typeId] ?? null;
+    case "load_create_types":
+      if (backend.offered instanceof Error) throw backend.offered.message;
+      return backend.offered.types;
+    case "load_create_form":
+      if (backend.offered instanceof Error) throw backend.offered.message;
+      return backend.offered.forms[payload.typeId];
+    case "people_in_project":
+      return [ME, SAM];
+    case "parents_in_project":
+      return issues.filter(({ summary }) => summary.toLowerCase().includes(query.toLowerCase()));
+    case "create_issue":
+      if (backend.unfinished.attempt && !payload.isAgain) {
+        throw "Fettle has already sent a new issue.";
+      }
+      return create(async () => {
+        const found = payload.isAgain ? await backend.onFindCreated() : null;
+        if (found) return found;
+        backend.requests.push(payload.issue);
+        return backend.onCreate();
+      });
+    case "find_created_issue":
+      return create(backend.onFindCreated);
+    case "forget_attempt":
+      if (backend.draftError) throw backend.draftError;
+      backend.unfinished.attempt = null;
+      return;
+    case "project_url":
+      return `https://example.atlassian.net/browse/${id}`;
     case "plugin:window|destroy":
       backend.isClosed = true;
       return;
@@ -304,12 +379,18 @@ export function useBackend() {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
       this.dispatchEvent(new Event("scroll"));
     } as Element["scrollTo"];
+    HTMLElement.prototype.showPopover = function () {
+      this.style.display = "block";
+    };
+    const focusedBefore = new WeakMap<HTMLDialogElement, Element | null>();
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
+      focusedBefore.set(this, document.activeElement);
       this.querySelector<HTMLElement>("input, button")?.focus();
     };
     HTMLDialogElement.prototype.close = function () {
       this.open = false;
+      (focusedBefore.get(this) as HTMLElement | undefined)?.focus();
     };
     window.matchMedia = () =>
       Object.assign(new EventTarget(), { matches: isNarrow }) as MediaQueryList;
@@ -331,6 +412,12 @@ export function useBackend() {
       comments: [],
       descriptions: {},
       drafts: {},
+      unfinished: { draft: null, attempt: null },
+      account: "me",
+      remembered: { types: null, forms: {} },
+      offered: { types: [], forms: {} },
+      onCreate: () => ({ result: "created", key: "DEMO-9", id: "9" }),
+      onFindCreated: () => null,
       before: [],
       transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [], hasUnknownForm: false })),
       notLoaded: new Set(),
