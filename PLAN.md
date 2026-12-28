@@ -211,12 +211,31 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 ### Step 8: Fewer trips to the browser
 
-The coordinating agent first adds the tables this step needs and separates showing comments from writing them.
+- [x] The coordinating agent first adds the tables this step needs and separates showing comments from writing them.
 
-- **8A Create** (N): project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection. Types with other required fields open in Jira.
-- **8B Content:** images in descriptions and comments, attachments (open and add), linked issues and subtasks, all comments instead of the latest 20.
-- **8C Writing:** rich text for descriptions and comments with @mentions. Parts Fettle does not know are kept unchanged. A clear hint when customers can see a comment.
-- **8D Your setup:** login and settings in the app, saved filters and Jira's own filters in the sidebar, a stable signature so that updates do not ask for the Keychain again.
+**8A Create** (`src/create`, `jira/create.rs`, `commands/create.rs`)
+
+- [ ] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
+- [ ] Types with other required fields open in Jira.
+- [ ] An unfinished new issue survives closing the dialog and the app (table `settings`).
+
+**8B Content** (`src/issue/{Comments,Attachments,Links}.tsx`, `src/shared/RichText.tsx`, `jira/files.rs`, `commands/files.rs`)
+
+- [ ] Images in descriptions and comments
+- [ ] Attachments: see, open and add
+- [ ] Linked issues and subtasks (column `issue_details.content`)
+- [ ] All comments instead of the latest 20
+
+**8C Writing** (`src/editor`, `src/issue/{CommentForm,Description,useText}.tsx`, `change.rs`, `sync/send.rs`)
+
+- [ ] Rich text for descriptions and comments with @mentions. Parts Fettle does not know are kept unchanged.
+- [ ] A clear hint when customers can see a comment
+
+**8D Your setup** (`src/setup`, `credentials.rs`, `commands/setup.rs`, `sync/lists.rs`, `scripts`)
+
+- [ ] Login and settings in the app. Switching the account closes open issues.
+- [ ] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
+- [ ] A stable signature, so that updates do not ask for the Keychain again
 
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 
