@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readIssue, type Column, type Issue, type Transition } from "../backend";
+import { useActions } from "../shared/actions";
 import {
   allowedTransitions,
   applyTransition,
@@ -23,7 +24,8 @@ export const isWaiting = ({ question, isSaving }: CardMove) => !question && !isS
 
 /**
  * Moves cards by changing the status of their issues. `issues` are the saved ones, and `onError`
- * gets a message for the user.
+ * gets a message for the user. A move that waits for Jira also arrives when the user leaves the
+ * board.
  */
 export function useMoves(issues: Issue[], onError: (message: string) => void) {
   const [moves, setMoves] = useState<CardMove[]>([]);
@@ -31,9 +33,13 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
   const wanted = useRef(new Map<string, symbol>());
   /** By issue ID. Each settles when the change is saved and on the screen. */
   const saves = useRef(new Map<string, Promise<unknown>>());
+  const actions = useActions();
+  const hasLeft = useRef(false);
   useEffect(() => {
-    const { current } = wanted;
-    return () => current.clear();
+    hasLeft.current = false;
+    return () => {
+      hasLeft.current = true;
+    };
   }, []);
 
   function cancel(issueId: string) {
@@ -63,6 +69,17 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
         ...moves.filter((move) => move.issue.id !== issue.id),
         { issue, column, ...state },
       ]);
+    const ask = (question: CardMove["question"]) => {
+      if (hasLeft.current) {
+        throw `${issue.key} did not move to "${column.name}", because it needs another choice from you.`;
+      }
+      show({ question });
+    };
+    /** Without the board, nothing else notices that something newer has happened. */
+    const isOutdated = async () =>
+      hasLeft.current &&
+      // Without any page, the window belongs to another account by now.
+      (!actions.parts.view || (await readIssue(issue.id))?.status.id !== issue.status.id);
 
     try {
       if (earlier) {
@@ -76,17 +93,20 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
       const ways = waysInto(column, issue, await allowedTransitions(issue.id));
       if (!isWanted()) return;
       if (ways.length === 0) throw `Jira does not allow ${issue.key} to move to "${column.name}".`;
-      if (ways.length > 1) return show({ question: "status" });
+      if (ways.length > 1) return ask("status");
       const transition = await completeTransition(issue.id, ways[0]);
       if (!isWanted()) return;
-      if (asksResolution(transition)) return show({ question: transition });
+      if (asksResolution(transition)) return ask(transition);
+      if (await isOutdated()) return;
 
       show({ isSaving: true });
       const save = applyTransition(issue, transition);
       saves.current.set(issue.id, save.catch(() => {}));
       await save.finally(() => saves.current.delete(issue.id));
     } catch (error) {
-      if (isWanted()) onError(String(error));
+      if (!isWanted()) return;
+      if (hasLeft.current) actions.shell.tell(Promise.reject(error));
+      else onError(String(error));
     }
     if (isWanted()) cancel(issue.id);
   }

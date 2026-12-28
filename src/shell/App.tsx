@@ -18,7 +18,7 @@ import { useDropGuard } from "../issue/incomingFiles";
 import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
-import { ListPage } from "../lists/ListPage";
+import { ArrangedPage } from "../lists/ArrangedPage";
 import { useRank } from "../lists/useArrangement";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
@@ -86,8 +86,14 @@ const NOTICE_TIME = 4000;
 const EDITOR_DELAY = 500;
 
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
+const PROJECT_HINTS: ActionId[] = ["open", "status", "filter", "switchLayout"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
+
+function hintsFor({ kind }: ListId) {
+  if (kind === "board") return BOARD_HINTS;
+  return kind === "project" ? PROJECT_HINTS : LIST_HINTS;
+}
 
 export function App() {
   const session = useSession();
@@ -294,6 +300,7 @@ function Window({ memory, session }: Props) {
   const page = {
     // Another list or filter needs another page.
     key: `${pageKey(list, filterId)} ${visit}`,
+    list,
     title,
     savedFilter: filter,
     openId: issueId,
@@ -321,9 +328,9 @@ function Window({ memory, session }: Props) {
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
           {list.kind === "board" ? (
-            <BoardPage {...page} key={page.key} boardId={list.id} />
+            <BoardPage {...page} key={page.key} />
           ) : (
-            <ListPage {...page} key={page.key} list={list} rank={rank} />
+            <ArrangedPage {...page} key={page.key} rank={rank} />
           )}
         </main>
         {issueId !== undefined && (
@@ -331,9 +338,7 @@ function Window({ memory, session }: Props) {
         )}
         <Footer
           notice={notice?.text}
-          hints={
-            issueId !== undefined ? ISSUE_HINTS : list.kind === "board" ? BOARD_HINTS : LIST_HINTS
-          }
+          hints={issueId !== undefined ? ISSUE_HINTS : hintsFor(list)}
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}

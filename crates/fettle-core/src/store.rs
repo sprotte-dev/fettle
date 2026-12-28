@@ -205,6 +205,8 @@ const MIGRATIONS: &[&str] = &[
         address TEXT NOT NULL
     ) STRICT;
     UPDATE sync SET fully_synced_ms = 0",
+    // NULL until Jira has sent them.
+    "ALTER TABLE projects ADD COLUMN statuses TEXT",
 ];
 
 #[derive(Debug, thiserror::Error)]

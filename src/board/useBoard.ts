@@ -1,16 +1,17 @@
 import { use, useEffect, useState } from "react";
-import { readBoard, type Board } from "../backend";
-import { MemoryContext, useSaved } from "../shared/saved";
+import { readBoard, type Board, type ListId } from "../backend";
+import { listKey, MemoryContext, useSaved } from "../shared/saved";
 
 /** The columns and sprints of a board. One seen before is there at once. */
-export function useBoard(id: string) {
+export function useBoard(list: ListId) {
   const { places } = use(MemoryContext);
-  const key = `board:${id}`;
+  const id = listKey(list);
+  const key = `columns:${id}`;
   const { value, error } = useSaved({
     key,
-    read: () => readBoard(id),
+    read: () => readBoard(list),
     isAffected: ({ lists, projects }) =>
-      projects || lists.some((list) => list.kind === "board" && list.id === id),
+      projects || lists.some((list) => listKey(list) === id),
   });
   useEffect(() => {
     if (value !== undefined) places.set(key, value);

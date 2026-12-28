@@ -200,14 +200,31 @@ impl Syncer {
         };
 
         let mut boards = None;
+        let mut statuses = None;
         let mut board = None;
         let mut filter = None;
         let contents = match list {
             ListId::Project(id) => {
-                if since.is_none() {
-                    // Without Jira Software there are no boards.
-                    boards = unless_refused(self.jira.boards(id).await)?;
-                }
+                let needs_boards = since.is_none();
+                let knows_statuses = self.store.knows_statuses(id)?;
+                (boards, statuses) = tokio::try_join!(
+                    async {
+                        if !needs_boards {
+                            return Ok(None);
+                        }
+                        // Without Jira Software there are no boards.
+                        unless_refused(self.jira.boards(id).await)
+                    },
+                    async {
+                        if knows_statuses && !needs_boards {
+                            return Ok(None);
+                        }
+                        let found = unless_refused(self.jira.project_statuses(id).await)?;
+                        // What is known stays. Otherwise the board has those of its issues, and
+                        // Fettle does not ask again every minute.
+                        Ok(found.or_else(|| (!knows_statuses).then(Vec::new)))
+                    },
+                )?;
                 project_contents(&self.jira, id).await?
             }
             ListId::Board(id) => match board.insert(self.store.board(id)?) {
@@ -236,6 +253,10 @@ impl Syncer {
         }
         if let (ListId::Project(id), Some(boards)) = (list, boards) {
             self.save_boards(id, boards)?;
+        }
+        if let (ListId::Project(id), Some(statuses)) = (list, statuses) {
+            self.changed
+                .extend(self.store.save_statuses(id, &statuses)?);
         }
         if let Some(board) = board.flatten() {
             self.changed.extend(self.store.save_board(&board)?);

@@ -197,6 +197,11 @@ impl FakeJira {
                 { "id": PROJECT.to_string(), "key": "DEMO", "name": "Demo" },
                 { "id": "11", "key": "TEA", "name": "Tea shop" },
             ])),
+            // Jira names every type of issue with its statuses, in no order.
+            "project/10/statuses" => ok(json!([
+                { "name": "Task", "statuses": [status_json("3"), status_json("1")] },
+                { "name": "Bug", "statuses": [status_json("2"), status_json("1")] },
+            ])),
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),

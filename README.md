@@ -66,6 +66,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | F | Filter the list by text, status, assignee, priority, type or label |
 | Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
+| B | In a project: switch between list and board |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
@@ -104,7 +105,9 @@ Fettle cannot edit pictures, tables, panels, macros and whatever else Jira knows
 
 In a service project, a comment is only for your team unless you choose "Customers can see this" below it. The next comment starts with your team again.
 
-Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
+Every project can be a list or a board, chosen at the top right, whether or not it has a board in Jira. This board has one column per status, V sorts it, and Fettle remembers the choice. The boards from Jira appear below their project in the sidebar.
+
+Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
 
 A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 

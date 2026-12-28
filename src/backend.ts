@@ -246,7 +246,7 @@ export interface SavedFilter {
 export interface FilterView {
   list: ListId;
   filter: Filter;
-  /** Missing for boards. */
+  /** Missing for the boards of Jira. */
   arrangement?: Arrangement;
   /** What the filter contains only as an ID, see `Memory.names`. */
   names: Record<string, string>;
@@ -429,8 +429,11 @@ export const saveFilter = (id: number | null, name: string, view: FilterView) =>
 
 export const deleteFilter = (id: number) => invoke<void>("delete_view", { id });
 
-/** `null` when the board is not known any more. */
-export const readBoard = (id: string) => invoke<Board | null>("read_board", { id });
+/**
+ * A board of Jira, or a project as a board with one column per status. `null` when it is not known
+ * any more.
+ */
+export const readBoard = (list: ListId) => invoke<Board | null>("read_board", { list });
 
 /** Searches all of Jira. Needs a connection. */
 export const findInJira = (query: string) => invoke<Issue[]>("find_in_jira", { query });

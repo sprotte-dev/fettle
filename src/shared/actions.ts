@@ -64,6 +64,8 @@ export interface View {
   filter?: () => void;
   /** Asks how to sort and group. */
   arrange?: () => void;
+  /** Changes between rows and columns. */
+  switchLayout?: () => void;
   /** The saved filter on the screen. */
   savedFilter?: SavedFilter;
   /** What the user filters by, unless exactly that is saved already. */
@@ -256,6 +258,11 @@ const ALL = {
     name: "Sort and group",
     keys: ["v"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.arrange),
+  },
+  switchLayout: {
+    name: "Switch between list and board",
+    keys: ["b"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.switchLayout),
   },
   saveFilter: {
     name: "Save filter",

@@ -125,6 +125,8 @@ export const backend = {
   foundFilters: [] as FilterChoice[] | Error,
   savedFilters: [] as SavedFilter[],
   boards: [] as Board[],
+  /** The projects as boards, by ID. */
+  projectBoards: {} as Record<string, Board>,
   /** From the highest to the lowest. */
   priorities: [] as Priority[],
   /** What only Jira has, or why it cannot be reached. */
@@ -413,8 +415,11 @@ async function answer(command: string, payload: Payload) {
       return emit("session");
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db" };
-    case "read_board":
-      return backend.boards.find((board) => board.id === id) ?? null;
+    case "read_board": {
+      const { list } = payload;
+      if (list.kind === "project") return backend.projectBoards[list.id] ?? null;
+      return backend.boards.find((board) => list.kind === "board" && board.id === list.id) ?? null;
+    }
     case "choose_project":
       backend.projects = backend.projects.map((project) =>
         project.id === id ? { ...project, isChosen: payload.isChosen } : project,
@@ -593,6 +598,7 @@ export function useBackend() {
       foundFilters: [],
       savedFilters: [],
       boards: [],
+      projectBoards: {},
       priorities: PRIORITIES,
       jira: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },

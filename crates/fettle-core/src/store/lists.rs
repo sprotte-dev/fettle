@@ -1,6 +1,6 @@
 //! Lists of issues, and what the user can choose from.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -10,8 +10,8 @@ use super::{
 };
 use crate::{
     change::{Draft, DraftField},
-    issue::{Priority, Project},
-    list::{Board, IssueList, ListId, ListState, ProjectChoice},
+    issue::{Priority, Project, Status, StatusCategory},
+    list::{Board, BoardKind, Column, IssueList, ListId, ListState, ProjectChoice},
 };
 
 /// How many opened issues Fettle keeps.
@@ -316,6 +316,79 @@ impl Store {
         Ok(Changed::list(&ListId::Board(board.id.clone())))
     }
 
+    /// A chosen project as a board, whether or not it has one in Jira. Every status is a column.
+    pub fn project_board(&self, id: &str) -> Result<Option<Board>, StoreError> {
+        let Some(state) = self.sync_state()? else {
+            return Ok(None);
+        };
+        let project = self
+            .db
+            .query_row(
+                "SELECT name, statuses FROM projects WHERE account = ?1 AND id = ?2 AND is_chosen",
+                [&state.account, id],
+                |row| Ok((row.get("name")?, read_json(row, "statuses")?)),
+            )
+            .optional()?;
+        let Some((name, statuses)): Option<(String, Option<Vec<Status>>)> = project else {
+            return Ok(None);
+        };
+        // Every issue needs a column, also while the statuses are missing or outdated. One with an
+        // unsent status needs both, because the user can take the change back.
+        let list = json(&ListId::Project(id.to_owned()));
+        let used: Vec<Status> = self
+            .db
+            .prepare(
+                "WITH ids AS (
+                    SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id WHERE name = ?1
+                 )
+                 SELECT status FROM issues WHERE id IN ids
+                 UNION
+                 SELECT edit -> 'value' FROM changes
+                 WHERE rejection IS NULL AND account = ?2 AND edit ->> 'field' = 'status'
+                    AND issue_id IN ids",
+            )?
+            .query_map([&list, &state.account], |row| read_json(row, "status"))?
+            .collect::<Result<_, _>>()?;
+        let is_loaded = statuses.is_some() || !used.is_empty();
+        let statuses = statuses.unwrap_or_default().into_iter().chain(used);
+        Ok(Some(Board {
+            id: id.to_owned(),
+            name,
+            project_id: id.to_owned(),
+            kind: BoardKind::Kanban,
+            columns: is_loaded.then(|| status_columns(statuses)),
+            sprints: Vec::new(),
+        }))
+    }
+
+    pub(crate) fn knows_statuses(&self, project_id: &str) -> Result<bool, StoreError> {
+        let is_known = self
+            .db
+            .prepare(
+                "SELECT 1 FROM projects
+                 WHERE account = ?1 AND id = ?2 AND statuses IS NOT NULL",
+            )?
+            .exists([&account(&self.db)?, project_id])?;
+        Ok(is_known)
+    }
+
+    /// Replaces the statuses that the issues of a project can have.
+    pub fn save_statuses(
+        &self,
+        project_id: &str,
+        statuses: &[Status],
+    ) -> Result<Changed, StoreError> {
+        let changed = self.db.execute(
+            "UPDATE projects SET statuses = ?3
+             WHERE account = ?1 AND id = ?2 AND statuses IS NOT ?3",
+            [&account(&self.db)?, project_id, &json(&statuses)],
+        )?;
+        Ok(match changed {
+            0 => Changed::default(),
+            _ => Changed::list(&ListId::Project(project_id.to_owned())),
+        })
+    }
+
     /// Every priority of the site, the highest first.
     pub fn priorities(&self) -> Result<Vec<Priority>, StoreError> {
         self.choices("priorities")
@@ -401,6 +474,37 @@ impl Store {
         };
         Ok(())
     }
+}
+
+/// One column per status, from open to done. Those of a team-managed project can have the name of
+/// another one, and share its column then.
+fn status_columns(statuses: impl Iterator<Item = Status>) -> Vec<Column> {
+    // An issue can still have the old name of a status, and the first one counts.
+    let mut by_id = BTreeMap::new();
+    for status in statuses {
+        // Jira sends them in no order. The ID tells which one was created first, and that is
+        // mostly the one that comes first in the workflow.
+        let age = status.id.parse().unwrap_or(u64::MAX);
+        by_id.entry((age, status.id.clone())).or_insert(status);
+    }
+    let mut columns: Vec<(StatusCategory, Column)> = Vec::new();
+    for status in by_id.into_values() {
+        let same = columns.iter_mut().find(|(category, column)| {
+            (*category, &column.name) == (status.category, &status.name)
+        });
+        match same {
+            Some((_, column)) => column.status_ids.push(status.id),
+            None => columns.push((
+                status.category,
+                Column {
+                    name: status.name,
+                    status_ids: vec![status.id],
+                },
+            )),
+        }
+    }
+    columns.sort_by_key(|(category, _)| *category);
+    columns.into_iter().map(|(_, column)| column).collect()
 }
 
 pub(super) fn account(db: &Connection) -> Result<String, StoreError> {

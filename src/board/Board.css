@@ -23,6 +23,12 @@
   background: light-dark(var(--chrome), #1f2122);
 }
 
+/* A project can have more than ten statuses, and most of them are empty. */
+.columns[data-by-status] .column[data-empty] {
+  flex-shrink: 1;
+  min-width: 110px;
+}
+
 .column h2 {
   flex-shrink: 0;
   display: flex;

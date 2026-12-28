@@ -5,18 +5,18 @@ import { useActions, useProvide } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
-import { ArrangeIcon, FilterIcon } from "../shared/icons";
+import { FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
+import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, useFilter } from "../shared/useFilter";
-import { arrange, placeOf, type Rank } from "./arrange";
-import { ArrangementPicker } from "./ArrangementPicker";
+import { arrange, placeOf, type Arranging } from "./arrange";
+import { useArrangementPicker } from "./ArrangementPicker";
 import { IssueList } from "./IssueList";
 import { shownState } from "./shownState";
-import { useArrangement } from "./useArrangement";
 import { useList } from "./useList";
 import { useSelection } from "./useSelection";
 
@@ -38,7 +38,7 @@ interface Props {
   title: string;
   /** What the user has saved for this list and looks at now. */
   savedFilter: SavedFilter | undefined;
-  rank: Rank;
+  arranging: Arranging;
   /** Can also be an issue that is not in the list. */
   openId: string | undefined;
   /** The issue whose menu is open. */
@@ -46,18 +46,17 @@ interface Props {
   sync: SyncStatus | undefined;
 }
 
-export function ListPage({ list, title, savedFilter, rank, openId, marked, sync }: Props) {
+export function ListPage({ list, title, savedFilter, openId, marked, sync, arranging }: Props) {
+  const { arrangement, rank, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { places } = use(MemoryContext);
   const { value: saved, error } = useList(list);
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
-  const [arrangement, setArrangement] = useArrangement(list, savedFilter);
-  const [isArranging, setArranging] = useState(false);
+  const arrangementPicker = useArrangementPicker(list, arranging);
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
-  const arrangeButton = useRef<HTMLSpanElement>(null);
 
   const matching = useMemo(
     () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER),
@@ -104,7 +103,8 @@ export function ListPage({ list, title, savedFilter, rank, openId, marked, sync 
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
-    arrange: () => setArranging(true),
+    arrange: arrangementPicker.open,
+    switchLayout: onSwitchLayout,
     savedFilter,
     unsaved: toSave,
     leave: isPreviewing || isChanged ? leave : undefined,
@@ -118,14 +118,11 @@ export function ListPage({ list, title, savedFilter, rank, openId, marked, sync 
       state={saved && shownState(list, saved.state, sync)}
       buttons={
         <>
+          {onSwitchLayout && <LayoutSwitch isBoard={false} />}
           <ActionButton action="filter">
             <FilterIcon />
           </ActionButton>
-          <span ref={arrangeButton}>
-            <ActionButton action="arrange">
-              <ArrangeIcon />
-            </ActionButton>
-          </span>
+          {arrangementPicker.button}
         </>
       }
     >
@@ -182,15 +179,7 @@ export function ListPage({ list, title, savedFilter, rank, openId, marked, sync 
       ) : (
         <HoverPreview issues={ordered} openId={openId} />
       )}
-      {isArranging && (
-        <ArrangementPicker
-          list={list}
-          anchor={arrangeButton.current ?? undefined}
-          arrangement={arrangement}
-          onChange={setArrangement}
-          onClose={() => setArranging(false)}
-        />
-      )}
+      {arrangementPicker.picker}
     </Page>
   );
 }
