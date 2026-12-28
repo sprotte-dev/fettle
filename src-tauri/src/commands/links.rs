@@ -5,11 +5,7 @@ use tauri::{AppHandle, State};
 
 #[cfg(debug_assertions)]
 use crate::is_demo;
-use crate::{
-    LocalStore,
-    commands::issue::load,
-    sync::{self, Background},
-};
+use crate::{LocalStore, commands::issue::load, sync::Background};
 
 #[tauri::command]
 pub async fn link_types(
@@ -37,7 +33,7 @@ pub async fn add_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let changed = store.with(|store| demo::content::add_link(store, &type_id, &from, &to))?;
-        sync::notify(&app, changed);
+        crate::sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for(&store)?;
@@ -63,7 +59,7 @@ pub async fn remove_link(
             changed.extend(demo::content::remove_link(store, &other_id, &link_id)?);
             Ok(changed)
         })?;
-        sync::notify(&app, changed);
+        crate::sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for(&store)?;
