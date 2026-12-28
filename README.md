@@ -74,23 +74,28 @@ Changes show immediately and reach Jira in the background. Without a connection 
 
 ### Speed
 
-Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 5,000 made-up issues, presses keys and waits for the result to be drawn. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On the 144 Hz screen used here, the app draws a frame every 14 ms, so 14 ms means the result was ready for the next frame.
+Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 10,000 made-up issues, presses keys and waits for the result to be drawn. Half of the issues are in "My issues", the others in a project whose board shows 1,000 of them. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On the 144 Hz screen used here, the app draws a frame every 14 ms, so 14 ms means the result was ready for the next frame. The screen must not be locked, because the window draws nothing then.
 
-The last row is the time between two frames while the list scrolls and all 5,000 issues change 10 times in a row, far more than a normal sync. No frame was dropped.
+The last row is the time between two frames while the list scrolls and all 10,000 issues change 10 times in a row, far more than a normal sync. No frame was dropped.
 
 | Action | Median | Slowest |
 |---|---|---|
-| Move the selection | 12 ms | 13 ms |
-| Open an issue | 14 ms | 15 ms |
-| Switch to the next issue | 14 ms | 15 ms |
-| Back to the list | 13 ms | 14 ms |
-| Open the search | 28 ms | 29 ms |
-| Search | 14 ms | 14 ms |
+| Move the selection | 11 ms | 13 ms |
+| Open an issue | 15 ms | 16 ms |
+| Switch to the next issue | 14 ms | 16 ms |
+| Back to the list | 14 ms | 15 ms |
+| Open the search | 41 ms | 43 ms |
+| Search | 14 ms | 15 ms |
 | Open the status choices | 14 ms | 15 ms |
-| Change the status | 16 ms | 17 ms |
+| Change the status | 31 ms | 32 ms |
+| Filter a list | 14 ms | 15 ms |
+| Open a board | 14 ms | 14 ms |
+| Move to the next column | 13 ms | 14 ms |
+| Move a card | 15 ms | 16 ms |
+| Open a project | 14 ms | 16 ms |
 | Scroll during a sync | 14 ms | 15 ms |
 
-Measured on 2026-12-27 on an Apple M5 Pro.
+Measured on 2026-12-28 on an Apple M5 Pro.
 
 ### Command-line program
 
