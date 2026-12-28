@@ -150,6 +150,7 @@ mod tests {
             user: Person {
                 id: "me".into(),
                 name: "Demo Person".into(),
+                picture: None,
             },
             synced: synced.parse().unwrap(),
             fully_synced: fully_synced.parse().unwrap(),

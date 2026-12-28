@@ -54,7 +54,14 @@ pub async fn all_comments(
     }
     let login = background.login_for(&store)?;
     let comments = login.comments(&id).await;
-    comments.map_err(|error| error.to_string())
+    let comments = comments.map_err(|error| error.to_string())?;
+    store.with(|store| {
+        store.save_pictures(
+            login.account(),
+            comments.iter().flat_map(|comment| &comment.author),
+        )
+    })?;
+    Ok(comments)
 }
 
 #[tauri::command(async)]
@@ -83,8 +90,11 @@ pub async fn find_people(
     let Some(details) = store.with(|store| store.issue(&id))? else {
         return Ok(Vec::new());
     };
-    let found = background.login()?.people(&details.issue.key, &query).await;
-    found.map_err(|error| error.to_string())
+    let login = background.login()?;
+    let found = login.people(&details.issue.key, &query).await;
+    let people = found.map_err(|error| error.to_string())?;
+    store.with(|store| store.save_pictures(login.account(), &people))?;
+    Ok(people)
 }
 
 #[tauri::command(async)]

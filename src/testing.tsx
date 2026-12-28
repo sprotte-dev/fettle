@@ -304,7 +304,7 @@ async function save(id: string, edit: Edit) {
     const created = "2026-12-01T10:00:00Z";
     backend.comments.push({
       id: "new",
-      author: ME.name,
+      author: ME,
       created,
       body: edit.value.body,
       isWaiting: true,

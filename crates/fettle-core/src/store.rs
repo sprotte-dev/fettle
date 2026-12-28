@@ -25,6 +25,7 @@ mod create;
 mod filters;
 mod issues;
 mod lists;
+mod pictures;
 pub(crate) mod queue;
 
 /// Each entry upgrades the database by one version. Never edit an entry that has been released,
@@ -198,6 +199,12 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL,
         PRIMARY KEY (account, name)
     ) STRICT",
+    // The next sync loads everything again, this time with the pictures.
+    "CREATE TABLE pictures (
+        person_id TEXT PRIMARY KEY,
+        address TEXT NOT NULL
+    ) STRICT;
+    UPDATE sync SET fully_synced_ms = 0",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -442,6 +449,7 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
         "list_issues",
         "lists",
         "people",
+        "pictures",
         "boards",
         "choices",
         "issues",
@@ -465,6 +473,7 @@ fn read_ids<C: FromIterator<String>>(
 }
 
 fn save_sync_state(db: &Connection, state: &SyncState) -> Result<(), StoreError> {
+    pictures::save_pictures(db, [&state.user])?;
     db.execute(
         "INSERT OR REPLACE INTO sync (id, account, site, user, synced_ms, fully_synced_ms)
          VALUES (1, ?1, ?2, ?3, ?4, ?5)",

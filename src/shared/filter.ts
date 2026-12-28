@@ -22,7 +22,7 @@ export const NO_FILTER: Filter = {
 };
 
 /** The value of issues without a person, a priority or a label. */
-const NONE = "";
+export const NONE = "";
 
 export interface FilterOption {
   value: string;

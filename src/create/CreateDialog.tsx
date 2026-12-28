@@ -24,6 +24,7 @@ import {
 import { isBlank, trim } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
+import { PersonName } from "../shared/Avatar";
 import { CloseIcon } from "../shared/icons";
 import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
@@ -316,7 +317,11 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                         !isLocked && setPicker({ what: field, anchor: event.currentTarget })
                       }
                     >
-                      {value ?? NAMES[field]}
+                      {field === "assignee" && draft.assignee ? (
+                        <PersonName person={draft.assignee} />
+                      ) : (
+                        (value ?? NAMES[field])
+                      )}
                     </button>
                   );
                 })}

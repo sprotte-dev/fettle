@@ -50,6 +50,7 @@ fn me() -> Person {
     Person {
         id: "me".into(),
         name: "Demo Person".into(),
+        picture: None,
     }
 }
 
@@ -332,6 +333,15 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
         .change("1", Edit::Summary("Kettle leaks".into()))
         .unwrap();
 
+    let pictured = Person {
+        picture: Some("https://pictures.example/me".into()),
+        ..me()
+    };
+    assert!(store.save_pictures("work", [&pictured]).is_err());
+    let account = store.sync_state().unwrap().unwrap().account;
+    store.save_pictures(&account, [&pictured]).unwrap();
+    assert!(store.picture("me").unwrap().is_some());
+
     // The other site has a different issue with the same ID.
     let mut other = update(&[issue(
         "1",
@@ -345,6 +355,7 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
     assert_eq!(issues[0].summary, "Something else");
     assert!(store.projects().unwrap().is_empty());
     assert_eq!(store.board("1").unwrap(), None);
+    assert_eq!(store.picture("me").unwrap(), None);
 
     store.apply(&update(&[kettle()])).unwrap();
     let issues = store.list(&ListId::Mine).unwrap().issues;

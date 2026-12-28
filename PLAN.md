@@ -225,6 +225,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] Attachments: see, open and add
 - [x] Linked issues and subtasks (column `issue_details.content`)
 - [x] All comments instead of the latest 20
+- [x] Pictures of people, with their initials until one is loaded (`src/shared/Avatar.tsx`, table `pictures`)
 
 **8C Writing** (`src/editor`, `src/issue/{CommentForm,Description,useText}.tsx`, `change.rs`, `sync/send.rs`)
 
@@ -295,6 +296,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 - Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Checked against a real Jira.
 - Attachments are on another server, so Fettle follows their redirect without the token.
+- Pictures of people are on a server of Atlassian or on Gravatar and need no token.
 - On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Checked against a real Jira.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
 

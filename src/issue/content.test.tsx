@@ -128,7 +128,7 @@ test("never loads an image from another website", async () => {
   await open();
 
   await screen.findByRole("link", { name: "A pixel" });
-  expect(document.querySelector("img")).toBeNull();
+  expect(document.querySelector("img:not(.avatar img)")).toBeNull();
 });
 
 test("opens a file in a text, but Jira when two files have its name", async () => {
@@ -491,7 +491,7 @@ test("closes the menu of a link that a sync has removed", async () => {
 
 const comment = (day: number, content: string): Comment => ({
   id: String(day),
-  author: SAM.name,
+  author: SAM,
   created: `2026-11-0${day}T10:00:00Z`,
   body: plain(content),
   isWaiting: false,

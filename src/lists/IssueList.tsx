@@ -8,8 +8,9 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
-import type { Issue, StatusCategory } from "../backend";
+import type { Issue, Person, StatusCategory } from "../backend";
 import type { Field } from "../shared/actions";
+import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
 import { rowId } from "../shared/Palette";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -25,6 +26,8 @@ export interface IssueGroup {
   title?: string;
   /** Only for a status. */
   category?: StatusCategory;
+  /** Only for an assignee. `null` for the issues without one. */
+  person?: Person | null;
   issues: Issue[];
 }
 
@@ -61,8 +64,8 @@ export function IssueList(props: Props) {
   const scroller = props.scroller ?? ownScroller;
   const rows = useMemo(
     () =>
-      groups.flatMap(({ key, title, category, issues }) => [
-        ...(title ? [{ key: `group ${key}`, title, category, count: issues.length }] : []),
+      groups.flatMap(({ key, title, category, person, issues }) => [
+        ...(title ? [{ key: `group ${key}`, title, category, person, count: issues.length }] : []),
         ...issues,
       ]),
     [groups],
@@ -147,6 +150,7 @@ export function IssueList(props: Props) {
               style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
             >
               {row.category && <StatusIcon category={row.category} />}
+              {row.person !== undefined && <Avatar person={row.person} />}
               {row.title} <span className="muted">{row.count}</span>
             </div>
           ) : (
@@ -198,7 +202,7 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
       {props.showsAssignee && (
         <span className="assignee muted">
           <span data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>
-            {assignee?.name ?? "Unassigned"}
+            <PersonName person={assignee} none="Unassigned" />
           </span>
         </span>
       )}

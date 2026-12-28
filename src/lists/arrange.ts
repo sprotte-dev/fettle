@@ -89,8 +89,8 @@ function groupOf(issue: Issue, group: Grouping, rank: Rank): Omit<OrderedGroup, 
     }
     case "assignee":
       return assignee
-        ? { key: assignee.id, title: assignee.name, order: issue.isMine ? 0 : 1 }
-        : { key: "", title: "Unassigned", order: 2 };
+        ? { key: assignee.id, title: assignee.name, person: assignee, order: issue.isMine ? 0 : 1 }
+        : { key: "", title: "Unassigned", person: null, order: 2 };
     case "priority":
       if (priority) return { key: priority.name, title: priority.name, order: rank(priority) };
       return issue.isComplete

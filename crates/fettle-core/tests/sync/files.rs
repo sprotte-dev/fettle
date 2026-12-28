@@ -13,11 +13,14 @@ use fettle_core::{
 };
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+use wiremock::{
+    Mock, MockServer, ResponseTemplate,
+    matchers::{any, path},
+};
 
 use crate::{
     fake_jira::{
-        FakeIssue, FakeJira, Setup,
+        FakeIssue, FakeJira, ME, Setup,
         files::{attachment, blocks},
         mine,
     },
@@ -146,8 +149,8 @@ async fn downloads_from_another_host_without_the_token() {
 
     let requests = file_server.received_requests().await.unwrap();
     let paths: Vec<_> = requests.iter().map(|request| request.url.path()).collect();
-    let path = |what: &str| format!("/file/{KETTLE}/{what}");
-    assert_eq!(paths, [path("content"), path("thumbnail")]);
+    let file_path = |what: &str| format!("/file/{KETTLE}/{what}");
+    assert_eq!(paths, [file_path("content"), file_path("thumbnail")]);
     for request in requests {
         assert!(!request.headers.contains_key("authorization"));
     }
@@ -155,6 +158,47 @@ async fn downloads_from_another_host_without_the_token() {
     let error = login.download(&attachments[1], Size::Full, file.path());
     let error = error.await.unwrap_err();
     assert!(error.to_string().contains("The attachment does not exist"));
+}
+
+#[tokio::test]
+async fn loads_the_picture_of_a_person_without_the_token() {
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/sam"))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", "/initials.png"))
+        .mount(&elsewhere)
+        .await;
+    Mock::given(path("/initials.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"SP"))
+        .mount(&elsewhere)
+        .await;
+    let (_setup, _, login) = logged_in(FakeJira::default()).await;
+    let file = NamedTempFile::new().unwrap();
+
+    let address = format!("{}/sam", elsewhere.uri());
+    let download = login.download_picture(&address, file.path());
+    download.await.unwrap();
+
+    assert_eq!(fs::read(file.path()).unwrap(), b"SP");
+    let requests = elsewhere.received_requests().await.unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests {
+        assert!(!request.headers.contains_key("authorization"));
+    }
+    let download = login.download_picture("file:///etc/hosts", file.path());
+    assert!(download.await.is_err());
+}
+
+#[tokio::test]
+async fn knows_the_pictures_of_everyone_in_the_issues() {
+    let (setup, _, _) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+
+    let (_, address) = setup.store().picture(ME).unwrap().unwrap();
+    assert_eq!(address, format!("https://pictures.example/{ME}"));
+    assert_eq!(setup.store().picture("nobody").unwrap(), None);
 }
 
 async fn upload(login: &Login, text: &str) -> (Result<(), TransferError>, Vec<u64>) {

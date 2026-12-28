@@ -46,6 +46,9 @@ const LABELS: [&str; 4] = [
 /// What a list or board of a large project can look like.
 const ISSUE_COUNT: usize = 400;
 
+/// The people who have a picture. The others show their initials.
+const PICTURED: [&str; 2] = ["demo", "sam"];
+
 pub fn is_active() -> bool {
     env::var_os("FETTLE_DEMO").is_some()
 }
@@ -488,7 +491,7 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
         .enumerate()
         .map(|(index, text)| Comment {
             id: format!("{number}-{index}"),
-            author: Some(people()[(number + index) % 3].name.clone()),
+            author: Some(people()[(number + index) % 3].clone()),
             created: updated - SignedDuration::from_hours(3 - index as i64),
             body: document(text),
             is_waiting: false,
@@ -551,7 +554,12 @@ fn person(id: &str, name: &str) -> Person {
     Person {
         id: id.into(),
         name: name.into(),
+        picture: PICTURED.contains(&id).then(|| picture(id)),
     }
+}
+
+fn picture(id: &str) -> String {
+    format!("https://pictures.example/{id}")
 }
 
 fn me() -> Person {

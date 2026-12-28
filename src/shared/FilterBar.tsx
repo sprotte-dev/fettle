@@ -1,11 +1,13 @@
 import { use, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Issue } from "../backend";
 import { ACTIONS, isActionKey } from "./actions";
+import { Avatar } from "./Avatar";
 import {
   FILTER_FIELDS,
   filterOptions,
   isFiltering,
   nameKey,
+  NONE,
   NO_FILTER,
   type Filter,
   type FilterField,
@@ -155,7 +157,11 @@ function FilterPicker({ issues, field, anchor, chosen, onChange, onClose }: Pick
       choices={options.map((option) => ({
         id: option.value,
         label: option.name,
-        icon: option.category && <StatusIcon category={option.category} />,
+        icon: option.category ? (
+          <StatusIcon category={option.category} />
+        ) : field === "assignee" ? (
+          <Avatar person={option.value === NONE ? null : { id: option.value, name: option.name }} />
+        ) : undefined,
         isChosen: chosen.includes(option.value),
         value: option,
       }))}

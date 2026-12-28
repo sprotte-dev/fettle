@@ -146,6 +146,7 @@ async fn loads_all_pages_of_a_search() {
                     assignee: Some(Person {
                         id: "demo".into(),
                         name: "Sam Potter".into(),
+                        picture: None,
                     }),
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
                     is_mine: false,
@@ -165,7 +166,8 @@ async fn loads_all_pages_of_a_search() {
                         due: Some(date(2027, 1, 31)),
                         reporter: Some(Person {
                             id: "alex".into(),
-                            name: "Alex Mug".into()
+                            name: "Alex Mug".into(),
+                            picture: None,
                         }),
                         created: Some("2026-12-20T13:00:00Z".parse().unwrap()),
                         project: Some(Project {
@@ -197,7 +199,11 @@ async fn loads_all_pages_of_a_search() {
                 ]),
                 comments: vec![Comment {
                     id: "7".into(),
-                    author: Some("Alex Mug".into()),
+                    author: Some(Person {
+                        id: "alex".into(),
+                        name: "Alex Mug".into(),
+                        picture: None,
+                    }),
                     created: "2026-12-27T13:00:00Z".parse().unwrap(),
                     body: json!({ "type": "doc", "version": 1, "content": [] }),
                     is_waiting: false,

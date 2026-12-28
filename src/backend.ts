@@ -148,7 +148,7 @@ export interface Transition {
 
 export interface Comment {
   id: string;
-  author: string | null;
+  author: Person | null;
   created: string;
   body: AdfNode;
   /** Jira does not have it yet. */
@@ -451,12 +451,18 @@ export const allComments = (id: string) => invoke<Comment[]>("all_comments", { i
 /** An image of the issue: an attachment, or a file in a text. */
 export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };
 
+const fileUrl = (query: Record<string, string>) =>
+  `${convertFileSrc("", "fettle-file")}?${new URLSearchParams(query)}`;
+
+/** The address of the picture of a person, for an `img`. It fails while there is none. */
+export const pictureUrl = (personId: string) => fileUrl({ person: personId });
+
 /**
  * The address of an image, which only works in an `img`. It fails when the image is not there or
  * when it is not certain which one is meant.
  */
 export const imageUrl = (issueId: string, image: ImageSource) =>
-  `${convertFileSrc("", "fettle-file")}?${new URLSearchParams({ issue: issueId, ...image })}`;
+  fileUrl({ issue: issueId, ...image });
 
 /**
  * Opens a file with its default app. Resolves to `false` when it could be a program, which is only
