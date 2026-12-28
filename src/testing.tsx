@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
+  Board,
   Changes,
   Comment,
   Draft,
@@ -13,6 +14,7 @@ import type {
   IssueDetails,
   ListId,
   ListState,
+  Priority,
   ProjectChoice,
   Status,
   SyncEvent,
@@ -28,6 +30,11 @@ export const STATUSES: Status[] = [
   { id: "2", name: "In Progress", category: "inProgress" },
   { id: "3", name: "Done", category: "done" },
 ];
+
+const PRIORITIES = ["Highest", "High", "Low"].map((name, index) => ({
+  id: String(index + 1),
+  name,
+}));
 
 export const ME = { id: "me", name: "Demo Person" };
 export const SAM = { id: "sam", name: "Sam Potter" };
@@ -80,6 +87,11 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  boards: [] as Board[],
+  /** From the highest to the lowest. */
+  priorities: [] as Priority[],
+  /** What only Jira has, or why it cannot be reached. */
+  jira: [] as Issue[] | Promise<Issue[]> | Error,
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
@@ -99,7 +111,7 @@ export const backend = {
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
   /** Runs before an edit is saved, which waits for a promise. */
-  onChange: (): unknown => undefined,
+  onSave: (): unknown => undefined,
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -140,8 +152,9 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
 }
 
 /** Saves an edit like the real backend does. */
-function save(id: string, edit: Edit) {
+async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
+  await backend.onSave();
   backend.issues = (backend.issues as Issue[]).map((issue) => {
     if (issue.id !== id || edit.field === "comment" || edit.field === "description") {
       return { ...issue };
@@ -172,9 +185,10 @@ type Payload = Record<string, string> & {
   before?: Edit;
   list: ListId;
   draft: Draft | null;
+  isChosen: boolean;
 };
 
-function answer(command: string, payload: Payload) {
+async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
   const { issues } = backend;
@@ -183,13 +197,38 @@ function answer(command: string, payload: Payload) {
   switch (command) {
     case "read_list":
       return readList(list, issues);
-    case "list_states":
-      return Object.entries(backend.states).map(([key, state]) => {
+    case "list_states": {
+      const chosen = backend.projects.filter(({ isChosen }) => isChosen);
+      const synced = Object.fromEntries(chosen.map(({ id }) => [`project:${id}`, SYNCED]));
+      return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
         const [kind, id] = key.split(":");
         return [id === undefined ? { kind } : { kind, id }, state];
       });
+    }
     case "list_projects":
       return backend.projects;
+    case "read_board":
+      return backend.boards.find((board) => board.id === id) ?? null;
+    case "choose_project":
+      backend.projects = backend.projects.map((project) =>
+        project.id === id ? { ...project, isChosen: payload.isChosen } : project,
+      );
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [], lists: [{ kind: "project", id }], projects: true },
+      });
+    case "find_in_jira":
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      return backend.jira;
+    case "open_issue": {
+      const known = issues.find(({ key }) => key === payload.keyOrLink);
+      if (known) return known.id;
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      const loaded = (await backend.jira).find(({ key }) => key === payload.keyOrLink);
+      if (!loaded) throw `${payload.keyOrLink} does not exist, or you are not allowed to see it.`;
+      backend.issues = [...issues, loaded];
+      return loaded.id;
+    }
     case "read_issue":
       return readIssue(id, issues);
     case "load_issue":
@@ -204,10 +243,8 @@ function answer(command: string, payload: Payload) {
       return backend.changes;
     case "change_issue":
       if (edit.value === "Too much") throw "The disk is full";
-      return Promise.resolve(backend.onChange()).then(() => {
-        backend.before.push(payload.before);
-        save(id, edit);
-      });
+      backend.before.push(payload.before);
+      return save(id, edit);
     case "retry_change":
     case "discard_change":
       backend.requests.push([command, id]);
@@ -216,15 +253,13 @@ function answer(command: string, payload: Payload) {
     case "assignable_people":
       return [ME, SAM];
     case "list_priorities":
-      return ["Highest", "High", "Low"].map((name, index) => ({ id: String(index + 1), name }));
+      return backend.priorities;
     case "list_labels":
       return ["kitchen", "urgent"];
     case "possible_parents":
       return issues.filter(
         (issue) => issue.id !== id && issue.summary.toLowerCase().includes(query.toLowerCase()),
       );
-    case "open_issue":
-      return issues.find(({ key }) => key === payload.keyOrLink)?.id;
     case "read_draft":
       return backend.drafts[`${field} ${id}`] ?? null;
     case "save_draft":
@@ -279,11 +314,15 @@ export function useBackend() {
 
   beforeEach(() => {
     isNarrow = false;
+    localStorage.clear();
     Object.assign(backend, {
       issues: ISSUES,
       lists: {},
       states: {},
       projects: [],
+      boards: [],
+      priorities: PRIORITIES,
+      jira: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],
@@ -295,7 +334,7 @@ export function useBackend() {
       loadError: undefined,
       draftError: undefined,
       onLoad: (): unknown => undefined,
-      onChange: (): unknown => undefined,
+      onSave: (): unknown => undefined,
       requests: [],
       read: [],
       loaded: [],

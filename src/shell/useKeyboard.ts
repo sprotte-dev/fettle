@@ -1,24 +1,24 @@
 import { useEffect, useEffectEvent } from "react";
-import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
+import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
 
 const TEXT_FIELDS = "input, textarea, select";
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
-const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End", " "];
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " "];
 
 /** Runs the action whose key is pressed, unless the focused element needs the key itself. */
-export function useKeyboard(actions: Actions, isSearchOpen: boolean) {
+export function useKeyboard(actions: Actions, openDialog: ActionId | undefined) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing) return;
     const id = ACTION_IDS.find((id) => isActionKey(event, id));
     if (!id) return;
-    // Dialogs keep the keys to themselves, except that the search closes with its own key.
+    // Dialogs keep the keys to themselves, except that some close with the key that opens them.
     const isInDialog = document.querySelector("dialog[open]") !== null;
-    if (isInDialog && !(isSearchOpen && id === "search")) return;
+    if (isInDialog && id !== openDialog) return;
 
     const isPlain = !event.metaKey && !event.ctrlKey;
-    if (isPlain && event.target instanceof Element && needsKey(event.target, event.key)) return;
+    if (isPlain && event.target instanceof Element && needsKey(event.target, event)) return;
 
     const run = ACTIONS[id].prepare?.(actions.context());
     if (!run) return;
@@ -33,8 +33,10 @@ export function useKeyboard(actions: Actions, isSearchOpen: boolean) {
   }, []);
 }
 
-function needsKey(target: Element, key: string) {
+function needsKey(target: Element, { key, shiftKey }: KeyboardEvent) {
   if (target.closest(TEXT_FIELDS)) return true;
   if ((key === "Enter" || key === " ") && target.closest(CONTROLS)) return true;
-  return target.closest(".issue") !== null && SCROLL_KEYS.includes(key);
+  if (!target.closest(".issue") || !SCROLL_KEYS.includes(key)) return false;
+  // With Shift, the arrow keys extend selected text.
+  return !shiftKey || !getSelection()?.isCollapsed;
 }

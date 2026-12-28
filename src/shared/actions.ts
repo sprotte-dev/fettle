@@ -25,19 +25,30 @@ export interface Shell {
   /** Shows for a moment that something is done, or why it has failed. */
   tell: (work: Promise<unknown>, done?: string) => void;
   toggleSearch: () => void;
+  toggleProjects: () => void;
   toggleSidebar: () => void;
 }
 
 export type Move = "next" | "previous" | "first" | "last";
 
+/** Between the columns of a board. */
+export type Side = "left" | "right";
+
 /** What the list or board on the screen offers. */
 export interface View {
   selected?: Issue;
   move?: (to: Move) => void;
+  moveAcross?: (to: Side) => void;
+  /** Returns nothing when the issue has no card or there is no column on that side. */
+  moveCard?: (issue: Issue, to: Side) => (() => void) | undefined;
+  chooseSprint?: () => void;
   preview?: () => void;
   filter?: () => void;
+  /** Asks how to sort and group. */
+  arrange?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
+  focus?: () => void;
 }
 
 /** What the open issue offers. */
@@ -96,6 +107,20 @@ const move = (name: string, to: Move, keys: string[]): Action => ({
   keys,
   isKeyOnly: true,
   prepare: ({ view }) => view?.move && (() => view.move?.(to)),
+});
+
+const moveAcross = (name: string, to: Side, key: string): Action => ({
+  name,
+  keys: [key],
+  isKeyOnly: true,
+  prepare: ({ view }) => view?.moveAcross && (() => view.moveAcross?.(to)),
+});
+
+const moveCard = (name: string, to: Side, key: string): Action => ({
+  name,
+  keys: [key],
+  prepare: ({ view, panel, issue }) =>
+    issue && !panel?.coversView ? view?.moveCard?.(issue, to) : undefined,
 });
 
 const pick = (name: string, field: Field, key: string): Action => ({
@@ -157,6 +182,14 @@ const ALL = {
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
   first: move("First issue", "first", ["Home"]),
   last: move("Last issue", "last", ["End"]),
+  columnLeft: moveAcross("Previous column", "left", "ArrowLeft"),
+  columnRight: moveAcross("Next column", "right", "ArrowRight"),
+  cardLeft: moveCard("Move card left", "left", "shift+ArrowLeft"),
+  cardRight: moveCard("Move card right", "right", "shift+ArrowRight"),
+  chooseSprint: {
+    name: "Choose sprint",
+    prepare: ({ view }) => view?.chooseSprint,
+  },
   preview: {
     name: "Preview",
     keys: [" "],
@@ -166,6 +199,11 @@ const ALL = {
     name: "Filter",
     keys: ["f"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
+  },
+  arrange: {
+    name: "Sort and group",
+    keys: ["v"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.arrange),
   },
   close: {
     name: "Close",
@@ -183,6 +221,11 @@ const ALL = {
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  projects: {
+    name: "Choose projects",
+    keys: ["mod+p"],
+    prepare: ({ shell }) => shell.toggleProjects,
+  },
   sidebar: {
     name: "Show or hide the sidebar",
     keys: ["mod+b"],

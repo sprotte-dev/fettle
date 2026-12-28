@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues and the current sprint up to date and searchable. You can change every field of an issue and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -39,13 +39,17 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | ↑ ↓ or J K | Move through the list. An open issue follows. |
 | Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
 | Space | Preview the issue |
-| Esc | Close the issue, the preview or the filter |
+| Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
+| ← → | On a board: move between the columns |
+| Shift+← Shift+→ | On a board: move the card to the next column |
 | Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
+| Cmd+P | Choose the projects that the sidebar shows |
 | Cmd+B | Show or hide the sidebar |
-| Cmd+K | Find issues and actions |
+| Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type or label |
+| V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
 | P | Change the priority |
@@ -60,7 +64,9 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Shift+Y | Copy the link |
 | O | Open in Jira |
 
-The mouse works as well: click a value, the summary or the description to change it, and right-click an issue for its menu. Tooltips show the keys.
+The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+
+Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
 

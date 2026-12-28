@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Issue, StatusCategory } from "../backend";
 import type { Field } from "../shared/actions";
-import { shortDate } from "../shared/dates";
+import { shortDate, shortDay } from "../shared/dates";
 import { rowId } from "../shared/Palette";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
@@ -19,22 +19,13 @@ import "./IssueList.css";
 const ROW_HEIGHT = 32;
 
 export interface IssueGroup {
+  /** Different for every group, unlike the title. */
+  key: string;
   /** Groups without a title show only their issues. */
   title?: string;
+  /** Only for a status. */
+  category?: StatusCategory;
   issues: Issue[];
-}
-
-const GROUPS: [StatusCategory, string][] = [
-  ["inProgress", "In progress"],
-  ["toDo", "To do"],
-  ["done", "Done"],
-];
-
-export function groupByStatus(issues: Issue[]): IssueGroup[] {
-  return GROUPS.map(([category, title]) => ({
-    title,
-    issues: issues.filter((issue) => issue.status.category === category),
-  })).filter((group) => group.issues.length > 0);
 }
 
 interface Props {
@@ -43,12 +34,16 @@ interface Props {
   label: string;
   groups: IssueGroup[];
   selected: Issue | undefined;
+  /** Where the selected issue stands. Whenever this changes, it scrolls into sight. */
+  place?: string;
   /** Shown as the one a menu belongs to. */
   marked?: Issue;
   onOpen: (issue: Issue) => void;
   onPick?: (field: Field, issue: Issue, anchor: Element) => void;
   onMenu?: (issue: Issue, point: { x: number; y: number }) => void;
   showsAssignee?: boolean;
+  /** Instead of the last update. */
+  showsDue?: boolean;
   scroller?: RefObject<HTMLDivElement | null>;
   /** Where the list was scrolled to when it was last on the screen. Without it, the selected issue
    * is in sight. */
@@ -60,13 +55,14 @@ interface Props {
 
 /** Renders only the visible rows, so thousands of issues stay fast. */
 export function IssueList(props: Props) {
-  const { id, label, groups, selected, marked, onOpen, onPick, onMenu, showsAssignee } = props;
+  const { id, label, groups, selected, marked, onOpen, onPick, onMenu } = props;
+  const { showsAssignee, showsDue } = props;
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = props.scroller ?? ownScroller;
   const rows = useMemo(
     () =>
-      groups.flatMap(({ title, issues }) => [
-        ...(title ? [{ title, count: issues.length }] : []),
+      groups.flatMap(({ key, title, category, issues }) => [
+        ...(title ? [{ key: `group ${key}`, title, category, count: issues.length }] : []),
         ...issues,
       ]),
     [groups],
@@ -83,8 +79,7 @@ export function IssueList(props: Props) {
     initialOffset: props.offset,
   });
 
-  /** A new status moves the selected issue to another group. */
-  const place = selected && `${selected.id} ${selected.status.category}`;
+  const place = selected && `${selected.id} ${props.place}`;
   const shown = useRef(props.offset === undefined ? undefined : { place, reveal: props.reveal });
   // Does not depend on the rows, because a sync must not scroll the list away from the user.
   const scrollToSelected = useEffectEvent(() => {
@@ -146,11 +141,12 @@ export function IssueList(props: Props) {
           const row = rows[index];
           return "title" in row ? (
             <div
-              key={row.title}
+              key={row.key}
               className="row group"
               role="presentation"
               style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
             >
+              {row.category && <StatusIcon category={row.category} />}
               {row.title} <span className="muted">{row.count}</span>
             </div>
           ) : (
@@ -162,6 +158,7 @@ export function IssueList(props: Props) {
               isSelected={row.id === selected?.id}
               isMarked={row.id === marked?.id}
               showsAssignee={showsAssignee}
+              showsDue={showsDue}
             />
           );
         })}
@@ -177,6 +174,7 @@ interface RowProps {
   isSelected: boolean;
   isMarked: boolean;
   showsAssignee?: boolean;
+  showsDue?: boolean;
 }
 
 /** Moving the selection renders only the two rows that it concerns. */
@@ -211,9 +209,15 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
           </span>
         )}
       </span>
-      <time className="muted" dateTime={issue.updated}>
-        {shortDate(issue.updated)}
-      </time>
+      {props.showsDue ? (
+        <time className="muted" dateTime={issue.due ?? undefined}>
+          {issue.due && shortDay(issue.due)}
+        </time>
+      ) : (
+        <time className="muted" dateTime={issue.updated}>
+          {shortDate(issue.updated)}
+        </time>
+      )}
     </div>
   );
 });

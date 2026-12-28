@@ -42,6 +42,19 @@ export function nextTo(anchor: Anchor, { width, height }: Size): CSSProperties {
   return { ...horizontal, ...vertical };
 }
 
+/** Like `nextTo`, but to the right or left. Without enough space on either side, it is the same. */
+export function beside(anchor: Element, size: Size): CSSProperties {
+  const { left, right, top } = anchor.getBoundingClientRect();
+  const space = size.width + GAP + MARGIN;
+  const isRight = right + space <= innerWidth;
+  if (!isRight && left < space) return nextTo(anchor, size);
+  return {
+    ...(isRight ? { left: right + GAP } : { right: innerWidth - left + GAP }),
+    top: Math.max(MARGIN, Math.min(top, innerHeight - size.height - MARGIN)),
+    maxHeight: size.height,
+  };
+}
+
 interface Props {
   label: string;
   className: string;

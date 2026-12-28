@@ -140,7 +140,7 @@ test("saves an unfinished text as soon as Cmd is pressed, because Cmd+Q ends the
 test("keeps what is typed while a text is being saved", async () => {
   const user = await openIssue();
   let finish = () => {};
-  backend.onChange = () => new Promise<void>((resolve) => (finish = resolve));
+  backend.onSave = () => new Promise<void>((resolve) => (finish = resolve));
 
   await user.keyboard("cFirst{Meta>}{Enter}{/Meta}Second");
   await act(async () => finish());

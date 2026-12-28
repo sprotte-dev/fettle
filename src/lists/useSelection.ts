@@ -3,16 +3,18 @@ import type { Issue } from "../backend";
 import type { Move } from "../shared/actions";
 import type { Filter } from "../shared/filter";
 import { useRemembered } from "../shared/saved";
+import type { Arrangement } from "./arrange";
 
 /**
  * The selected issue of a list. It stays when others appear above it, and when it disappears, the
- * one that takes its place is next. When a filter hides it, the first one is. An issue that the user
- * opens is selected as well.
+ * one that takes its place is next. When a filter hides it, the first one is. A new order starts with
+ * its first issue, unless one is open. An issue that the user opens is selected as well.
  */
 export function useSelection(
   key: string,
   ordered: Issue[],
   filter: Filter | undefined,
+  arrangement: Arrangement,
   openId: string | undefined,
 ) {
   const [selection, setSelection] = useRemembered<{ id?: string; index: number }>(
@@ -21,6 +23,7 @@ export function useSelection(
   );
   const [followedId, setFollowedId] = useState<string>();
   const [appliedFilter, setAppliedFilter] = useState(filter);
+  const [appliedArrangement, setAppliedArrangement] = useState(arrangement);
   const indexOf = (id: string | undefined) => ordered.findIndex((issue) => issue.id === id);
 
   let index = indexOf(selection.id);
@@ -31,6 +34,10 @@ export function useSelection(
   if (filter !== appliedFilter) {
     setAppliedFilter(filter);
     if (index < 0) index = 0;
+  }
+  if (arrangement !== appliedArrangement) {
+    setAppliedArrangement(arrangement);
+    if (openId === undefined) index = 0;
   }
   if (index < 0) index = Math.min(selection.index, ordered.length - 1);
   const selected: Issue | undefined = ordered[index];

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { Edit, ProjectChoice, RejectedChange } from "../backend";
+import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
 import {
   backend,
   finishSync,
@@ -48,7 +48,7 @@ test("shows the chosen projects with their boards and opens them", async () => {
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
   await user.click(within(sidebar).getByRole("button", { name: "Kitchen board" }));
   screen.getByRole("heading", { name: "Kitchen board" });
-  await screen.findByText("Boards come later");
+  await screen.findByText("This board is no longer in Jira");
 });
 
 test("marks lists in the sidebar that are loading or have failed", async () => {
@@ -70,7 +70,7 @@ test("reads the projects again when the sync finds others", async () => {
   await renderApp();
 
   backend.projects = [project("1", "Kitchen", true)];
-  await finishSync({ changed: { issues: [], lists: [], projects: true } });
+  await finishSync({ changed: { lists: [{ kind: "project", id: "1" }], projects: true } });
 
   await screen.findByRole("button", { name: "Kitchen" });
 });
@@ -360,4 +360,132 @@ test("leaves the covered list alone and gives the focus back in a small window",
   expect(screen.queryByRole("search")).toBeNull();
   await user.keyboard("{Meta>}b{/Meta}{Escape}");
   expect(document.activeElement).toBe(article);
+});
+
+test("chooses several projects with Cmd+P and leaves one that is no longer chosen", async () => {
+  backend.projects = [
+    project("1", "Kitchen", false),
+    project("2", "Attic", false),
+    project("3", "Garden", true),
+  ];
+  const user = await renderApp();
+  const sidebar = screen.getByRole("navigation", { name: "Lists" });
+  await within(sidebar).findByRole("button", { name: "Garden" });
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  const dialog = screen.getByRole("dialog", { name: "Choose projects" });
+  const names = within(dialog)
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+  expect(names).toEqual(["GardenGARDEN✓", "KitchenKITCHEN", "AtticATTIC"]);
+  await user.keyboard("kitch{Enter}");
+  await within(sidebar).findByRole("button", { name: "Kitchen" });
+  await user.clear(within(dialog).getByRole("combobox"));
+  await user.keyboard("attic{Enter}");
+  await within(sidebar).findByRole("button", { name: "Attic" });
+  await user.keyboard("{Meta>}p{/Meta}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.click(within(sidebar).getByRole("button", { name: "Attic" }));
+  screen.getByRole("heading", { name: "Attic" });
+  await user.click(within(sidebar).getByRole("button", { name: "Choose projects" }));
+  await user.keyboard("attic{Enter}");
+  await screen.findByRole("heading", { name: "My issues" });
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await waitFor(() => expect(document.activeElement?.role).toBe("listbox"));
+});
+
+test("shows that a chosen project is loading, or why it cannot", async () => {
+  backend.projects = [project("1", "Kitchen", true)];
+  const NEW = { ...SYNCED, synced: null };
+  backend.states = { "project:1": NEW };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: /Kitchen ?Loading/ }));
+  await screen.findByText("Loading issues");
+
+  const status = { lastSync: null, error: "Could not reach Jira." };
+  await finishSync({ status });
+  await screen.findByRole("button", { name: /Kitchen ?Could not reach Jira/ });
+});
+
+async function search(user: UserEvent, query: string) {
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.type(screen.getByRole("combobox"), query);
+  return within(screen.getByRole("dialog"));
+}
+
+test("adds what only Jira has below the saved issues", async () => {
+  backend.jira = [ISSUES[2], issue(70, "Return the kettle", "toDo")];
+  const user = await renderApp();
+
+  const dialog = await search(user, "kettle");
+  await waitFor(() => expect(dialog.getAllByRole("option")).toHaveLength(2));
+  await user.keyboard("{ArrowDown}");
+  dialog.getByText("Searching all of Jira");
+  await dialog.findByText("1 more in all of Jira");
+  expect(dialog.getByRole("option", { selected: true }).textContent).toContain("DEMO-3");
+  dialog.getByText("More from Jira");
+
+  await user.keyboard("{ArrowDown}{Enter}");
+  await screen.findByRole("article", { name: "DEMO-70" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("keeps the chosen result when a sync puts another one above it", async () => {
+  const user = await renderApp();
+  const dialog = await search(user, "kettle");
+  await waitFor(() => expect(dialog.getAllByRole("option")).toHaveLength(2));
+
+  backend.issues = [issue(8, "Fill the kettle", "toDo"), ...ISSUES];
+  await finishSync({ changed: { issues: ["8"], lists: [] } });
+
+  await dialog.findByText("Fill the kettle");
+  expect(dialog.getByRole("option", { selected: true }).textContent).toContain("DEMO-2");
+});
+
+test("selects the first result of Jira, also when a sync comes before it", async () => {
+  let answer = () => {};
+  backend.jira = new Promise<Issue[]>((resolve) => {
+    answer = () => resolve([issue(70, "Return the mug", "toDo"), issue(71, "Wash the mug", "toDo")]);
+  });
+  const user = await renderApp();
+  const dialog = await search(user, "mug");
+  await dialog.findByText("No saved issue matches");
+  backend.issues = [...ISSUES];
+  await finishSync({ changed: { issues: ["1"] } });
+
+  await act(async () => answer());
+  await dialog.findByText("Return the mug");
+  expect(dialog.getByRole("option", { selected: true }).textContent).toContain("DEMO-70");
+});
+
+test("opens a pasted link that only Jira knows", async () => {
+  backend.jira = [issue(70, "Return the kettle", "toDo")];
+  const user = await renderApp();
+
+  await search(user, "https://team-2.atlassian.net/browse/DEMO-70");
+  await user.keyboard("{Enter}");
+
+  await screen.findByRole("article", { name: "DEMO-70" });
+});
+
+test("says why a key cannot be opened", async () => {
+  const user = await renderApp();
+
+  const dialog = await search(user, "demo-404");
+  await user.keyboard("{Enter}");
+
+  await dialog.findByText("DEMO-404 does not exist, or you are not allowed to see it.");
+});
+
+test("still finds saved issues when Jira cannot be reached", async () => {
+  backend.jira = new Error("Could not reach Jira.");
+  const user = await renderApp();
+
+  const dialog = await search(user, "kettle");
+
+  await dialog.findByText("All of Jira is not available: Could not reach Jira.");
+  expect(dialog.getAllByRole("option")).toHaveLength(2);
 });

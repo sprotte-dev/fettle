@@ -8,6 +8,7 @@
   border-radius: 8px;
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
 }
 
 .preview h2 {

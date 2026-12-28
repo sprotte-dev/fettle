@@ -22,6 +22,18 @@ export const FilterIcon = () => (
   </svg>
 );
 
+export const ArrangeIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M5 3v10m-2.3-2.3L5 13l2.3-2.3M11 13V3M8.7 5.3 11 3l2.3 2.3" />
+  </svg>
+);
+
+export const PlusIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M8 3.5v9M3.5 8h9" />
+  </svg>
+);
+
 export const CloseIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6" />

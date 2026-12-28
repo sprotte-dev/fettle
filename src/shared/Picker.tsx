@@ -112,5 +112,7 @@ export function Picker<T>(props: Props<T>) {
 
 export function findChoices<T>(choices: Choice<T>[], query: string) {
   const isFound = finder(query);
-  return choices.filter(({ label }) => isFound(label)).slice(0, MOST_ROWS);
+  return choices
+    .filter(({ label, hint = "" }) => isFound(`${label} ${hint}`))
+    .slice(0, MOST_ROWS);
 }
