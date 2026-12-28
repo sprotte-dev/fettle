@@ -34,7 +34,7 @@ Planned layout (a Cargo workspace):
 
 ## Steps
 
-Each step is usable on its own. Finish one before starting the next.
+Each step is usable on its own. Steps 1 to 5 are done, [the road to daily use](#the-road-to-daily-use) follows.
 
 ### Step 1: Fetch
 
@@ -115,13 +115,120 @@ Edits show immediately and also work offline.
 
 **Done when:** a status change made offline shows instantly, survives a restart and reaches Jira once the connection is back.
 
-## Checkpoint after step 5
+## The road to daily use
 
-Use Fettle for a week of real work. If it doesn't replace the browser for everyday tasks, find out why before adding features.
+Steps 1 to 5 built the base: fast, local, safe to edit offline. Steps 6 to 8 make Fettle good enough to replace the browser. Tracks with a letter run at the same time, each in its own worktree and pull request.
+
+```text
+Step 6: Base     6A Installed app -> 6B Contract -> 6C Data | 6D Window
+Step 7: Work     7A Jira data | 7B Lists | 7C Board | 7D Issue page   ->  try it out
+Step 8: Replace  8A Create | 8B Content | 8C Writing | 8D Your setup  ->  a week of real work
+Step 9: decided by that week
+```
+
+### Step 6: Base
+
+Nothing here is a big new feature. It lets the tracks of step 7 work without blocking each other.
+
+**6A Installed app** (first)
+
+- [ ] `bun run install-app` builds Fettle and puts it into /Applications, so that daily use no longer runs in the checkout where agents work. It also installs the CLI, which is still needed for the login.
+- [ ] Development versions, including the CLI, use their own app ID, database folder, Keychain item and port. They never touch real data, and several can run at once.
+
+**6B Contract** (short, by the coordinating agent)
+
+- [ ] Migration 5, tested with a filled version 4 database including waiting and rejected changes. It only adds, keeps the `sync` row, fills the lists "My issues" and "Current sprint" from the saved issues, and makes the next sync a full one.
+- [ ] New for issues: type, labels, parent, due date, reporter, created, project, priority ID. New tables: lists and their issues, projects, boards, priorities, labels, drafts.
+- [ ] All types, commands and events of steps 6 and 7 in `backend.ts` and Rust. They always read the database, so later tracks only fill it. The old commands stay until 6D is merged.
+- [ ] Demo mode: a development version whose database is filled with made-up data, without login or network. It includes the hard cases: details not loaded, a list that is loading or has failed, board columns with several statuses or none, a rejected change.
+
+**6C Data** (Rust)
+
+- [ ] The sync loads the new fields
+- [ ] Every issue records which version its details belong to. "Not loaded" is never the same as "empty", and loading a list never erases details. A field can be edited once its own value is loaded: a card can move without the description. After an offline upgrade, saved issues stay readable and only the new fields wait for the first sync.
+- [ ] An issue stays saved while a list, a waiting or rejected change, a draft or an open view needs it. The list "Recently opened" keeps the last 50 issues found by search, key or link.
+- [ ] After a switch to another Jira account, everything loaded from Jira is cleared, because two sites can use the same issue IDs. Changes, drafts and chosen projects are kept per account and work again after switching back.
+- [ ] `Edit` also covers summary, description, priority, labels, due date and parent, everywhere: queue, overlay and conflict check. The stored format of the first three stays.
+- [ ] The value from the moment editing began decides whether there is a conflict, also for drafts after a restart. Labels are kept as additions and removals, and several label edits add up. A rejected text is never thrown away.
+- [ ] Queue rows are matched by a revision number. Matching them by their JSON text would repeat a row forever once the format changes.
+- [ ] An answer that Jira sent before a change can never undo that change
+- [ ] Commands read one list instead of all issues, and the sync event names what changed
+- [ ] Split by feature: `jira/`, `sync/{load,send}.rs`, `store/{issues,lists,queue}.rs`, `commands/{lists,board,issue}.rs` and the simulated Jira of the tests
+
+**6D Window** (UI, against demo data)
+
+- [ ] Sidebar, routes, and the issue as a side panel next to a list or board
+- [ ] One registry of actions (name, key, when allowed) for keyboard, right-click menu, tooltips and Cmd+K
+- [ ] Shared parts, built once: popover, right-click menu, tooltip, pickers for status, person and priority, issue preview, filter bar with one filter function
+- [ ] Split by feature, including tests and styles: `src/{shell,lists,board,issue,shared}`
+
+**Done when:** everything from steps 1 to 5 works in the installed app, a version 4 database with unsent changes survives the upgrade, also when started offline, and two demo versions run side by side.
+
+### Step 7: Projects, board, editing, mouse
+
+Every UI track brings its own mouse support: hover, click, right-click menu, and tooltips that show the key.
+
+**7A Jira data** (`sync/load.rs`, `store/lists.rs`, `jira/{search,board}.rs`, `commands/{lists,board}.rs`, `src-tauri/src/sync.rs`). It also loads the details of single issues.
+
+- [ ] What to choose from: all projects, their boards, priorities, labels
+- [ ] Chosen projects load light, meaning only what a list shows: everything open plus 30 days of finished issues, newest first, at most 5,000 per project with a notice. My issues and the current sprint load completely, for working offline.
+- [ ] Details of a light issue load when it is opened or previewed, or when its status picker opens. They stay saved.
+- [ ] First the complete ID list, then blocks of 100, four at a time. Loading continues after an interruption, and edits go out in between.
+- [ ] Every list has its own state. Issues leave a list only after a complete ID list. A list that fails never affects the others.
+- [ ] The visible list syncs every minute, others every 10 minutes, a daily full load in blocks
+- [ ] Boards: columns, the saved filter plus the kanban sub-filter in board order, for Scrum the active sprints of this board with all their issues, for Kanban only finished issues of the last 14 days. Cards load light plus their allowed status changes, at most 1,000 with a notice. The limit only shortens the first column.
+- [ ] Find in all of Jira, and open an issue by key or link
+- [ ] Check a team-managed project. The test site has none yet.
+
+**7B Lists** (`src/lists`, `src/shell`)
+
+- [ ] Choose projects (Cmd+P). The sidebar shows them with their issues and boards.
+- [ ] Filter (F) by status, assignee, priority, type, label and text. Sort and group.
+- [ ] Cmd+K: saved issues at once, then results from all of Jira. Accepts keys and links.
+- [ ] Click the status, priority or person in a row to change it. Preview with Space and on hover, which reacts only to real mouse movement.
+
+**7C Board** (`src/board`)
+
+- [ ] Columns and cards, only visible cards rendered, with the shared filter bar and preview
+- [ ] Move with the arrows, move the card with Shift+arrows, or drag it. Dragging uses pointer events, because Tauri intercepts HTML5 drag and drop, and the card may leave the rendered area.
+- [ ] While dragging, columns that Jira does not allow are dimmed, several possible statuses open a choice, and updates wait. The card moves at once.
+- [ ] Scrum boards: choice between several active sprints, and a message when there is none
+- [ ] Only the column counts. Jira decides the position until ranking exists.
+
+**7D Issue page** (`src/issue`, `change.rs`, `store/queue.rs`, `sync/send.rs`, `jira/edit.rs`, `commands/issue.rs`)
+
+- [ ] Click or key for every field: summary, status, priority, assignee, labels, due date, parent
+- [ ] Description as text when it is empty or survives the conversion to text and back unchanged. Otherwise "Edit in Jira" until 8C.
+- [ ] Copy key and link, open in Jira
+- [ ] Unfinished texts survive closing the issue and the app
+
+**Merge order:** 7A, 7D, 7B, 7C, then one check of the whole app.
+
+**Done when:** Tony can choose a project, filter it, move a card on a Kanban and a Scrum board with mouse and keyboard, preview an issue on hover, use the right-click menu, and edit every listed field on the test site. Every action stays under 50 ms with 10,000 saved issues, also during a sync.
+
+### Step 8: Fewer trips to the browser
+
+The coordinating agent first adds the tables this step needs and separates showing comments from writing them.
+
+- **8A Create** (N): project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection. Types with other required fields open in Jira.
+- **8B Content:** images in descriptions and comments, attachments (open and add), linked issues and subtasks, all comments instead of the latest 20.
+- **8C Writing:** rich text for descriptions and comments with @mentions. Parts Fettle does not know are kept unchanged. A clear hint when customers can see a comment.
+- **8D Your setup:** login and settings in the app, saved filters and Jira's own filters in the sidebar, a stable signature so that updates do not ask for the Keychain again.
+
+**Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
+
+### Step 9: decided by that week
+
+Candidates: ranking, backlog and sprint planning, changing several issues at once, notifications, forms for status changes, creating issues offline.
+
+### Rules for parallel work
+
+- Every track works in its own worktree with demo data and changes only its own files. The coordinating agent owns everything shared, including database migrations. Additions to shared files stay small and are named in the pull request.
+- Before a merge: green CI, deslop, /simplify, one review, screenshots.
 
 ## Later: Windows
 
-Mac comes first. Windows starts after the checkpoint above, from the same codebase.
+Mac comes first. Windows starts after the week of real work in step 8, from the same codebase.
 
 **Keep it easy until then:** put new Mac-only code in one place instead of spreading it, and don't build Mac paths or key names into new features.
 
@@ -136,14 +243,12 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 
-## Not in the first version
+## Not planned
 
-- Boards with drag and drop
-- Creating issues and custom fields
-- Rich text editing
-- Transitions that need extra input: open these in the browser
 - OAuth: it needs a small backend to protect the client secret
-- Windows (see [Later: Windows](#later-windows)) and Linux
+- Custom fields in general, beyond those Fettle needs itself
+- Managing Jira: workflows, boards, permissions
+- Linux
 
 ## Jira details to remember
 
@@ -156,6 +261,11 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
 - In Jira Service Management projects, comments from Fettle are visible to customers. Internal notes need another API.
 - Webhooks need a public server, so Fettle has to poll.
+- `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
+- The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
+- Loading is slow for full issues (1 to 3 seconds per 100) and fast for list fields: 400 issues in four parallel blocks took 0.9 seconds. Page tokens only allow one page after the other, blocks of IDs load in parallel.
+- API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
+- On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 
 ## Working rules
@@ -189,3 +299,7 @@ Mac comes first. Windows starts after the checkpoint above, from the same codeba
 | 2026-12-27 | Only the latest unsent value of a field is sent | Colleagues do not get notifications about steps in between |
 | 2026-12-27 | A change that fails five times because of an error in Jira is given up | It would block all changes behind it |
 | 2026-12-27 | Status changes that need more information open in the browser | Their forms differ in every project |
+| 2026-12-28 | More features come before the week of real work | Without boards, projects, filters and editing, Fettle cannot replace the browser |
+| 2026-12-28 | Boards are built from Jira's saved filter and column settings | The direct endpoints are being removed |
+| 2026-12-28 | Projects load only what a list shows, details follow on demand | Full issues would take minutes for a large project |
+| 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
