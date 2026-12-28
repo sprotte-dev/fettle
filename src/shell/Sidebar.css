@@ -30,6 +30,21 @@
   text-align: left;
 }
 
+.sidebar button.choose-projects {
+  flex-shrink: 0;
+  width: auto;
+  margin: 8px;
+}
+
+.choose-projects svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
 .sidebar button.project {
   font-weight: 600;
 }

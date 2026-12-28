@@ -12,7 +12,7 @@ import { useList } from "../lists/useList";
 import { useActions, useProvide, type Field, type Side } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
-import { useHover } from "../shared/hover";
+import { HoverPreview } from "../shared/HoverPreview";
 import { FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { Message, Page } from "../shared/Page";
@@ -28,9 +28,6 @@ import { useCardSelection } from "./useCardSelection";
 import { useDrag } from "./useDrag";
 import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
-
-/** Long enough that a mouse on its way elsewhere opens no previews. */
-const PREVIEW_DELAY = 700;
 
 interface Props {
   /** Another board needs another instance. */
@@ -117,9 +114,6 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
     const column = document.getElementById(selectedColumnId)?.parentElement;
     column?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selectedColumnId, reveal, isOpen]);
-
-  const hovered = useHover(".columns .card", PREVIEW_DELAY)?.getAttribute("data-issue");
-  const previewed = isPreviewing ? selected : inSprint.find((issue) => issue.id === hovered);
 
   const homeOf = (issue: Issue) => findCard(columns, issue.id)?.column;
   const move = (issue: Issue, column: number) => {
@@ -219,6 +213,7 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
       filterField.current?.focus();
     },
     leave: waiting || problem !== undefined || isPreviewing || filter ? leave : undefined,
+    focus: () => scroller.current?.focus(),
   });
 
   function find({ target }: MouseEvent) {
@@ -354,12 +349,14 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
       )}
 
       {drag && <Ghost ref={ghost} issue={drag.issue} style={{ width: drag.width, height: CARD_HEIGHT }} />}
-      {previewed && !isOpen && !drag && (
+      {drag ? null : isPreviewing && !isOpen && selected ? (
         <IssuePreview
-          issue={previewed}
-          findAnchor={() => document.getElementById(rowId(id, previewed.id))}
+          issue={selected}
+          findAnchor={() => document.getElementById(rowId(id, selected.id))}
           isBeside
         />
+      ) : (
+        <HoverPreview issues={inSprint} openId={openId} isBeside />
       )}
       {asked && (
         <MoveQuestion

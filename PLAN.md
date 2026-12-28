@@ -184,10 +184,10 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **7B Lists** (`src/lists`, `src/shell`)
 
-- [ ] Choose projects (Cmd+P). The sidebar shows them with their issues and boards.
-- [ ] Filter (F) by status, assignee, priority, type, label and text. Sort and group.
-- [ ] Cmd+K: saved issues at once, then results from all of Jira. Accepts keys and links.
-- [ ] Click the status, priority or person in a row to change it. Preview with Space and on hover, which reacts only to real mouse movement.
+- [x] Choose projects (Cmd+P). The sidebar shows them with their issues and boards.
+- [x] Filter (F) by status, assignee, priority, type, label and text. Sort and group (V), remembered for each list.
+- [x] Cmd+K: saved issues at once, then results from all of Jira. Accepts keys and links.
+- [x] Click the status, priority or person in a row to change it. Preview with Space and on hover, which reacts only to real mouse movement.
 
 **7C Board** (`src/board`)
 

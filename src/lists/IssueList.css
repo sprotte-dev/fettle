@@ -65,6 +65,11 @@
   display: grid;
 }
 
+/* As high as the row, so that the preview does not depend on hitting the letters. */
+.row .summary {
+  padding-block: 6px;
+}
+
 .row .key,
 .row time {
   font-variant-numeric: tabular-nums;
@@ -73,6 +78,14 @@
 .row .priority,
 .row time {
   text-align: right;
+}
+
+/* Says that issues are missing, below the list. */
+.shortened {
+  flex-shrink: 0;
+  padding: 4px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
 }
 
 .list {
