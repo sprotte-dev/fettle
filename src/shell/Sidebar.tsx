@@ -40,7 +40,10 @@ export function Sidebar({ current, projects, states, isOverlay }: Props) {
 
   useProvide("overlay", isOverlay ? { close: shell.toggleSidebar } : undefined);
   useEffect(() => {
-    if (isOverlay) nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
+    if (!isOverlay) return;
+    const previous = document.activeElement as HTMLElement | null;
+    nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
+    return () => previous?.focus();
   }, [isOverlay]);
 
   const item = (list: ListId, name: string, action?: ActionId) => (

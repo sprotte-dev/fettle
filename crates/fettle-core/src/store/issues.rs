@@ -1,12 +1,15 @@
 //! The saved issues, and how the user's changes show on them.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    slice,
+};
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::{
-    Changed, Store, StoreError, SyncState, json, queue, read_json, read_optional_time, read_time,
-    sync_state,
+    Changed, Store, StoreError, SyncState, json, lists::keep, queue, read_ids, read_json,
+    read_optional_time, read_time, sync_state,
 };
 use crate::{
     change::{Change, Edit, document},
@@ -67,14 +70,47 @@ impl Store {
     /// Saves issues whose list is saved already. The other way round, the next cleanup would remove
     /// them. Without details, the ones saved earlier stay.
     pub fn save_issues(&mut self, issues: &[IssueDetails]) -> Result<Changed, StoreError> {
-        let transaction = self.db.transaction()?;
-        let mut changed = Changed {
-            issues: save_all(&transaction, issues)?,
-            ..Default::default()
-        };
-        changed.add_lists(&transaction)?;
+        let transaction = self.write()?;
+        let changed = save_and_name(&transaction, issues)?;
         transaction.commit()?;
         Ok(changed)
+    }
+
+    /// Saves an issue that was loaded with this account, unless the user has switched to another.
+    pub(crate) fn save_loaded(
+        &mut self,
+        account: &str,
+        issue: &IssueDetails,
+    ) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        expect_account(&transaction, account)?;
+        let changed = save_and_name(&transaction, slice::from_ref(issue))?;
+        transaction.commit()?;
+        Ok(changed)
+    }
+
+    /// Like `save_loaded`, but also notes that the user has opened the issue, which keeps it.
+    pub(crate) fn save_opened(
+        &mut self,
+        account: &str,
+        issue: &IssueDetails,
+    ) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        expect_account(&transaction, account)?;
+        let mut changed = keep(&transaction, &issue.issue.id)?;
+        changed.extend(save_and_name(&transaction, slice::from_ref(issue))?);
+        transaction.commit()?;
+        Ok(changed)
+    }
+
+    /// Shows issues from a search in Jira like saved ones, with the user's changes.
+    pub fn show_found(&self, mut found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
+        let state = self.sync_state()?.ok_or(StoreError::NoAccount)?;
+        let unsent = queue::unsent(&self.db, &state.account)?;
+        for issue in &mut found {
+            show_changes(issue, &unsent, &state.user);
+        }
+        Ok(found)
     }
 
     pub fn id_of_key(&self, key: &str) -> Result<Option<String>, StoreError> {
@@ -88,11 +124,25 @@ impl Store {
     }
 
     pub(crate) fn issue_ids(&self) -> Result<HashSet<String>, StoreError> {
-        let mut query = self.db.prepare("SELECT id FROM issues")?;
-        let ids = query
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(ids)
+        read_ids(&self.db, "SELECT id FROM issues", [])
+    }
+
+    pub(crate) fn ids_with_transitions(&self) -> Result<HashSet<String>, StoreError> {
+        read_ids(
+            &self.db,
+            "SELECT issue_id FROM issue_details WHERE transitions IS NOT NULL",
+            [],
+        )
+    }
+
+    /// The issues whose description and comments belong to the version that is saved.
+    pub(crate) fn ids_with_current_details(&self) -> Result<HashSet<String>, StoreError> {
+        read_ids(
+            &self.db,
+            "SELECT id FROM issues JOIN issue_details ON issue_id = id
+             WHERE details_ms >= updated_ms",
+            [],
+        )
     }
 
     /// One saved issue with everything its page shows. `None` when it is no longer saved.
@@ -117,6 +167,7 @@ impl Store {
                 to: status_in_jira,
                 needs_input: false,
                 resolutions: Vec::new(),
+                has_unknown_form: false,
             });
         }
         for change in unsent.iter().filter(|change| change.issue_id == id) {
@@ -177,14 +228,14 @@ impl Store {
 
     /// The projects whose assignable people are not known yet.
     pub(crate) fn projects_without_people(&self) -> Result<Vec<String>, StoreError> {
-        let mut query = self.db.prepare(&format!(
-            "SELECT DISTINCT {PROJECT} FROM issues
-             WHERE {PROJECT} NOT IN (SELECT project FROM people)"
-        ))?;
-        let projects = query
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(projects)
+        read_ids(
+            &self.db,
+            &format!(
+                "SELECT DISTINCT {PROJECT} FROM issues
+                 WHERE {PROJECT} NOT IN (SELECT project FROM people)"
+            ),
+            [],
+        )
     }
 
     pub(crate) fn save_people(&self, project: &str, people: &[Person]) -> Result<(), StoreError> {
@@ -198,6 +249,23 @@ impl Store {
 
 /// The project key at the start of an issue key.
 const PROJECT: &str = "substr(issues.key, 1, instr(issues.key, '-') - 1)";
+
+fn expect_account(db: &Connection, account: &str) -> Result<(), StoreError> {
+    match sync_state(db)? {
+        Some(state) if state.account == account => Ok(()),
+        _ => Err(StoreError::NoAccount),
+    }
+}
+
+/// Saves the issues and names the lists that show them.
+fn save_and_name(db: &Connection, issues: &[IssueDetails]) -> Result<Changed, StoreError> {
+    let mut changed = Changed {
+        issues: save_all(db, issues)?,
+        ..Default::default()
+    };
+    changed.add_lists(db)?;
+    Ok(changed)
+}
 
 /// Returns the IDs of the issues that are different now.
 pub(super) fn save_all(
@@ -224,6 +292,18 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
     if newer.exists(params![issue.id, issue.updated.as_millisecond()])? {
         return Ok(false);
     }
+    let transitions = match &details.transitions {
+        Some(transitions) => Some(add_known_forms(db, &issue.id, transitions)?),
+        // Another status allows other changes.
+        None => {
+            db.prepare_cached(
+                "UPDATE issue_details SET transitions = NULL WHERE issue_id = ?1
+                 AND ?2 IS NOT (SELECT status ->> 'id' FROM issues WHERE id = ?1)",
+            )?
+            .execute([&issue.id, &issue.status.id])?;
+            None
+        }
+    };
     let mut upsert = db.prepare_cached(
         "INSERT INTO issues (id, key, summary, status, priority, assignee, updated_ms, fields)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -249,13 +329,13 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         issue.updated.as_millisecond(),
         issue.is_complete.then(|| json(&issue.fields)),
     ])?;
-    if let Some(transitions) = &details.transitions {
+    if let Some(transitions) = transitions {
         let mut upsert = db.prepare_cached(
             "INSERT INTO issue_details (issue_id, transitions) VALUES (?1, ?2)
              ON CONFLICT DO UPDATE SET transitions = excluded.transitions
              WHERE transitions IS NOT excluded.transitions",
         )?;
-        rows += upsert.execute([&issue.id, &json(transitions)])?;
+        rows += upsert.execute([&issue.id, &json(&transitions)])?;
     }
     if let Some(details_from) = details.details_from {
         let mut upsert = db.prepare_cached(
@@ -280,6 +360,34 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         ])?;
     }
     Ok(rows > 0)
+}
+
+/// What a status change requires is only known from requests for single issues. The answer for a
+/// list must not throw it away.
+fn add_known_forms(
+    db: &Connection,
+    issue_id: &str,
+    transitions: &[Transition],
+) -> Result<Vec<Transition>, StoreError> {
+    let mut transitions = transitions.to_vec();
+    if !transitions.iter().any(|way| way.has_unknown_form) {
+        return Ok(transitions);
+    }
+    let known: Option<Option<Vec<Transition>>> = db
+        .prepare_cached("SELECT transitions FROM issue_details WHERE issue_id = ?1")?
+        .query_row([issue_id], |row| read_json(row, "transitions"))
+        .optional()?;
+    let known = known.flatten().unwrap_or_default();
+    for transition in transitions.iter_mut().filter(|way| way.has_unknown_form) {
+        let same = |known: &&Transition| known.id == transition.id && !known.has_unknown_form;
+        if let Some(known) = known.iter().find(same) {
+            *transition = Transition {
+                to: transition.to.clone(),
+                ..known.clone()
+            };
+        }
+    }
+    Ok(transitions)
 }
 
 /// The issue without the changes that Jira does not have yet.

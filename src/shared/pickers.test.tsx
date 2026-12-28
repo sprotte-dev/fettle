@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { backend, renderApp, selected, STATUSES, useBackend } from "../testing";
 
@@ -26,7 +26,7 @@ test("changes the status of the selected issue from the list", async () => {
 
 test("asks for the resolution when Jira requires one", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: false, resolutions: [DONE, { id: "11", name: "Won't do" }] },
+    { to: STATUSES[2], needsInput: false, hasUnknownForm: false, resolutions: [DONE, { id: "11", name: "Won't do" }] },
   ];
   const user = await renderApp();
 
@@ -43,7 +43,7 @@ test("asks for the resolution when Jira requires one", async () => {
 });
 
 test("opens Jira for a status that needs more information", async () => {
-  backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [] }];
+  backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [], hasUnknownForm: false }];
   const user = await renderApp();
 
   await user.keyboard("s");
@@ -79,10 +79,34 @@ test("finds out what an unknown form requires before it changes the status", asy
 
   backend.loadError = undefined;
   backend.onLoad = () => {
-    backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE] }];
+    backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE], hasUnknownForm: false }];
   };
   await user.click(screen.getByRole("dialog"));
   await user.keyboard("s");
   await user.click(await screen.findByRole("option", { name: "Done" }));
   await screen.findByRole("dialog", { name: "Resolution for Done" });
+});
+
+test("forgets a choice that still waits for Jira when the picker closes", async () => {
+  backend.transitions = [
+    { to: STATUSES[0], needsInput: false, resolutions: [], hasUnknownForm: false },
+    { to: STATUSES[2], needsInput: false, resolutions: [], hasUnknownForm: true },
+  ];
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+  const user = await renderApp();
+
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  // Only one choice at a time.
+  await user.click(screen.getByRole("option", { name: "To Do" }));
+  expect(backend.requests).toEqual([]);
+  await user.click(screen.getByRole("dialog"));
+  await user.keyboard("a");
+  await screen.findByRole("dialog", { name: "Assign DEMO-2" });
+
+  await act(async () => answer());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(backend.requests).toEqual([]);
+  screen.getByRole("dialog", { name: "Assign DEMO-2" });
 });

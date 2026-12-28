@@ -251,3 +251,17 @@ test("previews the selected issue with Space and follows the selection", async (
 
   expect(screen.queryByRole("complementary")).toBeNull();
 });
+
+test("keeps the selected issue in sight when the filter changes", async () => {
+  const names = (index: number) => (index === 150 ? "Kettle" : "Tea");
+  backend.issues = Array.from({ length: 200 }, (_, i) => issue(i + 1, names(i + 1), "toDo"));
+  const user = await renderApp();
+
+  await user.keyboard("f");
+  await user.keyboard("kettle");
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  await user.keyboard("{Escape}");
+  if (screen.queryByRole("search")) await user.keyboard("{Escape}");
+
+  await waitFor(() => expect(selected()).toContain("DEMO-150"));
+});

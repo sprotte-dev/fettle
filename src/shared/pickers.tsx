@@ -1,5 +1,5 @@
 // What the user can choose for a field of an issue.
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   assignablePeople,
   listPriorities,
@@ -36,7 +36,7 @@ export function FieldPicker({ field, ...props }: Props & { field: Field }) {
 export function StatusPicker(props: Props) {
   const { issue, anchor, onClose } = props;
   const [chosen, setChosen] = useState<Transition>();
-  const [error, run] = useErrorOf();
+  const { error, isBusy, run } = useChoosing(onClose);
   const loaded = useChoices(async () => {
     const transitions = (await readTransitions(issue.id)) ?? (await loadTransitions(issue.id));
     return transitions
@@ -50,17 +50,19 @@ export function StatusPicker(props: Props) {
       }));
   });
 
-  async function choose(transition: Transition) {
+  async function choose(transition: Transition, isOpen: () => boolean) {
     if (transition.hasUnknownForm) {
       const transitions = await loadTransitions(issue.id);
+      if (!isOpen()) return;
       const known = transitions.find(({ to }) => to.id === transition.to.id);
       if (!known) throw "Jira does not allow this status any more.";
       transition = known;
     }
     if (transition.needsInput) await openInJira(issue.id);
-    else if (transition.resolutions.length > 0) return setChosen(transition);
-    else await saveEdit(issue.id, { field: "status", value: transition.to });
-    onClose();
+    else if (transition.resolutions.length > 0) {
+      setChosen(transition);
+      return "stay";
+    } else await saveEdit(issue.id, { field: "status", value: transition.to });
   }
 
   if (chosen) return <ResolutionPicker {...props} transition={chosen} />;
@@ -71,7 +73,8 @@ export function StatusPicker(props: Props) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="Jira allows no other status for this issue"
-      onChoose={(transition) => run(choose(transition))}
+      isBusy={isBusy}
+      onChoose={(transition) => run((isOpen) => choose(transition, isOpen))}
       onClose={onClose}
     />
   );
@@ -84,7 +87,7 @@ export function ResolutionPicker({
   anchor,
   onClose,
 }: Props & { transition: Transition }) {
-  const [error, run] = useErrorOf();
+  const { error, isBusy, run } = useChoosing(onClose);
   return (
     <Picker
       label={`Resolution for ${to.name}`}
@@ -96,16 +99,15 @@ export function ResolutionPicker({
       }))}
       error={error}
       empty=""
-      onChoose={(resolution) =>
-        run(saveEdit(issue.id, { field: "status", value: { ...to, resolution } }).then(onClose))
-      }
+      isBusy={isBusy}
+      onChoose={(resolution) => run(() => saveEdit(issue.id, { field: "status", value: { ...to, resolution } }))}
       onClose={onClose}
     />
   );
 }
 
 export function PersonPicker({ issue, anchor, onClose }: Props) {
-  const [error, run] = useErrorOf();
+  const { error, isBusy, run } = useChoosing(onClose);
   const loaded = useChoices(async () => {
     const [user, ...others] = await assignablePeople(issue.id);
     return [
@@ -122,16 +124,15 @@ export function PersonPicker({ issue, anchor, onClose }: Props) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="Nobody else can be assigned"
-      onChoose={(person) => 
-        run(saveEdit(issue.id, { field: "assignee", value: person }).then(onClose))
-      }
+      isBusy={isBusy}
+      onChoose={(person) => run(() => saveEdit(issue.id, { field: "assignee", value: person }))}
       onClose={onClose}
     />
   );
 }
 
 export function PriorityPicker({ issue, anchor, onClose }: Props) {
-  const [error, run] = useErrorOf();
+  const { error, isBusy, run } = useChoosing(onClose);
   const loaded = useChoices(async () =>
     (await listPriorities())
       .filter(({ id }) => id !== issue.priority?.id)
@@ -145,9 +146,8 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="There are no other priorities"
-      onChoose={(priority) => 
-        run(saveEdit(issue.id, { field: "priority", value: priority }).then(onClose))
-      }
+      isBusy={isBusy}
+      onChoose={(priority) => run(() => saveEdit(issue.id, { field: "priority", value: priority }))}
       onClose={onClose}
     />
   );
@@ -175,11 +175,29 @@ function useChoices<T>(load: () => Promise<Choice<T>[]>) {
   return { choices, error };
 }
 
-/** Shows why a change could not be saved. */
-function useErrorOf() {
+/** Takes one choice at a time and then closes the picker, or shows why the choice failed. */
+function useChoosing(onClose: () => void) {
   const [error, setError] = useState<string>();
-  const run = (change: Promise<unknown>) => {
-    change.catch((error) => setError(String(error)));
-  };
-  return [error, run] as const;
+  const [isBusy, setBusy] = useState(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
+
+  /** `choose` asks `isOpen` after waiting for Jira, because the user can press Esc meanwhile. */
+  async function run(choose: (isOpen: () => boolean) => Promise<"stay" | void>) {
+    if (isBusy) return;
+    setBusy(true);
+    try {
+      const next = await choose(() => isOpen.current);
+      if (next !== "stay" && isOpen.current) onClose();
+    } catch (error) {
+      setError(String(error));
+    }
+    setBusy(false);
+  }
+  return { error, isBusy, run };
 }

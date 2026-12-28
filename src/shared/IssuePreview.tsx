@@ -12,7 +12,7 @@ const SIZE = { width: 400, height: 280 };
 
 interface Props {
   issue: Issue;
-  /** Finds what the card belongs to. Called again for every other issue. */
+  /** Finds what the card belongs to. Called again whenever that may have moved. */
   findAnchor: () => Element | null;
 }
 
@@ -23,10 +23,28 @@ export function IssuePreview({ issue, findAnchor }: Props) {
 
   const place = useEffectEvent(() => {
     const anchor = findAnchor();
-    if (anchor) setStyle(nextTo(anchor, SIZE));
+    if (!anchor) return;
+    const next = nextTo(anchor, SIZE);
+    setStyle((style) => (JSON.stringify(style) === JSON.stringify(next) ? style : next));
   });
-  // Runs after the list has scrolled to the issue.
-  useEffect(() => place(), [issue.id]);
+  // Also when the page around it has changed.
+  useEffect(() => place());
+  useEffect(() => {
+    let frame = 0;
+    const onMove = () => {
+      cancelAnimationFrame(frame);
+      // By then, the list has rendered the rows that came into sight.
+      frame = requestAnimationFrame(() => place());
+    };
+    // Scrolling does not bubble.
+    document.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", onMove);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("scroll", onMove, true);
+      window.removeEventListener("resize", onMove);
+    };
+  }, []);
 
   if (!style) return null;
   const { status, priority, assignee, kind, labels, due, parent } = issue;

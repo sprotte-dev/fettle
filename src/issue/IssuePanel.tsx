@@ -31,6 +31,7 @@ export function IssuePanel({ id, known, back }: Props) {
   useProvide("panel", {
     issue,
     focus: () => scroller.current?.focus(),
+    coversView: back !== undefined,
     comment: details ? () => commentField.current?.focus() : undefined,
   });
 
@@ -48,7 +49,7 @@ export function IssuePanel({ id, known, back }: Props) {
   useEffect(() => {
     const timer = setTimeout(async () => {
       await keepIssue(id);
-      memory.outdate({ issues: [], lists: [{ kind: "recent" }] });
+      memory.outdate({ issues: [], lists: [{ kind: "recent" }], projects: false });
     }, SETTLED);
     return () => clearTimeout(timer);
   }, [id, memory]);

@@ -12,9 +12,12 @@ export async function announce(changed: Changed) {
   await Promise.all([...listeners].map((listener) => listener(changed)));
 }
 
-/** Saves the edit and shows it everywhere. Rejects with a message for the user. */
-export async function saveEdit(issueId: string, edit: Edit) {
-  await changeIssue(issueId, edit);
+/**
+ * Saves the edit and shows it everywhere. Rejects with a message for the user. `before` is the value
+ * the user has started from, if they needed some time.
+ */
+export async function saveEdit(issueId: string, edit: Edit, before?: Edit) {
+  await changeIssue(issueId, edit, before);
   await announce("all");
 }
 

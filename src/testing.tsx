@@ -86,8 +86,8 @@ export const backend = {
   notLoaded: new Set<string>(),
   /** Makes `load_issue` fail. */
   loadError: undefined as string | undefined,
-  /** Runs when `load_issue` succeeds. */
-  onLoad: () => {},
+  /** Runs when `load_issue` succeeds, which waits for a promise. */
+  onLoad: (): unknown => undefined,
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -209,6 +209,11 @@ export function useBackend() {
     Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
     Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
     Element.prototype.scrollIntoView = () => {};
+    Object.defineProperty(Element.prototype, "scrollHeight", { value: 1_000_000 });
+    Element.prototype.scrollTo = function (this: Element, options) {
+      this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
+      this.dispatchEvent(new Event("scroll"));
+    } as Element["scrollTo"];
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
       this.querySelector<HTMLElement>("input, button")?.focus();
@@ -230,10 +235,10 @@ export function useBackend() {
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],
-      transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [] })),
+      transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [], hasUnknownForm: false })),
       notLoaded: new Set(),
       loadError: undefined,
-      onLoad: () => {},
+      onLoad: (): unknown => undefined,
       requests: [],
       read: [],
       loaded: [],
@@ -253,9 +258,14 @@ export function useBackend() {
   });
 }
 
-export const finishSync = (event: Partial<SyncEvent>) =>
+interface Finished {
+  status?: SyncStatus;
+  changed?: Partial<SyncEvent["changed"]>;
+}
+
+export const finishSync = ({ status = backend.status, changed }: Finished) =>
   act(() =>
-    emit("sync", { status: backend.status, changed: { issues: [], lists: [] }, ...event }),
+    emit("sync", { status, changed: { issues: [], lists: [], projects: false, ...changed } }),
   );
 
 /** Renders the window and waits for the first list. */

@@ -5,6 +5,7 @@ description = "Jira client, storage and sync for Fettle"
 edition = "2024"
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 jiff = { workspace = true }
 reqwest = { version = "0.13", features = ["json", "query"] }
 rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }

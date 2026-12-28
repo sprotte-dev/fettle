@@ -1,5 +1,7 @@
 //! Runs the store against a temporary database.
 
+use std::thread;
+
 use fettle_core::{
     change::{Draft, DraftField, Edit},
     issue::{
@@ -185,6 +187,7 @@ fn names_the_changed_issues_and_every_list_that_shows_them() {
     let changed = |ids: &[&str], lists: &[&ListId]| Changed {
         issues: strings(ids).into_iter().collect(),
         lists: lists.iter().map(|list| (*list).clone()).collect(),
+        projects: false,
     };
 
     let mut stronger = tea();
@@ -383,4 +386,23 @@ fn the_search_knows_unsent_summaries() {
     assert_eq!(found("demo-1 kettle"), ["DEMO-1"]);
     assert!(found("whistle").is_empty());
     assert_eq!(store.id_of_key("DEMO-2").unwrap(), Some("2".into()));
+}
+
+#[test]
+fn the_sync_and_the_window_can_save_at_the_same_time() {
+    let folder = TempDir::new().unwrap();
+    open(&folder).apply(&update(&[kettle(), tea()])).unwrap();
+
+    thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                let mut store = open(&folder);
+                for _ in 0..100 {
+                    store.keep_issue("1").unwrap();
+                    store.keep_issue("2").unwrap();
+                    store.save_issues(&[kettle(), tea()]).unwrap();
+                }
+            });
+        }
+    });
 }

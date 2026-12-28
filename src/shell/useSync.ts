@@ -20,6 +20,8 @@ export function useSync() {
       setSync(status);
     });
     listening.then(async () => {
+      // What was read before may have changed unnoticed.
+      announce("all");
       setListening(true);
       const status = await syncStatus();
       setSync((current) => current ?? status);

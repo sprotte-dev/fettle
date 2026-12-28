@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::{JiraClient, JiraError, raw::RawComment};
 use crate::{
     change::{Edit, LabelChange, document},
-    issue::{Comment, Person},
+    issue::{Comment, Person, Resolution},
 };
 
 /// The property that marks comments from Fettle.
@@ -20,8 +20,12 @@ impl JiraClient {
         &mut self,
         issue_id: &str,
         transition_id: &str,
+        resolution: Option<&Resolution>,
     ) -> Result<(), JiraError> {
-        let body = json!({ "transition": { "id": transition_id } });
+        let mut body = json!({ "transition": { "id": transition_id } });
+        if let Some(resolution) = resolution {
+            body["fields"] = json!({ "resolution": { "id": resolution.id } });
+        }
         self.change(Method::POST, issue_id, "/transitions", &body)
             .await?;
         Ok(())

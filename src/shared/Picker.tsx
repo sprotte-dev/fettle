@@ -25,6 +25,8 @@ interface Props<T> {
   choices: Choice<T>[] | undefined;
   /** What went wrong while loading or saving. */
   error?: string;
+  /** While a choice is being saved. */
+  isBusy?: boolean;
   /** Shown when there is nothing to choose. */
   empty: string;
   /** Closing the picker afterwards is up to the owner. */
@@ -34,7 +36,7 @@ interface Props<T> {
 
 /** Choices in a small list next to what they change. Typing narrows them down. */
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, error, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, error, isBusy, empty, onChoose, onClose } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
@@ -69,7 +71,7 @@ export function Picker<T>(props: Props<T>) {
       ) : matches?.length === 0 ? (
         <p className="muted">{choices?.length === 0 ? empty : "Nothing matches"}</p>
       ) : (
-        <div id={listId} className="choices" role="listbox" aria-label={label}>
+        <div id={listId} className="choices" role="listbox" aria-label={label} aria-busy={isBusy}>
           {matches?.map((choice, index) => (
             <div
               key={choice.id}

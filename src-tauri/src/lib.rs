@@ -30,6 +30,14 @@ impl LocalStore {
     }
 }
 
+/// Whether the app shows made-up data, without a connection to Jira.
+fn is_demo() -> bool {
+    #[cfg(debug_assertions)]
+    return demo::is_active();
+    #[cfg(not(debug_assertions))]
+    false
+}
+
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
     #[cfg(debug_assertions)]

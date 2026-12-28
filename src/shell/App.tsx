@@ -158,7 +158,13 @@ function Window({ memory }: { memory: Memory }) {
         />
       </div>
 
-      {picker && <FieldPicker {...picker} onClose={() => setPicker(undefined)} />}
+      {picker && (
+        <FieldPicker
+          {...picker}
+          // It can take a while to close, and another one may be open by then.
+          onClose={() => setPicker((current) => (current === picker ? undefined : current))}
+        />
+      )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
       {isSearchOpen && <SearchDialog actions={searchable} onClose={() => setSearchOpen(false)} />}
       <Tooltip />

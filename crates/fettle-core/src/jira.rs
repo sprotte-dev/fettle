@@ -16,12 +16,28 @@ use crate::{
     issue::{IssueDetails, Person},
 };
 
+pub(crate) mod board;
 mod edit;
 mod raw;
-mod search;
+pub(crate) mod search;
 
-const FIELDS: &str = "summary,status,priority,assignee,updated,description,comment,\
-    issuetype,labels,parent,duedate,reporter,created,project";
+/// What a list shows.
+const LIST_FIELDS: [&str; 12] = [
+    "summary",
+    "status",
+    "priority",
+    "assignee",
+    "updated",
+    "issuetype",
+    "labels",
+    "parent",
+    "duedate",
+    "reporter",
+    "created",
+    "project",
+];
+/// What only the page of an issue shows.
+const DETAIL_FIELDS: &str = "description,comment";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
@@ -52,6 +68,30 @@ pub enum JiraError {
     UnexpectedResponse(#[from] serde_json::Error),
 }
 
+impl JiraError {
+    /// Whether Jira has understood the request and does not want to fulfill it. Trying it again
+    /// would not help.
+    fn is_refusal(&self) -> bool {
+        matches!(
+            self,
+            Self::RequestFailed {
+                status: 400..=499,
+                ..
+            }
+        )
+    }
+}
+
+/// `None` when Jira refuses a request that Fettle can do without.
+pub(crate) fn unless_refused<T>(result: Result<T, JiraError>) -> Result<Option<T>, JiraError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if error.is_refusal() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[derive(Clone)]
 pub struct JiraClient {
     http: Client,
     site: Url,
@@ -103,22 +143,18 @@ impl JiraClient {
 
     /// One issue as it is right now. Unlike the search, this never lags behind.
     pub async fn issue(&self, id: &str) -> Result<IssueDetails, JiraError> {
-        let request = self
-            .get(&format!("/rest/api/3/issue/{id}"))
-            .query(&[("fields", FIELDS), ("expand", "transitions")]);
+        let request = self.get(&format!("/rest/api/3/issue/{id}")).query(&[
+            ("fields", all_fields().as_str()),
+            // Jira needs both to say what a status change requires.
+            ("expand", "transitions,transitions.fields"),
+        ]);
         let issue: RawIssue = self.send(request).await?;
-        Ok(issue.into())
+        Ok(issue.with_details())
     }
 
     /// Like `issue`. `None` when it is gone or hidden from the user.
-    pub(crate) async fn find_issue(&self, id: &str) -> Result<Option<IssueDetails>, JiraError> {
-        match self.issue(id).await {
-            Ok(issue) => Ok(Some(issue)),
-            Err(JiraError::RequestFailed {
-                status: 400..=499, ..
-            }) => Ok(None),
-            Err(error) => Err(error),
-        }
+    pub async fn find_issue(&self, id: &str) -> Result<Option<IssueDetails>, JiraError> {
+        unless_refused(self.issue(id).await)
     }
 
     /// The address of the site, for links to its pages.
@@ -184,6 +220,10 @@ impl JiraClient {
     pub(crate) fn host(&self) -> String {
         self.site.host_str().unwrap_or_default().to_owned()
     }
+}
+
+fn all_fields() -> String {
+    format!("{},{DETAIL_FIELDS}", LIST_FIELDS.join(","))
 }
 
 fn parse_site(input: &str) -> Result<Url, JiraError> {

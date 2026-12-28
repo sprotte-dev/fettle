@@ -1,5 +1,6 @@
 //! A simulated Jira whose issues change between the syncs, and a temporary database.
 
+mod board;
 mod issue;
 mod search;
 
@@ -17,6 +18,8 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
 
 const SPRINT_FIELD: &str = "customfield_10020";
 const TIME: &str = "2026-12-01T10:00:00.000+0100";
+/// The project of all issues, unless a test says otherwise.
+pub const PROJECT: u64 = 10;
 pub const ME: &str = "me";
 pub const SAM: &str = "sam";
 
@@ -34,6 +37,8 @@ pub struct FakeIssue {
     pub status: String,
     pub assignee: Option<String>,
     pub sprint: Option<u64>,
+    /// The ID of its project. Both projects have the key DEMO.
+    pub project: u64,
     /// Every other field, as Jira sends it.
     pub fields: Value,
     /// The JSON Jira received for every comment.
@@ -53,12 +58,21 @@ pub struct FakeJira {
     pub has_sprint_field: bool,
     pub fails_after_login: bool,
     pub fails_to_search: bool,
+    /// A path that Jira answers with this status.
+    pub failing: Option<(&'static str, u16)>,
     /// Changes arrive, but Fettle does not learn about it.
     pub loses_responses: bool,
     /// An issue that Jira cannot show or change because of an error of its own.
     pub breaks_at: Option<u64>,
     /// Changes arrive and are confirmed, but Jira cannot show the issue after that.
     pub breaks_after_change: bool,
+    /// Finishing an issue requires a resolution.
+    pub asks_for_resolution: bool,
+    /// The boards of `PROJECT`, by ID, with the name of their type. Their IDs are also those of
+    /// their filters.
+    pub boards: Vec<(u64, &'static str)>,
+    /// A board that the user may not see.
+    pub forbidden_board: Option<u64>,
     /// A status that no issue can get.
     pub forbidden_status: Option<&'static str>,
     /// Why Jira refuses every change.
@@ -67,6 +81,8 @@ pub struct FakeJira {
     pub outdated: Option<Vec<FakeIssue>>,
     /// The JQL of every search that loaded full issues.
     pub full_searches: Vec<String>,
+    /// The IDs of all issues that were loaded for a list.
+    pub loaded: Vec<String>,
 }
 
 impl FakeJira {
@@ -78,7 +94,15 @@ impl FakeJira {
         if self.fails_after_login {
             return ResponseTemplate::new(503);
         }
-        if let Some(path) = path.strip_prefix("issue/") {
+        if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
+            return ResponseTemplate::new(status);
+        }
+        if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
+            return self.answer_board(path, request);
+        }
+        if let Some(path) = path.strip_prefix("issue/")
+            && path != "bulkfetch"
+        {
             let (id, what) = path.split_once('/').unwrap_or((path, ""));
             let method = request.method.as_str();
             let body = serde_json::from_slice(&request.body).unwrap_or_default();
@@ -93,6 +117,13 @@ impl FakeJira {
             "user/assignable/search" => ok(json!([user(SAM), user(ME), {
                 "accountId": "bot", "displayName": "Bot", "active": true, "accountType": "app",
             }])),
+            "project/search" => page(json!([
+                { "id": PROJECT.to_string(), "key": "DEMO", "name": "Demo" },
+                { "id": "11", "key": "TEA", "name": "Tea shop" },
+            ])),
+            "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
+            "label" => page(json!(["tea"])),
+            "issue/bulkfetch" => ok(self.bulk(request)),
             _ if self.fails_to_search => ResponseTemplate::new(503),
             _ => ok(self.search(request)),
         }
@@ -101,6 +132,14 @@ impl FakeJira {
 
 fn ok(body: Value) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(body)
+}
+
+fn page(values: Value) -> ResponseTemplate {
+    ok(json!({ "values": values, "isLast": true }))
+}
+
+fn refused(message: &str) -> ResponseTemplate {
+    ResponseTemplate::new(400).set_body_json(json!({ "errorMessages": [message], "errors": {} }))
 }
 
 fn user(id: &str) -> Value {
@@ -171,6 +210,7 @@ impl Setup {
             issue.changed = false;
         }
         jira.full_searches.clear();
+        jira.loaded.clear();
         change(&mut jira);
     }
 
@@ -196,6 +236,7 @@ pub fn mine(id: u64) -> FakeIssue {
         status: "1".into(),
         assignee: Some(ME.into()),
         sprint: None,
+        project: PROJECT,
         fields: json!({}),
         comments: Vec::new(),
         changed: false,

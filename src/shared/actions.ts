@@ -37,6 +37,8 @@ export interface View {
 export interface Panel {
   issue?: Issue;
   focus: () => void;
+  /** Whether the view behind it is out of reach, because the window is small. */
+  coversView: boolean;
   comment?: () => void;
 }
 
@@ -120,7 +122,11 @@ const ALL = {
     keys: [" "],
     prepare: ({ view, panel }) => (panel ? undefined : view?.preview),
   },
-  filter: { name: "Filter", keys: ["f"], prepare: ({ view }) => view?.filter },
+  filter: {
+    name: "Filter",
+    keys: ["f"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
+  },
   close: {
     name: "Close",
     keys: ["Escape"],

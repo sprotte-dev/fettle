@@ -5,30 +5,101 @@ use std::{
     time::Duration,
 };
 
+use reqwest::Method;
 use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::json;
 
-use super::{FIELDS, JiraClient, JiraError, raw::RawIssue};
+use super::{JiraClient, JiraError, LIST_FIELDS, all_fields, raw::RawIssue};
 use crate::issue::IssueDetails;
 
-const PAGE_SIZE: &str = "100";
-const ID_PAGE_SIZE: &str = "5000";
+const PAGE_SIZE: usize = 100;
+const ID_PAGE_SIZE: usize = 5000;
 const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
 /// Jira's search catches up within seconds, this leaves plenty of room.
 const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
 /// Jira does not accept more in one search.
 const MAX_RECONCILED: usize = 50;
+/// Jira does not accept more in one request for single issues.
+pub(crate) const IDS_PER_REQUEST: usize = 100;
+/// More results than anyone reads.
+const MOST_FOUND: usize = 50;
+
+/// The issues a search has found, or parts of them.
+pub(crate) struct Found<T> {
+    pub issues: Vec<T>,
+    /// Jira has more than the limit.
+    pub is_shortened: bool,
+}
 
 impl JiraClient {
     /// Loads all issues that match the JQL query.
     pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
-        let issues: Vec<RawIssue> = self.search(jql, FIELDS, PAGE_SIZE).await?;
-        Ok(issues.into_iter().map(IssueDetails::from).collect())
+        let found: Found<RawIssue> = self
+            .search(jql, &all_fields(), Some("transitions"), PAGE_SIZE, None)
+            .await?;
+        Ok(found
+            .issues
+            .into_iter()
+            .map(RawIssue::with_details)
+            .collect())
     }
 
     /// Loads only the IDs of all matching issues. Jira sends thousands of them at once.
     pub async fn issue_ids(&self, jql: &str) -> Result<Vec<String>, JiraError> {
-        let issues: Vec<RawId> = self.search(jql, "id", ID_PAGE_SIZE).await?;
-        Ok(issues.into_iter().map(|issue| issue.id).collect())
+        Ok(self.first_issue_ids(jql, None).await?.issues)
+    }
+
+    /// Like `issue_ids`, but stops after `limit` issues.
+    pub(crate) async fn first_issue_ids(
+        &self,
+        jql: &str,
+        limit: Option<usize>,
+    ) -> Result<Found<String>, JiraError> {
+        let page_size = limit.unwrap_or(ID_PAGE_SIZE).min(ID_PAGE_SIZE);
+        let found: Found<RawId> = self.search(jql, "id", None, page_size, limit).await?;
+        Ok(Found {
+            issues: found.issues.into_iter().map(|issue| issue.id).collect(),
+            is_shortened: found.is_shortened,
+        })
+    }
+
+    /// Loads what a list shows of these issues, at most `IDS_PER_REQUEST` at once. Unlike the
+    /// search, this never lags behind and leaves out issues that do not exist any more.
+    pub(crate) async fn list_issues(
+        &self,
+        ids: &[String],
+        with_transitions: bool,
+    ) -> Result<Vec<IssueDetails>, JiraError> {
+        let expand: &[&str] = if with_transitions {
+            &["transitions"]
+        } else {
+            &[]
+        };
+        let request = self
+            .request(Method::POST, "/rest/api/3/issue/bulkfetch")
+            .json(&json!({ "issueIdsOrKeys": ids, "fields": LIST_FIELDS, "expand": expand }));
+        let answer: BulkAnswer = self.send(request).await?;
+        Ok(answer.issues.into_iter().map(IssueDetails::from).collect())
+    }
+
+    /// Finds issues by words in any of their texts, the latest first. The last word may be
+    /// unfinished.
+    pub async fn find(&self, text: &str) -> Result<Vec<IssueDetails>, JiraError> {
+        let words: Vec<String> = text
+            // Everything else has a meaning of its own in Jira's search.
+            .split(|letter: char| !letter.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(|word| format!("{word}*"))
+            .collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let jql = format!("text ~ \"{}\" ORDER BY updated DESC", words.join(" "));
+        let fields = LIST_FIELDS.join(",");
+        let found: Found<RawIssue> = self
+            .search(&jql, &fields, None, MOST_FOUND, Some(MOST_FOUND))
+            .await?;
+        Ok(found.issues.into_iter().map(IssueDetails::from).collect())
     }
 
     /// The field that holds the sprints of an issue. Its ID differs between sites, and sites
@@ -48,8 +119,11 @@ impl JiraClient {
         sprint_field: &str,
     ) -> Result<BTreeSet<u64>, JiraError> {
         let jql = format!("({jql}) AND sprint in openSprints()");
-        let issues: Vec<RawSprints> = self.search(&jql, sprint_field, PAGE_SIZE).await?;
-        Ok(issues
+        let found: Found<RawSprints> = self
+            .search(&jql, sprint_field, None, PAGE_SIZE, None)
+            .await?;
+        Ok(found
+            .issues
             .into_iter()
             .flat_map(|issue| issue.fields.into_values().flatten().flatten())
             .filter(|sprint| sprint.state == "active")
@@ -61,10 +135,10 @@ impl JiraClient {
         &self,
         jql: &str,
         fields: &str,
-        page_size: &str,
-    ) -> Result<Vec<T>, JiraError> {
-        // Only an answer with full issues needs the allowed status changes.
-        let expand = (fields == FIELDS).then_some("transitions");
+        expand: Option<&str>,
+        page_size: usize,
+        limit: Option<usize>,
+    ) -> Result<Found<T>, JiraError> {
         // The search can lag behind. Without this, an issue the user has just been assigned would
         // vanish from the list for a moment.
         let reconciled: Vec<_> = self
@@ -80,16 +154,31 @@ impl JiraClient {
         loop {
             let request = self
                 .get("/rest/api/3/search/jql")
-                .query(&[("jql", jql), ("fields", fields), ("maxResults", page_size)])
+                .query(&[("jql", jql), ("fields", fields)])
+                .query(&[("maxResults", page_size)])
                 .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
                 .query(&reconciled);
             let page: SearchPage<T> = self.send(request).await?;
             issues.extend(page.issues);
+            if let Some(limit) = limit
+                && (issues.len() > limit || issues.len() == limit && page.next_page_token.is_some())
+            {
+                issues.truncate(limit);
+                return Ok(Found {
+                    issues,
+                    is_shortened: true,
+                });
+            }
 
             // A partial list must not pass as complete, because saving it removes the rest.
             match page.next_page_token {
                 None if page.is_last == Some(false) => return Err(JiraError::IncompleteResults),
-                None => return Ok(issues),
+                None => {
+                    return Ok(Found {
+                        issues,
+                        is_shortened: false,
+                    });
+                }
                 next if next == page_token => return Err(JiraError::IncompleteResults),
                 next => page_token = next,
             }
@@ -105,6 +194,11 @@ struct SearchPage<T> {
     /// Missing on the last page.
     next_page_token: Option<String>,
     is_last: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct BulkAnswer {
+    issues: Vec<RawIssue>,
 }
 
 #[derive(Deserialize)]

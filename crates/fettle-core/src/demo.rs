@@ -267,6 +267,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
 
 fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
     let transition = |to: Status| Transition {
+        has_unknown_form: false,
         id: format!("to-{}", to.id),
         // Reviews need a form that only Jira has.
         needs_input: to.id == "3" && number.is_multiple_of(3),

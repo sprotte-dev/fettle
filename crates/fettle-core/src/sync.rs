@@ -1,18 +1,21 @@
-use std::time::Duration;
+use std::{fs::File, io, mem, time::Duration};
 
 use jiff::Timestamp;
 use tokio::task::spawn_blocking;
 
+use self::{lists::Lists, lookup::Login};
 use crate::{
     credentials::{Credentials, CredentialsError},
     jira::{JiraClient, JiraError},
     store::{Changed, Store, StoreError},
 };
 
+mod lists;
 mod load;
+pub mod lookup;
 mod send;
 
-const SYNC_INTERVAL: Duration = Duration::from_secs(60);
+pub const SYNC_INTERVAL: Duration = Duration::from_secs(60);
 pub const LONGEST_WAIT: Duration = Duration::from_secs(15 * 60);
 /// Without a connection there is no server to spare, and changes should leave soon after it is back.
 const OFFLINE_WAIT: Duration = Duration::from_secs(15);
@@ -32,6 +35,7 @@ pub struct Syncer {
     jira: JiraClient,
     store: Store,
     changed: Changed,
+    lists: Lists,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
 }
@@ -42,6 +46,7 @@ impl Syncer {
             jira: JiraClient::new(credentials)?,
             store,
             changed: Changed::default(),
+            lists: Lists::default(),
             sprint_field: None,
         })
     }
@@ -49,21 +54,28 @@ impl Syncer {
     /// Sends the user's changes and then loads those of others. When loading fails, the saved
     /// issues stay as they were.
     pub async fn sync(&mut self) -> Result<(), SyncError> {
-        self.changed = Changed::default();
-        let _lock = spawn_blocking(self.store.lock_sync())
-            .await
-            .expect("waiting for the lock does not panic")
-            .map_err(StoreError::Folder)?;
+        let _lock = wait_for(self.store.lock_sync()).await?;
         let user = self.jira.current_user().await?;
         // The email address can change, the user ID cannot.
         let account = format!("{} {}", user.id, self.jira.host());
+        self.lists.set_account(&account);
         self.send_changes(&account).await?;
         self.load_changes(account, user).await
     }
 
-    /// What the latest sync changed, even if it failed afterwards.
-    pub fn changed(&self) -> &Changed {
-        &self.changed
+    /// The Jira client and the account it belongs to, for requests that cannot wait for the sync.
+    /// `None` until Jira has said whose login this is.
+    pub fn login(&self) -> Option<Login> {
+        let account = self.lists.account.clone()?;
+        Some(Login {
+            jira: self.jira.clone(),
+            account,
+        })
+    }
+
+    /// What is different since the last call, even if something failed meanwhile.
+    pub fn take_changed(&mut self) -> Changed {
+        mem::take(&mut self.changed)
     }
 
     /// The time of the last successful sync, also from an earlier start of the app.
@@ -72,16 +84,23 @@ impl Syncer {
     }
 }
 
-/// How long to wait after a sync. `failures` counts the failed syncs in a row.
-pub fn wait_before_next_sync(result: &Result<(), SyncError>, failures: u32) -> Duration {
+async fn wait_for(
+    lock: impl FnOnce() -> io::Result<File> + Send + 'static,
+) -> Result<File, StoreError> {
+    let file = spawn_blocking(lock).await;
+    Ok(file.expect("waiting for the lock does not panic")?)
+}
+
+/// How long to wait after a failed sync. `failures` counts them, including this one.
+pub fn wait_before_next_sync(error: &SyncError, failures: u32) -> Duration {
     let backoff = SYNC_INTERVAL
         .saturating_mul(2_u32.saturating_pow(failures.saturating_sub(1)))
         .min(LONGEST_WAIT);
-    match result {
-        Err(SyncError::Jira(JiraError::RateLimited {
+    match error {
+        SyncError::Jira(JiraError::RateLimited {
             retry_after: Some(wait),
-        })) => backoff.max(*wait),
-        Err(SyncError::Jira(JiraError::Unreachable { .. })) => OFFLINE_WAIT,
+        }) => backoff.max(*wait),
+        SyncError::Jira(JiraError::Unreachable { .. }) => OFFLINE_WAIT,
         _ => backoff,
     }
 }
@@ -92,15 +111,14 @@ mod tests {
 
     #[test]
     fn waits_longer_after_every_failure() {
-        let minutes = |result, failures| wait_before_next_sync(&result, failures).as_secs() / 60;
-        let failed = || Err(SyncError::Jira(JiraError::IncompleteResults));
+        let minutes = |error, failures| wait_before_next_sync(&error, failures).as_secs() / 60;
+        let failed = || SyncError::Jira(JiraError::IncompleteResults);
         let limited = |seconds| {
-            Err(SyncError::Jira(JiraError::RateLimited {
+            SyncError::Jira(JiraError::RateLimited {
                 retry_after: Some(Duration::from_secs(seconds)),
-            }))
+            })
         };
 
-        assert_eq!(minutes(Ok(()), 0), 1);
         assert_eq!(minutes(failed(), 1), 1);
         assert_eq!(minutes(failed(), 2), 2);
         assert_eq!(minutes(failed(), 3), 4);

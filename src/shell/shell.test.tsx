@@ -268,3 +268,16 @@ test("finds actions with Cmd+K and runs them on the selected issue", async () =>
   await user.keyboard("kitchen board{Enter}");
   screen.getByRole("heading", { name: "Kitchen board" });
 });
+
+test("leaves the covered list alone and gives the focus back in a small window", async () => {
+  makeNarrow();
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  const article = await screen.findByRole("article");
+  expect(document.activeElement).toBe(article);
+
+  await user.keyboard("f");
+  expect(screen.queryByRole("search")).toBeNull();
+  await user.keyboard("{Meta>}b{/Meta}{Escape}");
+  expect(document.activeElement).toBe(article);
+});

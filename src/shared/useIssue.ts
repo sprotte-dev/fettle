@@ -23,7 +23,7 @@ export function useIssue(id: string) {
     let error: string | undefined;
     try {
       await loadIssue(id);
-      await announce({ issues: [id], lists: [] });
+      await announce({ issues: [id], lists: [], projects: false });
     } catch (reason) {
       error = String(reason);
     }

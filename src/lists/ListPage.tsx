@@ -62,6 +62,14 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
     if (!isOpen && isLoaded) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
+  const hasNoMatch = isLoaded && ordered.length === 0;
+  useEffect(() => {
+    if (hasNoMatch) places.delete(`scroll:${id}`);
+  }, [hasNoMatch, places, id]);
+
+  /** After filtering or opening the preview, the selected issue can be anywhere. */
+  const reveal = useMemo(() => ({ filter, isPreviewing }), [filter, isPreviewing]);
+
   function leave() {
     if (isPreviewing) return setPreviewing(false);
     setFilter(undefined);
@@ -124,6 +132,7 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
             onMenu={actions.shell.showMenu}
             scroller={scroller}
             offset={places.get(`scroll:${id}`) as number | undefined}
+            reveal={reveal}
             onScroll={(offset) => places.set(`scroll:${id}`, offset)}
           />
         )

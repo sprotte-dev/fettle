@@ -50,8 +50,11 @@ interface Props {
   onMenu?: (issue: Issue, point: { x: number; y: number }) => void;
   showsAssignee?: boolean;
   scroller?: RefObject<HTMLDivElement | null>;
-  /** Where the list was scrolled to when it was last on the screen. */
+  /** Where the list was scrolled to when it was last on the screen. Without it, the selected issue
+   * is in sight. */
   offset?: number;
+  /** Whenever this changes, the selected issue scrolls into sight. */
+  reveal?: unknown;
   onScroll?: (offset: number) => void;
 }
 
@@ -82,7 +85,7 @@ export function IssueList(props: Props) {
 
   /** A new status moves the selected issue to another group. */
   const place = selected && `${selected.id} ${selected.status.category}`;
-  const shownPlace = useRef(place);
+  const shown = useRef(props.offset === undefined ? undefined : { place, reveal: props.reveal });
   // Does not depend on the rows, because a sync must not scroll the list away from the user.
   const scrollToSelected = useEffectEvent(() => {
     const index = rows.findIndex((row) => "id" in row && row.id === selected?.id);
@@ -91,10 +94,10 @@ export function IssueList(props: Props) {
   });
   useEffect(() => {
     // A list that comes back stays where the user has left it.
-    if (place === shownPlace.current) return;
-    shownPlace.current = place;
+    if (place === shown.current?.place && props.reveal === shown.current?.reveal) return;
+    shown.current = { place, reveal: props.reveal };
     scrollToSelected();
-  }, [place]);
+  }, [place, props.reveal]);
 
   function find({ target }: MouseEvent) {
     const row = target instanceof Element && target.closest("[data-issue]");
