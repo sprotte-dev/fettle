@@ -48,7 +48,7 @@ test("shows the chosen projects with their boards and opens them", async () => {
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
   await user.click(within(sidebar).getByRole("button", { name: "Kitchen board" }));
   screen.getByRole("heading", { name: "Kitchen board" });
-  await screen.findByText("Boards come later");
+  await screen.findByText("This board is no longer in Jira");
 });
 
 test("marks lists in the sidebar that are loading or have failed", async () => {

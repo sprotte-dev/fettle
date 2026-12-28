@@ -1,0 +1,200 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type Ref,
+} from "react";
+import type { Issue } from "../backend";
+import { rowId } from "../shared/Palette";
+import { MemoryContext } from "../shared/saved";
+import { StatusIcon } from "../shared/StatusIcon";
+import { tip } from "../shared/Tooltip";
+import type { CardMove } from "./useMoves";
+
+export const CARD_HEIGHT = 98;
+const GAP = 6;
+/** From one card to the next. */
+const PITCH = CARD_HEIGHT + GAP;
+
+/** What a column does with the dragged card. `browser` means that Jira has to ask for more. */
+export type Drop = "home" | "allowed" | "browser" | "blocked";
+
+interface Props {
+  /** The start of every card ID, see `rowId`. */
+  boardId: string;
+  /** The ID of the element that scrolls. */
+  id: string;
+  index: number;
+  name: string;
+  issues: Issue[];
+  /** Only set for the column it is in. */
+  selectedId: string | undefined;
+  /** The issue whose menu is open. */
+  markedId: string | undefined;
+  draggedId: string | undefined;
+  moves: CardMove[];
+  /** Missing while nothing is dragged. */
+  drop: Drop | undefined;
+  /** Whenever this changes, the selected card scrolls into sight. */
+  reveal: unknown;
+}
+
+/** Renders only the visible cards. */
+export const BoardColumn = memo(function BoardColumn(props: Props) {
+  const { boardId, id, index, name, issues, selectedId, moves, drop, reveal } = props;
+  const { places } = use(MemoryContext);
+  const placeKey = `scroll:${id}`;
+  const scroller = useRef<HTMLDivElement>(null);
+
+  // Has to run before the virtualizer looks at the element for the first time.
+  useLayoutEffect(() => {
+    scroller.current!.scrollTop = (places.get(placeKey) as number | undefined) ?? 0;
+  }, [places, placeKey]);
+  const virtualizer = useVirtualizer({
+    count: issues.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => CARD_HEIGHT,
+    gap: GAP,
+    paddingEnd: GAP,
+    scrollPaddingEnd: GAP,
+    overscan: 4,
+  });
+
+  const shown = useRef(places.has(placeKey) ? { selectedId, reveal } : undefined);
+  const scrollToSelected = useEffectEvent(() => {
+    const target = issues.findIndex((issue) => issue.id === selectedId);
+    if (target >= 0) virtualizer.scrollToIndex(target);
+  });
+  useEffect(() => {
+    // A column that comes back stays where the user has left it.
+    if (selectedId === shown.current?.selectedId && reveal === shown.current?.reveal) return;
+    shown.current = { selectedId, reveal };
+    scrollToSelected();
+  }, [selectedId, reveal]);
+
+  return (
+    <section
+      className="column"
+      role="group"
+      aria-label={`${name}, ${issues.length}`}
+      data-column={index}
+      data-drop={drop}
+    >
+      <h2>
+        <span className="name">{name}</span> <span className="muted">{issues.length}</span>
+        {drop === "browser" && <span className="hint muted">Opens in Jira</span>}
+      </h2>
+      <div
+        ref={scroller}
+        id={id}
+        className="cards"
+        onScroll={(event) => places.set(placeKey, event.currentTarget.scrollTop)}
+      >
+        <div style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map(({ index, start }) => {
+            const issue = issues[index];
+            return (
+              <Card
+                key={issue.id}
+                id={rowId(boardId, issue.id)}
+                issue={issue}
+                start={start}
+                isSelected={issue.id === selectedId}
+                isMarked={issue.id === props.markedId}
+                isDragged={issue.id === props.draggedId}
+                isWaiting={moves.some((move) => move.issue.id === issue.id && !move.question)}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+});
+
+/** The card at the same height in the column next to it. */
+export function indexBeside(index: number, from: HTMLElement, to: HTMLElement) {
+  const height = index * PITCH - from.scrollTop;
+  const visible = Math.min(Math.max(height, 0), from.clientHeight - PITCH);
+  return Math.round((visible + to.scrollTop) / PITCH);
+}
+
+interface CardProps {
+  id: string;
+  issue: Issue;
+  start: number;
+  isSelected: boolean;
+  isMarked: boolean;
+  isDragged: boolean;
+  /** Its new status is not saved yet, because Jira has to say more about it first. */
+  isWaiting: boolean;
+}
+
+const Card = memo(function Card({ id, issue, start, ...props }: CardProps) {
+  return (
+    <div
+      id={id}
+      className="card"
+      role="option"
+      aria-selected={props.isSelected}
+      data-issue={issue.id}
+      data-marked={props.isMarked || undefined}
+      data-dragged={props.isDragged || undefined}
+      data-waiting={props.isWaiting || undefined}
+      style={{ transform: `translateY(${start}px)`, height: CARD_HEIGHT }}
+    >
+      <CardContent issue={issue} />
+    </div>
+  );
+});
+
+interface GhostProps {
+  ref: Ref<HTMLDivElement>;
+  issue: Issue;
+  style: CSSProperties;
+}
+
+/** The card that follows the mouse. */
+export function Ghost({ ref, issue, style }: GhostProps) {
+  return (
+    <div ref={ref} className="card ghost" style={style} aria-hidden>
+      <CardContent issue={issue} />
+    </div>
+  );
+}
+
+function CardContent({ issue }: { issue: Issue }) {
+  const { key, summary, status, kind, priority, assignee, labels } = issue;
+  return (
+    <>
+      <div className="top muted">
+        <span className="status" data-field="status" {...tip(status.name, "status")}>
+          <StatusIcon category={status.category} name={status.name} />
+        </span>
+        <span className="key">{key}</span>
+        <span className="assignee" data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>
+          {assignee?.name ?? "Unassigned"}
+        </span>
+      </div>
+      <p className="summary">{summary}</p>
+      <div className="facts muted">
+        {kind && <span>{kind.name}</span>}
+        {priority && (
+          <span data-field="priority" {...tip(priority.name, "priority")}>
+            {priority.name}
+          </span>
+        )}
+        {labels.map((label) => (
+          <span key={label} className="label">
+            {label}
+          </span>
+        ))}
+      </div>
+    </>
+  );
+}

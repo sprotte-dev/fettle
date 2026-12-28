@@ -1,10 +1,405 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
+import { flushSync } from "react-dom";
+import type { Board, Issue, ListId, ListState, SyncStatus, Transition } from "../backend";
+import { useList } from "../lists/useList";
+import { useActions, useProvide, type Field, type Side } from "../shared/actions";
+import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
+import { FilterBar } from "../shared/FilterBar";
+import { HoverPreview } from "../shared/HoverPreview";
+import { FilterIcon } from "../shared/icons";
+import { IssuePreview } from "../shared/IssuePreview";
 import { Message, Page } from "../shared/Page";
+import { rowId } from "../shared/Palette";
+import { Picker } from "../shared/Picker";
+import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
+import { listKey, useRemembered } from "../shared/saved";
+import { ActionButton } from "../shared/Tooltip";
+import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
+import { fillColumns, findCard, nextFilled, waysInto, type Position } from "./columns";
+import { useBoard, useSprint } from "./useBoard";
+import { useCardSelection } from "./useCardSelection";
+import { useDrag } from "./useDrag";
+import { isWaiting, useMoves, type CardMove } from "./useMoves";
+import "./Board.css";
 
-/** Step 7C shows the columns and cards here. */
-export function BoardPage({ title }: { title: string }) {
+interface Props {
+  /** Another board needs another instance. */
+  boardId: string;
+  title: string;
+  /** Can also be an issue that is not on the board. */
+  openId: string | undefined;
+  /** The issue whose menu is open. */
+  marked: Issue | undefined;
+  sync: SyncStatus | undefined;
+}
+
+interface Drag {
+  issue: Issue;
+  width: number;
+  /** Missing until they are loaded. */
+  transitions?: Transition[];
+  /** What the board shows meanwhile, so that a sync moves nothing below the mouse. */
+  board: Board | null | undefined;
+  issues: Issue[];
+  moves: CardMove[];
+}
+
+const NO_ISSUES: Issue[] = [];
+
+export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
+  const list: ListId = { kind: "board", id: boardId };
+  const id = listKey(list);
+  const actions = useActions();
+  const { value: saved, error: listError } = useList(list);
+  const { board: savedBoard, error: boardError } = useBoard(boardId);
+  const savedIssues = saved?.issues ?? NO_ISSUES;
+  /** Why a card could not be moved. */
+  const [problem, setProblem] = useState<string>();
+  const { moves: currentMoves, start, cancel } = useMoves(savedIssues, setProblem);
+  const [drag, setDrag] = useState<Drag>();
+  const { board, issues, moves } = drag ?? {
+    board: savedBoard,
+    issues: savedIssues,
+    moves: currentMoves,
+  };
+
+  /** Missing while the filter bar is closed. */
+  const [filter, setFilter] = useRemembered<Filter | undefined>(`filter:${id}`, undefined);
+  const [isPreviewing, setPreviewing] = useState(false);
+  const [isChoosingSprint, setChoosingSprint] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const filterField = useRef<HTMLInputElement>(null);
+  const sprintButton = useRef<HTMLButtonElement>(null);
+
+  const { sprint, choose: chooseSprint } = useSprint(board);
+  const inSprint = useMemo(() => {
+    if (board?.kind !== "scrum") return issues;
+    const ids = new Set(sprint?.issueIds);
+    return issues.filter((issue) => ids.has(issue.id));
+  }, [board, sprint, issues]);
+  const columns = useMemo(
+    () =>
+      fillColumns(
+        board?.columns ?? [],
+        filterIssues(inSprint, filter ?? NO_FILTER),
+        new Map(moves.map(({ issue, column }) => [issue.id, column])),
+      ),
+    [board, inSprint, filter, moves],
+  );
+  const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId);
+  const isOpen = openId !== undefined;
+  const hasCards = selected !== undefined;
+  const isLoaded = saved !== undefined && board !== undefined;
+
+  // Also when the open issue closes, so that the arrow keys work again.
+  useEffect(() => {
+    if (!isOpen && isLoaded) scroller.current?.focus();
+  }, [isOpen, isLoaded]);
+
+  /** After filtering or opening the preview, the selected card can be anywhere. */
+  const reveal = useMemo(() => ({ filter, isPreviewing }), [filter, isPreviewing]);
+  const columnId = (column: number) => `${id}/${sprint?.id ?? ""}/${column}`;
+  const selectedColumnId = position && columnId(position.column);
+  // The open issue takes some of the space.
+  useEffect(() => {
+    if (!selectedColumnId) return;
+    const column = document.getElementById(selectedColumnId)?.parentElement;
+    column?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selectedColumnId, reveal, isOpen]);
+
+  const homeOf = (issue: Issue) => findCard(columns, issue.id)?.column;
+  const move = (issue: Issue, column: number) => {
+    setProblem(undefined);
+    start(issue, columns[column].column);
+  };
+
+  useDrag({
+    board: scroller,
+    ghost,
+    onStart(issueId, card) {
+      const position = findCard(columns, issueId);
+      if (!position) return false;
+      const issue = select(position);
+      flushSync(() => setDrag({ issue, width: card.width, board, issues, moves }));
+      allowedTransitions(issueId).then(
+        (transitions) => setDrag((drag) => (drag?.issue === issue ? { ...drag, transitions } : drag)),
+        // Dropping the card tries again and then says why it failed.
+        () => {},
+      );
+      return true;
+    },
+    onEnd(column) {
+      setDrag(undefined);
+      // The sync can have changed or removed it meanwhile.
+      const issue = savedIssues.find((issue) => issue.id === drag?.issue.id);
+      if (!issue || column === undefined) return;
+      const drop = dropOn(column);
+      if (drop === "allowed" || drop === "browser") move(issue, column);
+    },
+  });
+
+  function dropOn(column: number): Drop | undefined {
+    if (!drag) return;
+    if (homeOf(drag.issue) === column) return "home";
+    const target = columns[column].column;
+    // A move that still waits for Jira can always be taken back.
+    const isWayBack = target.statusIds.includes(drag.issue.status.id);
+    if (!drag.transitions || isWayBack) return "allowed";
+    const ways = waysInto(target, drag.issue, drag.transitions);
+    if (ways.length === 0) return "blocked";
+    return ways.every(({ needsInput }) => needsInput) ? "browser" : "allowed";
+  }
+
+  /** Selects a card. An open issue follows. */
+  function goTo(position: Position) {
+    // The open issue can come from elsewhere. The next one is the selected one then.
+    const isElsewhere = isOpen && openId !== selected?.id;
+    const issue = isElsewhere && selected ? selected : select(position);
+    if (isOpen) actions.shell.open(issue, false);
+  }
+
+  function moveAcross(side: Side) {
+    if (!position) return;
+    const column = nextFilled(columns, position.column, side);
+    if (column === undefined) return;
+    const from = document.getElementById(columnId(position.column))!;
+    const to = document.getElementById(columnId(column))!;
+    goTo({ column, index: indexBeside(position.index, from, to) });
+  }
+
+  const waiting = moves.find(isWaiting);
+  function leave() {
+    if (waiting) return cancel(waiting.issue.id);
+    if (problem !== undefined) return setProblem(undefined);
+    if (isPreviewing) return setPreviewing(false);
+    changeFilter(undefined);
+    scroller.current?.focus();
+  }
+
+  function changeFilter(filter: Filter | undefined) {
+    setFilter(filter);
+    resetIndex();
+  }
+
+  const hasSprints = board?.kind === "scrum" && board.sprints.length > 1;
+  useProvide("view", {
+    selected,
+    move: (to) => {
+      if (!position) return;
+      const { column, index } = position;
+      const targets = { next: index + 1, previous: index - 1, first: 0, last: Infinity };
+      goTo({ column, index: targets[to] });
+    },
+    moveAcross,
+    moveCard: (issue, side) => {
+      const home = homeOf(issue);
+      const current = savedIssues.find(({ id }) => id === issue.id);
+      if (home === undefined || !current) return;
+      const target = home + (side === "left" ? -1 : 1);
+      return target in columns ? () => move(current, target) : undefined;
+    },
+    chooseSprint: hasSprints ? () => setChoosingSprint(true) : undefined,
+    preview: selected && (() => setPreviewing(!isPreviewing)),
+    filter: () => {
+      flushSync(() => setFilter(filter ?? NO_FILTER));
+      filterField.current?.focus();
+    },
+    leave: waiting || problem !== undefined || isPreviewing || filter ? leave : undefined,
+    focus: () => scroller.current?.focus(),
+  });
+
+  function find({ target }: MouseEvent) {
+    const card = target instanceof Element && target.closest("[data-issue]");
+    if (!card) return;
+    return inSprint.find(({ id }) => id === card.getAttribute("data-issue"));
+  }
+
+  function onClick(event: MouseEvent) {
+    const issue = find(event);
+    if (!issue) return;
+    const field = (event.target as Element).closest("[data-field]");
+    if (field) actions.run(field.getAttribute("data-field") as Field, issue, field);
+    else actions.shell.open(issue, false);
+  }
+
+  function onContextMenu(event: MouseEvent) {
+    const issue = find(event);
+    if (!issue) return;
+    event.preventDefault();
+    actions.shell.showMenu(issue, { x: event.clientX, y: event.clientY });
+  }
+
+  function content(): ReactNode {
+    const error = listError ?? boardError;
+    if (error !== undefined) return <Message title="The board could not be loaded" text={error} />;
+    if (!saved || board === undefined) return null;
+    if (board === null) return <Message title="This board is no longer in Jira" />;
+    if (!board.columns || (inSprint.length === 0 && !saved.state.synced)) {
+      return <Unloaded state={saved.state} sync={sync} />;
+    }
+    if (board.kind === "scrum" && !sprint) {
+      return (
+        <Message title="No active sprint" text="Its issues appear here once it starts in Jira." />
+      );
+    }
+    if (!hasCards) {
+      return (
+        <Message
+          title={
+            filter && isFiltering(filter)
+              ? "No issue matches the filter"
+              : `No issues ${sprint ? "in this sprint" : "on this board"}`
+          }
+        />
+      );
+    }
+    return (
+      <div
+        ref={scroller}
+        id={id}
+        className="columns"
+        role="listbox"
+        aria-label={title}
+        aria-activedescendant={rowId(id, selected.id)}
+        tabIndex={0}
+        data-dragging={drag && ""}
+        onClick={onClick}
+        onContextMenu={onContextMenu}
+      >
+        {columns.map(({ column, issues }, index) => (
+          <BoardColumn
+            key={columnId(index)}
+            boardId={id}
+            id={columnId(index)}
+            index={index}
+            name={column.name}
+            issues={issues}
+            selectedId={position?.column === index ? selected.id : undefined}
+            markedId={marked?.id}
+            draggedId={drag?.issue.id}
+            moves={moves}
+            drop={dropOn(index)}
+            reveal={reveal}
+          />
+        ))}
+      </div>
+    );
+  }
+
+  const asked = drag ? undefined : moves.find(({ question }) => question);
   return (
-    <Page title={title}>
-      <Message title="Boards come later" />
+    <Page
+      title={title}
+      state={saved?.state}
+      buttons={
+        <>
+          {hasSprints ? (
+            <button
+              ref={sprintButton}
+              type="button"
+              className="sprint"
+              aria-haspopup="dialog"
+              aria-label={`Sprint: ${sprint?.name}`}
+              onClick={() => actions.run("chooseSprint")}
+            >
+              {sprint?.name} ▾
+            </button>
+          ) : (
+            sprint && <span className="sprint muted">{sprint.name}</span>
+          )}
+          <ActionButton action="filter">
+            <FilterIcon />
+          </ActionButton>
+        </>
+      }
+    >
+      {filter && saved && (
+        <FilterBar
+          issues={inSprint}
+          filter={filter}
+          onChange={changeFilter}
+          onLeave={() => {
+            if (!isFiltering(filter)) setFilter(undefined);
+            scroller.current?.focus();
+          }}
+          textField={filterField}
+        />
+      )}
+      {content()}
+      {saved?.state.isShortened && hasCards && (
+        <p className="board-note muted" role="note">
+          Only the first 1,000 issues, the first column is shortened
+        </p>
+      )}
+      {problem !== undefined && (
+        <div className="board-note problem" role="alert">
+          <span>{problem}</span>
+          <button type="button" onClick={() => setProblem(undefined)}>
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {drag && <Ghost ref={ghost} issue={drag.issue} style={{ width: drag.width, height: CARD_HEIGHT }} />}
+      {drag ? null : isPreviewing && !isOpen && selected ? (
+        <IssuePreview
+          issue={selected}
+          findAnchor={() => document.getElementById(rowId(id, selected.id))}
+          isBeside
+        />
+      ) : (
+        <HoverPreview issues={inSprint} openId={openId} isBeside />
+      )}
+      {asked && (
+        <MoveQuestion
+          key={asked.issue.id}
+          {...asked}
+          anchor={document.getElementById(rowId(id, asked.issue.id)) ?? undefined}
+          onClose={() => cancel(asked.issue.id)}
+        />
+      )}
+      {isChoosingSprint && board && (
+        <Picker
+          label="Choose sprint"
+          anchor={sprintButton.current ?? undefined}
+          choices={board.sprints.map(({ id, name }) => ({
+            id,
+            label: name,
+            isChosen: id === sprint?.id,
+            value: id,
+          }))}
+          empty=""
+          onChoose={(id) => {
+            chooseSprint(id);
+            resetIndex();
+            setChoosingSprint(false);
+          }}
+          onClose={() => setChoosingSprint(false)}
+        />
+      )}
     </Page>
   );
+}
+
+function MoveQuestion({
+  question,
+  column,
+  ...props
+}: CardMove & { anchor: Element | undefined; onClose: () => void }) {
+  if (question === "status") return <StatusPicker {...props} statusIds={column.statusIds} />;
+  return question && <ResolutionPicker {...props} transition={question} />;
+}
+
+function Unloaded({ state, sync }: { state: ListState; sync: SyncStatus | undefined }) {
+  const error = state.error ?? sync?.error;
+  if (error) return <Message title="The board could not be loaded" text={error} />;
+  return <Message title="Loading the board" />;
 }

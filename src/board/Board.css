@@ -1,0 +1,210 @@
+.columns {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px;
+  overflow: auto hidden;
+  scroll-padding: 8px;
+  --card: light-dark(#ffffff, #26292b);
+}
+
+/* The selected card already shows where the focus is. */
+.columns:focus-visible {
+  outline: none;
+}
+
+.column {
+  flex: 1 0 240px;
+  display: flex;
+  flex-direction: column;
+  max-width: 360px;
+  border-radius: 8px;
+  background: light-dark(var(--chrome), #1f2122);
+}
+
+.column h2 {
+  flex-shrink: 0;
+  display: flex;
+  gap: 6px;
+  padding: 7px 12px 5px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.column h2 .muted {
+  font-weight: 400;
+}
+
+.column h2 .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.column .hint {
+  margin-left: auto;
+}
+
+.cards {
+  flex: 1;
+  padding: 0 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.cards:focus-visible {
+  outline: none;
+}
+
+.cards > div {
+  position: relative;
+}
+
+.card {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.card > * {
+  overflow: hidden;
+}
+
+.card .top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.card .status {
+  display: grid;
+}
+
+.card .key {
+  font-variant-numeric: tabular-nums;
+}
+
+.card .assignee {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card .summary {
+  flex: 1;
+  display: -webkit-box;
+  margin: 2px 0 4px;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* What does not fit wraps into a second line, which is out of sight. */
+.card .facts {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  height: 18px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.card .label {
+  max-width: 100%;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 4px;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--selected);
+}
+
+:root[data-mouse] .card:hover {
+  border-color: light-dark(#c9d0d0, #454c4d);
+}
+
+.card[aria-selected="true"],
+:root[data-mouse] .card[aria-selected="true"]:hover {
+  border-color: var(--muted);
+  background: var(--selected);
+}
+
+.card[aria-selected="true"] .label {
+  background: var(--card);
+}
+
+.card[data-marked] {
+  outline: 1px solid var(--muted);
+}
+
+/* A click changes the field instead of opening the issue. */
+:root[data-mouse] .card [data-field]:hover {
+  color: var(--text);
+}
+
+/* Only when it takes long enough to notice. */
+.card[data-waiting] {
+  opacity: 0.6;
+  transition: opacity 0.1s 0.3s;
+}
+
+.card[data-dragged] {
+  opacity: 0.35;
+}
+
+.card.ghost {
+  position: fixed;
+  z-index: 3;
+  inset: 0 auto auto 0;
+  --card: light-dark(#ffffff, #26292b);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.columns[data-dragging] {
+  cursor: grabbing;
+}
+
+.column[data-drop="blocked"] {
+  opacity: 0.4;
+}
+
+.column:is([data-drop="allowed"], [data-drop="browser"])[data-over] {
+  background: var(--selected);
+}
+
+.board-note {
+  padding: 6px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.board-note.problem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 8px;
+  background: var(--selected);
+}
+
+.board-note.problem span {
+  flex: 1;
+}
+
+.toolbar .sprint {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

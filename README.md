@@ -39,7 +39,9 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | ↑ ↓ or J K | Move through the list. An open issue follows. |
 | Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
 | Space | Preview the issue |
-| Esc | Close the issue, the preview or the filter |
+| Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
+| ← → | On a board: move between the columns |
+| Shift+← Shift+→ | On a board: move the card to the next column |
 | Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
@@ -54,6 +56,8 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | C | Write a comment on the open issue, Cmd+Enter sends it |
 
 The mouse works as well: click a status, a person or a priority to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+
+Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again or dismiss the message.
 

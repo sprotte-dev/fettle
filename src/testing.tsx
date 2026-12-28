@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
+  Board,
   Changes,
   Comment,
   Edit,
@@ -84,6 +85,7 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  boards: [] as Board[],
   /** From the highest to the lowest. */
   priorities: [] as Priority[],
   /** What only Jira has, or why it cannot be reached. */
@@ -98,6 +100,8 @@ export const backend = {
   loadError: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
+  /** Runs before an edit is saved, which waits for a promise. */
+  onSave: (): unknown => undefined,
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -132,8 +136,9 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
 }
 
 /** Saves an edit like the real backend does. */
-function save(id: string, edit: Edit) {
+async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
+  await backend.onSave();
   backend.issues = (backend.issues as Issue[]).map((issue) => {
     if (issue.id !== id || edit.field === "comment") return { ...issue };
     const changed = { ...issue, [edit.field]: edit.value };
@@ -172,6 +177,8 @@ async function answer(command: string, payload: Payload) {
     }
     case "list_projects":
       return backend.projects;
+    case "read_board":
+      return backend.boards.find((board) => board.id === id) ?? null;
     case "choose_project":
       backend.projects = backend.projects.map((project) =>
         project.id === id ? { ...project, isChosen: payload.isChosen } : project,
@@ -266,6 +273,7 @@ export function useBackend() {
       lists: {},
       states: {},
       projects: [],
+      boards: [],
       priorities: PRIORITIES,
       jira: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
@@ -275,6 +283,7 @@ export function useBackend() {
       notLoaded: new Set(),
       loadError: undefined,
       onLoad: (): unknown => undefined,
+      onSave: (): unknown => undefined,
       requests: [],
       read: [],
       loaded: [],

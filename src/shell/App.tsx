@@ -40,6 +40,7 @@ interface Route {
 const narrow = () => matchMedia("(max-width: 760px)");
 
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
+const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 
 export function App() {
@@ -154,7 +155,14 @@ function Window({ memory }: { memory: Memory }) {
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
           {list.kind === "board" ? (
-            <BoardPage key={listKey(list)} title={title} />
+            <BoardPage
+              key={listKey(list)}
+              boardId={list.id}
+              title={title}
+              openId={issueId}
+              marked={menu?.issue}
+              sync={sync}
+            />
           ) : (
             <ListPage
               key={listKey(list)}
@@ -171,7 +179,9 @@ function Window({ memory }: { memory: Memory }) {
           <IssuePanel id={issueId} known={known} back={isNarrow ? title : undefined} />
         )}
         <Footer
-          hints={issueId === undefined ? LIST_HINTS : ISSUE_HINTS}
+          hints={
+            issueId !== undefined ? ISSUE_HINTS : list.kind === "board" ? BOARD_HINTS : LIST_HINTS
+          }
           sync={sync}
           changes={changes}
         />
