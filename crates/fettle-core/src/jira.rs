@@ -18,8 +18,10 @@ use crate::{
 };
 
 pub(crate) mod board;
+pub(crate) mod create;
 mod edit;
 pub mod files;
+pub(crate) mod filter;
 mod links;
 mod raw;
 pub(crate) mod search;
@@ -42,6 +44,8 @@ const LIST_FIELDS: [&str; 12] = [
 /// What only the page of an issue shows.
 const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest part that a web address can have between two dots.
+const LONGEST_NAME: usize = 63;
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
 #[derive(Debug, thiserror::Error)]
@@ -65,6 +69,8 @@ pub enum JiraError {
     },
     #[error("Jira took too long to respond. Try again in a moment.")]
     TimedOut(#[source] reqwest::Error),
+    #[error("This filter was deleted, or it is not shared with you any more.")]
+    FilterGone,
     #[error("Jira did not send the complete list of issues. Try again in a moment.")]
     IncompleteResults,
     #[error("Attachments are turned off on this Jira site.")]
@@ -104,13 +110,12 @@ pub struct JiraClient {
     site: Url,
     email: String,
     token: String,
-    /// The issues Fettle has changed lately, latest last. Shared, because uploads and links do not
-    /// go through the sync.
+    /// The issues Fettle has changed lately, latest last. Every clone knows the same ones.
     changed: Arc<Mutex<Vec<(String, Instant)>>>,
 }
 
 impl JiraClient {
-    /// The site may leave out `https://` and may be a link to any page of the site.
+    /// The site can be its name, its address or a link to any of its pages.
     pub fn new(credentials: &Credentials) -> Result<Self, JiraError> {
         Ok(Self {
             http: Client::builder()
@@ -182,8 +187,8 @@ impl JiraClient {
         }
     }
 
-    /// The address of the site, for links to its pages.
-    pub(crate) fn site(&self) -> String {
+    /// The address of the site, for links to its pages. The login can have just its name.
+    pub fn site(&self) -> String {
         self.site.origin().ascii_serialization()
     }
 
@@ -264,8 +269,15 @@ fn all_fields() -> String {
 
 fn parse_site(input: &str) -> Result<Url, JiraError> {
     let input = input.trim();
+    let is_name = !input.is_empty()
+        && input.len() <= LONGEST_NAME
+        && input
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
     let with_scheme = if input.contains("://") {
         input.to_owned()
+    } else if is_name {
+        format!("https://{input}.atlassian.net")
     } else {
         format!("https://{input}")
     };
@@ -315,8 +327,8 @@ fn hint(status: StatusCode) -> &'static str {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct ErrorBody {
-    error_messages: Vec<String>,
+pub(crate) struct ErrorBody {
+    pub error_messages: Vec<String>,
     /// Explanations for single fields.
-    errors: BTreeMap<String, String>,
+    pub errors: BTreeMap<String, String>,
 }

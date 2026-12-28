@@ -2,7 +2,7 @@ import { useState } from "react";
 import { imageUrl, type Attachment } from "../backend";
 import { fullDate, shortDate } from "../shared/dates";
 import { CloseIcon, DownloadIcon, FileIcon, LoadingIcon } from "../shared/icons";
-import { ItemMenu } from "../shared/Menu";
+import { MenuItems } from "../shared/Menu";
 import type { Anchor } from "../shared/Popover";
 import { fileSize } from "../shared/text";
 import { tip } from "../shared/Tooltip";
@@ -89,7 +89,7 @@ export function Attachments({ issueId, attachments, loading, onOpen, onSave }: P
         </button>
       )}
       {menu && marked && (
-        <ItemMenu
+        <MenuItems
           name={marked.name}
           anchor={menu.anchor}
           items={[

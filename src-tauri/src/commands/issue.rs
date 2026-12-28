@@ -139,9 +139,10 @@ pub fn read_draft(
 #[tauri::command(async)]
 pub fn save_draft(
     store: State<LocalStore>,
+    account: &str,
     id: &str,
     field: DraftField,
     draft: Option<Draft>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_draft(id, field, draft.as_ref()))
+    store.with(|store| store.save_draft_of(account, id, field, draft.as_ref()))
 }

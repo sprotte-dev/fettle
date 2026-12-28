@@ -1,0 +1,213 @@
+//! Logging in and out with a simulated Jira. The login goes into a variable, never into the
+//! Keychain.
+
+use std::cell::RefCell;
+
+use fettle_core::{
+    change::{Draft, DraftField, Edit},
+    credentials::{Credentials, CredentialsError, Vault},
+    list::ListId,
+    sync::account::{CheckedLogin, LoginField, LoginProblem, log_out},
+};
+use serde_json::json;
+
+use crate::{
+    fake_jira::{ME, SAM, Setup, mine},
+    sync,
+};
+
+#[derive(Default)]
+struct TestVault {
+    saved: RefCell<Option<Credentials>>,
+    is_locked: bool,
+}
+
+impl Vault for TestVault {
+    fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
+        Ok(self.saved.borrow().clone())
+    }
+
+    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError> {
+        if self.is_locked {
+            return Err(CredentialsError::Damaged);
+        }
+        self.saved.replace(Some(credentials.clone()));
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), CredentialsError> {
+        self.saved.take();
+        Ok(())
+    }
+}
+
+async fn check(setup: &Setup) -> Result<CheckedLogin, LoginProblem> {
+    let link = format!("{}/browse/DEMO-1", setup.site());
+    CheckedLogin::check(&link, " demo@example.com ", "secret-token\n").await
+}
+
+async fn problem(site: &str) -> LoginProblem {
+    let result = CheckedLogin::check(site, "demo@example.com", "secret-token").await;
+    result.err().expect("this login does not work")
+}
+
+fn draft() -> Draft {
+    Draft {
+        text: "Not finished".into(),
+        before: None,
+    }
+}
+
+#[tokio::test]
+async fn a_working_login_is_saved_without_spaces_and_with_the_address_of_the_site() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let vault = TestVault::default();
+
+    let login = check(&setup).await.unwrap();
+    assert!(vault.load().unwrap().is_none());
+    login.log_in(&mut setup.store(), &vault).unwrap();
+
+    let saved = vault.load().unwrap().unwrap();
+    assert_eq!(saved.site, setup.site());
+    assert_eq!(saved.email, "demo@example.com");
+    assert_eq!(saved.token, "secret-token");
+    let state = setup.store().sync_state().unwrap().unwrap();
+    assert_eq!(state.user.id, ME);
+    assert_eq!(setup.store().last_sync().unwrap(), None);
+
+    sync(&mut setup.syncer()).await;
+    assert_eq!(setup.saved_ids(), ["1"]);
+    assert!(setup.store().last_sync().unwrap().is_some());
+}
+
+#[tokio::test]
+async fn says_what_is_wrong_with_a_login() {
+    let setup = Setup::with_issues(Vec::new()).await;
+    setup.change(|jira| jira.rejects_login = true);
+    let rejected = check(&setup).await.err().unwrap();
+    assert_eq!(rejected.field, Some(LoginField::Token));
+
+    let empty_server = wiremock::MockServer::start().await;
+    let missing = problem(&empty_server.uri()).await;
+    assert_eq!(missing.field, Some(LoginField::Site));
+    assert_eq!(missing.message, "There is no Jira site with this name.");
+
+    let offline = problem("http://127.0.0.1:1").await;
+    assert_eq!(offline.field, None);
+    assert!(offline.message.contains("Could not reach Jira"));
+
+    for site in ["https://example.com", "http://my-team.atlassian.net", ""] {
+        assert_eq!(problem(site).await.field, Some(LoginField::Site), "{site}");
+    }
+}
+
+#[tokio::test]
+async fn a_token_in_the_wrong_field_does_not_show_up_in_the_message() {
+    let token = "ATATT3xFf_secret=12345678";
+    assert!(!problem(token).await.message.contains("secret"));
+}
+
+#[tokio::test]
+async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let vault = TestVault::default();
+    let first = check(&setup).await.unwrap();
+    first.log_in(&mut setup.store(), &vault).unwrap();
+    sync(&mut setup.syncer()).await;
+    let mut store = setup.store();
+    let account = store.sync_state().unwrap().unwrap().account;
+    let edit = Edit::Summary("Order more tea".into());
+    store.change("1", edit).unwrap();
+    store
+        .save_draft("1", DraftField::Comment, Some(&draft()))
+        .unwrap();
+    let view = json!({ "list": { "kind": "mine" } });
+    store.save_view(None, "Late", &view).unwrap();
+    assert_eq!(first.changes_left_behind(&store).unwrap(), 0);
+
+    setup.change(|jira| jira.user = Some(SAM));
+    let second = check(&setup).await.unwrap();
+    assert_eq!(second.changes_left_behind(&store).unwrap(), 1);
+    second.log_in(&mut store, &vault).unwrap();
+
+    // Before the first sync as well as after it.
+    for _ in 0..2 {
+        assert!(store.list(&ListId::Mine).unwrap().issues.is_empty());
+        assert_eq!(store.changes().unwrap().waiting, 0);
+        assert!(store.views().unwrap().is_empty());
+        assert_eq!(store.draft("1", DraftField::Comment).unwrap(), None);
+        sync(&mut setup.syncer()).await;
+    }
+    assert_eq!(setup.jira().issues[0].fields, json!({}));
+    // The window can still be saving the last text of the first account.
+    let late = Draft {
+        text: "Finished".into(),
+        before: None,
+    };
+    store
+        .save_draft_of(&account, "1", DraftField::Comment, Some(&late))
+        .unwrap();
+    assert_eq!(store.draft("1", DraftField::Comment).unwrap(), None);
+
+    setup.change(|jira| jira.user = None);
+    first.log_in(&mut store, &vault).unwrap();
+    assert_eq!(store.changes().unwrap().waiting, 1);
+    assert_eq!(store.views().unwrap()[0].name, "Late");
+    assert_eq!(store.draft("1", DraftField::Comment).unwrap(), Some(late));
+    sync(&mut setup.syncer()).await;
+    assert_eq!(
+        setup.jira().issues[0].fields["summary"],
+        json!("Order more tea")
+    );
+}
+
+#[tokio::test]
+async fn logging_in_again_keeps_the_saved_issues() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    sync(&mut setup.syncer()).await;
+    let last_sync = setup.store().last_sync().unwrap();
+
+    let login = check(&setup).await.unwrap();
+    login
+        .log_in(&mut setup.store(), &TestVault::default())
+        .unwrap();
+
+    assert_eq!(setup.saved_ids(), ["1"]);
+    assert_eq!(setup.store().last_sync().unwrap(), last_sync);
+}
+
+#[tokio::test]
+async fn logging_out_clears_what_came_from_jira_and_keeps_what_the_user_made() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let vault = TestVault::default();
+    let login = check(&setup).await.unwrap();
+    login.log_in(&mut setup.store(), &vault).unwrap();
+    sync(&mut setup.syncer()).await;
+    let edit = Edit::Comment("Later".into());
+    setup.store().change("1", edit).unwrap();
+
+    log_out(&mut setup.store(), &vault).unwrap();
+    assert!(vault.load().unwrap().is_none());
+    assert_eq!(setup.store().sync_state().unwrap(), None);
+    assert!(setup.saved_ids().is_empty());
+
+    login.log_in(&mut setup.store(), &vault).unwrap();
+    sync(&mut setup.syncer()).await;
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+}
+
+#[tokio::test]
+async fn a_login_that_cannot_be_saved_changes_nothing() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    sync(&mut setup.syncer()).await;
+    setup.change(|jira| jira.user = Some(SAM));
+    let login = check(&setup).await.unwrap();
+    let vault = TestVault {
+        is_locked: true,
+        ..Default::default()
+    };
+
+    assert!(login.log_in(&mut setup.store(), &vault).is_err());
+
+    assert_eq!(setup.saved_ids(), ["1"]);
+}

@@ -3,7 +3,7 @@ import { removeLink, type Content, type Link, type LinkedIssue } from "../backen
 import { useActions } from "../shared/actions";
 import { copy } from "../shared/clipboard";
 import { CloseIcon } from "../shared/icons";
-import { ItemMenu } from "../shared/Menu";
+import { MenuItems } from "../shared/Menu";
 import { useChoosing } from "../shared/pickers";
 import { Popover, type Anchor } from "../shared/Popover";
 import { announce } from "../shared/saved";
@@ -84,7 +84,7 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
         </Section>
       )}
       {menu && isMenuCurrent && (
-        <ItemMenu
+        <MenuItems
           name={menu.issue.key}
           anchor={menu.anchor}
           items={[

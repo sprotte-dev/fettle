@@ -5,11 +5,14 @@ import type { Arrangement, Grouping, Sort } from "./arrange";
 
 const SORTS: [Sort, string][] = [
   ["opened", "Sort by last opened"],
+  ["jira", "Sort like in Jira"],
   ["updated", "Sort by last update"],
   ["priority", "Sort by priority"],
   ["key", "Sort by key"],
   ["due", "Sort by due date"],
 ];
+/** Some lists have an order of their own. */
+const ONLY_IN: Partial<Record<Sort, ListId["kind"]>> = { opened: "recent", jira: "filter" };
 const GROUPINGS: [Grouping, string][] = [
   ["status", "Group by status"],
   ["assignee", "Group by assignee"],
@@ -28,7 +31,7 @@ interface Props {
 /** Stays open, so that the order and the groups can be chosen together. */
 export function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Props) {
   const choices: Choice<Partial<Arrangement>>[] = [
-    ...SORTS.filter(([sort]) => sort !== "opened" || list.kind === "recent").map(
+    ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind).map(
       ([sort, label]) => ({
         id: `sort-${sort}`,
         label,

@@ -1,0 +1,41 @@
+import { use } from "react";
+import type { FilterView, ListId, SavedFilter } from "../backend";
+import { isSameArrangement, type Arrangement } from "../lists/arrange";
+import { FILTER_FIELDS, isFiltering, isSameFilter, nameKey, NO_FILTER, type Filter } from "./filter";
+import { listKey, MemoryContext, useRemembered } from "./saved";
+
+/** Names what the window shows. A saved filter has its own selection and scroll position. */
+export const pageKey = (list: ListId, filterId: number | undefined) =>
+  filterId === undefined ? listKey(list) : `saved:${filterId}`;
+
+/** What the user filters a list or board by. It is missing while the filter bar is closed. */
+export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {
+  const { names } = use(MemoryContext);
+  const saved = savedFilter?.view.filter;
+  const [filter, setFilter] = useRemembered<Filter | undefined>(
+    `filter:${pageKey(list, savedFilter?.id)}`,
+    saved,
+  );
+  const isChanged = saved ? !isSameFilter(filter ?? NO_FILTER, saved) : filter !== undefined;
+
+  /** What saving would keep, unless exactly that is saved already. */
+  function unsaved(arrangement?: Arrangement): FilterView | undefined {
+    const isSaved =
+      saved && !isChanged && isSameArrangement(arrangement, savedFilter?.view.arrangement);
+    if (!filter || !isFiltering(filter) || isSaved) return;
+    const known = FILTER_FIELDS.flatMap((field) =>
+      filter[field].map((value) => nameKey(field, value)),
+    ).flatMap((key) => (names.has(key) ? [[key, names.get(key)!]] : []));
+    return { list, filter, arrangement, names: Object.fromEntries(known) };
+  }
+
+  return {
+    filter,
+    setFilter,
+    /** Goes back to the saved filter, or closes the filter bar. */
+    reset: () => setFilter(saved),
+    /** Whether `reset` changes anything. */
+    isChanged,
+    unsaved,
+  };
+}

@@ -2,7 +2,12 @@ use std::{error::Error, io, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use fettle_core::{
-    app, credentials::Credentials, issue::Issue, jira::JiraClient, store::Store, sync::Syncer,
+    app,
+    credentials::{Credentials, CredentialsError, Keychain, Vault},
+    issue::Issue,
+    jira::JiraClient,
+    store::Store,
+    sync::Syncer,
 };
 
 /// Your Jira issues in the terminal, also without a connection.
@@ -67,13 +72,17 @@ async fn login() -> Result<(), Box<dyn Error>> {
         token: ask("API token (hidden)", rpassword::read_password)?,
     };
     JiraClient::new(&credentials)?.current_user().await?;
-    credentials.save()?;
+    Keychain.save(&credentials)?;
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
     Ok(())
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
-    let credentials = Credentials::load()?;
+    let credentials = Credentials::load().inspect_err(|error| {
+        if matches!(error, CredentialsError::NotLoggedIn) {
+            eprintln!("Log in with Fettle or with `fettle-cli login` first.");
+        }
+    })?;
     Syncer::new(&credentials, open_store()?)?.sync().await?;
     eprintln!("Issues saved: {}", open_store()?.issues()?.len());
     Ok(())

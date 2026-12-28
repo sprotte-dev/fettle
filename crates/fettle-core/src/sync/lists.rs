@@ -1,4 +1,4 @@
-//! Keeps projects and boards up to date, in small steps so that the user's changes go out in
+//! Keeps projects, boards and filters up to date, in small steps so that the user's changes go out in
 //! between.
 
 use std::{
@@ -19,6 +19,7 @@ use crate::{
     jira::{
         JiraClient, JiraError,
         board::{ActiveSprint, BoardEntry, BoardSetup},
+        filter::Filter,
         search::{Found, IDS_PER_REQUEST},
         unless_refused,
     },
@@ -27,7 +28,8 @@ use crate::{
 
 /// How often lists are checked that the user is not looking at.
 const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
-const MOST_IN_PROJECT: usize = 5000;
+/// Of a project or filter.
+const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
 /// Jira answers this many requests at once without slowing down.
 const REQUESTS_AT_ONCE: usize = 4;
@@ -39,7 +41,7 @@ pub(super) struct Lists {
     pub(super) account: Option<String>,
     /// The visible list and everything that has failed get one try in every round.
     round_started: Option<Instant>,
-    /// Projects, priorities and labels change rarely, so they come with every full sync.
+    /// Projects, filters, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
     choices_tried: Option<Instant>,
     checked: HashMap<ListId, Instant>,
@@ -199,6 +201,7 @@ impl Syncer {
 
         let mut boards = None;
         let mut board = None;
+        let mut filter = None;
         let contents = match list {
             ListId::Project(id) => {
                 if since.is_none() {
@@ -211,6 +214,9 @@ impl Syncer {
                 Some(board) => board_contents(&self.jira, board).await?,
                 None => return Ok(()),
             },
+            ListId::Filter(id) => {
+                filter_contents(&self.jira, filter.insert(self.jira.filter(id).await?)).await?
+            }
             _ => Contents {
                 ids: self.store.list_ids(list)?,
                 ..Default::default()
@@ -233,6 +239,10 @@ impl Syncer {
         }
         if let Some(board) = board.flatten() {
             self.changed.extend(self.store.save_board(&board)?);
+        }
+        if let Some(filter) = filter {
+            self.changed
+                .extend(self.store.rename_filter(&filter.id, &filter.name)?);
         }
         if *list != ListId::Recent {
             self.changed
@@ -342,6 +352,10 @@ impl Syncer {
         if let Some(projects) = unless_failed(self.jira.projects().await, &mut has_failed)? {
             self.changed.extend(self.store.save_projects(&projects)?);
         }
+        if let Some(filters) = unless_failed(self.jira.favourite_filters().await, &mut has_failed)?
+        {
+            self.changed.extend(self.store.save_filters(&filters)?);
+        }
         if let Some(priorities) = unless_failed(self.jira.priorities().await, &mut has_failed)? {
             self.store.save_priorities(&priorities)?;
         }
@@ -427,7 +441,20 @@ async fn project_contents(jira: &JiraClient, id: &str) -> Result<Contents, JiraE
         format!("project = {id} AND (statusCategory != Done OR statusCategoryChangedDate >= -30d)");
     let newest_first = format!("{jql} ORDER BY updated DESC");
     let found = jira
-        .first_issue_ids(&newest_first, Some(MOST_IN_PROJECT))
+        .first_issue_ids(&newest_first, Some(MOST_IN_LIST))
+        .await?;
+    Ok(Contents {
+        ids: found.issues,
+        is_shortened: found.is_shortened,
+        jql: Some(jql),
+    })
+}
+
+async fn filter_contents(jira: &JiraClient, filter: &Filter) -> Result<Contents, JiraError> {
+    let jql = format!("filter = {}", filter.id);
+    let order = filter.order().unwrap_or("updated DESC");
+    let found = jira
+        .first_issue_ids(&format!("{jql} ORDER BY {order}"), Some(MOST_IN_LIST))
         .await?;
     Ok(Contents {
         ids: found.issues,

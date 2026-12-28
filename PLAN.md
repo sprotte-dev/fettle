@@ -215,9 +215,9 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8A Create** (`src/create`, `jira/create.rs`, `commands/create.rs`)
 
-- [ ] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
-- [ ] Types with other required fields open in Jira.
-- [ ] An unfinished new issue survives closing the dialog and the app (table `settings`).
+- [x] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
+- [x] Types with other required fields open the project in Jira. A link to the filled create page is not documented for Jira Cloud.
+- [x] An unfinished new issue survives closing the dialog and the app (table `settings`).
 
 **8B Content** (`src/issue/{Comments,Attachments,Links}.tsx`, `src/shared/RichText.tsx`, `jira/files.rs`, `commands/files.rs`)
 
@@ -233,9 +233,9 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8D Your setup** (`src/setup`, `credentials.rs`, `commands/setup.rs`, `sync/lists.rs`, `scripts`)
 
-- [ ] Login and settings in the app. Switching the account closes open issues.
-- [ ] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
-- [ ] A stable signature, so that updates do not ask for the Keychain again
+- [x] Login and settings in the app. Switching the account closes open issues.
+- [x] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
+- [x] A stable signature with a certificate of your own, so that macOS does not ask about the Keychain again. Every update needs the password of the Mac once.
 
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 
@@ -281,6 +281,8 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
+- `/rest/api/3/issue/createmeta/{project}/issuetypes` and `.../{type}` say what a new issue can have. The older request for everything at once is deprecated.
+- New issues from Fettle carry the same property. JQL only finds properties that an app has declared, so after a lost response Fettle asks for the user's latest issues in the project with `properties` and compares the mark itself. Not yet checked against a real Jira.
 - In Jira Service Management projects, comments from Fettle are visible to customers. Internal notes need another API.
 - Webhooks need a public server, so Fettle has to poll.
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
@@ -332,6 +334,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Agents merge pull requests themselves once CI passes | Parallel tracks do not wait for each other |
 | 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
+| 2026-12-28 | A self-made certificate signs Fettle | It costs nothing. One from Apple would also save the password at every update, but needs a paid account. |
 | 2026-12-28 | Lists load their issues through Jira's bulk request instead of the search | It is never outdated, leaves out deleted issues, and 5,000 issues take about 12 seconds |
 | 2026-12-28 | An image is only shown when its media ID matches an attachment. A name that only one attachment has is enough only if Jira tells no IDs at all. | A wrong image is worse than none |
 | 2026-12-28 | Only file types on a short list are opened, all others are shown in the Finder | New kinds of programs and scripts appear with every version of macOS |

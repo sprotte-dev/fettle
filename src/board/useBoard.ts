@@ -20,14 +20,15 @@ export function useBoard(id: string) {
 
 /** The chosen sprint of a Scrum board, also after a restart. */
 export function useSprint(board: Board | null | undefined) {
+  const memory = use(MemoryContext);
   const [chosenId, setChosenId] = useState<string>();
   if (!board) return { sprint: undefined, choose: setChosenId };
   const key = `sprint:${board.id}`;
-  const id = chosenId ?? localStorage.getItem(key);
+  const id = chosenId ?? memory.stored(key);
   return {
     sprint: board.sprints.find((sprint) => sprint.id === id) ?? board.sprints[0],
     choose(id: string) {
-      localStorage.setItem(key, id);
+      memory.store(key, id);
       setChosenId(id);
     },
   };

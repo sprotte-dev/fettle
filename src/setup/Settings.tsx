@@ -1,0 +1,158 @@
+import { useState, type KeyboardEvent } from "react";
+import { about, type Session, type SyncStatus } from "../backend";
+import { Popover } from "../shared/Popover";
+import { useSaved } from "../shared/saved";
+import { appearance, chooseAppearance, type Appearance } from "./appearance";
+import { needsLogin } from "./useSession";
+import "./setup.css";
+
+const APPEARANCES: [Appearance, string][] = [
+  ["system", "Like the system"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+
+interface Props {
+  session: Session;
+  sync: SyncStatus | undefined;
+  /** How many of them the user has chosen. */
+  projects: number;
+  jiraFilters: number;
+  /** Each of these opens instead of the settings. */
+  onLogin: () => void;
+  onLogOut: () => void;
+  onProjects: () => void;
+  onJiraFilters: () => void;
+  onClose: () => void;
+}
+
+export function Settings(props: Props) {
+  const { projects, jiraFilters, onProjects, onJiraFilters, onClose } = props;
+  const { value: info } = useSaved({ key: "about", read: about, isAffected: () => false });
+  return (
+    <Popover label="Settings" className="sheet" onClose={onClose}>
+      <div className="settings">
+        <h1>Settings</h1>
+        <section aria-label="Account">
+          <h2>Account</h2>
+          <Account {...props} />
+        </section>
+        <section aria-label="Sidebar">
+          <h2>Sidebar</h2>
+          <div className="line">
+            <span>{counted(projects, "project", "projects")}</span>
+            <button type="button" onClick={onProjects}>
+              Choose projects
+            </button>
+          </div>
+          <div className="line">
+            <span>{counted(jiraFilters, "Jira filter", "Jira filters")}</span>
+            <button type="button" onClick={onJiraFilters}>
+              Choose Jira filters
+            </button>
+          </div>
+        </section>
+        <section aria-label="Appearance">
+          <h2>Appearance</h2>
+          <AppearanceChoice />
+        </section>
+        <section aria-label="About">
+          <h2>{info ? `Fettle ${info.version}` : "Fettle"}</h2>
+          <p className="path">{info && `Your data is in ${info.database}`}</p>
+        </section>
+      </div>
+    </Popover>
+  );
+}
+
+function Account({ session, sync, onLogin, onLogOut }: Props) {
+  const { user, login, site, email } = session;
+  const who = (
+    <span>
+      {user && <strong>{user.name}</strong>}
+      <br />
+      <span className="muted">{[email, site && new URL(site).host].filter(Boolean).join(", ")}</span>
+    </span>
+  );
+  switch (login) {
+    case "demo":
+      return <p>This is made-up data. Nothing goes to Jira.</p>;
+    case "environment":
+      return (
+        <>
+          <div className="line">{who}</div>
+          <p className="path">
+            The login comes from FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN. Start Fettle without
+            them to log in here.
+          </p>
+        </>
+      );
+    case "keychain":
+      return (
+        <>
+          <div className="line">{who}</div>
+          {needsLogin(session) && <p className="path">Jira does not accept this login any more.</p>}
+          <div className="line">
+            <span />
+            <button type="button" onClick={onLogin}>
+              {needsLogin(session) ? "Log in again" : "Switch account"}
+            </button>
+            <button type="button" onClick={onLogOut}>
+              Log out
+            </button>
+          </div>
+        </>
+      );
+    default:
+      return (
+        <div className="line">
+          <span>{sync?.error ?? (user ? user.name : "Waiting for the Keychain")}</span>
+          {login !== "unknown" && (
+            <button type="button" onClick={onLogin}>
+              Log in
+            </button>
+          )}
+        </div>
+      );
+  }
+}
+
+function AppearanceChoice() {
+  const [chosen, setChosen] = useState(appearance);
+
+  function choose(value: Appearance) {
+    chooseAppearance(value);
+    setChosen(value);
+  }
+
+  /** Like the radio buttons of the system: one stop for Tab, the arrow keys choose. */
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const index = APPEARANCES.findIndex(([value]) => value === chosen) + step;
+    const next = (index + APPEARANCES.length) % APPEARANCES.length;
+    choose(APPEARANCES[next][0]);
+    (event.currentTarget.children[next] as HTMLElement).focus();
+  }
+
+  return (
+    <div className="line" role="radiogroup" aria-label="Appearance" onKeyDown={onKeyDown}>
+      {APPEARANCES.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={value === chosen}
+          tabIndex={value === chosen ? 0 : -1}
+          onClick={() => choose(value)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const counted = (count: number, one: string, many: string) =>
+  count === 0 ? `No ${many}` : `${count} ${count === 1 ? one : many}`;

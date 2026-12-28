@@ -27,10 +27,6 @@ pub fn known_media<'a>(attachments: &'a [Attachment], media_id: &str) -> Option<
 }
 
 impl Login {
-    pub fn account(&self) -> &str {
-        &self.account
-    }
-
     /// Finds the attachment that a text refers to. Texts only contain the ID of Atlassian's media
     /// service, so this asks Jira for the ID of one attachment after the other. Most texts also
     /// contain the name of the file, which decides where to begin.

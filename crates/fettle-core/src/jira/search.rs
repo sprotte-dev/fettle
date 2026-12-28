@@ -141,15 +141,16 @@ impl JiraClient {
     ) -> Result<Found<T>, JiraError> {
         // The search can lag behind. Without this, an issue the user has just been assigned would
         // vanish from the list for a moment.
-        let reconciled: Vec<_> = {
-            let changed = self.changed.lock().expect("no earlier note panicked");
-            let recent = changed.iter().rev();
-            recent
-                .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
-                .take(MAX_RECONCILED)
-                .map(|(id, _)| ("reconcileIssues", id.clone()))
-                .collect()
-        };
+        let reconciled: Vec<_> = self
+            .changed
+            .lock()
+            .expect("nothing panics with the lock")
+            .iter()
+            .rev()
+            .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
+            .take(MAX_RECONCILED)
+            .map(|(id, _)| ("reconcileIssues", id.clone()))
+            .collect();
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;
         loop {

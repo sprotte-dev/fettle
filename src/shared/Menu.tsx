@@ -6,7 +6,7 @@ import { isRealMove } from "./hover";
 import { Popover, type Anchor } from "./Popover";
 import "./Menu.css";
 
-const SIZE = { width: 200, height: 310 };
+const SIZE = { width: 200, height: 340 };
 
 interface Props {
   anchor: Anchor;
@@ -21,20 +21,19 @@ interface Item {
 
 /** The right-click menu of an issue, with every action that is allowed for it. */
 export function Menu({ issue, ...props }: Props & { issue: Issue }) {
-  const actions = useActions();
   // Pickers open next to the field instead of where the menu was.
-  const context = actions.context(issue);
+  const context = useActions().context(issue);
   const items = ACTION_IDS.map((id) => ACTIONS[id])
     .filter(({ isInMenu }) => isInMenu)
     .flatMap((action) => {
       const run = action.prepare?.(context);
       return run ? [{ name: action.name, key: actionKey(action), run }] : [];
     });
-  return <ItemMenu name={issue.key} items={items} {...props} />;
+  return <MenuItems name={issue.key} items={items} {...props} />;
 }
 
 /** The right-click menu of anything else. */
-export function ItemMenu({
+export function MenuItems({
   name,
   items,
   anchor,
@@ -73,17 +72,17 @@ export function ItemMenu({
       onClose={onClose}
     >
       <div ref={list} role="menu" aria-label={name} onPointerMove={onPointerMove}>
-        {items.map((item) => (
+        {items.map(({ name, key, run }) => (
           <button
-            key={item.name}
+            key={name}
             role="menuitem"
             onClick={() => {
               // The action may move the focus, which needs the menu to be gone.
               flushSync(onClose);
-              item.run();
+              run();
             }}
           >
-            {item.name} <kbd>{item.key}</kbd>
+            {name} {key && <kbd>{key}</kbd>}
           </button>
         ))}
       </div>

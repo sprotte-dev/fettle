@@ -2,8 +2,11 @@
 import type { Issue, ListId, Priority } from "../backend";
 import type { IssueGroup } from "./IssueList";
 
-/** "opened" is the order in which the user has opened the issues. */
-export type Sort = "opened" | "updated" | "priority" | "key" | "due";
+/**
+ * "opened" is the order in which the user has opened the issues, "jira" the one of a filter that is
+ * saved in Jira.
+ */
+export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due";
 export type Grouping = "status" | "assignee" | "priority" | "none";
 
 export interface Arrangement {
@@ -14,12 +17,21 @@ export interface Arrangement {
 /** Places a priority. The highest one has the smallest number. */
 export type Rank = (priority: Priority) => number;
 
-export const defaultArrangement = (list: ListId): Arrangement =>
-  list.kind === "recent" ? { sort: "opened", group: "none" } : { sort: "updated", group: "status" };
+export function defaultArrangement({ kind }: ListId): Arrangement {
+  if (kind === "recent") return { sort: "opened", group: "none" };
+  if (kind === "filter") return { sort: "jira", group: "none" };
+  return { sort: "updated", group: "status" };
+}
+
+export const isSameArrangement = (a: Arrangement | undefined, b: Arrangement | undefined) =>
+  a?.sort === b?.sort && a?.group === b?.group;
+
+/** Whether the list comes in this order already. */
+const isGiven = (sort: Sort): sort is "opened" | "jira" => sort === "opened" || sort === "jira";
 
 /** Issues with the same value keep their order. */
 export function arrange(issues: Issue[], { sort, group }: Arrangement, rank: Rank): IssueGroup[] {
-  const sorted = sort === "opened" ? issues : sortBy(issues, (issue) => valueOf(issue, sort, rank));
+  const sorted = isGiven(sort) ? issues : sortBy(issues, (issue) => valueOf(issue, sort, rank));
   if (group === "none") return [{ key: "all", issues: sorted }];
 
   const groups = new Map<string, OrderedGroup>();
@@ -45,7 +57,7 @@ function sortBy(issues: Issue[], value: (issue: Issue) => number | string) {
     .map(({ issue }) => issue);
 }
 
-function valueOf(issue: Issue, sort: Exclude<Sort, "opened">, rank: Rank) {
+function valueOf(issue: Issue, sort: Exclude<Sort, "opened" | "jira">, rank: Rank) {
   switch (sort) {
     case "updated":
       return -Date.parse(issue.updated);

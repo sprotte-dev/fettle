@@ -1,10 +1,11 @@
-import { useMemo, useState, type KeyboardEvent, type RefObject } from "react";
+import { use, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Issue } from "../backend";
-import { isActionKey } from "./actions";
+import { ACTIONS, isActionKey } from "./actions";
 import {
   FILTER_FIELDS,
   filterOptions,
   isFiltering,
+  nameKey,
   NO_FILTER,
   type Filter,
   type FilterField,
@@ -12,7 +13,9 @@ import {
 } from "./filter";
 import { isComposing } from "./keys";
 import { Picker } from "./Picker";
+import { MemoryContext } from "./saved";
 import { StatusIcon } from "./StatusIcon";
+import { tip } from "./Tooltip";
 import "./FilterBar.css";
 
 const NAMES: Record<FilterField, string> = {
@@ -23,12 +26,6 @@ const NAMES: Record<FilterField, string> = {
   label: "Label",
 };
 
-/**
- * The names of everything the user has chosen, by field and value. A chosen person can be on no
- * issue any more, and their ID says nothing.
- */
-const chosenNames = new Map<string, string>();
-
 interface Props {
   /** All issues, including those the filter hides. They decide what can be chosen. */
   issues: Issue[];
@@ -36,11 +33,13 @@ interface Props {
   onChange: (filter: Filter) => void;
   /** Called when the user is done with the text field. */
   onLeave: () => void;
+  /** Missing when there is nothing to save. */
+  onSave?: () => void;
   textField: RefObject<HTMLInputElement | null>;
 }
 
 /** Narrows down a list or board, see `filterIssues`. */
-export function FilterBar({ issues, filter, onChange, onLeave, textField }: Props) {
+export function FilterBar({ issues, filter, onChange, onLeave, onSave, textField }: Props) {
   const [picker, setPicker] = useState<{ field: FilterField; anchor: Element }>();
 
   function onKeyDown(event: KeyboardEvent) {
@@ -81,6 +80,11 @@ export function FilterBar({ issues, filter, onChange, onLeave, textField }: Prop
           Clear
         </button>
       )}
+      {onSave && (
+        <button type="button" {...tip(ACTIONS.saveFilter.name, "saveFilter")} onClick={onSave}>
+          Save
+        </button>
+      )}
       {picker && (
         <FilterPicker
           {...picker}
@@ -103,10 +107,11 @@ interface ChosenProps {
 /** The first chosen value and how many more there are. */
 function Chosen({ issues, field, filter }: ChosenProps) {
   const options = useMemo(() => filterOptions(issues, field), [issues, field]);
+  const { names } = use(MemoryContext);
   const [first, ...others] = filter[field];
   const name =
     options.find(({ value }) => value === first)?.name ??
-    chosenNames.get(`${field} ${first}`) ??
+    names.get(nameKey(field, first)) ??
     first;
   return (
     <strong>
@@ -127,17 +132,18 @@ interface PickerProps {
 
 /** Stays open, so that several values can be chosen. */
 function FilterPicker({ issues, field, anchor, chosen, onChange, onClose }: PickerProps) {
+  const { names } = use(MemoryContext);
   const found = useMemo(() => filterOptions(issues, field), [issues, field]);
   const gone = chosen
     .filter((value) => !found.some((option) => option.value === value))
     .map((value): FilterOption => ({
       value,
-      name: chosenNames.get(`${field} ${value}`) ?? value,
+      name: names.get(nameKey(field, value)) ?? value,
     }));
   const options = [...found, ...gone];
 
   function toggle({ value, name }: FilterOption) {
-    chosenNames.set(`${field} ${value}`, name);
+    names.set(nameKey(field, value), name);
     onChange(
       chosen.includes(value) ? chosen.filter((other) => other !== value) : [...chosen, value],
     );

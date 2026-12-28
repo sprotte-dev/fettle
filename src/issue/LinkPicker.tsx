@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { addLink, linkTypes, openIssue, searchIssues, type Issue, type Link } from "../backend";
+import { addLink, findInJira, linkTypes, openIssue, searchIssues, type Issue, type Link } from "../backend";
 import { Picker, type Choice } from "../shared/Picker";
 import { useChoices, useChoosing } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
@@ -69,13 +69,13 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
   });
   // The last results stay until the next ones are there, so that the list does not flicker.
   if (found && found !== shown) setShown(found);
-  const jira = useJira(text);
+  const jira = useJira(text, findInJira);
 
   const linked = links.filter((link) => link.relation === relation.name);
   const excluded = new Set([issue.id, ...linked.map((link) => link.issue.id)]);
   const saved = shown?.issues ?? [];
   const isSaved = ({ id }: Issue) => saved.some((other) => other.id === id);
-  const all = [...saved, ...(jira?.issues ?? []).filter((other) => !isSaved(other))];
+  const all = [...saved, ...(jira?.found ?? []).filter((other) => !isSaved(other))];
 
   const choices: Choice<{ key: string; id?: string }>[] = all
     .filter(({ id }) => !excluded.has(id))

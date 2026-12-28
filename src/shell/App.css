@@ -84,6 +84,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.footer button {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  color: var(--text);
+}
+
 .rejected {
   display: flex;
   align-items: baseline;
