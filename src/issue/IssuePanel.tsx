@@ -7,6 +7,7 @@ import { isPlain } from "../shared/plainText";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
+import { CommentForm } from "./CommentForm";
 import { Comments } from "./Comments";
 import { Description, isCurrent } from "./Description";
 import { Fields } from "./Fields";
@@ -170,12 +171,15 @@ export function IssuePanel({ id, known, back }: Props) {
               />
             )}
             {details && (
-              <Comments
-                key={`comments ${id}`}
-                details={details}
-                field={commentField}
-                onLeave={() => scroller.current?.focus()}
-              />
+              <Comments details={details}>
+                <CommentForm
+                  key={`comment ${id}`}
+                  issueId={id}
+                  count={details.comments.length}
+                  field={commentField}
+                  onLeave={() => scroller.current?.focus()}
+                />
+              </Comments>
             )}
           </div>
         )}

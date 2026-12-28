@@ -171,6 +171,31 @@ const MIGRATIONS: &[&str] = &[
         draft TEXT NOT NULL,
         PRIMARY KEY (account, issue_id, field)
     ) STRICT",
+    // Everything about an issue that is not text: attachments, links and subtasks. NULL until
+    // Jira has sent it.
+    "ALTER TABLE issue_details ADD COLUMN content TEXT;
+    -- Filters that are saved in Jira.
+    CREATE TABLE filters (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        is_chosen INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (account, id)
+    ) STRICT;
+    -- Filters that are saved in Fettle: a list with what the user filters, sorts and groups by.
+    CREATE TABLE views (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account TEXT NOT NULL,
+        name TEXT NOT NULL,
+        view TEXT NOT NULL
+    ) STRICT;
+    -- Everything else that belongs to the user and not to Jira, such as an unfinished new issue.
+    CREATE TABLE settings (
+        account TEXT NOT NULL,
+        name TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (account, name)
+    ) STRICT",
 ];
 
 #[derive(Debug, thiserror::Error)]
