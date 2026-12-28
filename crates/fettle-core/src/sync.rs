@@ -117,6 +117,18 @@ impl Syncer {
             issues.extend(self.jira.issues(&jql).await?);
         }
 
+        // After a return to this account, the user's changes and drafts need their issues again.
+        // One by one, because a search fails when one of them does not exist any more.
+        for id in self.store.missing_issue_ids(&account)? {
+            match self.jira.issue(&id).await {
+                Ok(issue) => issues.push(issue),
+                Err(JiraError::RequestFailed {
+                    status: 400..=499, ..
+                }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+
         let changed = self.store.apply(&Update {
             issues,
             mine,
@@ -141,7 +153,7 @@ impl Syncer {
         while let Some(change) = self.store.next_change(account)? {
             let result = match &change.edit {
                 Edit::Comment(text) => self.send_comment(&change, text).await,
-                Edit::Status(_) | Edit::Assignee(_) => self.send_field(&change).await,
+                _ => self.send_field(&change).await,
             };
             let outcome = match result {
                 Ok(Some(outcome)) => outcome,
@@ -196,31 +208,33 @@ impl Syncer {
     async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, SyncError> {
         let id = &change.issue_id;
         let current = self.jira.issue(id).await?;
-        let value = change.edit.current(&current.issue);
-        if change.edit.is_same_value(value.as_ref()) {
+        if change.edit.is_in(&current) {
             return Ok(Some(Outcome::Applied));
         }
-        let before = change.before.as_ref();
-        if !before.is_some_and(|before| before.is_same_value(value.as_ref())) {
-            return Ok(Some(Outcome::Rejected {
-                rejection: Rejection {
-                    reason: conflict(value.as_ref()),
-                    is_conflict: true,
-                },
-                current: Some(Box::new(current)),
-            }));
+        // Labels are only added and removed, so they never replace the change of someone else.
+        if let Some(value) = change.edit.current(&current) {
+            let before = change.before.as_ref();
+            if !before.is_some_and(|before| before.is_same_value(Some(&value))) {
+                return Ok(Some(Outcome::Rejected {
+                    rejection: Rejection {
+                        reason: conflict(&value),
+                        is_conflict: true,
+                    },
+                    current: Some(Box::new(current)),
+                }));
+            }
         }
         if !self.store.begin_attempt(change)? {
             return Ok(None);
         }
         match &change.edit {
             // The user may have picked from an outdated list.
-            Edit::Status(status) => match transition_to(&current, status) {
+            Edit::Status(new) => match transition_to(&current, new) {
                 Ok(transition) => self.jira.change_status(id, &transition).await?,
                 Err(reason) => return Ok(Some(rejected(reason, Some(current)))),
             },
             Edit::Assignee(assignee) => self.jira.assign(id, assignee.as_ref()).await?,
-            Edit::Comment(_) => {}
+            edit => self.jira.edit(id, edit).await?,
         }
         Ok(Some(Outcome::Applied))
     }
@@ -292,7 +306,8 @@ fn rejected(reason: String, current: Option<IssueDetails>) -> Outcome {
 
 /// Finds the way to a status. The error explains to the user why there is none.
 fn transition_to(issue: &IssueDetails, status: &Status) -> Result<String, String> {
-    let transition = issue.transitions.iter().find(|way| way.to.id == status.id);
+    let mut transitions = issue.transitions.iter().flatten();
+    let transition = transitions.find(|way| way.to.id == status.id);
     match transition {
         None => Err(format!(
             "Jira does not allow this change from {}.",
@@ -306,16 +321,22 @@ fn transition_to(issue: &IssueDetails, status: &Status) -> Result<String, String
 }
 
 /// Describes what someone else has done to the same field.
-fn conflict(current: Option<&Edit>) -> String {
-    match current {
-        Some(Edit::Status(status)) => {
-            format!("Someone else changed the status to {}.", status.name)
-        }
-        Some(Edit::Assignee(Some(person))) => {
-            format!("Someone else assigned it to {}.", person.name)
-        }
-        _ => "Someone else removed the assignee.".to_owned(),
-    }
+fn conflict(current: &Edit) -> String {
+    let what = match current {
+        Edit::Status(new) => format!("changed the status to {}", new.name),
+        Edit::Assignee(Some(person)) => format!("assigned it to {}", person.name),
+        Edit::Assignee(None) => "removed the assignee".to_owned(),
+        Edit::Summary(summary) => format!("changed the summary to \"{summary}\""),
+        Edit::Description(_) => "changed the description".to_owned(),
+        Edit::Priority(Some(priority)) => format!("changed the priority to {}", priority.name),
+        Edit::Priority(None) => "removed the priority".to_owned(),
+        Edit::Due(Some(due)) => format!("changed the due date to {due}"),
+        Edit::Due(None) => "removed the due date".to_owned(),
+        Edit::Parent(Some(parent)) => format!("moved it to {}", parent.key),
+        Edit::Parent(None) => "removed the parent".to_owned(),
+        Edit::Comment(_) | Edit::Labels(_) => "changed it".to_owned(),
+    };
+    format!("Someone else {what}.")
 }
 
 #[cfg(test)]

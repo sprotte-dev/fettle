@@ -1,15 +1,16 @@
 use std::sync::Mutex;
 
-use fettle_core::{
-    change::{Changes, Edit},
-    issue::{Issue, IssueDetails, Person, search},
-    store::{Store, StoreError},
-};
-use tauri::{Manager, State, Url, WindowEvent, Wry, plugin::TauriPlugin};
+#[cfg(debug_assertions)]
+use fettle_core::demo;
+use fettle_core::store::{Store, StoreError};
+use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
+mod commands;
 #[cfg(feature = "measure")]
 mod measure;
 mod sync;
+
+use commands::{board, issue, lists};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -31,71 +32,15 @@ impl LocalStore {
 
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
+    #[cfg(debug_assertions)]
+    if demo::is_active() {
+        return Store::open(&demo::database());
+    }
     Store::open(&fettle_core::app::database())
 }
 
 #[cfg(feature = "measure")]
 use measure::open_store;
-
-// The commands are async so that a slow disk never blocks the window.
-
-#[tauri::command(async)]
-fn list_issues(store: State<LocalStore>) -> Result<Vec<Issue>, String> {
-    store.with(|store| store.issues())
-}
-
-#[tauri::command(async)]
-fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
-    store.with(|store| store.issue(id))
-}
-
-#[tauri::command(async)]
-fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, String> {
-    Ok(search(store.with(|store| store.issues())?, query))
-}
-
-#[tauri::command(async)]
-fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Person>, String> {
-    store.with(|store| store.assignable_people(id))
-}
-
-#[tauri::command(async)]
-fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
-    store.with(|store| store.issue_url(id))
-}
-
-#[tauri::command(async)]
-fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
-    store.with(|store| store.changes())
-}
-
-#[tauri::command(async)]
-fn change_issue(
-    store: State<LocalStore>,
-    background: State<sync::Background>,
-    id: &str,
-    edit: Edit,
-) -> Result<(), String> {
-    store.with(|store| store.change(id, edit))?;
-    background.issue_changed();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn retry_change(
-    store: State<LocalStore>,
-    background: State<sync::Background>,
-    id: i64,
-) -> Result<(), String> {
-    store.with(|store| store.retry_change(id))?;
-    background.issue_changed();
-    Ok(())
-}
-
-#[tauri::command(async)]
-fn discard_change(store: State<LocalStore>, id: i64) -> Result<(), String> {
-    store.with(|store| store.discard_change(id))
-}
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
 /// otherwise replace the app with that page.
@@ -125,6 +70,10 @@ pub fn run() {
         .manage(LocalStore::default())
         .manage(sync::Background::default())
         .setup(|app| {
+            #[cfg(debug_assertions)]
+            if demo::is_active() {
+                return Ok(demo::prepare()?);
+            }
             if cfg!(not(feature = "measure")) {
                 sync::start(app.handle().clone());
             }
@@ -136,15 +85,28 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            list_issues,
-            read_issue,
-            search_issues,
-            assignable_people,
-            issue_url,
-            list_changes,
-            change_issue,
-            retry_change,
-            discard_change,
+            lists::list_issues,
+            lists::search_issues,
+            lists::read_list,
+            lists::show_list,
+            lists::list_projects,
+            lists::choose_project,
+            lists::find_in_jira,
+            lists::open_issue,
+            board::read_board,
+            issue::read_issue,
+            issue::load_issue,
+            issue::keep_issue,
+            issue::issue_url,
+            issue::assignable_people,
+            issue::list_priorities,
+            issue::list_labels,
+            issue::list_changes,
+            issue::change_issue,
+            issue::retry_change,
+            issue::discard_change,
+            issue::read_draft,
+            issue::save_draft,
             sync::sync_status,
             #[cfg(feature = "measure")]
             measure::report,

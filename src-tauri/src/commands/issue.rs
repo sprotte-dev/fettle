@@ -1,0 +1,100 @@
+use fettle_core::{
+    change::{Changes, Draft, DraftField, Edit},
+    issue::{IssueDetails, Person, Priority},
+    store::StoreError,
+};
+use tauri::State;
+
+use crate::{LocalStore, sync};
+
+#[tauri::command(async)]
+pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
+    store.with(|store| store.issue(id))
+}
+
+/// Loads the details of an issue that is only saved in part. Step 7A asks Jira for them.
+#[tauri::command(async)]
+pub fn load_issue(store: State<LocalStore>, id: &str) -> Result<(), String> {
+    store.with(|store| match store.issue(id)? {
+        Some(_) => Ok(()),
+        None => Err(StoreError::UnknownIssue),
+    })
+}
+
+#[tauri::command(async)]
+pub fn keep_issue(store: State<LocalStore>, id: &str) -> Result<(), String> {
+    store.with(|store| store.keep_issue(id))
+}
+
+#[tauri::command(async)]
+pub fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Person>, String> {
+    store.with(|store| store.assignable_people(id))
+}
+
+#[tauri::command(async)]
+pub fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
+    store.with(|store| store.issue_url(id))
+}
+
+#[tauri::command(async)]
+pub fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
+    store.with(|store| store.changes())
+}
+
+#[tauri::command(async)]
+pub fn change_issue(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: &str,
+    edit: Edit,
+    before: Option<Edit>,
+) -> Result<(), String> {
+    store.with(|store| store.change_from(id, edit, before))?;
+    background.issue_changed();
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn retry_change(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: i64,
+) -> Result<(), String> {
+    store.with(|store| store.retry_change(id))?;
+    background.issue_changed();
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn discard_change(store: State<LocalStore>, id: i64) -> Result<(), String> {
+    store.with(|store| store.discard_change(id))
+}
+
+#[tauri::command(async)]
+pub fn list_priorities(store: State<LocalStore>) -> Result<Vec<Priority>, String> {
+    store.with(|store| store.priorities())
+}
+
+#[tauri::command(async)]
+pub fn list_labels(store: State<LocalStore>) -> Result<Vec<String>, String> {
+    store.with(|store| store.labels())
+}
+
+#[tauri::command(async)]
+pub fn read_draft(
+    store: State<LocalStore>,
+    id: &str,
+    field: DraftField,
+) -> Result<Option<Draft>, String> {
+    store.with(|store| store.draft(id, field))
+}
+
+#[tauri::command(async)]
+pub fn save_draft(
+    store: State<LocalStore>,
+    id: &str,
+    field: DraftField,
+    draft: Option<Draft>,
+) -> Result<(), String> {
+    store.with(|store| store.save_draft(id, field, draft.as_ref()))
+}

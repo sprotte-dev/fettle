@@ -4,9 +4,13 @@ use std::{net::TcpListener, time::Duration};
 
 use fettle_core::{
     credentials::Credentials,
-    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
+    issue::{
+        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
+        StatusCategory, Transition,
+    },
     jira::{JiraClient, JiraError},
 };
+use jiff::civil::date;
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -89,7 +93,8 @@ async fn loads_all_pages_of_a_search() {
             .and(query_param("expand", "transitions"))
             .and(query_param(
                 "fields",
-                "summary,status,priority,assignee,updated,description,comment",
+                "summary,status,priority,assignee,updated,description,comment,\
+                 issuetype,labels,parent,duedate,reporter,created,project",
             ))
     };
     search()
@@ -116,7 +121,10 @@ async fn loads_all_pages_of_a_search() {
                     key: "DEMO-1".into(),
                     summary: "Kettle does not whistle".into(),
                     status: status("3", "In Progress", StatusCategory::InProgress),
-                    priority: Some("High".into()),
+                    priority: Some(Priority {
+                        id: "2".into(),
+                        name: "High".into()
+                    }),
                     assignee: Some(Person {
                         id: "demo".into(),
                         name: "Sam Potter".into(),
@@ -124,20 +132,48 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    fields: Fields {
+                        kind: Some(Kind {
+                            id: "10004".into(),
+                            name: "Bug".into(),
+                            is_subtask: false
+                        }),
+                        labels: vec!["kitchen".into()],
+                        parent: Some(Parent {
+                            id: "10009".into(),
+                            key: "DEMO-9".into(),
+                            summary: "Open the tea room".into()
+                        }),
+                        due: Some(date(2027, 1, 31)),
+                        reporter: Some(Person {
+                            id: "alex".into(),
+                            name: "Alex Mug".into()
+                        }),
+                        created: Some("2026-12-20T13:00:00Z".parse().unwrap()),
+                        project: Some(Project {
+                            id: "1".into(),
+                            key: "DEMO".into(),
+                            name: "Demo".into()
+                        }),
+                    },
+                    is_complete: true,
                 },
+                details_from: Some("2026-12-27T19:29:36.885Z".parse().unwrap()),
                 description: Some(json!({ "type": "doc", "version": 1, "content": [] })),
-                transitions: vec![
+                transitions: Some(vec![
                     Transition {
                         id: "31".into(),
                         to: status("5", "Done", StatusCategory::Done),
                         needs_input: false,
+                        resolutions: Vec::new(),
                     },
                     Transition {
                         id: "41".into(),
                         to: status("1", "To Do", StatusCategory::ToDo),
                         needs_input: true,
+                        resolutions: Vec::new(),
                     },
-                ],
+                ]),
                 comments: vec![Comment {
                     id: "7".into(),
                     author: Some("Alex Mug".into()),
@@ -158,9 +194,12 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    fields: Fields::default(),
+                    is_complete: true,
                 },
+                details_from: Some("2026-12-27T19:12:32.221Z".parse().unwrap()),
                 description: None,
-                transitions: Vec::new(),
+                transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
             },
@@ -175,9 +214,12 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-07-01T07:00:00Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    fields: Fields::default(),
+                    is_complete: true,
                 },
+                details_from: Some("2026-07-01T07:00:00Z".parse().unwrap()),
                 description: None,
-                transitions: Vec::new(),
+                transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
             },

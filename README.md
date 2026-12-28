@@ -20,6 +20,7 @@ Then open Fettle. macOS asks whether it may use the saved login: choose "Always 
 ```sh
 bun install
 bun run app                # desktop app
+bun run demo               # the same with made-up data, without login and network
 cargo run -p fettle-cli    # command-line program, see below
 bun run test               # interface tests
 cargo test                 # Rust tests
@@ -87,7 +88,7 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 
 | Path | Purpose |
 |---|---|
-| `crates/fettle-core` | Jira client, storage, sync and unsent changes |
+| `crates/fettle-core` | Jira client, storage, sync, unsent changes and demo data |
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
 | `src` | React UI |
