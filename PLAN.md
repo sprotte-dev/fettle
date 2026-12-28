@@ -238,6 +238,10 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
 - [x] A stable signature with a certificate of your own, so that macOS does not ask about the Keychain again. Every update needs the password of the Mac once.
 
+**After trying it out**
+
+- [x] A board for every project, with one column per status (column `projects.statuses`). Jira offers boards to other apps only for software projects.
+
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 
 ### Step 9: decided by that week
@@ -333,6 +337,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-27 | Status changes that need more information open in the browser. Since 2026-12-28, Fettle asks for the resolution itself. | Their forms differ in every project, but the work Jira requires a resolution to finish an issue |
 | 2026-12-28 | More features come before the week of real work | Without boards, projects, filters and editing, Fettle cannot replace the browser |
 | 2026-12-28 | Boards are built from Jira's saved filter and column settings | The direct endpoints are being removed |
+| 2026-12-28 | Every project can also be shown as a board with one column per status | Service desks and business projects have no board that other apps can read |
 | 2026-12-28 | Projects load only what a list shows, details follow on demand | Full issues would take minutes for a large project |
 | 2026-12-28 | An issue opens in a panel next to the list or board, full width in small windows | The list or board stays visible |
 | 2026-12-28 | Agents merge pull requests themselves once CI passes | Parallel tracks do not wait for each other |

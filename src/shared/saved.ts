@@ -75,6 +75,14 @@ export class Memory {
     localStorage.setItem(`${this.account} ${key}`, value);
   }
 
+  /** Of a page and its columns, whose IDs start with the one of the page. */
+  forgetScroll(pageId: string) {
+    const scroll = `scroll:${pageId}`;
+    for (const key of this.places.keys()) {
+      if (key === scroll || key.startsWith(`${scroll}/`)) this.places.delete(key);
+    }
+  }
+
   outdate(changed: Changed) {
     const keys = changed === "all" ? [...this.lists.keys()] : changed.lists.map(listKey);
     for (const key of keys) {

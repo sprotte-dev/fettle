@@ -1,0 +1,19 @@
+.layout-switch {
+  flex-shrink: 0;
+  display: flex;
+  margin-right: 4px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--selected);
+}
+
+.layout-switch button {
+  padding: 1px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.layout-switch button[aria-pressed="true"] {
+  color: var(--text);
+  background: light-dark(#ffffff, #3a3f41);
+}

@@ -495,3 +495,80 @@ test("says when there is nothing to show and why", async () => {
   await finishSync({ changed: { lists: [LIST] } });
   await screen.findByText("No issues on this board");
 });
+
+const KITCHEN: Board = {
+  ...BOARD,
+  name: "Kitchen",
+  columns: [
+    { name: "To Do", statusIds: ["1"] },
+    { name: "In Progress", statusIds: ["2"] },
+    { name: "In Review", statusIds: ["4"] },
+    { name: "Done", statusIds: ["3"] },
+  ],
+};
+
+/** A project that has no board in Jira. */
+async function openProject() {
+  backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
+  backend.projectBoards = { "1": KITCHEN };
+  backend.lists = { "project:1": ["11", "12", "13"] };
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Kitchen" }));
+  await screen.findByRole("button", { name: "Board", pressed: false });
+  return user;
+}
+
+test("shows a project as a board and keeps the filter and the selected issue", async () => {
+  const user = await openProject();
+  await user.keyboard("{End}");
+  const chosen = selected()!.match(/DEMO-\d+/)![0];
+
+  await user.click(screen.getByRole("button", { name: "Board" }));
+
+  await screen.findByRole("group", { name: "To Do, 2" });
+  screen.getByRole("group", { name: "Done, 0" });
+  expect(keysIn("In Review, 1")).toEqual(["DEMO-13"]);
+  expect(selected()).toContain(chosen);
+
+  await user.keyboard("fmug");
+  await screen.findByRole("group", { name: "To Do, 0" });
+  await user.keyboard("{Enter}b");
+  await screen.findByRole("button", { name: "Board", pressed: false });
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+});
+
+test("changes the status on the board of a project", async () => {
+  const user = await openProject();
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 2" });
+
+  grab("DEMO-11");
+  columnBelow = "Done, 0";
+  fireEvent.pointerMove(window, { buttons: 1, clientX: 60, clientY: 10 });
+  fireEvent.pointerUp(window, { clientX: 60, clientY: 10 });
+
+  await waitFor(() => expect(keysIn("Done, 1")).toEqual(["DEMO-11"]));
+});
+
+test("sorts the board of a project and comes back to it as a board", async () => {
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "12" ? { ...issue, due: "2026-12-05" } : issue,
+  );
+  const user = await openProject();
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 2" });
+  expect(keysIn("To Do, 2")).toEqual(["DEMO-11", "DEMO-12"]);
+
+  await user.keyboard("v");
+  await screen.findByText("Sort by due date");
+  // The columns are its groups.
+  expect(screen.queryByText("Group by status")).toBeNull();
+  await user.click(screen.getByText("Sort by due date"));
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(keysIn("To Do, 2")).toEqual(["DEMO-12", "DEMO-11"]);
+
+  await user.keyboard("{Meta>}1{/Meta}");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Board" })).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Kitchen" }));
+  await screen.findByRole("group", { name: "To Do, 2" });
+});

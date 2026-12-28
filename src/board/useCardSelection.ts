@@ -13,10 +13,12 @@ export function useCardSelection(
   columns: FilledColumn[],
   openId: string | undefined,
 ) {
-  const [place, setPlace] = useRemembered<Position & { id?: string }>(`selection:${key}`, {
-    column: 0,
-    index: 0,
-  });
+  const [saved, setPlace] = useRemembered<{ id?: string; column?: number; index: number }>(
+    `selection:${key}`,
+    { index: 0 },
+  );
+  // A project that was a list until now only knows the issue.
+  const place = { column: 0, ...saved };
   const [followedId, setFollowedId] = useState<string>();
 
   let position = findCard(columns, place.id);

@@ -195,6 +195,43 @@ async fn a_kanban_board_keeps_the_order_and_has_the_status_changes() {
 }
 
 #[tokio::test]
+async fn a_project_without_a_board_has_a_column_for_every_status() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(2),
+        ..Default::default()
+    })
+    .await;
+    let board = |setup: &Setup| {
+        let id = PROJECT.to_string();
+        setup.store().project_board(&id).unwrap().unwrap()
+    };
+    assert_eq!(board(&setup).columns, None);
+
+    let changed = load_all(&mut syncer, None).await;
+
+    assert!(changed.lists.contains(&project()));
+    let columns = board(&setup).columns.unwrap();
+    let ids: Vec<_> = columns
+        .iter()
+        .map(|column| &column.status_ids[..])
+        .collect();
+    assert_eq!(ids, [["1"], ["2"], ["3"]]);
+
+    // An older version of Fettle has saved the project without them.
+    let clear = "UPDATE projects SET statuses = NULL";
+    setup.connection().execute(clear, []).unwrap();
+    // Those of the saved issues are there meanwhile.
+    assert_eq!(board(&setup).columns.unwrap().len(), 1);
+    syncer.begin_round();
+    load_all(&mut syncer, Some(&project())).await;
+    assert_eq!(board(&setup).columns.unwrap().len(), 3);
+
+    choose(&setup, false);
+    let id = PROJECT.to_string();
+    assert_eq!(setup.store().project_board(&id).unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_scrum_board_shows_its_running_sprints() {
     let (setup, mut syncer) = chosen(FakeJira {
         issues: vec![mine(1), in_sprint(2, 8), in_sprint(3, 7)],

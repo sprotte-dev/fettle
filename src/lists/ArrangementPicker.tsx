@@ -1,7 +1,10 @@
+import { useRef, useState } from "react";
 import type { ListId } from "../backend";
+import { ArrangeIcon } from "../shared/icons";
 import { Picker, type Choice } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
-import type { Arrangement, Grouping, Sort } from "./arrange";
+import { ActionButton } from "../shared/Tooltip";
+import type { Arrangement, Arranging, Grouping, Sort } from "./arrange";
 
 const SORTS: [Sort, string][] = [
   ["opened", "Sort by last opened"],
@@ -28,8 +31,34 @@ interface Props {
   onClose: () => void;
 }
 
+/** The button for the title bar and what it opens. Both are missing when there is nothing to arrange. */
+export function useArrangementPicker(list: ListId, arranging: Arranging | undefined) {
+  const [isOpen, setOpen] = useState(false);
+  const button = useRef<HTMLSpanElement>(null);
+  if (!arranging) return {};
+  return {
+    open: () => setOpen(true),
+    button: (
+      <span ref={button}>
+        <ActionButton action="arrange">
+          <ArrangeIcon />
+        </ActionButton>
+      </span>
+    ),
+    picker: isOpen && (
+      <ArrangementPicker
+        list={list}
+        anchor={button.current ?? undefined}
+        arrangement={arranging.arrangement}
+        onChange={arranging.onArrange}
+        onClose={() => setOpen(false)}
+      />
+    ),
+  };
+}
+
 /** Stays open, so that the order and the groups can be chosen together. */
-export function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Props) {
+function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Props) {
   const choices: Choice<Partial<Arrangement>>[] = [
     ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind).map(
       ([sort, label]) => ({
@@ -39,7 +68,7 @@ export function ArrangementPicker({ list, anchor, arrangement, onChange, onClose
         value: { sort },
       }),
     ),
-    ...GROUPINGS.map(([group, label]) => ({
+    ...(arrangement.isBoard ? [] : GROUPINGS).map(([group, label]) => ({
       id: `group-${group}`,
       label,
       isChosen: group === arrangement.group,
@@ -48,7 +77,7 @@ export function ArrangementPicker({ list, anchor, arrangement, onChange, onClose
   ];
   return (
     <Picker
-      label="Sort and group"
+      label={arrangement.isBoard ? "Sort" : "Sort and group"}
       anchor={anchor}
       choices={choices}
       empty=""

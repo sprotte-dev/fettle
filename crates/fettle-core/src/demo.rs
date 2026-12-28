@@ -110,6 +110,17 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         }
     }
 
+    store.save_statuses("1", &statuses())?;
+    // Service desks have many statuses, and most of them are empty.
+    let unused = [
+        ("6", "Reopened", StatusCategory::ToDo),
+        ("7", "Waiting for supplier", StatusCategory::InProgress),
+        ("8", "Escalated", StatusCategory::InProgress),
+        ("9", "Declined", StatusCategory::Done),
+    ]
+    .map(new_status);
+    store.save_statuses("2", &[&statuses()[..], &unused].concat())?;
+
     let synced = ListState {
         synced: Some(now),
         ..Default::default()
@@ -500,6 +511,14 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
         .collect()
 }
 
+fn new_status((id, name, category): (&str, &str, StatusCategory)) -> Status {
+    Status {
+        id: id.into(),
+        name: name.into(),
+        category,
+    }
+}
+
 fn statuses() -> [Status; 5] {
     [
         ("1", "To do", StatusCategory::ToDo),
@@ -508,11 +527,7 @@ fn statuses() -> [Status; 5] {
         ("4", "Done", StatusCategory::Done),
         ("5", "Cancelled", StatusCategory::Done),
     ]
-    .map(|(id, name, category)| Status {
-        id: id.into(),
-        name: name.into(),
-        category,
-    })
+    .map(new_status)
 }
 
 fn priorities() -> Vec<Priority> {

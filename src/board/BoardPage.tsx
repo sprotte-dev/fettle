@@ -16,6 +16,9 @@ import type {
   SyncStatus,
   Transition,
 } from "../backend";
+import { sortIssues, type Arranging } from "../lists/arrange";
+import { useArrangementPicker } from "../lists/ArrangementPicker";
+import { shownState } from "../lists/shownState";
 import { useList } from "../lists/useList";
 import { useActions, useProvide, type Field, type Side } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
@@ -23,6 +26,7 @@ import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
+import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
@@ -38,8 +42,8 @@ import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
 
 interface Props {
-  /** Another board needs another instance. */
-  boardId: string;
+  /** A board of Jira or a project. Another one needs another instance. */
+  list: ListId;
   title: string;
   /** What the user has saved for this board and looks at now. */
   savedFilter: SavedFilter | undefined;
@@ -48,6 +52,8 @@ interface Props {
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
+  /** Only for a project. A board of Jira has an order of its own and cannot be a list. */
+  arranging?: Arranging;
 }
 
 interface Drag {
@@ -63,13 +69,16 @@ interface Drag {
 
 const NO_ISSUES: Issue[] = [];
 
-export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }: Props) {
-  const list: ListId = { kind: "board", id: boardId };
+export function BoardPage({ list, title, savedFilter, openId, marked, sync, arranging }: Props) {
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { value: saved, error: listError } = useList(list);
-  const { board: savedBoard, error: boardError } = useBoard(boardId);
-  const savedIssues = saved?.issues ?? NO_ISSUES;
+  const { board: savedBoard, error: boardError } = useBoard(list);
+  const { arrangement, rank } = arranging ?? {};
+  const savedIssues = useMemo(() => {
+    const issues = saved?.issues ?? NO_ISSUES;
+    return arrangement && rank ? sortIssues(issues, arrangement.sort, rank) : issues;
+  }, [saved, arrangement, rank]);
   /** Why a card could not be moved. */
   const [problem, setProblem] = useState<string>();
   const { moves: currentMoves, start, cancel } = useMoves(savedIssues, setProblem);
@@ -83,6 +92,7 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
   const [isPreviewing, setPreviewing] = useState(false);
   const [isChoosingSprint, setChoosingSprint] = useState(false);
+  const arrangementPicker = useArrangementPicker(list, arranging);
   const scroller = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
@@ -105,7 +115,7 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
   );
   const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId);
   const isOpen = openId !== undefined;
-  const toSave = unsaved();
+  const toSave = unsaved(arrangement);
   const hasCards = selected !== undefined;
   const isLoaded = saved !== undefined && board !== undefined;
 
@@ -114,8 +124,11 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
     if (!isOpen && isLoaded) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
-  /** After filtering or opening the preview, the selected card can be anywhere. */
-  const reveal = useMemo(() => ({ filter, isPreviewing }), [filter, isPreviewing]);
+  /** After any of these changes, the selected card can be anywhere. */
+  const reveal = useMemo(
+    () => ({ filter, arrangement, isPreviewing }),
+    [filter, arrangement, isPreviewing],
+  );
   const columnId = (column: number) => `${id}/${sprint?.id ?? ""}/${column}`;
   const selectedColumnId = position && columnId(position.column);
   // The open issue takes some of the space.
@@ -223,6 +236,8 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
+    arrange: arrangementPicker.open,
+    switchLayout: arranging?.onSwitchLayout,
     savedFilter,
     unsaved: toSave,
     leave: waiting || problem !== undefined || isPreviewing || isChanged ? leave : undefined,
@@ -284,6 +299,7 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
         aria-activedescendant={rowId(id, selected.id)}
         tabIndex={0}
         data-dragging={drag && ""}
+        data-by-status={arranging && ""}
         onClick={onClick}
         onContextMenu={onContextMenu}
       >
@@ -312,9 +328,10 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
     <Page
       title={savedFilter?.name ?? title}
       subtitle={savedFilter && title}
-      state={saved?.state}
+      state={saved && shownState(list, saved.state, sync)}
       buttons={
         <>
+          {arranging && <LayoutSwitch isBoard />}
           {hasSprints ? (
             <button
               ref={sprintButton}
@@ -332,6 +349,7 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
           <ActionButton action="filter">
             <FilterIcon />
           </ActionButton>
+          {arrangementPicker.button}
         </>
       }
     >
@@ -351,7 +369,9 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
       {content()}
       {saved?.state.isShortened && hasCards && (
         <p className="board-note muted" role="note">
-          Only the first 1,000 issues, the first column is shortened
+          {arranging
+            ? `Only the ${savedIssues.length.toLocaleString("en")} newest issues`
+            : "Only the first 1,000 issues, the first column is shortened"}
         </p>
       )}
       {problem !== undefined && (
@@ -381,6 +401,7 @@ export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }:
           onClose={() => cancel(asked.issue.id)}
         />
       )}
+      {arrangementPicker.picker}
       {isChoosingSprint && board && (
         <Picker
           label="Choose sprint"

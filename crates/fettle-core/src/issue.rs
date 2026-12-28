@@ -231,7 +231,7 @@ fn read_author<'de, D: Deserializer<'de>>(author: D) -> Result<Option<Person>, D
 }
 
 /// Jira sorts every status, including custom ones, into one of these.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StatusCategory {
     ToDo,

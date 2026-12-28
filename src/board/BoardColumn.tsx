@@ -84,10 +84,14 @@ export const BoardColumn = memo(function BoardColumn(props: Props) {
       role="group"
       aria-label={`${name}, ${issues.length}`}
       data-column={index}
+      data-empty={issues.length === 0 ? "" : undefined}
       data-drop={drop}
     >
       <h2>
-        <span className="name">{name}</span> <span className="muted">{issues.length}</span>
+        <span className="name" {...tip(name)}>
+          {name}
+        </span>{" "}
+        <span className="muted">{issues.length}</span>
         {drop === "browser" && <span className="hint muted">Opens in Jira</span>}
       </h2>
       <div

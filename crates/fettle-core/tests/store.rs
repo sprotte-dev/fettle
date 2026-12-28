@@ -368,6 +368,49 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
 }
 
 #[test]
+fn the_board_of_a_project_goes_from_open_to_done() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[])).unwrap();
+    let project = Project {
+        id: "1".into(),
+        key: "DEMO".into(),
+        name: "Demo".into(),
+    };
+    store.save_projects(&[project]).unwrap();
+    store.choose_project("1", true).unwrap();
+    let status = |id: &str, name, category| Status {
+        id: id.into(),
+        ..status(name, category)
+    };
+    let statuses = [
+        status("5", "Done", StatusCategory::Done),
+        status("10060", "In review", StatusCategory::InProgress),
+        status("3", "In progress", StatusCategory::InProgress),
+        status("10059", "To do", StatusCategory::ToDo),
+        // Another type of issue has its own.
+        status("10072", "To do", StatusCategory::ToDo),
+        status("3", "In progress", StatusCategory::InProgress),
+    ];
+    store.save_statuses("1", &statuses).unwrap();
+
+    let board = store.project_board("1").unwrap().unwrap();
+
+    let columns = board.columns.unwrap();
+    let columns: Vec<_> = columns
+        .iter()
+        .map(|column| (&column.name[..], column.status_ids.join(" ")))
+        .collect();
+    let expected = [
+        ("To do", "10059 10072"),
+        ("In progress", "3"),
+        ("In review", "10060"),
+        ("Done", "5"),
+    ];
+    assert_eq!(columns, expected.map(|(name, ids)| (name, ids.to_owned())));
+}
+
+#[test]
 fn an_opened_issue_stays_until_fifty_others_were_opened() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);

@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, de::DeserializeOwned};
 
-use super::{JiraClient, JiraError, unless_refused};
+use super::{JiraClient, JiraError, raw::RawStatus, unless_refused};
 use crate::{
-    issue::{Priority, Project},
+    issue::{Priority, Project, Status},
     list::{BoardKind, Column},
 };
 
@@ -49,6 +49,21 @@ impl JiraClient {
     /// Every label of the site.
     pub(crate) async fn labels(&self) -> Result<Vec<String>, JiraError> {
         self.pages("/rest/api/3/label", &[], 1000).await
+    }
+
+    /// Every status that an issue of the project can have, by ID.
+    pub(crate) async fn project_statuses(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<Status>, JiraError> {
+        let request = self.get(&format!("/rest/api/3/project/{project_id}/statuses"));
+        let types: Vec<RawTypeStatuses> = self.send(request).await?;
+        // Each type of issue has its own, so most of them come several times and in any order.
+        let statuses = types.into_iter().flat_map(|kind| kind.statuses);
+        let mut statuses: Vec<Status> = statuses.map(Status::from).collect();
+        statuses.sort_by(|a, b| a.id.cmp(&b.id));
+        statuses.dedup_by(|a, b| a.id == b.id);
+        Ok(statuses)
     }
 
     /// The boards that show issues of this project.
@@ -152,6 +167,11 @@ struct Page<T> {
     values: Vec<T>,
     #[serde(default)]
     is_last: bool,
+}
+
+#[derive(Deserialize)]
+struct RawTypeStatuses {
+    statuses: Vec<RawStatus>,
 }
 
 #[derive(Deserialize)]

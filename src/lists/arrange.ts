@@ -11,11 +11,23 @@ export type Grouping = "status" | "assignee" | "priority" | "none";
 
 export interface Arrangement {
   sort: Sort;
+  /** Only for rows. The columns of a board are its groups. */
   group: Grouping;
+  /** Shows a project as a board. */
+  isBoard?: boolean;
 }
 
 /** Places a priority. The highest one has the smallest number. */
 export type Rank = (priority: Priority) => number;
+
+/** How a page is arranged, and how the user changes that. */
+export interface Arranging {
+  arrangement: Arrangement;
+  rank: Rank;
+  onArrange: (arrangement: Arrangement) => void;
+  /** Changes between rows and columns. Missing when the list cannot be a board. */
+  onSwitchLayout?: () => void;
+}
 
 export function defaultArrangement({ kind }: ListId): Arrangement {
   if (kind === "recent") return { sort: "opened", group: "none" };
@@ -24,14 +36,17 @@ export function defaultArrangement({ kind }: ListId): Arrangement {
 }
 
 export const isSameArrangement = (a: Arrangement | undefined, b: Arrangement | undefined) =>
-  a?.sort === b?.sort && a?.group === b?.group;
+  a?.sort === b?.sort && a?.group === b?.group && !a?.isBoard === !b?.isBoard;
 
 /** Whether the list comes in this order already. */
 const isGiven = (sort: Sort): sort is "opened" | "jira" => sort === "opened" || sort === "jira";
 
 /** Issues with the same value keep their order. */
+export const sortIssues = (issues: Issue[], sort: Sort, rank: Rank) =>
+  isGiven(sort) ? issues : sortBy(issues, (issue) => valueOf(issue, sort, rank));
+
 export function arrange(issues: Issue[], { sort, group }: Arrangement, rank: Rank): IssueGroup[] {
-  const sorted = isGiven(sort) ? issues : sortBy(issues, (issue) => valueOf(issue, sort, rank));
+  const sorted = sortIssues(issues, sort, rank);
   if (group === "none") return [{ key: "all", issues: sorted }];
 
   const groups = new Map<string, OrderedGroup>();

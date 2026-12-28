@@ -153,7 +153,7 @@ pub(super) struct RawComment {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawStatus {
+pub(super) struct RawStatus {
     id: String,
     name: String,
     status_category: RawStatusCategory,
