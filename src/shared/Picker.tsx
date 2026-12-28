@@ -70,7 +70,10 @@ export function Picker<T>(props: Props<T>) {
       index={index}
       count={matches?.length ?? 0}
       onSelect={setIndex}
-      onEnter={() => selected && onChoose(selected.value)}
+      onEnter={() => {
+        if (selected) onChoose(selected.value);
+        return selected !== undefined;
+      }}
       onClose={onClose}
     >
       {error !== undefined ? (

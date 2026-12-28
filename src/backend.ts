@@ -194,6 +194,8 @@ export interface RejectedChange {
   issueId: string;
   issueKey: string;
   edit: Edit;
+  /** What the field contained when the user changed it. `null` for comments and labels. */
+  before: Edit | null;
   reason: string;
   /** Someone else changed the same field, so trying again would replace their change. */
   isConflict: boolean;

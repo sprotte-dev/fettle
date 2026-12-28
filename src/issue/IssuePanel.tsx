@@ -27,6 +27,8 @@ export function IssuePanel({ id, known, back }: Props) {
   const { shell } = actions;
   const memory = use(MemoryContext);
   const scroller = useRef<HTMLElement>(null);
+  /** Of the summary or description, whichever is open. */
+  const textField = useRef<HTMLTextAreaElement>(null);
   const commentField = useRef<HTMLTextAreaElement>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id);
   const issue = details ?? (known?.id === id ? known : undefined);
@@ -34,7 +36,11 @@ export function IssuePanel({ id, known, back }: Props) {
   /** The text field that is open. Comments always have theirs. */
   const [editing, setEditing] = useState<{ id: string; field: "summary" | "description" }>();
   if (editing && editing.id !== id) setEditing(undefined);
-  const edit = (field: "summary" | "description") => setEditing({ id, field });
+  function edit(field: "summary" | "description") {
+    setEditing({ id, field });
+    // It stays open without the focus when it contains a new text.
+    if (editing?.field === field) textField.current?.focus();
+  }
   function leaveText() {
     setEditing(undefined);
     scroller.current?.focus();
@@ -138,7 +144,9 @@ export function IssuePanel({ id, known, back }: Props) {
               issue={issue}
               isEditing={editing?.field === "summary"}
               onEdit={() => edit("summary")}
-              onClose={leaveText}
+              onClose={() => setEditing(undefined)}
+              onLeave={leaveText}
+              field={textField}
             />
             <Fields issue={issue} />
             {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
@@ -157,7 +165,8 @@ export function IssuePanel({ id, known, back }: Props) {
                 isLoading={isLoading}
                 isEditing={editing?.field === "description"}
                 onEdit={() => edit("description")}
-                onClose={leaveText}
+                onLeave={leaveText}
+                field={textField}
               />
             )}
             {details && (

@@ -1,14 +1,17 @@
-import type { ComponentProps } from "react";
+import { useLayoutEffect, type ComponentProps, type RefObject } from "react";
 
-/** Puts the cursor behind the text when the field appears. */
-export function TextField(props: ComponentProps<"textarea">) {
-  return <textarea ref={focusEnd} {...props} />;
+interface FieldProps extends ComponentProps<"textarea"> {
+  ref: RefObject<HTMLTextAreaElement | null>;
 }
 
-/** Outside of the component, because React calls a new function again after every change. */
-function focusEnd(element: HTMLTextAreaElement | null) {
-  element?.focus();
-  element?.setSelectionRange(element.value.length, element.value.length);
+/** Puts the cursor behind the text when the field appears. */
+export function TextField({ ref, ...props }: FieldProps) {
+  useLayoutEffect(() => {
+    const element = ref.current!;
+    element.focus();
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, [ref]);
+  return <textarea ref={ref} {...props} />;
 }
 
 /** Whether a click was the end of selecting text. */

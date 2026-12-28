@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { isComposing } from "./keys";
 import { Popover, type Anchor } from "./Popover";
 
 /** Next to an anchor. */
@@ -19,7 +20,8 @@ interface Props {
   index: number;
   count: number;
   onSelect: (index: number) => void;
-  onEnter: () => void;
+  /** Can return whether something was chosen from a list that may stay open. */
+  onEnter: () => boolean | void;
   onClose: () => void;
   children: ReactNode;
 }
@@ -33,11 +35,11 @@ export function Palette(props: Props) {
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event.nativeEvent)) return;
     if (event.key === "Enter") {
-      props.onEnter();
+      const hasChosen = props.onEnter();
       // When the list stays open to choose more, the next text replaces this one.
-      if (event.target instanceof HTMLInputElement) event.target.select();
+      if (hasChosen && event.target instanceof HTMLInputElement) event.target.select();
     } else if (event.key === "ArrowDown") {
       props.onSelect(Math.max(0, Math.min(index + 1, count - 1)));
     } else if (event.key === "ArrowUp") {

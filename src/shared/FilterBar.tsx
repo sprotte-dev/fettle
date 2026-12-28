@@ -10,6 +10,7 @@ import {
   type FilterField,
   type FilterOption,
 } from "./filter";
+import { isComposing } from "./keys";
 import { Picker } from "./Picker";
 import { StatusIcon } from "./StatusIcon";
 import "./FilterBar.css";
@@ -43,7 +44,7 @@ export function FilterBar({ issues, filter, onChange, onLeave, textField }: Prop
   const [picker, setPicker] = useState<{ field: FilterField; anchor: Element }>();
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event.nativeEvent)) return;
     if (!isActionKey(event, "close") && event.key !== "Enter" && event.key !== "ArrowDown") return;
     event.preventDefault();
     // Otherwise the window would handle the same key again.

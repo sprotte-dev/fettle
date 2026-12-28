@@ -224,6 +224,7 @@ test("explains rejected changes one after another", async () => {
         reason: "Someone else changed the status to To Do.",
         isConflict: true,
         needsResolution: false,
+        before: null,
       },
       {
         id: 8,
@@ -233,6 +234,7 @@ test("explains rejected changes one after another", async () => {
         reason: "Jira says no.",
         isConflict: false,
         needsResolution: false,
+        before: null,
       },
     ],
   };
@@ -256,6 +258,7 @@ const rejection = (edit: Edit, reason: string, needsResolution = false): Rejecte
   issueId: "2",
   issueKey: "DEMO-2",
   edit,
+  before: null,
   reason,
   isConflict: false,
   needsResolution,
@@ -303,7 +306,9 @@ test("offers Jira when there is no resolution to choose from", async () => {
 
 test("turns a rejected text into a draft again instead of losing it", async () => {
   const edit: Edit = { field: "summary", value: "Far too long" };
-  backend.changes = { waiting: 0, rejected: [rejection(edit, "Too long")] };
+  // Someone else has changed it since then, which must not get lost.
+  const before: Edit = { field: "summary", value: "Kettle is loud" };
+  backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "Too long"), before }] };
   const user = await renderApp();
 
   await user.click(await screen.findByRole("button", { name: "Edit" }));
@@ -313,7 +318,7 @@ test("turns a rejected text into a draft again instead of losing it", async () =
   expect(backend.requests).toEqual([["discard_change", 7]]);
   expect(backend.drafts["summary 2"]).toEqual({
     text: "Far too long",
-    before: { field: "summary", value: "Kettle does not whistle" },
+    before,
   });
 });
 

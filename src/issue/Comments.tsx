@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { openInJira, type IssueDetails } from "../backend";
 import { ACTIONS, actionKey, isActionKey } from "../shared/actions";
 import { fullDate } from "../shared/dates";
+import { isComposing } from "../shared/keys";
 import { RichText } from "../shared/RichText";
 import { useText } from "./useText";
 
@@ -67,7 +68,7 @@ function CommentForm({ issueId, count, field, onLeave }: FormProps) {
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event.nativeEvent)) return;
     if (isActionKey(event, "send")) {
       event.preventDefault();
       send();

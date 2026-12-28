@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { longDay, moveDay, parseDay, toDate, toDay } from "./dates";
+import { isComposing } from "./keys";
 import { Popover, type Anchor } from "./Popover";
 import "./DayPicker.css";
 
@@ -43,7 +44,7 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
   }
 
   function onKeyDown(event: KeyboardEvent) {
-    if (event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+    if (isComposing(event.nativeEvent) || !(event.target instanceof HTMLInputElement)) return;
     const by = MOVES[event.key] ?? (query ? undefined : SIDEWAYS[event.key]);
     if (by) move(by);
     else if (event.key !== "Enter") return;

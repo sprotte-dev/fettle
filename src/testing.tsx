@@ -110,8 +110,9 @@ export const backend = {
   draftError: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
-  /** Runs before an edit is saved, which waits for a promise. */
+  /** Run before an edit or a draft is saved, which waits for a promise. */
   onSave: (): unknown => undefined,
+  onSaveDraft: (): unknown => undefined,
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -261,8 +262,10 @@ async function answer(command: string, payload: Payload) {
         (issue) => issue.id !== id && issue.summary.toLowerCase().includes(query.toLowerCase()),
       );
     case "read_draft":
+      if (backend.draftError) throw backend.draftError;
       return backend.drafts[`${field} ${id}`] ?? null;
     case "save_draft":
+      await backend.onSaveDraft();
       if (backend.draftError) throw backend.draftError;
       if (draft) backend.drafts[`${field} ${id}`] = draft;
       else delete backend.drafts[`${field} ${id}`];
@@ -335,6 +338,7 @@ export function useBackend() {
       draftError: undefined,
       onLoad: (): unknown => undefined,
       onSave: (): unknown => undefined,
+      onSaveDraft: (): unknown => undefined,
       requests: [],
       read: [],
       loaded: [],

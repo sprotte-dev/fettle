@@ -100,6 +100,7 @@ impl Store {
                     issue_id: change.issue_id,
                     issue_key: change.issue_key,
                     edit: change.edit,
+                    before: change.before,
                     rejection: read_json(row, "rejection")?,
                 })
             })?

@@ -65,7 +65,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, field);
     if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${field} first.`;
-    drafts.change(issueId, field, { text, before: currentOf(field, issue) });
+    // Not what Jira has now. Otherwise, sending it would silently replace what someone else wrote.
+    drafts.change(issueId, field, { text, before: change.before });
     await drafts.flush();
     // Until it is saved there, the rejected change is the only safe copy.
     const { error } = drafts.state(issueId, field);
@@ -111,17 +112,6 @@ function writtenIn(edit: Edit) {
       return { field: edit.field, text: edit.value };
     case "description":
       return { field: edit.field, text: toText(edit.value) };
-  }
-}
-
-function currentOf(field: Written["field"], { summary, description }: IssueDetails): Edit | null {
-  switch (field) {
-    case "summary":
-      return { field, value: summary };
-    case "description":
-      return { field, value: description };
-    case "comment":
-      return null;
   }
 }
 

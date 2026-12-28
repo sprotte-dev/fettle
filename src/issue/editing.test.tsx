@@ -9,7 +9,7 @@ import { backend, finishSync, ISSUES, renderApp, useBackend } from "../testing";
 useBackend();
 
 const SUMMARY: Edit = { field: "summary", value: "Kettle does not whistle" };
-const document = (text: string) => ({
+const plain = (text: string) => ({
   type: "doc",
   version: 1,
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
@@ -162,6 +162,68 @@ test("keeps what is typed while a text is being saved", async () => {
   );
 });
 
+test("does not send a comment twice, whatever happens while it is being saved", async () => {
+  const user = await openIssue();
+  let finish = () => {};
+  backend.onSave = () => new Promise<void>((resolve) => (finish = resolve));
+
+  await user.keyboard("cOnly once{Meta>}{Enter}{/Meta}{Escape}jk");
+  await screen.findByText("Description 2");
+  await user.keyboard("c{Meta>}{Enter}{/Meta}");
+  emit("tauri://close-requested");
+  await act(async () => finish());
+
+  await waitFor(() => expect(backend.isClosed).toBe(true));
+  expect(backend.requests).toEqual([["2", { field: "comment", value: "Only once" }]]);
+  expect(backend.drafts).toEqual({});
+});
+
+test("closes the window even if the database gives no answer", async () => {
+  const user = await openIssue();
+  backend.onSaveDraft = () => new Promise(() => {});
+  await user.keyboard("cHalf a sen");
+  await act(() => emit("tauri://close-requested"));
+  await waitFor(() => expect(backend.isClosed).toBe(true), { timeout: 2000 });
+});
+
+test("goes back to a text field that is still open", async () => {
+  const user = await openIssue();
+  await editSummary(user, "Kettle le");
+  await user.click(screen.getByText("Description 2"));
+  await user.click(screen.getByRole("button", { name: "Unsent text" }));
+  await user.keyboard("aks");
+  expect(field("Summary").value).toBe("Kettle leaks");
+
+  screen.getByRole("article", { name: "DEMO-2" }).focus();
+  await user.keyboard("e");
+  expect(document.activeElement).toBe(field("Summary"));
+});
+
+test("leaves an unchanged summary without taking the focus from what was clicked", async () => {
+  const user = await openIssue();
+  await user.keyboard("e");
+  const article = screen.getByRole("article", { name: "DEMO-2" });
+  const focus = vi.spyOn(article, "focus");
+  await user.click(field("Add a comment"));
+
+  expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull();
+  expect(focus).not.toHaveBeenCalled();
+});
+
+test("never replaces an unfinished text that could not be read", async () => {
+  backend.drafts["comment 2"] = { text: "Important", before: null };
+  backend.draftError = "The disk is busy";
+  const user = await openIssue();
+  await screen.findByText("Fettle cannot check for an unfinished text: The disk is busy");
+  await user.click(field("Add a comment"));
+  await user.keyboard("New");
+  expect(field("Add a comment").value).toBe("");
+
+  backend.draftError = undefined;
+  await user.keyboard("{Escape}jk");
+  await waitFor(() => expect(field("Add a comment").value).toBe("Important"));
+});
+
 test("a sync leaves a text alone that the user is writing", async () => {
   const user = await openIssue();
   await editSummary(user, "Kettle le");
@@ -183,7 +245,7 @@ test("edits a plain description as text", async () => {
 
   await screen.findByText("Description 2!");
   expect(backend.requests).toEqual([
-    ["2", { field: "description", value: document("Description 2!") }],
+    ["2", { field: "description", value: plain("Description 2!") }],
   ]);
   expect(backend.before).toMatchObject([{ field: "description", value: { type: "doc" } }]);
   await waitFor(() => expect(backend.drafts).toEqual({}));
@@ -202,7 +264,7 @@ test("adds a description to an issue without one", async () => {
 });
 
 test("leaves a description with formatting to Jira", async () => {
-  const content = [{ type: "rule" }, ...document("Below the line").content];
+  const content = [{ type: "rule" }, ...plain("Below the line").content];
   backend.descriptions["2"] = { type: "doc", content };
   const user = await openIssue();
 

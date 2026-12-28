@@ -4,11 +4,13 @@ import { onClose, readDraft, saveDraft, type Draft, type DraftField } from "../b
 
 /** How long typing has to stop before the text is saved. */
 const PAUSE = 300;
+/** How long the window waits for the database before it closes anyway. */
+const LONGEST_WAIT = 1000;
 
 interface State {
   /** `undefined` until it is read, `null` when there is none. */
   draft?: Draft | null;
-  /** Why the latest text is only here and not in the database. */
+  /** Why it could not be read, or why the latest text is only here and not in the database. */
   error?: string;
 }
 
@@ -20,6 +22,8 @@ interface Entry {
   timer?: number;
   reading: Promise<void>;
   saving: Promise<void>;
+  /** Set while the text becomes a change. */
+  sending?: Promise<boolean>;
 }
 
 const UNREAD: State = {};
@@ -43,10 +47,13 @@ export class Drafts {
     return this.entries.get(keyOf(issueId, field))?.state ?? UNREAD;
   }
 
-  /** Reads a text from an earlier start of the app. After that, this window knows best. */
+  /**
+   * Reads a text from an earlier start of the app. After that, this window knows best. Tries again
+   * if it failed the last time.
+   */
   read(issueId: string, field: DraftField) {
     const known = this.entries.get(keyOf(issueId, field));
-    if (known) return known.reading;
+    if (known && (known.state.draft !== undefined || !known.state.error)) return known.reading;
     const entry: Entry = {
       issueId,
       field,
@@ -54,7 +61,7 @@ export class Drafts {
       isSaved: true,
       reading: readDraft(issueId, field).then(
         (draft) => this.show(entry, { draft }),
-        (error) => this.show(entry, { draft: null, error: String(error) }),
+        (error) => this.show(entry, { error: String(error) }),
       ),
       saving: Promise.resolve(),
     };
@@ -73,9 +80,29 @@ export class Drafts {
     else this.save(entry);
   }
 
+  /**
+   * Runs `work`, which sends the text and never fails. Returns `false` when that is happening
+   * already, also for a page that was closed meanwhile. The text would arrive twice.
+   */
+  async send(issueId: string, field: DraftField, work: () => Promise<boolean>) {
+    const entry = this.entries.get(keyOf(issueId, field));
+    if (!entry || entry.sending) return false;
+    entry.sending = work();
+    const isDone = await entry.sending;
+    entry.sending = undefined;
+    return isDone;
+  }
+
   /** Saves everything that still waits for a pause. */
   async flush() {
-    await Promise.all([...this.entries.values()].map((entry) => this.save(entry)));
+    await Promise.all(
+      [...this.entries.values()].map(async (entry) => {
+        await this.save(entry);
+        // Sending the text changes the draft once more.
+        await entry.sending;
+        await entry.saving;
+      }),
+    );
   }
 
   private save(entry: Entry) {
@@ -113,7 +140,9 @@ export function useDraftSaving(drafts: Drafts) {
     const onKeyDown = ({ key }: KeyboardEvent) => key === "Meta" && flush();
     window.addEventListener("blur", flush);
     window.addEventListener("keydown", onKeyDown, true);
-    const closing = onClose(flush);
+    const closing = onClose(() =>
+      Promise.race([flush(), new Promise<void>((resolve) => setTimeout(resolve, LONGEST_WAIT))]),
+    );
     return () => {
       window.removeEventListener("blur", flush);
       window.removeEventListener("keydown", onKeyDown, true);

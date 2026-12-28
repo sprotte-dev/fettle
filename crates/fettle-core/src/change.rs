@@ -201,6 +201,8 @@ pub struct RejectedChange {
     pub issue_id: String,
     pub issue_key: String,
     pub edit: Edit,
+    /// See `Change`.
+    pub before: Option<Edit>,
     #[serde(flatten)]
     pub rejection: Rejection,
 }

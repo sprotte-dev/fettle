@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { backend, ISSUES, renderApp, selected, STATUSES, useBackend } from "../testing";
 
@@ -198,4 +198,22 @@ test("does not offer fields that are not loaded", async () => {
   for (const name of ["Priority", "Labels", "Due date", "Parent", "Reporter"]) {
     expect(screen.queryByText(name)).toBeNull();
   }
+});
+
+test("keeps what is typed when Enter has chosen nothing", async () => {
+  const user = await renderApp();
+  await user.keyboard("a");
+  await screen.findByRole("option", { name: /Unassigned/ });
+  await user.keyboard("samm{Enter}y");
+  expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("sammy");
+});
+
+test("leaves the Enter that confirms an input method alone", async () => {
+  const user = await renderApp();
+  await user.keyboard("a");
+  await user.keyboard("sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", keyCode: 229 });
+  expect(backend.requests).toEqual([]);
+  screen.getByRole("dialog");
 });
