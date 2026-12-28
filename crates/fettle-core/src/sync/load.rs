@@ -1,0 +1,165 @@
+//! Loads issues and the people who can work on them.
+
+use std::collections::BTreeSet;
+
+use jiff::{SignedDuration, Timestamp};
+
+use super::{SyncError, Syncer};
+use crate::{
+    issue::Person,
+    jira::JiraError,
+    store::{SyncState, Update},
+};
+
+const MINE: &str = "assignee = currentUser()";
+/// Jira's search can lag behind by a few minutes, so every sync looks back a little further.
+const OVERLAP_MINUTES: i64 = 5;
+/// Some changes, such as a renamed status, do not count as an update of the issue.
+const FULL_SYNC_INTERVAL: SignedDuration = SignedDuration::from_hours(24);
+/// Keeps the search for single issues well below the length limit of a web address.
+const IDS_PER_SEARCH: usize = 100;
+
+impl Syncer {
+    /// Loads what others have changed since the previous sync.
+    pub(super) async fn load_changes(
+        &mut self,
+        account: String,
+        user: Person,
+    ) -> Result<(), SyncError> {
+        // The next sync looks back to this moment, so it has to be before the first request.
+        let started = Timestamp::now();
+
+        let sprints = self.current_sprints().await?;
+        let in_sprint = (!sprints.is_empty()).then(|| {
+            let ids: Vec<String> = sprints.iter().map(u64::to_string).collect();
+            format!("sprint in ({})", ids.join(","))
+        });
+        let relevant = match &in_sprint {
+            Some(in_sprint) => format!("({MINE} OR {in_sprint})"),
+            None => MINE.to_owned(),
+        };
+
+        let previous = self.store.sync_state()?;
+        let previous = previous.filter(|state| can_continue(state, &account, started));
+        let query = match &previous {
+            Some(state) => {
+                let minutes = started.duration_since(state.synced).as_mins() + OVERLAP_MINUTES;
+                format!("{relevant} AND updated >= -{minutes}m")
+            }
+            None => relevant,
+        };
+        // Deleted and reassigned issues do not show up as changed. They are missing in the lists
+        // of IDs instead.
+        let (mut issues, mine, in_sprint) =
+            tokio::try_join!(self.jira.issues(&query), self.jira.issue_ids(MINE), async {
+                match &in_sprint {
+                    Some(in_sprint) => self.jira.issue_ids(in_sprint).await,
+                    None => Ok(Vec::new()),
+                }
+            },)?;
+
+        // A starting sprint brings in issues that have not changed for a long time.
+        let mut known = self.store.issue_ids()?;
+        known.extend(issues.iter().map(|details| details.issue.id.clone()));
+        let unknown: BTreeSet<&str> = mine
+            .iter()
+            .chain(&in_sprint)
+            .filter(|id| !known.contains(*id))
+            .map(String::as_str)
+            .collect();
+        let unknown: Vec<&str> = unknown.into_iter().collect();
+        for ids in unknown.chunks(IDS_PER_SEARCH) {
+            let jql = format!("id in ({})", ids.join(","));
+            issues.extend(self.jira.issues(&jql).await?);
+        }
+
+        // After a return to this account, the user's changes and drafts need their issues again.
+        // One by one, because a search fails when one of them does not exist any more.
+        if previous.is_none() {
+            for id in self.store.missing_issue_ids(&account)? {
+                issues.extend(self.jira.find_issue(&id).await?);
+            }
+        }
+
+        let applied = self.store.apply(&Update {
+            issues,
+            mine,
+            in_sprint,
+            state: SyncState {
+                account,
+                site: self.jira.site(),
+                user,
+                synced: started,
+                fully_synced: previous.map_or(started, |state| state.fully_synced),
+            },
+        })?;
+        self.changed.extend(applied);
+        Ok(())
+    }
+
+    /// Loads who can be assigned, so that this works offline as well. Usually there is nothing to
+    /// do. The issues do not wait for it, because this can take a while on a large site.
+    pub async fn load_people(&mut self) -> Result<(), SyncError> {
+        for project in self.store.projects_without_people()? {
+            let people = match self.jira.assignable_people(&project).await {
+                // Not everyone may see other users.
+                Err(JiraError::RequestFailed {
+                    status: 400..=499, ..
+                }) => Vec::new(),
+                people => people?,
+            };
+            self.store.save_people(&project, &people)?;
+        }
+        Ok(())
+    }
+
+    async fn current_sprints(&mut self) -> Result<BTreeSet<u64>, JiraError> {
+        let field = match &self.sprint_field {
+            Some(field) => field,
+            None => self.sprint_field.insert(self.jira.sprint_field().await?),
+        };
+        match field {
+            Some(field) => self.jira.active_sprints(MINE, field).await,
+            None => Ok(BTreeSet::new()),
+        }
+    }
+}
+
+/// Whether loading only the changes since the previous sync is enough.
+fn can_continue(previous: &SyncState, account: &str, now: Timestamp) -> bool {
+    previous.account == account
+        // The clock of the Mac may have been set back.
+        && previous.synced <= now
+        && now.duration_since(previous.fully_synced) < FULL_SYNC_INTERVAL
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(synced: &str, fully_synced: &str) -> SyncState {
+        SyncState {
+            account: "demo".into(),
+            site: "https://example.atlassian.net".into(),
+            user: Person {
+                id: "me".into(),
+                name: "Demo Person".into(),
+            },
+            synced: synced.parse().unwrap(),
+            fully_synced: fully_synced.parse().unwrap(),
+        }
+    }
+
+    #[test]
+    fn loads_everything_once_a_day_and_for_another_account() {
+        let now = "2026-12-27T12:00:00Z".parse().unwrap();
+        let recent = state("2026-12-27T11:59:00Z", "2026-12-26T12:00:01Z");
+        let a_day_old = state("2026-12-27T11:59:00Z", "2026-12-26T12:00:00Z");
+        let from_the_future = state("2026-12-27T12:01:00Z", "2026-12-27T11:00:00Z");
+
+        assert!(can_continue(&recent, "demo", now));
+        assert!(!can_continue(&recent, "someone else", now));
+        assert!(!can_continue(&a_day_old, "demo", now));
+        assert!(!can_continue(&from_the_future, "demo", now));
+    }
+}

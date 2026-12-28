@@ -18,20 +18,23 @@ fn someone_elses(id: u64, sprint: u64) -> FakeIssue {
 async fn loads_only_changed_issues_after_the_first_sync() {
     let setup = Setup::with_issues(vec![mine(1), mine(2)]).await;
     let mut syncer = setup.syncer();
-    assert!(syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(!syncer.changed().is_empty());
 
     setup.change(|jira| {
         jira.issues[1].summary = "Order more tea";
         jira.issues[1].changed = true;
     });
-    assert!(syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(!syncer.changed().is_empty());
 
     assert_eq!(setup.saved()[1].summary, "Order more tea");
     assert_eq!(
         setup.jira().full_searches,
         ["assignee = currentUser() AND updated >= -5m"]
     );
-    assert!(!syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(syncer.changed().is_empty());
 }
 
 #[tokio::test]
@@ -45,7 +48,8 @@ async fn removes_deleted_and_reassigned_issues() {
         jira.issues.remove(0);
     });
 
-    assert!(syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(!syncer.changed().is_empty());
     assert_eq!(setup.saved_ids(), ["3"]);
 }
 
@@ -72,7 +76,8 @@ async fn follows_the_current_sprint_from_start_to_end() {
     assert!(!setup.saved()[0].in_sprint);
 
     setup.change(|jira| jira.active_sprints.push(7));
-    assert!(syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(!syncer.changed().is_empty());
     let flags: Vec<_> = setup
         .saved()
         .into_iter()
@@ -81,7 +86,8 @@ async fn follows_the_current_sprint_from_start_to_end() {
     assert_eq!(flags, [("1".into(), true, true), ("2".into(), false, true)]);
 
     setup.change(|jira| jira.active_sprints = vec![8]);
-    assert!(syncer.sync().await.unwrap());
+    syncer.sync().await.unwrap();
+    assert!(!syncer.changed().is_empty());
     assert_eq!(setup.saved_ids(), ["1"]);
     assert!(!setup.saved()[0].in_sprint);
 }

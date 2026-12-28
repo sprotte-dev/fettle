@@ -1,14 +1,14 @@
 //! Lists of issues, and what the user can choose from.
 
-use std::iter;
+use std::{collections::BTreeSet, iter};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Serialize, de::DeserializeOwned};
 
-use super::{Store, StoreError, json, queue, read_issues, read_json, sync_state};
+use super::{Changed, Store, StoreError, issues::read_issues, json, queue, read_json, sync_state};
 use crate::{
     change::{Draft, DraftField},
-    issue::{IssueDetails, Priority, Project},
+    issue::{Priority, Project},
     list::{Board, IssueList, ListId, ListState, ProjectChoice},
 };
 
@@ -62,16 +62,23 @@ impl Store {
 
     /// Replaces the issues of a list. `issue_ids` has to be complete, because issues that are in
     /// no list any more are removed.
-    pub fn save_list(&mut self, id: &ListId, issue_ids: &[String]) -> Result<bool, StoreError> {
+    pub fn save_list(&mut self, id: &ListId, issue_ids: &[String]) -> Result<Changed, StoreError> {
         let transaction = self.db.transaction()?;
-        let mut rows = set_list(&transaction, id, issue_ids)?;
-        rows += remove_unused_issues(&transaction, &account(&transaction)?)?;
+        let mut changed = Changed::default();
+        if set_list(&transaction, id, issue_ids)? {
+            changed.lists.insert(id.clone());
+        }
+        changed.issues = remove_unused_issues(&transaction, &account(&transaction)?)?;
         transaction.commit()?;
-        Ok(rows > 0)
+        Ok(changed)
     }
 
-    pub fn save_list_state(&self, id: &ListId, state: &ListState) -> Result<(), StoreError> {
-        set_list_state(&self.db, id, state)
+    pub fn save_list_state(&self, id: &ListId, state: &ListState) -> Result<Changed, StoreError> {
+        let mut changed = Changed::default();
+        if set_list_state(&self.db, id, state)? {
+            changed.lists.insert(id.clone());
+        }
+        Ok(changed)
     }
 
     /// Notes that the user has opened an issue. The last ones stay saved, even when they leave every
@@ -105,18 +112,6 @@ impl Store {
             .query_map([account], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         Ok(ids)
-    }
-
-    /// Saves issues whose list is saved already. The other way round, the next cleanup would remove
-    /// them. Without details, the ones saved earlier stay.
-    pub fn save_issues(&mut self, issues: &[IssueDetails]) -> Result<bool, StoreError> {
-        let transaction = self.db.transaction()?;
-        let mut rows = 0;
-        for issue in issues {
-            rows += super::save_issue(&transaction, issue)?;
-        }
-        transaction.commit()?;
-        Ok(rows > 0)
     }
 
     /// All projects of the site with their boards, by name.
@@ -307,16 +302,24 @@ fn add_list(db: &Connection, id: &ListId) -> Result<i64, StoreError> {
     Ok(db.last_insert_rowid())
 }
 
+/// Returns whether the window shows anything different now. The time alone does not count.
 pub(super) fn set_list_state(
     db: &Connection,
     id: &ListId,
     state: &ListState,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
+    let is_same = find_list(db, id)?.is_some_and(|(_, previous)| {
+        previous.synced.is_some() == state.synced.is_some()
+            && ListState {
+                synced: state.synced,
+                ..previous
+            } == *state
+    });
     db.execute(
         "UPDATE lists SET state = ?2 WHERE id = ?1",
         params![add_list(db, id)?, json(state)],
     )?;
-    Ok(())
+    Ok(!is_same)
 }
 
 pub(super) fn add_to_list(db: &Connection, id: &ListId, issue_id: &str) -> Result<(), StoreError> {
@@ -327,12 +330,12 @@ pub(super) fn add_to_list(db: &Connection, id: &ListId, issue_id: &str) -> Resul
     Ok(())
 }
 
-/// Returns the number of issues that were added, moved or removed.
+/// Returns whether issues were added, moved or removed.
 pub(super) fn set_list(
     db: &Connection,
     id: &ListId,
     issue_ids: &[String],
-) -> Result<usize, StoreError> {
+) -> Result<bool, StoreError> {
     let list = add_list(db, id)?;
     let ids = json(&issue_ids);
     let removed = db.execute(
@@ -347,19 +350,25 @@ pub(super) fn set_list(
          WHERE position != excluded.position",
         params![list, ids, has_order(id)],
     )?;
-    Ok(removed + saved)
+    Ok(removed + saved > 0)
 }
 
-/// Removes the issues that no list, change or draft of the user needs any more.
-pub(super) fn remove_unused_issues(db: &Connection, account: &str) -> Result<usize, StoreError> {
-    let rows = db.execute(
+/// Removes the issues that no list, change or draft of the user needs any more. Returns their IDs.
+pub(super) fn remove_unused_issues(
+    db: &Connection,
+    account: &str,
+) -> Result<BTreeSet<String>, StoreError> {
+    let mut query = db.prepare(
         "DELETE FROM issues
          WHERE id NOT IN (SELECT issue_id FROM list_issues)
            AND id NOT IN (SELECT issue_id FROM changes WHERE account = ?1)
-           AND id NOT IN (SELECT issue_id FROM drafts WHERE account = ?1)",
-        [account],
+           AND id NOT IN (SELECT issue_id FROM drafts WHERE account = ?1)
+         RETURNING id",
     )?;
-    Ok(rows)
+    let ids = query
+        .query_map([account], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
 }
 
 /// Whether the list has an order of its own. The others sort by time.

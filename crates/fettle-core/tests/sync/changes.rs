@@ -1,5 +1,7 @@
 //! Changes made in Fettle on their way to a simulated Jira.
 
+use std::collections::BTreeSet;
+
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit, LabelChange},
     issue::{Issue, Parent, Priority},
@@ -69,7 +71,7 @@ async fn an_offline_change_shows_at_once_survives_a_restart_and_reaches_jira_lat
     assert_eq!(changes(&setup).waiting, 3);
 
     setup.change(|jira| jira.fails_after_login = false);
-    assert!(setup.syncer().sync().await.unwrap());
+    setup.syncer().sync().await.unwrap();
 
     let jira = setup.jira();
     assert_eq!(jira.issues[0].status, "3");
@@ -96,6 +98,57 @@ async fn a_sent_change_stays_visible_while_the_search_lags_behind() {
     let details = setup.details("1");
     assert_eq!(details.comments.len(), 1);
     assert!(!details.comments[0].is_waiting);
+
+    // After a restart, Fettle does not know any more which issues it has changed.
+    setup.syncer().sync().await.unwrap();
+    assert_eq!(first(&setup).status, status("2"));
+    assert_eq!(setup.details("1").comments.len(), 1);
+}
+
+#[tokio::test]
+async fn a_confirmed_change_is_not_sent_again_when_loading_the_issue_fails() {
+    let (setup, mut syncer) = synced().await;
+    let mut before = setup.jira().issues.clone();
+    before[0].changed = true;
+    setup.change(|jira| jira.outdated = Some(before));
+    for edit in [Edit::Status(status("2").into()), comment("On it")] {
+        change(&setup, edit);
+        setup.change(|jira| jira.breaks_after_change = true);
+        assert!(syncer.sync().await.is_err());
+        assert_eq!(changes(&setup), Changes::default());
+        setup.change(|jira| {
+            jira.breaks_after_change = false;
+            jira.breaks_at = None;
+        });
+        // An answer from before the change does not undo it, not even after a restart.
+        syncer = setup.syncer();
+        syncer.sync().await.unwrap();
+        assert_eq!(first(&setup).status, status("2"));
+    }
+    assert_eq!(setup.details("1").comments.len(), 1);
+
+    // Someone else goes back to the earlier status, which is no reason to change it again.
+    setup.change(|jira| {
+        jira.outdated = None;
+        jira.issues[0].status = "1".into();
+        jira.issues[0].changed = true;
+    });
+    syncer.sync().await.unwrap();
+    assert_eq!(first(&setup).status, status("1"));
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn the_window_learns_what_a_sent_change_affects_even_if_loading_fails() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, Edit::Status(status("2").into()));
+    setup.change(|jira| jira.fails_to_search = true);
+
+    assert!(syncer.sync().await.is_err());
+
+    assert_eq!(syncer.changed().issues, BTreeSet::from(["1".to_owned()]));
+    assert_eq!(syncer.changed().lists, BTreeSet::from([ListId::Mine]));
 }
 
 #[tokio::test]
@@ -348,7 +401,11 @@ async fn every_field_reaches_jira_and_shows_at_once() {
     syncer.sync().await.unwrap();
 
     assert_eq!(changes(&setup), Changes::default());
-    assert_eq!(setup.details("1"), details);
+    let mut sent = setup.details("1");
+    assert!(sent.issue.updated > details.issue.updated);
+    sent.issue.updated = details.issue.updated;
+    sent.details_from = details.details_from;
+    assert_eq!(sent, details);
     let jira = setup.jira();
     assert_eq!(jira.issues[0].fields["duedate"], "2027-01-31");
     assert_eq!(jira.issues[0].fields["description"], text);

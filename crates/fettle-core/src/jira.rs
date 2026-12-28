@@ -1,37 +1,27 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::BTreeMap,
     time::{Duration, Instant},
 };
 
-use jiff::{Timestamp, civil::Date};
 use reqwest::{
     Client, Method, RequestBuilder, Response, StatusCode, Url,
     header::{HeaderMap, RETRY_AFTER},
     redirect::Policy,
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
 
+use self::raw::{RawIssue, RawUser};
 use crate::{
-    change::{Edit, LabelChange, document},
     credentials::Credentials,
-    issue::{
-        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
-        StatusCategory, Transition,
-    },
+    issue::{IssueDetails, Person},
 };
+
+mod edit;
+mod raw;
+mod search;
 
 const FIELDS: &str = "summary,status,priority,assignee,updated,description,comment,\
     issuetype,labels,parent,duedate,reporter,created,project";
-const PAGE_SIZE: &str = "100";
-const ID_PAGE_SIZE: &str = "5000";
-const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
-/// The property that marks comments from Fettle.
-const COMMENT_MARK: &str = "dev.sprotte.fettle";
-/// Jira's search catches up within seconds, this leaves plenty of room.
-const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
-/// Jira does not accept more in one search.
-const MAX_RECONCILED: usize = 50;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
@@ -88,82 +78,6 @@ impl JiraClient {
         })
     }
 
-    /// Loads all issues that match the JQL query.
-    pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
-        let issues: Vec<RawIssue> = self.search(jql, FIELDS, PAGE_SIZE).await?;
-        Ok(issues.into_iter().map(IssueDetails::from).collect())
-    }
-
-    /// Loads only the IDs of all matching issues. Jira sends thousands of them at once.
-    pub async fn issue_ids(&self, jql: &str) -> Result<Vec<String>, JiraError> {
-        let issues: Vec<RawId> = self.search(jql, "id", ID_PAGE_SIZE).await?;
-        Ok(issues.into_iter().map(|issue| issue.id).collect())
-    }
-
-    /// The field that holds the sprints of an issue. Its ID differs between sites, and sites
-    /// without Jira Software do not have it.
-    pub async fn sprint_field(&self) -> Result<Option<String>, JiraError> {
-        let fields: Vec<RawField> = self.send(self.get("/rest/api/3/field")).await?;
-        Ok(fields
-            .into_iter()
-            .find(|field| field.schema.custom.as_deref() == Some(SPRINT_FIELD_TYPE))
-            .map(|field| field.id))
-    }
-
-    /// The running sprints that contain at least one issue matching the JQL query.
-    pub async fn active_sprints(
-        &self,
-        jql: &str,
-        sprint_field: &str,
-    ) -> Result<BTreeSet<u64>, JiraError> {
-        let jql = format!("({jql}) AND sprint in openSprints()");
-        let issues: Vec<RawSprints> = self.search(&jql, sprint_field, PAGE_SIZE).await?;
-        Ok(issues
-            .into_iter()
-            .flat_map(|issue| issue.fields.into_values().flatten().flatten())
-            .filter(|sprint| sprint.state == "active")
-            .map(|sprint| sprint.id)
-            .collect())
-    }
-
-    async fn search<T: DeserializeOwned>(
-        &self,
-        jql: &str,
-        fields: &str,
-        page_size: &str,
-    ) -> Result<Vec<T>, JiraError> {
-        // Only an answer with full issues needs the allowed status changes.
-        let expand = (fields == FIELDS).then_some("transitions");
-        // The search can lag behind. Without this, a change would vanish again for a moment.
-        let reconciled: Vec<_> = self
-            .changed
-            .iter()
-            .rev()
-            .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
-            .take(MAX_RECONCILED)
-            .map(|(id, _)| ("reconcileIssues", id))
-            .collect();
-        let mut issues = Vec::new();
-        let mut page_token: Option<String> = None;
-        loop {
-            let request = self
-                .get("/rest/api/3/search/jql")
-                .query(&[("jql", jql), ("fields", fields), ("maxResults", page_size)])
-                .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
-                .query(&reconciled);
-            let page: SearchPage<T> = self.send(request).await?;
-            issues.extend(page.issues);
-
-            // A partial list must not pass as complete, because saving it removes the rest.
-            match page.next_page_token {
-                None if page.is_last == Some(false) => return Err(JiraError::IncompleteResults),
-                None => return Ok(issues),
-                next if next == page_token => return Err(JiraError::IncompleteResults),
-                next => page_token = next,
-            }
-        }
-    }
-
     /// The user this login belongs to. Fails when Jira does not accept the login. The search alone
     /// cannot tell, because it also answers anonymous requests.
     pub async fn current_user(&self) -> Result<Person, JiraError> {
@@ -196,114 +110,20 @@ impl JiraClient {
         Ok(issue.into())
     }
 
-    pub async fn change_status(
-        &mut self,
-        issue_id: &str,
-        transition_id: &str,
-    ) -> Result<(), JiraError> {
-        let body = json!({ "transition": { "id": transition_id } });
-        self.change(Method::POST, issue_id, "/transitions", &body)
-            .await?;
-        Ok(())
-    }
-
-    pub async fn assign(
-        &mut self,
-        issue_id: &str,
-        assignee: Option<&Person>,
-    ) -> Result<(), JiraError> {
-        let body = json!({ "accountId": assignee.map(|person| &person.id) });
-        self.change(Method::PUT, issue_id, "/assignee", &body)
-            .await?;
-        Ok(())
-    }
-
-    /// Changes one of the fields that Jira edits directly. The status, the assignee and comments
-    /// have requests of their own.
-    pub(crate) async fn edit(&mut self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
-        let body = match edit {
-            Edit::Summary(summary) => json!({ "fields": { "summary": summary } }),
-            Edit::Description(text) => json!({ "fields": { "description": text } }),
-            Edit::Priority(priority) => {
-                json!({ "fields": { "priority": by_id(priority, |p| &p.id) } })
-            }
-            Edit::Due(due) => json!({ "fields": { "duedate": due } }),
-            Edit::Parent(parent) => json!({ "fields": { "parent": by_id(parent, |p| &p.id) } }),
-            Edit::Labels(LabelChange { added, removed }) => {
-                let add = added.iter().map(|label| json!({ "add": label }));
-                let remove = removed.iter().map(|label| json!({ "remove": label }));
-                json!({ "update": { "labels": add.chain(remove).collect::<Vec<_>>() } })
-            }
-            Edit::Status(_) | Edit::Assignee(_) | Edit::Comment(_) => {
-                unreachable!("these have requests of their own")
-            }
-        };
-        self.change(Method::PUT, issue_id, "", &body).await?;
-        Ok(())
-    }
-
-    /// Adds a comment in plain text. `find_comment` finds it again by its mark.
-    pub async fn add_comment(
-        &mut self,
-        issue_id: &str,
-        text: &str,
-        mark: &str,
-    ) -> Result<Comment, JiraError> {
-        let body = json!({
-            "body": document(text),
-            "properties": [{ "key": COMMENT_MARK, "value": { "id": mark } }],
-        });
-        let response = self
-            .change(Method::POST, issue_id, "/comment", &body)
-            .await?;
-        let comment: RawComment = self.read(response).await?;
-        Ok(comment.into())
-    }
-
-    /// Jira documents the properties for other requests only. If it stopped sending them, this
-    /// would fail instead of missing the comment.
-    pub async fn find_comment(
-        &self,
-        issue_id: &str,
-        mark: &str,
-    ) -> Result<Option<Comment>, JiraError> {
-        let request = self
-            .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
-            .query(&[
-                ("orderBy", "-created"),
-                ("maxResults", "100"),
-                ("expand", "properties"),
-            ]);
-        let page: MarkedComments = self.send(request).await?;
-        let has_mark = |comment: &MarkedComment| {
-            comment
-                .properties
-                .iter()
-                .any(|property| property.key == COMMENT_MARK && property.value["id"] == mark)
-        };
-        let found = page.comments.into_iter().find(has_mark);
-        Ok(found.map(|marked| marked.comment.into()))
+    /// Like `issue`. `None` when it is gone or hidden from the user.
+    pub(crate) async fn find_issue(&self, id: &str) -> Result<Option<IssueDetails>, JiraError> {
+        match self.issue(id).await {
+            Ok(issue) => Ok(Some(issue)),
+            Err(JiraError::RequestFailed {
+                status: 400..=499, ..
+            }) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// The address of the site, for links to its pages.
     pub(crate) fn site(&self) -> String {
         self.site.origin().ascii_serialization()
-    }
-
-    async fn change(
-        &mut self,
-        method: Method,
-        issue_id: &str,
-        what: &str,
-        body: &Value,
-    ) -> Result<Response, JiraError> {
-        // Even a failed request may have changed the issue.
-        self.changed.retain(|(id, _)| id != issue_id);
-        self.changed.push((issue_id.to_owned(), Instant::now()));
-        let request = self
-            .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
-            .json(body);
-        self.respond(request).await
     }
 
     fn get(&self, path: &str) -> RequestBuilder {
@@ -386,13 +206,6 @@ fn parse_site(input: &str) -> Result<Url, JiraError> {
     Ok(url)
 }
 
-/// How Jira expects a value that is picked from a list.
-fn by_id<T>(value: &Option<T>, id: impl Fn(&T) -> &String) -> Value {
-    value
-        .as_ref()
-        .map_or(Value::Null, |value| json!({ "id": id(value) }))
-}
-
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?.parse().ok()?;
     Some(Duration::from_secs(seconds))
@@ -424,273 +237,10 @@ fn hint(status: StatusCode) -> &'static str {
     }
 }
 
-// The structs below mirror Jira's nested JSON.
-
-/// One page of `/rest/api/3/search/jql`.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SearchPage<T> {
-    issues: Vec<T>,
-    /// Missing on the last page.
-    next_page_token: Option<String>,
-    is_last: Option<bool>,
-}
-
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct ErrorBody {
     error_messages: Vec<String>,
     /// Explanations for single fields.
     errors: BTreeMap<String, String>,
-}
-
-#[derive(Deserialize)]
-struct RawIssue {
-    id: String,
-    key: String,
-    fields: RawFields,
-    #[serde(default)]
-    transitions: Vec<RawTransition>,
-}
-
-#[derive(Deserialize)]
-struct RawFields {
-    summary: String,
-    status: RawStatus,
-    priority: Option<Priority>,
-    assignee: Option<RawUser>,
-    updated: Timestamp,
-    issuetype: Option<RawKind>,
-    #[serde(default)]
-    labels: Vec<String>,
-    parent: Option<RawParent>,
-    duedate: Option<Date>,
-    reporter: Option<RawUser>,
-    created: Option<Timestamp>,
-    project: Option<Project>,
-    description: Option<Value>,
-    #[serde(default)]
-    comment: RawComments,
-}
-
-#[derive(Deserialize)]
-struct RawKind {
-    id: String,
-    name: String,
-    #[serde(default)]
-    subtask: bool,
-}
-
-#[derive(Deserialize)]
-struct RawParent {
-    id: String,
-    key: String,
-    fields: RawParentFields,
-}
-
-#[derive(Deserialize)]
-struct RawParentFields {
-    summary: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawTransition {
-    id: String,
-    to: RawStatus,
-    #[serde(default)]
-    has_screen: bool,
-}
-
-/// One page of comments.
-#[derive(Default, Deserialize)]
-struct RawComments {
-    comments: Vec<RawComment>,
-    total: u32,
-}
-
-#[derive(Deserialize)]
-struct RawComment {
-    id: String,
-    author: Option<Named>,
-    created: Timestamp,
-    body: Value,
-}
-
-#[derive(Deserialize)]
-struct MarkedComments {
-    comments: Vec<MarkedComment>,
-}
-
-#[derive(Deserialize)]
-struct MarkedComment {
-    #[serde(flatten)]
-    comment: RawComment,
-    properties: Vec<RawProperty>,
-}
-
-#[derive(Deserialize)]
-struct RawProperty {
-    key: String,
-    value: Value,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawStatus {
-    id: String,
-    name: String,
-    status_category: RawStatusCategory,
-}
-
-#[derive(Deserialize)]
-struct RawStatusCategory {
-    key: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawUser {
-    account_id: String,
-    display_name: String,
-    #[serde(default)]
-    active: bool,
-    #[serde(default)]
-    account_type: String,
-}
-
-#[derive(Deserialize)]
-struct RawId {
-    id: String,
-}
-
-#[derive(Deserialize)]
-struct RawField {
-    id: String,
-    #[serde(default)]
-    schema: RawFieldSchema,
-}
-
-#[derive(Default, Deserialize)]
-struct RawFieldSchema {
-    custom: Option<String>,
-}
-
-/// An issue with only its sprint field, whose name is not known in advance.
-#[derive(Deserialize)]
-struct RawSprints {
-    fields: HashMap<String, Option<Vec<RawSprint>>>,
-}
-
-#[derive(Deserialize)]
-struct RawSprint {
-    id: u64,
-    state: String,
-}
-
-#[derive(Deserialize)]
-struct Named {
-    #[serde(alias = "displayName")]
-    name: String,
-}
-
-impl From<RawUser> for Person {
-    fn from(raw: RawUser) -> Self {
-        Self {
-            id: raw.account_id,
-            name: raw.display_name,
-        }
-    }
-}
-
-impl From<RawStatus> for Status {
-    fn from(raw: RawStatus) -> Self {
-        Self {
-            id: raw.id,
-            name: raw.name,
-            category: StatusCategory::from_jira_key(&raw.status_category.key),
-        }
-    }
-}
-
-impl From<RawComment> for Comment {
-    fn from(raw: RawComment) -> Self {
-        Self {
-            id: raw.id,
-            author: raw.author.map(|author| author.name),
-            created: raw.created,
-            body: raw.body,
-            is_waiting: false,
-        }
-    }
-}
-
-/// Different ways can lead to the same status. One that needs no input is the best.
-fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
-    let mut transitions: Vec<Transition> = Vec::new();
-    for raw in raw {
-        let new = Transition {
-            id: raw.id,
-            to: raw.to.into(),
-            needs_input: raw.has_screen,
-            resolutions: Vec::new(),
-        };
-        match transitions
-            .iter_mut()
-            .find(|known| known.to.id == new.to.id)
-        {
-            Some(known) if known.needs_input => *known = new,
-            Some(_) => {}
-            None => transitions.push(new),
-        }
-    }
-    transitions
-}
-
-/// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
-impl From<RawIssue> for IssueDetails {
-    fn from(raw: RawIssue) -> Self {
-        let fields = raw.fields;
-        Self {
-            issue: Issue {
-                id: raw.id,
-                key: raw.key,
-                summary: fields.summary,
-                status: fields.status.into(),
-                priority: fields.priority,
-                assignee: fields.assignee.map(Person::from),
-                updated: fields.updated,
-                is_mine: false,
-                in_sprint: false,
-                fields: Fields {
-                    kind: fields.issuetype.map(|kind| Kind {
-                        id: kind.id,
-                        name: kind.name,
-                        is_subtask: kind.subtask,
-                    }),
-                    labels: fields.labels,
-                    parent: fields.parent.map(|parent| Parent {
-                        id: parent.id,
-                        key: parent.key,
-                        summary: parent.fields.summary,
-                    }),
-                    due: fields.duedate,
-                    reporter: fields.reporter.map(Person::from),
-                    created: fields.created,
-                    project: fields.project,
-                },
-                is_complete: true,
-            },
-            details_from: Some(fields.updated),
-            description: fields.description,
-            transitions: Some(transitions(raw.transitions)),
-            comment_count: fields.comment.total,
-            comments: fields
-                .comment
-                .comments
-                .into_iter()
-                .map(Comment::from)
-                .collect(),
-        }
-    }
 }
