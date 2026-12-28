@@ -159,20 +159,32 @@ const toggleQuote: Command = (state, dispatch) =>
 const toggleBlock =
   (type: NodeType, attrs?: { level: number }): Command =>
   (state, dispatch) => {
-    const { $from, $to } = state.selection;
-    const { parent } = $from;
+    const { parent } = state.selection.$from;
     if (parent.type === type && parent.attrs.level === attrs?.level) {
       return setBlockType(paragraph)(state, dispatch);
     }
-    let losesParts = false;
-    if (type === codeBlock) {
-      state.doc.nodesBetween($from.start(), $to.end(), (node) => {
-        losesParts ||= node.isInline && !node.isText && node.type !== hardBreak;
-      });
-    }
-    // Code contains only text, so mentions and the like would disappear.
-    return !losesParts && setBlockType(type, attrs)(state, dispatch);
+    return setBlockType(type, attrs)(state, dispatch);
   };
+
+/** Code contains only text, so mentions and the like would disappear. */
+function hasParts({ doc, selection: { $from, $to } }: EditorState) {
+  let hasParts = false;
+  doc.nodesBetween($from.start(), $to.end(), (node) => {
+    hasParts ||= node.isInline && !node.isText && node.type !== hardBreak;
+  });
+  return hasParts;
+}
+
+export const makeCode =
+  (language: string | null = null): Command =>
+  (state, dispatch) =>
+    !hasParts(state) && setBlockType(codeBlock, { language })(state, dispatch);
+
+const toggleCode: Command = (state, dispatch) =>
+  (state.selection.$from.parent.type === codeBlock ? setBlockType(paragraph) : makeCode())(
+    state,
+    dispatch,
+  );
 
 /** Adds the link to the selected text, or changes the one at the cursor. `null` removes it. */
 export const setLink =
@@ -215,12 +227,20 @@ function linksIn(parent: EditorNode) {
   return links;
 }
 
+/** What ends the sentence is not part of the address, unlike a bracket that opens in it. */
+function withoutPunctuation(address: string): string {
+  const count = (bracket: string) => address.split(bracket).length;
+  const isBehind =
+    /[.,;:!?'"]$/.test(address) || (address.endsWith(")") && count(")") > count("("));
+  return isBehind ? withoutPunctuation(address.slice(0, -1)) : address;
+}
+
 /** Turns an address in front of the cursor into a link, because Jira does not do it. */
 export const linkAddress: Command = ({ selection: { $from, empty }, tr }, dispatch) => {
   if (!empty || $from.parent.type.spec.code || !$from.parent.isTextblock) return false;
   const text = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
   const end = /(?:^|[\s(\ufffc])(https?:\/\/[^\s\ufffc]+)$/.exec(text)?.[1];
-  const address = end?.replace(/[.,;:!?)'"]+$/, "");
+  const address = end && withoutPunctuation(end);
   const href = address && safeUrl(address);
   if (!href) return false;
   const from = $from.start() + text.lastIndexOf(address);
@@ -274,7 +294,7 @@ export const FORMATS = {
   orderedList: block("Numbered list", orderedList, toggleList(orderedList), "mod+shift+7"),
   taskList: block("Task list", taskList, toggleTasks, "mod+shift+6"),
   blockquote: block("Quote", blockquote, toggleQuote, "mod+shift+9"),
-  codeBlock: block("Code block", codeBlock, toggleBlock(codeBlock)),
+  codeBlock: block("Code block", codeBlock, toggleCode),
 } satisfies Record<string, Format>;
 
 const backspace: Command = (state, dispatch) => {
@@ -292,11 +312,8 @@ const backspace: Command = (state, dispatch) => {
 const openCode: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
   const fence = /^```([\w+#-]*)$/.exec($from.parent.textContent);
-  if (!fence || !empty || $from.parent.type !== paragraph) return false;
-  const tr = follow(
-    state.tr.delete($from.start(), $from.end()),
-    setBlockType(codeBlock, { language: fence[1] || null }),
-  );
+  if (!fence || !empty || $from.parent.type !== paragraph || hasParts(state)) return false;
+  const tr = follow(state.tr.delete($from.start(), $from.end()), makeCode(fence[1] || null));
   if (!tr) return false;
   dispatch?.(tr);
   return true;

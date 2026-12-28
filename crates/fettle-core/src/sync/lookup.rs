@@ -2,7 +2,7 @@
 
 use crate::{
     issue::{Issue, IssueDetails, Person, Search, find_key},
-    jira::{JiraClient, JiraError},
+    jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
 };
 
@@ -45,6 +45,11 @@ impl Login {
     /// People who can see the issue, by the beginning of their name.
     pub async fn people(&self, key: &str, query: &str) -> Result<Vec<Person>, JiraError> {
         self.jira.find_people(key, query).await
+    }
+
+    /// Searches the names of all filters that the user can see.
+    pub async fn find_filters(&self, query: &str) -> Result<Vec<Filter>, JiraError> {
+        self.jira.find_filters(query).await
     }
 
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words

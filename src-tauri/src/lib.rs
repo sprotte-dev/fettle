@@ -1,16 +1,22 @@
+#[cfg(not(feature = "measure"))]
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::store::{Store, StoreError};
-use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
+use tauri::{
+    AppHandle, Emitter, Manager, Url, WindowEvent, Wry,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    plugin::TauriPlugin,
+};
 
 mod commands;
 #[cfg(feature = "measure")]
 mod measure;
 mod sync;
 
-use commands::{board, issue, lists};
+use commands::{board, create, files, filters, issue, links, lists, setup};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -39,16 +45,21 @@ fn is_demo() -> bool {
 }
 
 #[cfg(not(feature = "measure"))]
-fn open_store() -> Result<Store, StoreError> {
+fn database() -> PathBuf {
     #[cfg(debug_assertions)]
     if demo::is_active() {
-        return Store::open(&demo::database());
+        return demo::database();
     }
-    Store::open(&fettle_core::app::database())
+    fettle_core::app::database()
+}
+
+#[cfg(not(feature = "measure"))]
+fn open_store() -> Result<Store, StoreError> {
+    Store::open(&database())
 }
 
 #[cfg(feature = "measure")]
-use measure::open_store;
+use measure::{database, open_store};
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
 /// otherwise replace the app with that page.
@@ -70,17 +81,46 @@ fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     url.scheme() == "tauri" || dev_url.is_some_and(|dev_url| dev_url.origin() == url.origin())
 }
 
+const SETTINGS: &str = "settings";
+
+/// The usual menu of a Mac app, with the settings where every app has them.
+fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
+        let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
+        app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+    }
+    Ok(menu)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_in_app())
+        .menu(menu)
+        .on_menu_event(|app, event| {
+            if event.id() == SETTINGS {
+                app.emit(SETTINGS, ()).expect("the event is valid JSON");
+            }
+        })
         .manage(LocalStore::default())
+        .manage(setup::LoginCheck::default())
         .manage(sync::Background::default())
+        .manage(files::Files::default())
+        .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(files::show_image(&app, &request.uri().to_string()).await);
+            });
+        })
         .setup(|app| {
+            let cache = app.state::<files::Files>().cache();
+            cache.remove_unfinished();
             #[cfg(debug_assertions)]
             if demo::is_active() {
-                return Ok(demo::prepare()?);
+                app.state::<sync::Background>().show_demo();
+                return demo::prepare(&cache);
             }
             if cfg!(not(feature = "measure")) {
                 sync::start(app.handle().clone());
@@ -102,8 +142,21 @@ pub fn run() {
             lists::find_in_jira,
             lists::open_issue,
             board::read_board,
+            create::unfinished_issue,
+            create::save_new_issue,
+            create::create_types,
+            create::load_create_types,
+            create::create_form,
+            create::load_create_form,
+            create::people_in_project,
+            create::parents_in_project,
+            create::create_issue,
+            create::find_created_issue,
+            create::forget_attempt,
+            create::project_url,
             issue::read_issue,
             issue::load_issue,
+            issue::all_comments,
             issue::keep_issue,
             issue::issue_url,
             issue::assignable_people,
@@ -117,6 +170,27 @@ pub fn run() {
             issue::discard_change,
             issue::read_draft,
             issue::save_draft,
+            files::open_attachment,
+            files::save_attachment,
+            files::begin_upload,
+            files::add_to_upload,
+            files::cancel_upload,
+            files::finish_upload,
+            links::link_types,
+            links::add_link,
+            links::remove_link,
+            filters::list_filters,
+            filters::find_filters,
+            filters::choose_filter,
+            filters::list_views,
+            filters::save_view,
+            filters::delete_view,
+            setup::read_session,
+            setup::check_login,
+            setup::forget_login,
+            setup::log_in,
+            setup::log_out,
+            setup::about,
             sync::sync_status,
             #[cfg(feature = "measure")]
             measure::report,

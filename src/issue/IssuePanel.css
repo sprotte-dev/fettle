@@ -1,4 +1,5 @@
 .issue-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: clamp(360px, 50vw - 120px, 640px);
@@ -17,6 +18,8 @@
 
 .issue {
   flex: 1;
+  /* `Comments` keeps the place itself. */
+  overflow-anchor: none;
   overflow-y: auto;
   outline: none;
 }
@@ -169,15 +172,75 @@
   margin-left: -8px;
 }
 
+.content-section {
+  margin-top: 24px;
+}
+
+:is(.content-section, .comments) h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.content-section h2 .muted {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.content-section ul {
+  margin: 4px 0 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+
+.content-section li {
+  display: flex;
+  align-items: center;
+  border-radius: 5px;
+}
+
+.content-section li:has(> button:hover) {
+  background: var(--selected);
+}
+
+.content-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  text-align: left;
+  background: none;
+}
+
+.content-row .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+/* Not there until the row is in use. */
+.content-section li:not(:hover, :focus-within) > .quiet {
+  opacity: 0;
+}
+
+.content-section .more,
+.add-content {
+  margin-left: -8px;
+}
+
+.add-content {
+  margin-top: 16px;
+}
+
 .comments {
   margin-top: 32px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
-}
-
-.comments h2 {
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .comments > button {

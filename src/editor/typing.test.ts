@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { TextSelection } from "prosemirror-state";
+import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { afterEach, expect, test } from "vitest";
 import type { AdfNode } from "../shared/RichText";
@@ -139,6 +139,38 @@ test("makes links of addresses and of Markdown", () => {
   ]);
 });
 
+test("keeps the brackets of an address, but not those around it", () => {
+  const link = (href: string) => ({ ...text(href), marks: [{ type: "link", attrs: { href } }] });
+  start();
+  type("https://en.wikipedia.org/wiki/Tea_(drink) (https://example.com/tea). ");
+  expect(content()).toEqual([
+    p(link("https://en.wikipedia.org/wiki/Tea_(drink)"), " (", link("https://example.com/tea"), "). "),
+  ]);
+});
+
+test("cuts and pastes what it only passes on", () => {
+  const link = { type: "link", attrs: { href: "/browse/A-1", title: "Tea" } };
+  const centered = {
+    ...p("a", { type: "text", text: "b", marks: [link] }),
+    marks: [{ type: "alignment", attrs: { align: "center" } }],
+  };
+  const code = { ...node("codeBlock", text("c")), attrs: { language: "js", uniqueId: "x" } };
+  start(centered, code, p("end"));
+  const all = content();
+  view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+  const { dom } = view.serializeForClipboard(view.state.selection.content());
+  view.dispatch(view.state.tr.deleteSelection());
+  view.pasteHTML(dom.innerHTML, PASTE);
+  expect(content()).toEqual(all);
+});
+
+test("moves a centered paragraph into a list without what Jira refuses there", () => {
+  const centered = { ...p("a"), marks: [{ type: "alignment", attrs: { align: "center" } }] };
+  start(centered);
+  type("{Mod-Shift-8}");
+  expect(content()).toEqual([node("bulletList", item(p("a")))]);
+});
+
 test("undoes and redoes", () => {
   start(p("a"));
   type("b{Mod-z}");
@@ -152,6 +184,19 @@ test("does not turn a mention into code, which would remove it", () => {
   start(p("a ", mention));
   type("```{Enter}");
   expect(content()).toEqual([p("a ", mention, "```"), p()]);
+
+  view.destroy();
+  start(p(mention, " hi"));
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+  type("``` ");
+  expect(content()).toEqual([p("``` ", mention, " hi")]);
+
+  view.destroy();
+  const emoji = { type: "emoji", attrs: { shortName: ":tea:" } };
+  start(p(emoji));
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+  type("```{Enter}");
+  expect(JSON.stringify(content())).toContain(":tea:");
 });
 
 const TABLE = node("table", node("tableRow", node("tableCell", p("cell"))));

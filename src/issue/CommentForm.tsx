@@ -69,8 +69,16 @@ export function CommentForm({ details, people, field, onLeave }: Props) {
         isReadOnly={!comment.isRead}
       >
         {comment.error !== undefined && <p role="alert">{comment.error}</p>}
+        {hasCustomers === null && (
+          <p className="muted">If this project has customers, only your team will see this.</p>
+        )}
         {audience && (
-          <fieldset className="audience" aria-label="Who can read the comment">
+          <fieldset
+            className="audience"
+            aria-label="Who can read the comment"
+            // Otherwise, the text would lose the focus and Cmd+Enter would do nothing in WebKit.
+            onMouseDown={(event) => event.preventDefault()}
+          >
             {(Object.keys(AUDIENCES) as Audience[]).map((value) => (
               <label key={value}>
                 <input

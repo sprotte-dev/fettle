@@ -657,18 +657,33 @@ async fn says_what_has_arrived_of_an_internal_comment() {
 
     setup.change(|jira| {
         jira.refusal = None;
-        jira.refuses_formatting = true;
+        jira.formatting_error = Some(403);
     });
     let id = changes(&setup).rejected[0].id;
     setup.store().retry_change(id).unwrap();
     syncer.sync().await.unwrap();
     assert!(rejection(&setup).0.contains("can already read"));
+    assert!(changes(&setup).rejected[0].rejection.has_arrived);
 
-    setup.change(|jira| jira.refuses_formatting = false);
+    setup.change(|jira| jira.formatting_error = None);
     setup.store().retry_change(id).unwrap();
     syncer.sync().await.unwrap();
     assert_eq!(setup.jira().issues[0].comments.len(), 1);
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn says_what_has_arrived_when_jira_keeps_failing() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only for us", Audience::Team));
+    setup.change(|jira| jira.formatting_error = Some(500));
+
+    while syncer.sync().await.is_err() {}
+
+    let rejection = &changes(&setup).rejected[0].rejection;
+    assert!(rejection.has_arrived);
+    assert!(rejection.reason.contains("can already read"));
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
 }
 
 #[tokio::test]
@@ -706,7 +721,7 @@ async fn sends_a_comment_that_an_older_version_has_saved() {
     let (setup, mut syncer) = synced().await;
     let account = setup.store().sync_state().unwrap().unwrap().account;
     setup
-        .database()
+        .connection()
         .execute(
             r#"INSERT INTO changes (account, issue_id, issue_key, edit, before, created_ms)
                VALUES (?1, '1', 'DEMO-1', '{"field":"comment","value":"Green tea\nplease"}', NULL,

@@ -225,6 +225,7 @@ test("explains rejected changes one after another", async () => {
         reason: "Someone else changed the status to To Do.",
         isConflict: true,
         needsResolution: false,
+        hasArrived: false,
         before: null,
       },
       {
@@ -235,6 +236,7 @@ test("explains rejected changes one after another", async () => {
         reason: "Jira says no.",
         isConflict: false,
         needsResolution: false,
+        hasArrived: false,
         before: null,
       },
     ],
@@ -263,6 +265,7 @@ const rejection = (edit: Edit, reason: string, needsResolution = false): Rejecte
   reason,
   isConflict: false,
   needsResolution,
+  hasArrived: false,
 });
 const NEEDS_RESOLUTION = rejection(
   { field: "status", value: STATUSES[2] },

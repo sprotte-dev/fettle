@@ -11,6 +11,7 @@ impl FakeJira {
         id: &str,
         method: &str,
         what: &str,
+        start: usize,
         body: Value,
     ) -> ResponseTemplate {
         let id = id.trim_start_matches("DEMO-");
@@ -24,7 +25,11 @@ impl FakeJira {
         }
         if method == "GET" {
             let mut body = if what == "comment" {
-                comments(issue)
+                let page = one_page(comments(issue), start);
+                if self.loses_comments {
+                    issue.comments.drain(..5);
+                }
+                page
             } else {
                 full(issue, self.asks_for_resolution)
             };
@@ -83,8 +88,8 @@ impl FakeJira {
                     ResponseTemplate::new(201).set_body_json(json!({ "id": id, "public": false }));
             }
             _ if what.starts_with("comment/c") => {
-                if self.refuses_formatting {
-                    return ResponseTemplate::new(403)
+                if let Some(status) = self.formatting_error {
+                    return ResponseTemplate::new(status)
                         .set_body_json(json!({ "errorMessages": ["Not allowed"] }));
                 }
                 let index: usize = what.trim_start_matches("comment/c").parse().unwrap();
@@ -165,19 +170,29 @@ pub(super) fn full(issue: &FakeIssue, asks_for_resolution: bool) -> Value {
     })
 }
 
+fn one_page(mut all: Value, start: usize) -> Value {
+    let comments = all["comments"].as_array_mut().unwrap();
+    comments.drain(..start);
+    comments.truncate(100);
+    all
+}
+
 fn comments(issue: &FakeIssue) -> Value {
     let comments: Vec<_> = issue
         .comments
         .iter()
         .enumerate()
         .map(|(index, comment)| {
+            let id = comment.get("id").cloned();
+            let properties = comment["properties"].as_array();
+            let is_internal = properties.is_some_and(|all| all.contains(&internal()));
             json!({
-                "id": format!("c{index}"),
+                "id": id.unwrap_or_else(|| format!("c{index}").into()),
                 "author": user(ME),
                 "created": TIME,
                 "body": comment["body"],
                 "properties": comment["properties"],
-                "jsdPublic": !comment["properties"].as_array().unwrap().contains(&internal()),
+                "jsdPublic": !is_internal,
             })
         })
         .collect();

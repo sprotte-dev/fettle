@@ -124,7 +124,7 @@ impl JiraClient {
     }
 
     /// Loads every page of a list.
-    async fn pages<T: DeserializeOwned>(
+    pub(super) async fn pages<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(&str, &str)],

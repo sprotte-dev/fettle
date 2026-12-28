@@ -1,7 +1,5 @@
 //! Everything that changes issues.
 
-use std::time::Instant;
-
 use reqwest::{Method, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -29,7 +27,7 @@ pub(crate) enum Sent {
 
 impl JiraClient {
     pub async fn change_status(
-        &mut self,
+        &self,
         issue_id: &str,
         transition_id: &str,
         resolution: Option<&Resolution>,
@@ -43,11 +41,7 @@ impl JiraClient {
         Ok(())
     }
 
-    pub async fn assign(
-        &mut self,
-        issue_id: &str,
-        assignee: Option<&Person>,
-    ) -> Result<(), JiraError> {
+    pub async fn assign(&self, issue_id: &str, assignee: Option<&Person>) -> Result<(), JiraError> {
         let body = json!({ "accountId": assignee.map(|person| &person.id) });
         self.change(Method::PUT, issue_id, "/assignee", &body)
             .await?;
@@ -56,7 +50,7 @@ impl JiraClient {
 
     /// Changes one of the fields that Jira edits directly. The status, the assignee and comments
     /// have requests of their own.
-    pub(crate) async fn edit(&mut self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
+    pub(crate) async fn edit(&self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
         let body = match edit {
             Edit::Summary(summary) => json!({ "fields": { "summary": summary } }),
             Edit::Description(text) => json!({ "fields": { "description": text } }),
@@ -81,7 +75,7 @@ impl JiraClient {
     /// Adds a comment that customers of a service project can see. `find_comment` finds it again
     /// by its mark.
     pub(crate) async fn add_comment(
-        &mut self,
+        &self,
         issue_id: &str,
         body: &Value,
         mark: &str,
@@ -98,7 +92,7 @@ impl JiraClient {
     /// the only documented way to create one that was never public. It takes plain text, so
     /// `format_internal_comment` has to follow. Until then, the mark is part of the text.
     pub(crate) async fn add_internal_comment(
-        &mut self,
+        &self,
         issue_id: &str,
         body: &Value,
         mark: &str,
@@ -115,7 +109,7 @@ impl JiraClient {
 
     /// Replaces the plain text of an internal comment, which stays internal.
     pub(crate) async fn format_internal_comment(
-        &mut self,
+        &self,
         issue_id: &str,
         comment_id: &str,
         body: &Value,
@@ -173,23 +167,18 @@ impl JiraClient {
     }
 
     async fn change(
-        &mut self,
+        &self,
         method: Method,
         issue_id: &str,
         what: &str,
         body: &Value,
     ) -> Result<Response, JiraError> {
+        // Even a failed request may have changed the issue.
         self.note_change(issue_id);
         let request = self
             .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
             .json(body);
         self.respond(request).await
-    }
-
-    /// Even a failed request may have changed the issue.
-    fn note_change(&mut self, issue_id: &str) {
-        self.changed.retain(|(id, _)| id != issue_id);
-        self.changed.push((issue_id.to_owned(), Instant::now()));
     }
 }
 

@@ -33,7 +33,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }>();
   /** Fettle has asked for the possible resolutions, and there are none. */
   const [hasNoResolution, setHasNoResolution] = useState(false);
-  const written = writtenIn(edit);
+  // A new comment would be the second one.
+  const written = change.hasArrived ? undefined : writtenIn(edit);
 
   const run = (work: Promise<unknown>) =>
     work.then(
@@ -79,7 +80,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     <div className="rejected" role="alert">
       <p>
         <strong>
-          {change.issueKey}: {describe(edit)}
+          {change.issueKey}: {describe(change)}
         </strong>{" "}
         {error ?? (hasNoResolution ? "Jira offers no resolution to choose from." : change.reason)}
       </p>
@@ -118,14 +119,14 @@ function writtenIn(edit: Edit) {
   }
 }
 
-function describe(edit: Edit) {
+function describe({ edit, hasArrived }: RejectedChange) {
   switch (edit.field) {
     case "status":
       return `Status not changed to ${edit.value.name}.`;
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
     case "comment":
-      return `Comment not added: "${toText(edit.value.body)}".`;
+      return `Comment not ${hasArrived ? "formatted" : "added"}: "${toText(edit.value.body)}".`;
     case "summary":
       return `Summary not changed to "${edit.value}".`;
     case "description":

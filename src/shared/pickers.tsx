@@ -9,6 +9,7 @@ import {
   possibleParents,
   readIssue,
   type Issue,
+  type Parent,
   type Transition,
 } from "../backend";
 import type { Field } from "./actions";
@@ -177,13 +178,55 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
   );
 }
 
-/** Stays open, so that several labels can be chosen. Every choice counts at once. */
+/** Every choice counts at once. */
 export function LabelsPicker({ issue, anchor, onClose }: Props) {
   const [chosen, setChosen] = useState(issue.labels);
   const [saveError, setSaveError] = useState<string>();
+
+  async function toggle(label: string) {
+    const change = (labels: string[], isAdded: boolean) =>
+      isAdded ? [...labels, label] : labels.filter((other) => other !== label);
+    const isAdded = !chosen.includes(label);
+    setChosen((labels) => change(labels, isAdded));
+    setSaveError(undefined);
+    try {
+      const value = isAdded ? { added: [label], removed: [] } : { added: [], removed: [label] };
+      await saveEdit(issue.id, { field: "labels", value });
+    } catch (error) {
+      setChosen((labels) => change(labels, !isAdded));
+      setSaveError(String(error));
+    }
+  }
+
+  return (
+    <LabelChoices
+      label={`Change labels of ${issue.key}`}
+      anchor={anchor}
+      chosen={chosen}
+      error={saveError}
+      onToggle={toggle}
+      onClose={onClose}
+    />
+  );
+}
+
+interface LabelChoicesProps {
+  label: string;
+  anchor?: Anchor;
+  chosen: string[];
+  /** Why the last choice could not be saved. */
+  error?: string;
+  onToggle: (label: string) => void;
+  onClose: () => void;
+}
+
+/** Stays open, so that several labels can be chosen. */
+export function LabelChoices(props: LabelChoicesProps) {
+  const { label, anchor, chosen, error, onToggle, onClose } = props;
+  const [first] = useState(chosen);
   const toChoice = (label: string) => ({ id: label, label, value: label });
   const loaded = useChoices(async () =>
-    [...new Set([...issue.labels, ...(await listLabels())])].map(toChoice),
+    [...new Set([...first, ...(await listLabels())])].map(toChoice),
   );
   const isNew = (label: string) => !loaded.choices?.some(({ id }) => id === label);
   const choices =
@@ -202,30 +245,15 @@ export function LabelsPicker({ issue, anchor, onClose }: Props) {
     return [...found, { id: `new ${label}`, label: `Add "${label}"`, value: label }];
   }
 
-  async function toggle(label: string) {
-    const change = (labels: string[], isAdded: boolean) =>
-      isAdded ? [...labels, label] : labels.filter((other) => other !== label);
-    const isAdded = !chosen.includes(label);
-    setChosen((labels) => change(labels, isAdded));
-    setSaveError(undefined);
-    try {
-      const value = isAdded ? { added: [label], removed: [] } : { added: [], removed: [label] };
-      await saveEdit(issue.id, { field: "labels", value });
-    } catch (error) {
-      setChosen((labels) => change(labels, !isAdded));
-      setSaveError(String(error));
-    }
-  }
-
   return (
     <Picker
-      label={`Change labels of ${issue.key}`}
+      label={label}
       anchor={anchor}
       choices={choices}
       find={find}
-      error={loaded.error ?? saveError}
+      error={loaded.error ?? error}
       empty="Type to add the first label"
-      onChoose={toggle}
+      onChoose={onToggle}
       onClose={onClose}
     />
   );
@@ -248,34 +276,65 @@ export function DuePicker({ issue, anchor, onClose }: Props) {
 /** Searches the saved issues of the same project. */
 export function ParentPicker({ issue, anchor, onClose }: Props) {
   const { error, isBusy, run } = useChoosing(onClose);
+  return (
+    <ParentChoices
+      label={`Change parent of ${issue.key}`}
+      anchor={anchor}
+      search={(query) => possibleParents(issue.id, query)}
+      current={issue.parent}
+      // A subtask cannot be without one.
+      canRemove={!issue.kind?.isSubtask}
+      error={error}
+      isBusy={isBusy}
+      onChoose={(parent) => {
+        const value = parent && { id: parent.id, key: parent.key, summary: parent.summary };
+        run(() => saveEdit(issue.id, { field: "parent", value }));
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+interface ParentChoicesProps {
+  label: string;
+  anchor?: Anchor;
+  search: (query: string) => Promise<Issue[]>;
+  current: Parent | null;
+  canRemove: boolean;
+  error?: string;
+  isBusy?: boolean;
+  onChoose: (parent: Issue | null) => void;
+  onClose: () => void;
+}
+
+export function ParentChoices(props: ParentChoicesProps) {
+  const { label, anchor, search, current, error, isBusy, onChoose, onClose } = props;
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
   const { value: found, error: searchError } = useSaved({
     key: query,
-    read: async () => ({ query, issues: await possibleParents(issue.id, query) }),
+    read: async () => ({ query, issues: await search(query) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
   // The last results stay until the next ones are there, so that the list does not flicker.
   if (found && found !== shown) setShown(found);
 
   const parents = shown?.issues
-    .filter(({ id }) => id !== issue.parent?.id)
-    .map(({ id, key, summary, kind }) => ({
-      id,
-      label: `${key} ${summary}`,
-      hint: kind?.name,
-      value: { id, key, summary },
+    .filter(({ id }) => id !== current?.id)
+    .map((parent) => ({
+      id: parent.id,
+      label: `${parent.key} ${parent.summary}`,
+      hint: parent.kind?.name,
+      value: parent,
     }));
-  // A subtask cannot be without one.
-  const canRemove = issue.parent !== null && !issue.kind?.isSubtask;
 
   return (
     <Picker
-      label={`Change parent of ${issue.key}`}
+      label={label}
       anchor={anchor}
       width={400}
       choices={
-        parents && canRemove
+        parents && current && props.canRemove
           ? [{ id: "", label: "No parent", value: null }, ...parents]
           : parents
       }
@@ -286,7 +345,7 @@ export function ParentPicker({ issue, anchor, onClose }: Props) {
       isBusy={isBusy}
       onChoose={(parent) => {
         // The results may still belong to what was typed before.
-        if (shown?.query === query) run(() => saveEdit(issue.id, { field: "parent", value: parent }));
+        if (shown?.query === query) onChoose(parent);
       }}
       onClose={onClose}
     />
@@ -317,7 +376,7 @@ async function loadTransitions(id: string) {
 }
 
 /** Loads the choices once, when the picker opens. */
-function useChoices<T>(load: () => Promise<Choice<T>[]>) {
+export function useChoices<T>(load: () => Promise<Choice<T>[]>) {
   const [choices, setChoices] = useState<Choice<T>[]>();
   const [error, setError] = useState<string>();
   const start = useEffectEvent(() => {
@@ -328,7 +387,7 @@ function useChoices<T>(load: () => Promise<Choice<T>[]>) {
 }
 
 /** Takes one choice at a time and then closes the picker, or shows why the choice failed. */
-function useChoosing(onClose: () => void) {
+export function useChoosing(onClose: () => void) {
   const [error, setError] = useState<string>();
   const [isBusy, setBusy] = useState(false);
   const isOpen = useRef(false);

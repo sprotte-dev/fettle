@@ -7,10 +7,10 @@ import {
 } from "prosemirror-inputrules";
 import type { MarkType } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
-import { around, follow, makeTasks, toggleTasks } from "./commands";
+import { around, follow, makeCode, makeTasks, toggleTasks } from "./commands";
 import { safeUrl, schema } from "./schema";
 
-const { blockquote, bulletList, codeBlock, heading, listItem, orderedList, paragraph, rule } =
+const { blockquote, bulletList, heading, listItem, orderedList, paragraph, rule } =
   schema.nodes;
 const { code, em, link, strike, strong } = schema.marks;
 
@@ -41,6 +41,10 @@ const lineRule = new InputRule(/^(?:---|\*\*\*|___)$/, (state, _, start) => {
   return tr.setSelection(TextSelection.create(tr.doc, start + 1));
 });
 
+const codeRule = new InputRule(/^```([\w+#-]*)\s$/, (state, [, language], start, end) =>
+  follow(state.tr.delete(start, end), makeCode(language || null)),
+);
+
 const taskRule = new InputRule(/^\[([ xX]?)\]\s$/, (state, match, start, end) => {
   const command = around(state.selection, listItem)
     ? toggleTasks
@@ -63,9 +67,7 @@ const linkRule = new InputRule(
 export const typing = inputRules({
   rules: [
     textblockTypeInputRule(/^(#{1,6})\s$/, heading, ([, marks]) => ({ level: marks.length })),
-    textblockTypeInputRule(/^```([\w+#-]*)\s$/, codeBlock, ([, language]) => ({
-      language: language || null,
-    })),
+    codeRule,
     wrappingInputRule(/^\s*[-*+]\s$/, bulletList),
     wrappingInputRule(
       /^(\d+)\.\s$/,

@@ -241,6 +241,9 @@ pub struct Rejection {
     /// The status change only works together with a resolution.
     #[serde(default)]
     pub needs_resolution: bool,
+    /// Jira has the comment already, but without its formatting. Another one would repeat it.
+    #[serde(default)]
+    pub has_arrived: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

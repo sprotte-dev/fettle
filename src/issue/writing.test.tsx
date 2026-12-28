@@ -103,6 +103,33 @@ test("mentions people with the keyboard", async () => {
   expect(backend.requests).toEqual([["2", { field: "comment", value: { body } }]]);
 });
 
+test("takes no first name behind an @ that stands alone", async () => {
+  const user = await write();
+  await user.keyboard("Meet @ ");
+  expect(screen.queryByRole("listbox", { name: "People" })).toBeNull();
+});
+
+test("takes the focus even when an unfinished text cannot be read", async () => {
+  backend.draftError = "The disk is full";
+  const user = await write();
+  expect(document.activeElement).toBe(comment());
+  await user.keyboard("s");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("leaves an address in the text alone when nobody has written anything", async () => {
+  backend.descriptions["2"] = doc(p(text("See https://example.com")));
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("textbox", { name: "Add a comment" });
+  await user.keyboard("{Shift>}E{/Shift}");
+  await screen.findByRole("textbox", { name: "Description" });
+  await send(user);
+
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  expect(backend.requests).toEqual([]);
+});
+
 test("asks Jira for other people and drops late answers", async () => {
   const answers = new Map<string, (people: Person[]) => void>();
   backend.onFindPeople = (query) => new Promise((resolve) => answers.set(query, resolve));
@@ -234,6 +261,18 @@ test("reads unfinished texts of older versions, which had no formatting", async 
   expect(backend.before).toEqual([undefined, before]);
 });
 
+test("offers no second comment when only the formatting is missing", async () => {
+  const edit: Edit = { field: "comment", value: { body: doc(p(text("b"))), audience: "team" } };
+  const rejected = { id: 7, issueId: "2", issueKey: "DEMO-2", edit, before: null, reason: "No" };
+  const kind = { isConflict: false, needsResolution: false, hasArrived: true };
+  backend.changes = { waiting: 0, rejected: [{ ...rejected, ...kind }] };
+  await renderApp();
+
+  await screen.findByText('DEMO-2: Comment not formatted: "b".');
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  screen.getByRole("button", { name: "Try again" });
+});
+
 test("makes a rejected text with formatting a draft again", async () => {
   isCustomerProject();
   const body = doc(p(text("b", "strong"), mention(SAM)));
@@ -250,6 +289,7 @@ test("makes a rejected text with formatting a draft again", async () => {
         reason: "No",
         isConflict: false,
         needsResolution: false,
+        hasArrived: false,
       },
     ],
   };

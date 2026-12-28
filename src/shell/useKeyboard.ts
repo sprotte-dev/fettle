@@ -1,21 +1,21 @@
 import { useEffect, useEffectEvent } from "react";
-import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
-import { isComposing } from "../shared/keys";
+import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
+import { isComposing, TEXT_FIELDS } from "../shared/keys";
+import { isDialogOpen } from "../shared/Popover";
 
-const TEXT_FIELDS = "input, textarea, select, [role=textbox]";
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
 const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " "];
 
 /** Runs the action whose key is pressed, unless the focused element needs the key itself. */
-export function useKeyboard(actions: Actions, openDialog: ActionId | undefined) {
+export function useKeyboard(actions: Actions, openDialog: string | undefined) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isComposing(event)) return;
     const id = ACTION_IDS.find((id) => isActionKey(event, id));
     if (!id) return;
     // Dialogs keep the keys to themselves, except that some close with the key that opens them.
-    const isInDialog = document.querySelector("dialog[open]") !== null;
+    const isInDialog = isDialogOpen();
     if (isInDialog && id !== openDialog) return;
 
     const isPlain = !event.metaKey && !event.ctrlKey;

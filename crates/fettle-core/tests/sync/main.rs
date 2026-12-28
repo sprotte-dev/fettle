@@ -1,8 +1,12 @@
 //! Syncs with a simulated Jira whose issues change between the syncs.
 
 mod changes;
+mod create;
 mod fake_jira;
+mod files;
+mod filters;
 mod lists;
+mod setup;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
 use fettle_core::{

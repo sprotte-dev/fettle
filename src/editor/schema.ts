@@ -1,5 +1,11 @@
 // What the editor can edit. Everything else stays in the document as a `kept` node or mark.
-import { Schema, type AttributeSpec, type MarkSpec, type NodeSpec } from "prosemirror-model";
+import {
+  Schema,
+  type AttributeSpec,
+  type DOMOutputSpec,
+  type MarkSpec,
+  type NodeSpec,
+} from "prosemirror-model";
 import type { AdfNode } from "../shared/RichText";
 
 /** Attributes and marks of a block that Fettle only passes on. */
@@ -42,6 +48,30 @@ const readCopied = (attribute: string, key: string) => (element: HTMLElement) =>
   const value = copied.get(element.getAttribute(attribute) ?? "");
   return value ? { [key]: value } : false;
 };
+
+/** Lets a block keep its `extra` when it is cut and pasted. */
+function withExtra({ toDOM, parseDOM, ...spec }: NodeSpec): NodeSpec {
+  return {
+    ...spec,
+    toDOM(node) {
+      const dom = toDOM!(node) as [string, ...unknown[]];
+      const { extra } = node.attrs;
+      if (!extra) return dom as DOMOutputSpec;
+      const [tag, first, ...others] = dom;
+      const hasAttributes = typeof first === "object" && !Array.isArray(first);
+      const content = hasAttributes ? others : dom.slice(1);
+      const attributes = { ...(hasAttributes && first), "data-extra": nameOf(extra) };
+      return [tag, attributes, ...content] as unknown as DOMOutputSpec;
+    },
+    parseDOM: parseDOM!.map(({ attrs, getAttrs, ...rule }) => ({
+      ...rule,
+      getAttrs(element) {
+        const known = getAttrs ? getAttrs(element) : attrs;
+        return known !== false && { ...known, ...readCopied("data-extra", "extra")(element) };
+      },
+    })),
+  };
+}
 
 const kept = (group: string, isInline: boolean): NodeSpec => ({
   group,
@@ -210,9 +240,11 @@ const marks: Record<string, MarkSpec> = {
     inclusive: false,
     toDOM: ({ attrs }) => {
       const { href } = attrs.attrs as { href: string };
-      return ["a", { href: safeUrl(href), title: href }, 0];
+      const copied = { "data-link": nameOf(attrs.attrs) };
+      return ["a", { href: safeUrl(href), title: href, ...copied }, 0];
     },
     parseDOM: [
+      { tag: "a[data-link]", priority: 60, getAttrs: readCopied("data-link", "attrs") },
       {
         tag: "a[href]",
         getAttrs: (element) => {
@@ -272,4 +304,9 @@ const marks: Record<string, MarkSpec> = {
   },
 };
 
-export const schema = new Schema({ nodes, marks });
+const withExtras = Object.entries(nodes).map(([name, spec]) => [
+  name,
+  spec.attrs && "extra" in spec.attrs ? withExtra(spec) : spec,
+]);
+
+export const schema = new Schema({ nodes: Object.fromEntries(withExtras), marks });

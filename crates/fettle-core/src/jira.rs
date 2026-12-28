@@ -1,5 +1,6 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -10,14 +11,18 @@ use reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
-use self::raw::{RawIssue, RawUser};
+use self::raw::{RawComments, RawIssue, RawUser};
 use crate::{
     credentials::Credentials,
-    issue::{IssueDetails, Person},
+    issue::{Comment, IssueDetails, Person},
 };
 
 pub(crate) mod board;
+pub(crate) mod create;
 pub(crate) mod edit;
+pub mod files;
+pub(crate) mod filter;
+mod links;
 mod raw;
 pub(crate) mod search;
 
@@ -36,9 +41,13 @@ const LIST_FIELDS: [&str; 12] = [
     "created",
     "project",
 ];
+/// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
+const COMMENT_OVERLAP: usize = 10;
 /// What only the page of an issue shows.
-const DETAIL_FIELDS: &str = "description,comment";
+const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest part that a web address can have between two dots.
+const LONGEST_NAME: usize = 63;
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
 #[derive(Debug, thiserror::Error)]
@@ -62,8 +71,14 @@ pub enum JiraError {
     },
     #[error("Jira took too long to respond. Try again in a moment.")]
     TimedOut(#[source] reqwest::Error),
+    #[error("This filter was deleted, or it is not shared with you any more.")]
+    FilterGone,
     #[error("Jira did not send the complete list of issues. Try again in a moment.")]
     IncompleteResults,
+    #[error("Attachments are turned off on this Jira site.")]
+    AttachmentsOff,
+    #[error("This Jira site only accepts files of up to {} MB.", limit / 1_000_000)]
+    FileTooBig { limit: u64 },
     #[error("Jira sent a response Fettle does not understand: {0}")]
     UnexpectedResponse(#[from] serde_json::Error),
 }
@@ -97,12 +112,12 @@ pub struct JiraClient {
     site: Url,
     email: String,
     token: String,
-    /// The issues Fettle has changed lately, latest last.
-    changed: Vec<(String, Instant)>,
+    /// The issues Fettle has changed lately, latest last. Every clone knows the same ones.
+    changed: Arc<Mutex<Vec<(String, Instant)>>>,
 }
 
 impl JiraClient {
-    /// The site may leave out `https://` and may be a link to any page of the site.
+    /// The site can be its name, its address or a link to any of its pages.
     pub fn new(credentials: &Credentials) -> Result<Self, JiraError> {
         Ok(Self {
             http: Client::builder()
@@ -114,7 +129,7 @@ impl JiraClient {
             site: parse_site(&credentials.site)?,
             email: credentials.email.clone(),
             token: credentials.token.clone(),
-            changed: Vec::new(),
+            changed: Arc::default(),
         })
     }
 
@@ -162,9 +177,39 @@ impl JiraClient {
         unless_refused(self.issue(id).await)
     }
 
-    /// The address of the site, for links to its pages.
-    pub(crate) fn site(&self) -> String {
+    /// All comments of an issue, oldest first.
+    pub(crate) async fn comments(&self, issue_id: &str) -> Result<Vec<Comment>, JiraError> {
+        let mut comments = Vec::new();
+        let mut known = HashSet::new();
+        let mut start = 0;
+        loop {
+            let request = self
+                .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
+                .query(&[("orderBy", "created"), ("maxResults", "100")])
+                .query(&[("startAt", start)]);
+            let page: RawComments = self.send(request).await?;
+            let end = start + page.comments.len();
+            let is_last = page.comments.is_empty() || end >= page.total as usize;
+            let new = page.comments.into_iter().map(Comment::from);
+            comments.extend(new.filter(|comment| known.insert(comment.id.clone())));
+            if is_last {
+                return Ok(comments);
+            }
+            // When someone deletes a comment meanwhile, the next ones move up.
+            start = end.saturating_sub(COMMENT_OVERLAP).max(start + 1);
+        }
+    }
+
+    /// The address of the site, for links to its pages. The login can have just its name.
+    pub fn site(&self) -> String {
         self.site.origin().ascii_serialization()
+    }
+
+    /// The search can lag behind. It has to be up to date about these issues.
+    fn note_change(&self, issue_id: &str) {
+        let mut changed = self.changed.lock().expect("no earlier note panicked");
+        changed.retain(|(id, _)| id != issue_id);
+        changed.push((issue_id.to_owned(), Instant::now()));
     }
 
     fn get(&self, path: &str) -> RequestBuilder {
@@ -190,6 +235,10 @@ impl JiraClient {
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
         let response = request.send().await.map_err(|e| self.network_error(e))?;
+        self.check(response).await
+    }
+
+    async fn check(&self, response: Response) -> Result<Response, JiraError> {
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -242,8 +291,15 @@ fn all_fields() -> String {
 
 fn parse_site(input: &str) -> Result<Url, JiraError> {
     let input = input.trim();
+    let is_name = !input.is_empty()
+        && input.len() <= LONGEST_NAME
+        && input
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
     let with_scheme = if input.contains("://") {
         input.to_owned()
+    } else if is_name {
+        format!("https://{input}.atlassian.net")
     } else {
         format!("https://{input}")
     };
@@ -295,10 +351,10 @@ fn hint(status: StatusCode) -> &'static str {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct ErrorBody {
-    error_messages: Vec<String>,
+pub(crate) struct ErrorBody {
+    pub error_messages: Vec<String>,
     /// Explanations for single fields.
-    errors: BTreeMap<String, String>,
+    pub errors: BTreeMap<String, String>,
     /// What Jira Service Management sends instead.
     error_message: Option<String>,
 }

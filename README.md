@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline, and see, open and add its attachments and links. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -10,10 +10,22 @@ Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command 
 
 ```sh
 bun run install-app    # builds Fettle, puts it into /Applications and installs fettle-cli
-fettle-cli login       # once, see below
 ```
 
-Then open Fettle. macOS asks whether it may use the saved login: choose "Always Allow". It asks again after every update. To update, quit Fettle and run `bun run install-app` again.
+Then open Fettle and log in with your Jira site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). To update, quit Fettle and run `bun run install-app` again.
+
+### Updates without questions
+
+The login is in the macOS Keychain, which only lets known programs read it. Without a certificate, every update is a new program for macOS, and it asks whether Fettle may use the login. A certificate of your own avoids that. It costs nothing and is only valid on this Mac:
+
+```sh
+bun run create-certificate    # once: macOS asks for your password
+bun run install-app           # signs Fettle with it from now on
+```
+
+When you open Fettle after that, macOS asks one last time: choose "Always Allow". Every later update asks for the password of your Mac once, in the terminal, because the Keychain also remembers the exact build of a program without a certificate from Apple. If you leave that out, macOS asks when Fettle starts, as before. To undo it, delete "Fettle Code Signing" in the app Keychain Access.
+
+A certificate from Apple's paid developer program would make even the password unnecessary.
 
 ## Development
 
@@ -32,7 +44,9 @@ GitHub Actions runs the tests, format and lint checks and a debug build for ever
 
 ### Desktop app
 
-The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline. After you log in with a different account, restart the app.
+The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
+
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts and saved filters belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
 
 | Key | Action |
 |---|---|
@@ -46,10 +60,14 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
 | Cmd+P | Choose the projects that the sidebar shows |
+| Shift+Cmd+P | Choose filters from Jira, which become lists in the sidebar |
 | Cmd+B | Show or hide the sidebar |
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type or label |
+| Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
+| N | Create an issue. Cmd+Enter sends it. |
+| Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
 | P | Change the priority |
@@ -60,6 +78,8 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | E | Edit the summary of the open issue. Enter saves it. |
 | Shift+E | Edit the description, Cmd+Enter saves it |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
+| Shift+A | Attach files to the open issue |
+| Shift+L | Link the open issue: choose how, then find the other one |
 | Y | Copy the key |
 | Shift+Y | Copy the link |
 | O | Open in Jira |
@@ -86,29 +106,40 @@ In a service project, a comment is only for your team unless you choose "Custome
 
 Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 
+A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+
+The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
+
+A new issue shows the fields that Jira offers for its project and type. If a type requires something Fettle cannot fill in, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, choose the resolution that Jira asks for, or dismiss the message.
 
 ### Speed
 
-Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 5,000 made-up issues, presses keys and waits for the result to be drawn. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On the 144 Hz screen used here, the app draws a frame every 14 ms, so 14 ms means the result was ready for the next frame.
+Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 10,000 made-up issues, presses keys and waits for the result to be drawn. Half of the issues are in "My issues", the others in a project whose board shows 1,000 of them. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On the 144 Hz screen used here, the app draws a frame every 14 ms, so 14 ms means the result was ready for the next frame. The screen must not be locked, because the window draws nothing then.
 
-The last row is the time between two frames while the list scrolls and all 5,000 issues change 10 times in a row, far more than a normal sync. No frame was dropped.
+The last row is the time between two frames while the list scrolls and all 10,000 issues change 10 times in a row, far more than a normal sync. No frame was dropped.
 
 | Action | Median | Slowest |
 |---|---|---|
-| Move the selection | 12 ms | 13 ms |
-| Open an issue | 14 ms | 15 ms |
-| Switch to the next issue | 14 ms | 15 ms |
-| Back to the list | 13 ms | 14 ms |
-| Open the search | 28 ms | 29 ms |
-| Search | 14 ms | 14 ms |
+| Move the selection | 11 ms | 13 ms |
+| Open an issue | 15 ms | 16 ms |
+| Switch to the next issue | 14 ms | 16 ms |
+| Back to the list | 14 ms | 15 ms |
+| Open the search | 41 ms | 43 ms |
+| Search | 14 ms | 15 ms |
 | Open the status choices | 14 ms | 15 ms |
-| Change the status | 16 ms | 17 ms |
+| Change the status | 31 ms | 32 ms |
+| Filter a list | 14 ms | 15 ms |
+| Open a board | 14 ms | 14 ms |
+| Move to the next column | 13 ms | 14 ms |
+| Move a card | 15 ms | 16 ms |
+| Open a project | 14 ms | 16 ms |
 | Scroll during a sync | 14 ms | 15 ms |
 
-Measured on 2026-12-27 on an Apple M5 Pro.
+Measured on 2026-12-28 on an Apple M5 Pro.
 
 ### Command-line program
 
@@ -121,7 +152,7 @@ fettle-cli search kettle # search by key and summary, also offline
 
 In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares its data with `bun run app` in the main checkout, not in worktrees.
 
-`login` asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and saves them in the macOS Keychain. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
+`login` does the same as logging in inside the app. If Fettle is open, restart it afterwards. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments in `~/Library/Caches/dev.sprotte.fettle/files`.
 
 For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
 
@@ -132,6 +163,6 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 | `crates/fettle-core` | Jira client, storage, sync, unsent changes and demo data |
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
-| `src` | React UI: `shell` (window, sidebar, search), `lists`, `board`, `issue` and what they share |
+| `src` | React UI: `shell` (window, sidebar, search), `setup` (login, settings), `lists`, `board`, `issue`, `create` and what they share |
 
 Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.

@@ -1,10 +1,16 @@
 //! A simulated Jira whose issues change between the syncs, and a temporary database.
 
 mod board;
+mod create;
+pub mod files;
+mod filter;
 mod issue;
 mod search;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use fettle_core::{
     credentials::Credentials,
@@ -50,6 +56,17 @@ pub struct FakeIssue {
     pub version: u32,
 }
 
+/// A filter that is saved in Jira.
+#[derive(Clone)]
+pub struct FakeFilter {
+    pub id: u64,
+    pub name: &'static str,
+    pub is_favourite: bool,
+    pub jql: &'static str,
+    /// The IDs of the issues it finds.
+    pub issues: Vec<u64>,
+}
+
 #[derive(Default)]
 pub struct FakeJira {
     /// The ID of the user who is logged in, or `None` for `ME`.
@@ -57,6 +74,7 @@ pub struct FakeJira {
     pub issues: Vec<FakeIssue>,
     pub active_sprints: Vec<u64>,
     pub has_sprint_field: bool,
+    pub rejects_login: bool,
     pub fails_after_login: bool,
     pub fails_to_search: bool,
     /// A path that Jira answers with this status.
@@ -72,14 +90,31 @@ pub struct FakeJira {
     /// The boards of `PROJECT`, by ID, with the name of their type. Their IDs are also those of
     /// their filters.
     pub boards: Vec<(u64, &'static str)>,
+    pub filters: Vec<FakeFilter>,
+    /// The JQL of every search for the issues of a filter.
+    pub filter_searches: Vec<String>,
     /// A board that the user may not see.
     pub forbidden_board: Option<u64>,
+    /// Someone deletes the oldest comments of an issue whenever Fettle loads a page of them.
+    pub loses_comments: bool,
     /// A status that no issue can get.
     pub forbidden_status: Option<&'static str>,
     /// Why Jira refuses every change.
     pub refusal: Option<&'static str>,
+    /// The mark of every issue that was created with one, by ID.
+    pub marks: Vec<(u64, Value)>,
+    /// The JSON Jira received for every new issue.
+    pub created: Vec<Value>,
     /// What the search still answers with, except for issues that have to be up to date.
     pub outdated: Option<Vec<FakeIssue>>,
+    /// Where the files of attachments are, which is not where Jira is.
+    pub file_server: String,
+    /// The IDs of attachments with their media ID, which the address of the file contains.
+    pub media: Vec<(&'static str, &'static str)>,
+    /// The largest file that Jira accepts.
+    pub upload_limit: u64,
+    /// The ends of every link, as Fettle has sent them.
+    pub new_links: Vec<Value>,
     /// The JQL of every search that loaded full issues.
     pub full_searches: Vec<String>,
     /// The IDs of all issues that were loaded for a list.
@@ -88,21 +123,24 @@ pub struct FakeJira {
     pub has_customers: bool,
     /// The type of `PROJECT` when asked for it directly.
     pub project_type: Option<&'static str>,
-    /// Jira does not accept the formatting of an internal comment.
-    pub refuses_formatting: bool,
+    /// How Jira answers when an internal comment gets its formatting.
+    pub formatting_error: Option<u16>,
 }
 
 impl FakeJira {
     fn answer(&mut self, request: &Request) -> ResponseTemplate {
         let path = request.url.path().trim_start_matches("/rest/api/3/");
+        if self.rejects_login {
+            return ResponseTemplate::new(401);
+        }
+        if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
+            return ResponseTemplate::new(status);
+        }
         if path == "myself" {
             return ok(user(self.user.unwrap_or(ME)));
         }
         if self.fails_after_login {
             return ResponseTemplate::new(503);
-        }
-        if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
-            return ResponseTemplate::new(status);
         }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);
@@ -110,7 +148,28 @@ impl FakeJira {
         if let Some(path) = path.strip_prefix("/rest/servicedeskapi/request/") {
             let (id, _) = path.split_once('/').unwrap();
             let body = serde_json::from_slice(&request.body).unwrap();
-            return self.answer_issue(id, "POST", "internal comment", body);
+            return self.answer_issue(id, "POST", "internal comment", 0, body);
+        }
+        if let Some(path) = path.strip_prefix("attachment/") {
+            return self.answer_file(path);
+        }
+        if let Some(path) = path.strip_prefix("issueLink") {
+            return self.answer_link(path, request);
+        }
+        if let Some(id) = path
+            .strip_prefix("issue/")
+            .and_then(|path| path.strip_suffix("/attachments"))
+        {
+            return self.receive_file(id, request);
+        }
+        if let Some(path) = path.strip_prefix("filter/") {
+            return self.answer_filter(path, request);
+        }
+        if path == "issue" {
+            return self.create(request);
+        }
+        if let Some(path) = path.strip_prefix("issue/createmeta/") {
+            return self.answer_createmeta(path, request);
         }
         if let Some(path) = path.strip_prefix("issue/")
             && path != "bulkfetch"
@@ -118,7 +177,10 @@ impl FakeJira {
             let (id, what) = path.split_once('/').unwrap_or((path, ""));
             let method = request.method.as_str();
             let body = serde_json::from_slice(&request.body).unwrap_or_default();
-            return self.answer_issue(id, method, what, body);
+            let mut query = request.url.query_pairs();
+            let start = query.find(|(name, _)| name == "startAt");
+            let start = start.map_or(0, |(_, start)| start.parse().unwrap());
+            return self.answer_issue(id, method, what, start, body);
         }
         match path {
             "field" if self.has_sprint_field => ok(json!([
@@ -138,7 +200,10 @@ impl FakeJira {
             "label" => page(json!(["tea"])),
             "issue/bulkfetch" => ok(self.bulk(request)),
             _ if self.fails_to_search => ResponseTemplate::new(503),
-            _ => ok(self.search(request)),
+            _ => match self.search_filter(request) {
+                Some(answer) => answer,
+                None => ok(self.search(request)),
+            },
         }
     }
 }
@@ -199,22 +264,30 @@ impl Setup {
         .await
     }
 
+    pub fn database(&self) -> PathBuf {
+        self.folder.path().join("fettle.db")
+    }
+
     pub fn store(&self) -> Store {
-        Store::open(&self.folder.path().join("fettle.db")).unwrap()
+        Store::open(&self.database()).unwrap()
     }
 
     /// For rows that only an older version of Fettle would write.
-    pub fn database(&self) -> Connection {
-        Connection::open(self.folder.path().join("fettle.db")).unwrap()
+    pub fn connection(&self) -> Connection {
+        Connection::open(self.database()).unwrap()
     }
 
     pub fn syncer(&self) -> Syncer {
         let credentials = Credentials {
-            site: self.server.uri(),
+            site: self.site(),
             email: "demo@example.com".into(),
             token: "demo-token".into(),
         };
         Syncer::new(&credentials, self.store()).unwrap()
+    }
+
+    pub fn site(&self) -> String {
+        self.server.uri()
     }
 
     pub fn jira(&self) -> MutexGuard<'_, FakeJira> {
@@ -229,6 +302,7 @@ impl Setup {
         }
         jira.full_searches.clear();
         jira.loaded.clear();
+        jira.filter_searches.clear();
         change(&mut jira);
     }
 

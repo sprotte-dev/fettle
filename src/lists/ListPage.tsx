@@ -1,16 +1,17 @@
 import { use, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { Issue, ListId, ListState, SyncStatus } from "../backend";
+import type { Issue, ListId, ListState, SavedFilter, SyncStatus } from "../backend";
 import { useActions, useProvide } from "../shared/actions";
-import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
+import { filterIssues, isFiltering, NO_FILTER } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ArrangeIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
-import { listKey, MemoryContext, useRemembered } from "../shared/saved";
+import { MemoryContext } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
+import { pageKey, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Rank } from "./arrange";
 import { ArrangementPicker } from "./ArrangementPicker";
 import { IssueList } from "./IssueList";
@@ -28,12 +29,15 @@ const EMPTY: Record<ListId["kind"], { title: string; text?: string }> = {
   recent: { title: "Nothing opened yet" },
   project: { title: "No issues" },
   board: { title: "No issues" },
+  filter: { title: "No issues", text: "In Jira, this filter finds nothing at the moment." },
 };
 
 interface Props {
   /** Another list needs another instance. */
   list: ListId;
   title: string;
+  /** What the user has saved for this list and looks at now. */
+  savedFilter: SavedFilter | undefined;
   rank: Rank;
   /** Can also be an issue that is not in the list. */
   openId: string | undefined;
@@ -42,14 +46,13 @@ interface Props {
   sync: SyncStatus | undefined;
 }
 
-export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
-  const id = listKey(list);
+export function ListPage({ list, title, savedFilter, rank, openId, marked, sync }: Props) {
+  const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { places } = use(MemoryContext);
   const { value: saved, error } = useList(list);
-  /** Missing while the filter bar is closed. */
-  const [filter, setFilter] = useRemembered<Filter | undefined>(`filter:${id}`, undefined);
-  const [arrangement, setArrangement] = useArrangement(list);
+  const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
+  const [arrangement, setArrangement] = useArrangement(list, savedFilter);
   const [isArranging, setArranging] = useState(false);
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -65,6 +68,8 @@ export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
   const { selected, move } = useSelection(id, ordered, filter, arrangement, openId);
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
+  const count = saved?.issues.length.toLocaleString("en");
+  const toSave = unsaved(arrangement);
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
@@ -84,7 +89,7 @@ export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
-    setFilter(undefined);
+    reset();
     scroller.current?.focus();
   }
 
@@ -100,13 +105,16 @@ export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
       filterField.current?.focus();
     },
     arrange: () => setArranging(true),
-    leave: isPreviewing || filter ? leave : undefined,
+    savedFilter,
+    unsaved: toSave,
+    leave: isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
 
   return (
     <Page
-      title={title}
+      title={savedFilter?.name ?? title}
+      subtitle={savedFilter && title}
       state={saved && shownState(list, saved.state, sync)}
       buttons={
         <>
@@ -127,9 +135,10 @@ export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
           filter={filter}
           onChange={setFilter}
           onLeave={() => {
-            if (!isFiltering(filter)) setFilter(undefined);
+            if (!isFiltering(filter)) reset();
             scroller.current?.focus();
           }}
+          onSave={toSave && (() => actions.run("saveFilter"))}
           textField={filterField}
         />
       )}
@@ -162,7 +171,7 @@ export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
       )}
       {saved?.state.isShortened && (
         <p className="shortened muted">
-          Only the {saved.issues.length.toLocaleString("en")} newest issues
+          {list.kind === "filter" ? `Only the first ${count} issues` : `Only the ${count} newest issues`}
         </p>
       )}
       {isPreviewing && !isOpen && selected ? (

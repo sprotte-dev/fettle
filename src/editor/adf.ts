@@ -107,7 +107,12 @@ function readMark(mark: AdfMark): Mark {
   return isSimple ? schema.mark(type) : schema.mark("kept", { mark });
 }
 
-const give = (node: EditorNode, isTop = false) => origins.get(node) ?? build(node, isTop);
+function give(node: EditorNode, isTop = false) {
+  const origin = origins.get(node);
+  // It can have moved into a list or a quote, where `build` leaves out what Jira refuses.
+  const mustChange = !isTop && node.isBlock && origin?.marks;
+  return origin && !mustChange ? origin : build(node, isTop);
+}
 
 /** `isTop` is for the document and what is directly in it. */
 function build(node: EditorNode, isTop: boolean): AdfNode {

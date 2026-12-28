@@ -10,6 +10,9 @@ import {
 /** What something opens next to: an element, or where the mouse was. */
 export type Anchor = Element | { x: number; y: number };
 
+/** Whether something lies on top of the page. */
+export const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
+
 const GAP = 4;
 const MARGIN = 8;
 
@@ -60,18 +63,22 @@ interface Props {
   className: string;
   /** Without one, it opens in the middle of the window. */
   anchor?: Anchor;
-  /** The largest one it can have next to the anchor. */
-  size: Size;
-  onKeyDown: (event: KeyboardEvent) => void;
+  /** The largest one it can have next to the anchor. Not needed without one. */
+  size?: Size;
+  onKeyDown?: (event: KeyboardEvent) => void;
+  /** Clicking away does not close it, because something typed would be lost. */
+  isForm?: boolean;
   onClose: () => void;
   children: ReactNode;
 }
 
 /** Lies on top of everything else until the user chooses something, presses Esc or clicks away. */
 export function Popover(props: Props) {
-  const { label, className, anchor, size, onKeyDown, onClose, children } = props;
+  const { label, className, anchor, size, onKeyDown, isForm, onClose, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
-  const [style] = useState(() => anchor && { ...nextTo(anchor, size), width: size.width });
+  /** Selecting text can end outside, which must not close it. */
+  const isPressedOutside = useRef(false);
+  const [style] = useState(() => anchor && size && { ...nextTo(anchor, size), width: size.width });
 
   // Closing the dialog gives the focus back to where it was.
   useLayoutEffect(() => {
@@ -92,10 +99,17 @@ export function Popover(props: Props) {
         onClose();
       }}
       onKeyDown={onKeyDown}
-      onClick={(event) => event.target === dialog.current && onClose()}
+      onPointerDown={(event) => {
+        isPressedOutside.current = event.target === dialog.current;
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current && isPressedOutside.current && !isForm) onClose();
+      }}
       onContextMenu={(event) => {
+        // The menu of the system can paste a token.
+        if (event.target instanceof HTMLInputElement) return;
         event.preventDefault();
-        if (event.target === dialog.current) onClose();
+        if (event.target === dialog.current && !isForm) onClose();
       }}
     >
       {children}

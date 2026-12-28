@@ -1,0 +1,78 @@
+import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { TEXT_FIELDS } from "../shared/keys";
+import { isDialogOpen } from "../shared/Popover";
+import { PASTED_IMAGE } from "./uploads";
+
+const hasFiles = ({ types }: DataTransfer) => types.includes("Files");
+
+/** Without folders, because reading them like a file fails or sends something nobody wants. */
+function filesIn({ items }: DataTransfer) {
+  const all = [...items].filter(({ kind }) => kind === "file");
+  const files = all
+    .filter((item) => !item.webkitGetAsEntry?.()?.isDirectory)
+    .flatMap((item) => item.getAsFile() ?? []);
+  return { files, hasFolder: files.length < all.length };
+}
+
+/**
+ * Receives files that the user drops on the page of an issue or pastes while it is open. Spread
+ * `page` on the page, and `cover` on something that lies on top of it while `isOver`.
+ */
+export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) => void) {
+  const [isOver, setOver] = useState(false);
+
+  const onPaste = useEffectEvent((event: ClipboardEvent) => {
+    const { clipboardData, target, defaultPrevented } = event;
+    if (!clipboardData || defaultPrevented || isDialogOpen()) return;
+    const text = clipboardData.getData("text/plain");
+    if (text && target instanceof Element && target.closest(TEXT_FIELDS)) return;
+    const { files, hasFolder } = filesIn(clipboardData);
+    if (files.length === 0 && !hasFolder) return;
+    // Copied text can bring a picture of itself along. The Finder brings the name of the file.
+    const isPicture = files.every(({ name }) => name === PASTED_IMAGE) && !hasFolder;
+    if (text && text !== PASTED_IMAGE && isPicture) return;
+    event.preventDefault();
+    onFiles(files, hasFolder);
+  });
+  useEffect(() => {
+    const listen = (event: ClipboardEvent) => onPaste(event);
+    window.addEventListener("paste", listen);
+    return () => window.removeEventListener("paste", listen);
+  }, []);
+
+  const page = {
+    onDragOver(event: DragEvent) {
+      if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setOver(true);
+    },
+    onDrop(event: DragEvent) {
+      setOver(false);
+      if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
+      event.preventDefault();
+      const { files, hasFolder } = filesIn(event.dataTransfer);
+      onFiles(files, hasFolder);
+    },
+  };
+  // Without the cover, every element below the mouse would report that the files have left it.
+  const cover = { onDragLeave: () => setOver(false) };
+  return { isOver, page, cover };
+}
+
+/** A file that is dropped anywhere else would replace the whole window. */
+export function useDropGuard() {
+  useEffect(() => {
+    const guard = (event: globalThis.DragEvent) => {
+      if (event.defaultPrevented || !event.dataTransfer || !hasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
+}

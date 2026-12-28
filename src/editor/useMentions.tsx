@@ -27,7 +27,7 @@ function mentionAt({ selection: { empty, $from } }: EditorState) {
   const { parent, parentOffset, pos } = $from;
   if (!empty || !parent.type.allowsMarkType(schema.marks.link)) return;
   const text = parent.textBetween(0, parentOffset, undefined, "\ufffc");
-  const query = /(?:^|[\s(\ufffc])@([^\s@\ufffc]*(?: [^\s@\ufffc]*)?)$/.exec(text)?.[1];
+  const query = /(?:^|[\s(\ufffc])@((?:[^\s@\ufffc]+(?: [^\s@\ufffc]*)?)?)$/.exec(text)?.[1];
   return query === undefined ? undefined : { query, from: pos - query.length - 1, to: pos };
 }
 

@@ -1,6 +1,9 @@
+#[cfg(debug_assertions)]
+use fettle_core::demo;
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
-    issue::{Issue, IssueDetails, Person, Priority},
+    issue::{Comment, Issue, IssueDetails, Person, Priority},
+    sync::lookup::Login,
 };
 use tauri::{AppHandle, State};
 
@@ -22,11 +25,36 @@ pub async fn load_issue(
     if is_demo() {
         return Ok(());
     }
-    let loaded = background.login()?.issue(&id).await;
+    load(&app, &store, &background.login()?, &id).await
+}
+
+pub async fn load(
+    app: &AppHandle,
+    store: &LocalStore,
+    login: &Login,
+    id: &str,
+) -> Result<(), String> {
+    let loaded = login.issue(id).await;
     let loaded = loaded.map_err(|error| error.to_string())?;
     let changed = store.with(|store| loaded.save(store))?;
-    sync::notify(&app, changed);
+    sync::notify(app, changed);
     Ok(())
+}
+
+/// All comments, oldest first. The issue itself only has the latest ones.
+#[tauri::command]
+pub async fn all_comments(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+) -> Result<Vec<Comment>, String> {
+    #[cfg(debug_assertions)]
+    if is_demo() {
+        return store.with(|store| demo::content::all_comments(store, &id));
+    }
+    let login = background.login_for(&store)?;
+    let comments = login.comments(&id).await;
+    comments.map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -129,9 +157,10 @@ pub fn read_draft(
 #[tauri::command(async)]
 pub fn save_draft(
     store: State<LocalStore>,
+    account: &str,
     id: &str,
     field: DraftField,
     draft: Option<Draft>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_draft(id, field, draft.as_ref()))
+    store.with(|store| store.save_draft_of(account, id, field, draft.as_ref()))
 }

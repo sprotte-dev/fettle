@@ -1,8 +1,10 @@
 // The only file that talks to Rust. See `src-tauri/src/commands.rs` for the other side.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { Arrangement } from "./lists/arrange";
+import type { Filter } from "./shared/filter";
 import type { AdfNode } from "./shared/RichText";
 
 export type StatusCategory = "toDo" | "inProgress" | "done";
@@ -87,8 +89,48 @@ export interface IssueDetails extends Issue {
   transitions: Transition[] | null;
   /** The latest comments, oldest first. */
   comments: Comment[];
-  /** The number of all comments, including those that are not in `comments`. */
+  /** The number of all comments, including those that are not in `comments`. See `allComments`. */
   commentCount: number;
+  /** `null` when it is not loaded, which is not the same as empty. `loadIssue` loads it. */
+  content: Content | null;
+}
+
+/** Everything on the page of an issue that is not text. */
+export interface Content {
+  attachments: Attachment[];
+  links: Link[];
+  subtasks: LinkedIssue[];
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  /** In bytes. */
+  size: number;
+  author: string | null;
+  created: string;
+  /** Whether the window can show it, see `imageUrl`. */
+  isImage: boolean;
+  /** How texts refer to it. `null` until Fettle has found out. */
+  mediaId: string | null;
+}
+
+export interface Link {
+  id: string;
+  /** What this issue does to the other one, such as "is blocked by". */
+  relation: string;
+  issue: LinkedIssue;
+}
+
+export type LinkedIssue = Pick<Issue, "id" | "key" | "summary" | "status">;
+
+/** A way to link two issues. */
+export interface LinkType {
+  id: string;
+  /** What the first issue does to the second one, such as "blocks". */
+  outward: string;
+  /** The other way round, such as "is blocked by". */
+  inward: string;
 }
 
 export interface Transition {
@@ -160,7 +202,9 @@ export type ListId =
   /** Opened lately through the search, a key or a link. */
   | { kind: "recent" }
   | { kind: "project"; id: string }
-  | { kind: "board"; id: string };
+  | { kind: "board"; id: string }
+  /** What a filter that is saved in Jira finds, in its own order. */
+  | { kind: "filter"; id: string };
 
 export interface ListState {
   /** The last time the whole list was compared with Jira. */
@@ -181,6 +225,63 @@ export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
   isChosen: boolean;
   boards: Board[];
+}
+
+/** A filter that is saved in Jira. */
+export interface FilterChoice {
+  id: string;
+  name: string;
+  /** Whether the user wants to see it in Fettle. */
+  isChosen: boolean;
+}
+
+/** A filter that is saved in Fettle. */
+export interface SavedFilter {
+  id: number;
+  name: string;
+  view: FilterView;
+}
+
+/** A list or board, and how the user looks at it. */
+export interface FilterView {
+  list: ListId;
+  filter: Filter;
+  /** Missing for boards. */
+  arrangement?: Arrangement;
+  /** What the filter contains only as an ID, see `Memory.names`. */
+  names: Record<string, string>;
+}
+
+export interface Session {
+  /** Whose data is saved on this Mac, also when the login does not work any more. */
+  account: string | null;
+  user: Person | null;
+  login:
+    /** The Keychain has not answered yet. */
+    | "unknown"
+    | "missing"
+    /** The Keychain or the environment variables could not be used. `SyncStatus` says why. */
+    | "failed"
+    | "keychain"
+    | "environment"
+    | "demo";
+  site: string | null;
+  email: string | null;
+  /** Jira does not accept the login any more. */
+  isRejected: boolean;
+}
+
+/** Why a login does not work. */
+export interface LoginProblem {
+  /** What the user has to correct. Jira does not say which of the email and the token is wrong. */
+  field: "site" | "token" | null;
+  message: string;
+}
+
+export interface About {
+  version: string;
+  /** Where the database is. */
+  database: string;
 }
 
 export interface Board {
@@ -219,6 +320,8 @@ export interface RejectedChange {
   isConflict: boolean;
   /** Jira only accepts this status together with a resolution, see `Transition`. */
   needsResolution: boolean;
+  /** Jira has the comment already, but without its formatting. Another one would repeat it. */
+  hasArrived: boolean;
 }
 
 export interface Changes {
@@ -226,6 +329,53 @@ export interface Changes {
   waiting: number;
   rejected: RejectedChange[];
 }
+
+/** A type of issue that the user can create in a project. */
+export interface CreateType extends Kind {
+  /**
+   * An issue belongs below one of the next higher level: subtasks have -1, stories and tasks 0,
+   * epics 1. `null` when Jira does not tell.
+   */
+  level: number | null;
+}
+
+/** The fields of a new issue that Fettle can fill in. */
+export type CreateField = "summary" | "description" | "assignee" | "priority" | "labels" | "parent";
+
+/** What Jira asks for when the user creates an issue of a certain type in a project. */
+export interface CreateForm {
+  fields: CreateField[];
+  /** Those of `fields` that Jira requires and does not fill in itself. */
+  required: CreateField[];
+  /** The priorities of this project. Empty when Jira does not list them. */
+  priorities: Priority[];
+  /** The names of required fields that Fettle cannot fill in. */
+  unsupported: string[];
+  /** Has to be sent along with the issue. */
+  needsReporter: boolean;
+}
+
+/** Leave out what is not on the form. */
+export interface NewIssue {
+  project: Project;
+  kind: Kind;
+  summary: string;
+  description: AdfNode | null;
+  assignee: Person | null;
+  priority: Priority | null;
+  labels: string[];
+  parent: Parent | null;
+  needsReporter: boolean;
+}
+
+/** What became of a new issue. */
+export type Creation =
+  /** Without an ID, Fettle could not load it yet. */
+  | { result: "created"; key: string; id: string | null }
+  /** `fields` has the reasons for single fields, by their name in Jira. `reason` can be empty. */
+  | { result: "refused"; reason: string; fields: Record<string, string> }
+  /** The response got lost, so Jira may have the issue. */
+  | { result: "unknown"; reason: string };
 
 export interface SyncStatus {
   lastSync: string | null;
@@ -241,7 +391,7 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects or boards to choose from are different. */
+    /** Whether the projects, boards or filters to choose from are different. */
     projects: boolean;
   };
 }
@@ -261,6 +411,24 @@ export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
 
+/** The favourites from Jira and the chosen filters, by name. */
+export const listFilters = () => invoke<FilterChoice[]>("list_filters");
+
+/** Searches the names of all filters in Jira that the user can see. Needs a connection. */
+export const findFilters = (query: string) => invoke<FilterChoice[]>("find_filters", { query });
+
+export const chooseFilter = ({ id, name }: FilterChoice, isChosen: boolean) =>
+  invoke<void>("choose_filter", { id, name, isChosen });
+
+/** The filters that are saved in Fettle, by name. */
+export const listSavedFilters = () => invoke<SavedFilter[]>("list_views");
+
+/** Without an ID, it is a new one. Returns its ID. */
+export const saveFilter = (id: number | null, name: string, view: FilterView) =>
+  invoke<number>("save_view", { id, name, view });
+
+export const deleteFilter = (id: number) => invoke<void>("delete_view", { id });
+
 /** `null` when the board is not known any more. */
 export const readBoard = (id: string) => invoke<Board | null>("read_board", { id });
 
@@ -276,6 +444,78 @@ export const readIssue = (id: string) =>
 
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
+
+/** All comments, oldest first. Needs a connection. */
+export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });
+
+/** An image of the issue: an attachment, or a file in a text. */
+export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };
+
+/**
+ * The address of an image, which only works in an `img`. It fails when the image is not there or
+ * when it is not certain which one is meant.
+ */
+export const imageUrl = (issueId: string, image: ImageSource) =>
+  `${convertFileSrc("", "fettle-file")}?${new URLSearchParams({ issue: issueId, ...image })}`;
+
+/**
+ * Opens a file with its default app. Resolves to `false` when it could be a program, which is only
+ * shown in the Finder.
+ */
+export const openAttachment = (issueId: string, id: string) =>
+  invoke<boolean>("open_attachment", { issueId, id });
+
+/** Saves a file in the Downloads folder. */
+export const saveAttachment = (issueId: string, id: string) =>
+  invoke<string>("save_attachment", { issueId, id });
+
+/** Large files go to Rust in parts, so that they never have to fit into memory. */
+const UPLOAD_PART = 4 * 1024 * 1024;
+
+/**
+ * Attaches a file to an issue of this account. `onProgress` receives how much of it is sent, from 0
+ * to 1.
+ */
+export async function uploadFile(
+  account: string,
+  issueId: string,
+  file: File,
+  name: string,
+  onProgress: (share: number) => void,
+) {
+  const id = await invoke<number>("begin_upload", {
+    account,
+    issueId,
+    name,
+    mimeType: file.type,
+  });
+  try {
+    for (let start = 0; start < file.size; start += UPLOAD_PART) {
+      const part = await readPart(file.slice(start, start + UPLOAD_PART));
+      await invoke("add_to_upload", part, { headers: { "fettle-upload": String(id) } });
+    }
+  } catch (error) {
+    await invoke("cancel_upload", { id });
+    throw error;
+  }
+  const progress = new Channel<number>((sent) => onProgress(sent / (file.size || 1)));
+  await invoke("finish_upload", { id, onProgress: progress });
+}
+
+const readPart = (part: Blob) =>
+  part.arrayBuffer().catch(() => {
+    throw "Fettle cannot read the file. It may have been moved or changed.";
+  });
+
+/** Every way to link two issues on this site. Needs a connection. */
+export const linkTypes = () => invoke<LinkType[]>("link_types");
+
+/** `from` does to `to` what the type calls `outward`. Needs a connection. */
+export const addLink = (typeId: string, from: string, to: string) =>
+  invoke<void>("add_link", { typeId, from, to });
+
+export const removeLink = (issueId: string, { id, issue }: Link) =>
+  invoke<void>("remove_link", { issueId, otherId: issue.id, linkId: id });
 
 /**
  * Notes that the user has opened the issue. It stays saved then, even when it leaves every list,
@@ -324,15 +564,98 @@ export const changeIssue = (id: string, edit: Edit, before?: Edit) =>
 export const readDraft = (id: string, field: DraftField) =>
   invoke<Draft | null>("read_draft", { id, field });
 
-/** Keeps an unfinished text, also after a restart. `null` removes it. */
-export const saveDraft = (id: string, field: DraftField, draft: Draft | null) =>
-  invoke<void>("save_draft", { id, field, draft });
+/** Keeps an unfinished text of this account, also after a restart. `null` removes it. */
+export const saveDraft = (account: string, id: string, field: DraftField, draft: Draft | null) =>
+  invoke<void>("save_draft", { account, id, field, draft });
 
 /** Tries a rejected change again, on top of what Jira has now. */
 export const retryChange = (id: number) => invoke<void>("retry_change", { id });
 
 /** Forgets a rejected change. */
 export const discardChange = (id: number) => invoke<void>("discard_change", { id });
+
+/**
+ * The new issue that the window has saved last, and whether one was sent without learning what
+ * became of it.
+ */
+export const unfinishedIssue = () =>
+  invoke<{ account: string; draft: unknown; attempt: unknown }>("unfinished_issue");
+
+/** Keeps an unfinished new issue of this account, also after a restart. `null` removes it. */
+export const saveNewIssue = (account: string, draft: unknown) =>
+  invoke<void>("save_new_issue", { account, draft });
+
+/** The types of a project as Fettle remembers them. `null` until they were loaded once. */
+export const createTypes = (projectId: string) =>
+  invoke<CreateType[] | null>("create_types", { projectId });
+
+/** Asks Jira for the types and remembers them. */
+export const loadCreateTypes = (projectId: string) =>
+  invoke<CreateType[]>("load_create_types", { projectId });
+
+/** Like `createTypes`, for what a type asks for. */
+export const createForm = (projectId: string, typeId: string) =>
+  invoke<CreateForm | null>("create_form", { projectId, typeId });
+
+export const loadCreateForm = (projectId: string, typeId: string) =>
+  invoke<CreateForm>("load_create_form", { projectId, typeId });
+
+/** Everyone who can work on the project, the user first. */
+export const peopleInProject = (project: Project) =>
+  invoke<Person[]>("people_in_project", { project });
+
+/**
+ * Saved issues of the project that a new one can belong to, at most 100. Those of the preferred
+ * types come first.
+ */
+export const parentsInProject = (projectId: string, preferred: string[], query: string) =>
+  invoke<Issue[]>("parents_in_project", { projectId, preferred, query });
+
+/**
+ * Creates the issue in Jira. If this rejects, Jira does not have it. `isAgain` is for an issue that
+ * Jira may have from the first time, so it is only sent if Jira still does not show it.
+ */
+export const createIssue = (account: string, issue: NewIssue, isAgain: boolean) =>
+  invoke<Creation>("create_issue", { account, issue, isAgain });
+
+/** Looks for an issue after a lost response. `null` when Jira does not show it (yet). */
+export const findCreatedIssue = (account: string) =>
+  invoke<Creation | null>("find_created_issue", { account });
+
+/** Allows sending another issue, because the last one is created or given up. */
+export const forgetAttempt = (account: string) => invoke<void>("forget_attempt", { account });
+
+export const openProjectInJira = async (id: string) =>
+  openUrl(await invoke<string>("project_url", { id }));
+
+export const readSession = () => invoke<Session>("read_session");
+
+/** Calls `handle` when the login or the account is different. Resolves to a function that stops it. */
+export const onSession = (handle: () => void) => listen("session", handle);
+
+/**
+ * Asks Jira whether the login works and keeps it ready for `logIn`. Returns how many unsent changes
+ * would stay behind with the current account. Rejects with a `LoginProblem`.
+ */
+export const checkLogin = (site: string, email: string, token: string) =>
+  invoke<number>("check_login", { site, email, token });
+
+/** Forgets the login that `checkLogin` keeps ready. */
+export const forgetLogin = () => invoke<void>("forget_login");
+
+/** Saves the login that was checked last and switches to its account. */
+export const logIn = () => invoke<void>("log_in");
+
+/** Removes the login and what was loaded with it. What the user has made stays. */
+export const logOut = () => invoke<void>("log_out");
+
+export const createToken = () =>
+  openUrl("https://id.atlassian.com/manage-profile/security/api-tokens");
+
+export const about = () => invoke<About>("about");
+
+/** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */
+export const onSettings = (handle: () => void) => listen("settings", handle);
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 

@@ -7,7 +7,15 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import type { Board, Issue, ListId, ListState, SyncStatus, Transition } from "../backend";
+import type {
+  Board,
+  Issue,
+  ListId,
+  ListState,
+  SavedFilter,
+  SyncStatus,
+  Transition,
+} from "../backend";
 import { useList } from "../lists/useList";
 import { useActions, useProvide, type Field, type Side } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
@@ -19,8 +27,8 @@ import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
 import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
-import { listKey, useRemembered } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
+import { pageKey, useFilter } from "../shared/useFilter";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
 import { fillColumns, findCard, nextFilled, waysInto, type Position } from "./columns";
 import { useBoard, useSprint } from "./useBoard";
@@ -33,6 +41,8 @@ interface Props {
   /** Another board needs another instance. */
   boardId: string;
   title: string;
+  /** What the user has saved for this board and looks at now. */
+  savedFilter: SavedFilter | undefined;
   /** Can also be an issue that is not on the board. */
   openId: string | undefined;
   /** The issue whose menu is open. */
@@ -53,9 +63,9 @@ interface Drag {
 
 const NO_ISSUES: Issue[] = [];
 
-export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
+export function BoardPage({ boardId, title, savedFilter, openId, marked, sync }: Props) {
   const list: ListId = { kind: "board", id: boardId };
-  const id = listKey(list);
+  const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { value: saved, error: listError } = useList(list);
   const { board: savedBoard, error: boardError } = useBoard(boardId);
@@ -70,8 +80,7 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
     moves: currentMoves,
   };
 
-  /** Missing while the filter bar is closed. */
-  const [filter, setFilter] = useRemembered<Filter | undefined>(`filter:${id}`, undefined);
+  const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
   const [isPreviewing, setPreviewing] = useState(false);
   const [isChoosingSprint, setChoosingSprint] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -96,6 +105,7 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
   );
   const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId);
   const isOpen = openId !== undefined;
+  const toSave = unsaved();
   const hasCards = selected !== undefined;
   const isLoaded = saved !== undefined && board !== undefined;
 
@@ -180,11 +190,12 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
     if (waiting) return cancel(waiting.issue.id);
     if (problem !== undefined) return setProblem(undefined);
     if (isPreviewing) return setPreviewing(false);
-    changeFilter(undefined);
+    reset();
+    resetIndex();
     scroller.current?.focus();
   }
 
-  function changeFilter(filter: Filter | undefined) {
+  function changeFilter(filter: Filter) {
     setFilter(filter);
     resetIndex();
   }
@@ -212,7 +223,9 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
-    leave: waiting || problem !== undefined || isPreviewing || filter ? leave : undefined,
+    savedFilter,
+    unsaved: toSave,
+    leave: waiting || problem !== undefined || isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
 
@@ -297,7 +310,8 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
   const asked = drag ? undefined : moves.find(({ question }) => question);
   return (
     <Page
-      title={title}
+      title={savedFilter?.name ?? title}
+      subtitle={savedFilter && title}
       state={saved?.state}
       buttons={
         <>
@@ -327,9 +341,10 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
           filter={filter}
           onChange={changeFilter}
           onLeave={() => {
-            if (!isFiltering(filter)) setFilter(undefined);
+            if (!isFiltering(filter)) reset();
             scroller.current?.focus();
           }}
+          onSave={toSave && (() => actions.run("saveFilter"))}
           textField={filterField}
         />
       )}

@@ -1,0 +1,354 @@
+//! Made-up files, links and comments. One issue has all of them.
+
+use std::{fs, path::Path};
+
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+
+use super::{key, me, people, status, summary};
+use crate::{
+    change::document,
+    files::{Cache, FileError, Size, is_image},
+    issue::{Attachment, Comment, Content, Link, LinkType, LinkedIssue},
+    store::{Changed, Store, StoreError},
+};
+
+/// The issue that has everything.
+pub(super) const SHOWCASE: usize = 1;
+/// Jira sends the latest 20 of them with the issue.
+pub(super) const COMMENTS: u32 = 37;
+const ACCOUNT: &str = "demo";
+
+/// By ID. The two called "steam.png" can only be told apart by their media ID.
+const FILES: [(&str, &str); 7] = [
+    ("1", "kettle.png"),
+    ("2", "steam.png"),
+    ("3", "steam.png"),
+    ("4", "Tea menu.pdf"),
+    (
+        "5",
+        "Notes about the spare kettle and everything else that is in the cupboard.txt",
+    ),
+    ("6", "descale.command"),
+    ("7", "cupboard.png"),
+];
+const PICTURE: (usize, usize) = (640, 400);
+
+pub(super) fn content(number: usize, updated: Timestamp) -> Content {
+    let link = |id: &str, relation: &str, issue: LinkedIssue| Link {
+        id: format!("{number}-{id}"),
+        relation: relation.into(),
+        issue,
+    };
+    if number != SHOWCASE {
+        return Content {
+            links: match number % 3 {
+                0 => Vec::new(),
+                1 => vec![link("1", "blocks", linked(number + 2))],
+                _ => vec![link("1", "relates to", linked(number + 4))],
+            },
+            ..Default::default()
+        };
+    }
+    let not_saved = LinkedIssue {
+        id: "9001".into(),
+        key: "ATTIC-12".into(),
+        summary: "Find the old teapot".into(),
+        status: status(1),
+    };
+    Content {
+        attachments: FILES
+            .iter()
+            .zip(0..)
+            .map(|(&(id, name), hours)| Attachment {
+                id: id.into(),
+                name: name.into(),
+                size: file(id, name, PICTURE).len() as u64,
+                author: Some(people()[hours as usize % 3].name.clone()),
+                created: updated - SignedDuration::from_hours(hours * 20 + 1),
+                is_image: is_image("", name),
+                media_id: Some(media_id(id)),
+            })
+            .collect(),
+        links: vec![
+            link("1", "is blocked by", linked(2)),
+            link("2", "blocks", linked(7)),
+            link("3", "blocks", not_saved),
+            link("4", "relates to", linked(22)),
+        ],
+        subtasks: vec![linked(3), linked(5), linked(9)],
+    }
+}
+
+fn linked(number: usize) -> LinkedIssue {
+    LinkedIssue {
+        id: number.to_string(),
+        key: key(number),
+        summary: summary(number).into(),
+        status: status(number),
+    }
+}
+
+fn media_id(id: &str) -> String {
+    format!("00000000-0000-4000-8000-{id:0>12}")
+}
+
+fn image(id: &str, name: &str) -> Value {
+    json!({ "type": "mediaSingle", "attrs": { "layout": "center" }, "content": [
+        { "type": "media", "attrs": {
+            "type": "file", "id": media_id(id), "collection": "", "alt": name,
+            "width": PICTURE.0, "height": PICTURE.1,
+        } },
+    ] })
+}
+
+pub(super) fn description() -> Value {
+    let paragraph = |text: &str| {
+        json!({ "type": "paragraph", "content": [
+        { "type": "text", "text": text },
+    ] })
+    };
+    json!({ "type": "doc", "version": 1, "content": [
+        paragraph("The water boils, but nobody hears it. This is the one in the kitchen:"),
+        image("1", "kettle.png"),
+        paragraph("It looked different last year, but that picture is gone:"),
+        image("99", "last-year.png"),
+        paragraph("The menu shows which tea needs boiling water."),
+        { "type": "mediaGroup", "content": [
+            { "type": "media", "attrs": {
+                "type": "file", "id": media_id("4"), "collection": "", "alt": "Tea menu.pdf",
+            } },
+        ] },
+    ] })
+}
+
+/// All comments of the issue that has everything, oldest first.
+pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
+    let texts = [
+        "Still silent this morning.",
+        "I have asked the supplier.",
+        "Has anyone looked inside?",
+        "The lid was not closed. It is still silent with the lid closed.",
+    ];
+    (0..COMMENTS as usize)
+        .map(|index| {
+            let mut body = document(texts[index % texts.len()]);
+            let content = body["content"].as_array_mut().expect("it has a paragraph");
+            match index {
+                5 => content.push(image("7", "cupboard.png")),
+                34 => content.push(image("3", "steam.png")),
+                _ => {}
+            }
+            Comment {
+                id: format!("{SHOWCASE}-{index}"),
+                author: Some(people()[index % 3].name.clone()),
+                created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
+                body,
+                is_waiting: false,
+                is_internal: false,
+            }
+        })
+        .collect()
+}
+
+/// What Jira would answer when it is asked for all comments.
+pub fn all_comments(store: &Store, issue_id: &str) -> Result<Vec<Comment>, StoreError> {
+    let details = store.issue(issue_id)?.ok_or(StoreError::UnknownIssue)?;
+    if issue_id == SHOWCASE.to_string() {
+        return Ok(comments(details.issue.updated));
+    }
+    let comments = details.comments.into_iter();
+    Ok(comments.filter(|comment| !comment.is_waiting).collect())
+}
+
+pub fn link_types() -> Vec<LinkType> {
+    [
+        ("1", "blocks", "is blocked by"),
+        ("2", "duplicates", "is duplicated by"),
+        ("3", "relates to", "relates to"),
+    ]
+    .map(|(id, outward, inward)| LinkType {
+        id: id.into(),
+        outward: outward.into(),
+        inward: inward.into(),
+    })
+    .into()
+}
+
+pub fn add_link(
+    store: &mut Store,
+    type_id: &str,
+    from: &str,
+    to: &str,
+) -> Result<Changed, StoreError> {
+    let types = link_types();
+    let kind = types.iter().find(|kind| kind.id == type_id);
+    let kind = kind.unwrap_or(&types[0]);
+    let id = format!("new-{}", Timestamp::now().as_millisecond());
+    let mut changed = Changed::default();
+    for (issue, relation, other) in [(from, &kind.outward, to), (to, &kind.inward, from)] {
+        let other = store.issue(other)?.ok_or(StoreError::UnknownIssue)?.issue;
+        let link = Link {
+            id: id.clone(),
+            relation: relation.clone(),
+            issue: LinkedIssue {
+                id: other.id,
+                key: other.key,
+                summary: other.summary,
+                status: other.status,
+            },
+        };
+        changed.extend(store.change_content(ACCOUNT, issue, |content| content.links.push(link))?);
+    }
+    Ok(changed)
+}
+
+pub fn remove_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Changed, StoreError> {
+    store.change_content(ACCOUNT, issue_id, |content| {
+        content.links.retain(|link| link.id != id);
+    })
+}
+
+/// Keeps a file as if Jira had it now.
+pub fn attach(
+    store: &mut Store,
+    files: &Cache,
+    issue_id: &str,
+    name: &str,
+    path: &Path,
+) -> Result<Changed, StoreError> {
+    let created = Timestamp::now();
+    let id = format!("new-{}", created.as_nanosecond());
+    let size = fs::metadata(path)?.len();
+    files
+        .keep(path, ACCOUNT, &id, Size::Full, name)
+        .map_err(|FileError(error)| error)?;
+    let attachment = Attachment {
+        id,
+        name: name.into(),
+        size,
+        author: Some(me().name),
+        created,
+        is_image: is_image("", name),
+        media_id: None,
+    };
+    store.change_content(ACCOUNT, issue_id, |content| {
+        content.attachments.push(attachment);
+    })
+}
+
+/// Puts the files where downloads would be.
+pub(super) fn fill(files: &Cache) -> Result<(), FileError> {
+    files.forget(ACCOUNT);
+    for (id, name) in FILES {
+        for (size, picture) in [(Size::Full, PICTURE), (Size::Small, (96, 60))] {
+            let path = files.unfinished()?;
+            fs::write(&path, file(id, name, picture))?;
+            files.keep(&path, ACCOUNT, id, size, name)?;
+        }
+    }
+    Ok(())
+}
+
+fn file(id: &str, name: &str, picture: (usize, usize)) -> Vec<u8> {
+    match name.rsplit_once('.') {
+        Some((_, "png")) => png(picture, id.parse().unwrap_or_default()),
+        Some((_, "pdf")) => PDF.into(),
+        Some((_, "command")) => "#!/bin/sh\necho 'Descaling'\n".into(),
+        _ => "The spare kettle is in the cupboard next to the window.\n".into(),
+    }
+}
+
+const PDF: &str = "%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 47>>stream
+BT /F1 18 Tf 40 100 Td (Green tea: 80 C) Tj ET 
+endstream endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R>>
+%%EOF
+";
+
+/// A cup in front of a wall. `variant` decides about the colors.
+fn png((width, height): (usize, usize), variant: usize) -> Vec<u8> {
+    const COLORS: [[u8; 3]; 4] = [
+        [98, 184, 174],
+        [232, 163, 90],
+        [120, 144, 196],
+        [196, 120, 140],
+    ];
+    let [red, green, blue] = COLORS[variant % COLORS.len()];
+    let color_at = |x: usize, y: usize| {
+        // As if the picture was 640 points wide.
+        let (x, y) = (x * 640 / width, y * 400 / height);
+        let is_in_circle = |cx: usize, cy: usize, radius: usize| {
+            x.abs_diff(cx).pow(2) + y.abs_diff(cy).pow(2) < radius.pow(2)
+        };
+        let is_cup = y > 160 && is_in_circle(300, 160, 130);
+        let is_handle = is_in_circle(430, 200, 48) && !is_in_circle(430, 200, 28);
+        let is_steam = y < 140
+            && y > 50
+            && [250, 300, 350].iter().any(|line| {
+                let bend = (y / 6 % 8).abs_diff(4) * 3;
+                x.abs_diff(line + bend) < 5
+            });
+        match () {
+            () if is_cup || is_handle => [red, green, blue],
+            () if is_steam => [255, 255, 255],
+            () if y > 300 => [122, 96, 76],
+            () => [70, 82, 92],
+        }
+    };
+    let mut pixels = Vec::with_capacity((width * 3 + 1) * height);
+    for y in 0..height {
+        // Every row says how it is filtered: not at all.
+        pixels.push(0);
+        pixels.extend((0..width).flat_map(|x| color_at(x, y)));
+    }
+
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        let start = png.len() + 4;
+        png.extend((data.len() as u32).to_be_bytes());
+        png.extend(kind);
+        png.extend(data);
+        let checksum = crc32(&png[start..]);
+        png.extend(checksum.to_be_bytes());
+    };
+    let size = [width as u32, height as u32].map(u32::to_be_bytes).concat();
+    chunk(b"IHDR", &[&size[..], &[8, 2, 0, 0, 0]].concat());
+    chunk(b"IDAT", &zlib(&pixels));
+    chunk(b"IEND", &[]);
+    png
+}
+
+/// The format of zlib without compressing anything, which saves a dependency.
+fn zlib(data: &[u8]) -> Vec<u8> {
+    let mut result = vec![0x78, 0x01];
+    let mut blocks = data.chunks(usize::from(u16::MAX)).peekable();
+    while let Some(block) = blocks.next() {
+        let length = block.len() as u16;
+        result.push(u8::from(blocks.peek().is_none()));
+        result.extend(length.to_le_bytes());
+        result.extend((!length).to_le_bytes());
+        result.extend(block);
+    }
+    let (a, b) = data.iter().fold((1_u32, 0_u32), |(a, b), byte| {
+        let a = (a + u32::from(*byte)) % 65521;
+        (a, (b + a) % 65521)
+    });
+    result.extend((b << 16 | a).to_be_bytes());
+    result
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |mut crc, byte| {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = crc >> 1 ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+        }
+        crc
+    })
+}

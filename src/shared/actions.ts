@@ -1,10 +1,18 @@
 // Everything the user can do. The keyboard, the right-click menu, tooltips and Cmd+K all read it
 // from here, so a key is defined only once.
 import { createContext, use, useLayoutEffect } from "react";
-import { issueUrl, openInJira, type Issue, type ListId } from "../backend";
+import {
+  issueUrl,
+  openInJira,
+  type FilterView,
+  type Issue,
+  type ListId,
+  type SavedFilter,
+} from "../backend";
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
+import { listKey } from "./saved";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
 export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "parent";
@@ -16,16 +24,26 @@ export const isLoaded = (issue: Issue, field: Field) =>
 /** What the window can always do. */
 export interface Shell {
   showList: (list: ListId) => void;
+  /** Shows exactly what was saved, whatever the user has changed since then. */
+  showFilter: (filter: SavedFilter) => void;
   /** Without `takesFocus`, the arrow keys keep moving through the list. */
   open: (issue: Issue, takesFocus: boolean) => void;
   closeIssue: () => void;
   /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
   pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
+  /** Opens the dialog for a new issue, or goes on with the unfinished one. */
+  create: (parent?: Issue) => void;
   /** Shows for a moment that something is done, or why it has failed. */
   tell: (work: Promise<unknown>, done?: string) => void;
+  /** Asks for a name. With the name of `current`, the view replaces what is saved there. */
+  saveFilter: (view: FilterView, current?: SavedFilter) => void;
+  renameFilter: (filter: SavedFilter) => void;
+  deleteFilter: (filter: SavedFilter) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
+  toggleJiraFilters: () => void;
+  openSettings: () => void;
   toggleSidebar: () => void;
 }
 
@@ -46,6 +64,10 @@ export interface View {
   filter?: () => void;
   /** Asks how to sort and group. */
   arrange?: () => void;
+  /** The saved filter on the screen. */
+  savedFilter?: SavedFilter;
+  /** What the user filters by, unless exactly that is saved already. */
+  unsaved?: FilterView;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
   focus?: () => void;
@@ -63,6 +85,9 @@ export interface Panel {
   /** Goes back to a text that is not sent yet. */
   continueText?: () => void;
   openParent?: () => void;
+  /** Asks for files. */
+  attach?: () => void;
+  link?: () => void;
 }
 
 interface Parts {
@@ -82,6 +107,8 @@ export interface Context extends Parts {
 
 export interface Action {
   name: string;
+  /** Only for those that can have the same name as another one. */
+  id?: string;
   /** The first one is shown to the user. */
   keys?: string[];
   /** Part of the right-click menu of an issue. */
@@ -95,11 +122,18 @@ export interface Action {
   prepare?: (context: Context) => (() => void) | undefined;
 }
 
-/** Also for the projects and boards of the user, which are not known in advance. */
+/** Also for the projects, boards and filters of the user, which are not known in advance. */
 export const goTo = (name: string, list: ListId, keys?: string[]): Action => ({
   name: `Go to ${name}`,
+  id: listKey(list),
   keys,
   prepare: ({ shell }) => () => shell.showList(list),
+});
+
+export const goToFilter = (filter: SavedFilter): Action => ({
+  name: `Go to ${filter.name}`,
+  id: `saved:${filter.id}`,
+  prepare: ({ shell }) => () => shell.showFilter(filter),
 });
 
 const move = (name: string, to: Move, keys: string[]): Action => ({
@@ -134,12 +168,21 @@ const pick = (name: string, field: Field, key: string): Action => ({
 /** Only for the open issue. */
 const onPage = (
   name: string,
-  act: "editSummary" | "editDescription" | "comment" | "continueText" | "openParent",
+  act: Exclude<keyof Panel, "issue" | "focus" | "coversView">,
   key?: string,
 ): Action => ({
   name,
   keys: key === undefined ? undefined : [key],
   prepare: ({ panel }) => panel?.[act],
+});
+
+/** Only for a saved filter. */
+const onFilter = (name: string, act: "renameFilter" | "deleteFilter"): Action => ({
+  name,
+  prepare: ({ shell, view }) => {
+    const filter = view?.savedFilter;
+    return filter && (() => shell[act](filter));
+  },
 });
 
 /** Takes the issue somewhere else. */
@@ -167,10 +210,19 @@ const ALL = {
   labels: pick("Change labels", "labels", "l"),
   due: pick("Change due date", "due", "d"),
   parent: pick("Change parent", "parent", "shift+p"),
+  createSubtask: {
+    name: "Create subtask",
+    keys: ["shift+n"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) =>
+      issue?.project && issue.kind && !issue.kind.isSubtask ? () => shell.create(issue) : undefined,
+  },
   openParent: onPage("Open parent", "openParent", "u"),
   summary: onPage("Edit summary", "editSummary", "e"),
   description: onPage("Edit description", "editDescription", "shift+e"),
   comment: onPage("Comment", "comment", "c"),
+  attach: onPage("Attach files", "attach", "shift+a"),
+  link: onPage("Link an issue", "link", "shift+l"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },
   copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),
@@ -205,6 +257,16 @@ const ALL = {
     keys: ["v"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.arrange),
   },
+  saveFilter: {
+    name: "Save filter",
+    keys: ["mod+s"],
+    prepare: ({ shell, view, panel }) => {
+      const unsaved = panel?.coversView ? undefined : view?.unsaved;
+      return unsaved && (() => shell.saveFilter(unsaved, view?.savedFilter));
+    },
+  },
+  renameFilter: onFilter("Rename filter", "renameFilter"),
+  deleteFilter: onFilter("Delete filter", "deleteFilter"),
   close: {
     name: "Close",
     keys: ["Escape"],
@@ -221,10 +283,25 @@ const ALL = {
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  create: {
+    name: "Create issue",
+    keys: ["n"],
+    prepare: ({ shell }) => () => shell.create(),
+  },
   projects: {
     name: "Choose projects",
     keys: ["mod+p"],
     prepare: ({ shell }) => shell.toggleProjects,
+  },
+  jiraFilters: {
+    name: "Choose Jira filters",
+    keys: ["shift+mod+p"],
+    prepare: ({ shell }) => shell.toggleJiraFilters,
+  },
+  settings: {
+    name: "Settings",
+    keys: ["mod+,"],
+    prepare: ({ shell }) => shell.openSettings,
   },
   sidebar: {
     name: "Show or hide the sidebar",

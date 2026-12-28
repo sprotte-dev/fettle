@@ -1,14 +1,17 @@
 //! Mirrors the nested JSON that Jira uses for issues.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, mem};
 
 use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::issue::{
-    Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
-    StatusCategory, Transition,
+use crate::{
+    files::is_image,
+    issue::{
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
+        LinkedIssue, Parent, Person, Priority, Project, Status, StatusCategory, Transition,
+    },
 };
 
 #[derive(Deserialize)]
@@ -37,10 +40,52 @@ struct RawFields {
     project: Option<RawProject>,
     description: Option<Value>,
     comment: Option<RawComments>,
+    #[serde(default)]
+    attachment: Vec<RawAttachment>,
+    #[serde(default)]
+    issuelinks: Vec<RawLink>,
+    #[serde(default)]
+    subtasks: Vec<RawLinkedIssue>,
 }
 
 #[derive(Deserialize)]
-struct RawKind {
+#[serde(rename_all = "camelCase")]
+struct RawAttachment {
+    id: String,
+    filename: String,
+    #[serde(default)]
+    size: u64,
+    author: Option<Named>,
+    created: Timestamp,
+    #[serde(default)]
+    mime_type: String,
+}
+
+/// Only names the issue on the other end, on the side where it is.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawLink {
+    id: String,
+    r#type: LinkType,
+    inward_issue: Option<RawLinkedIssue>,
+    outward_issue: Option<RawLinkedIssue>,
+}
+
+#[derive(Deserialize)]
+struct RawLinkedIssue {
+    id: String,
+    key: String,
+    fields: RawLinkedFields,
+}
+
+#[derive(Deserialize)]
+struct RawLinkedFields {
+    summary: String,
+    status: RawStatus,
+}
+
+#[derive(Deserialize)]
+pub(super) struct RawKind {
     id: String,
     name: String,
     #[serde(default)]
@@ -90,9 +135,9 @@ struct RawFormField {
 
 /// One page of comments.
 #[derive(Deserialize)]
-struct RawComments {
-    comments: Vec<RawComment>,
-    total: u32,
+pub(super) struct RawComments {
+    pub(super) comments: Vec<RawComment>,
+    pub(super) total: u32,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +190,16 @@ impl From<RawUser> for Person {
     }
 }
 
+impl From<RawKind> for Kind {
+    fn from(raw: RawKind) -> Self {
+        Self {
+            id: raw.id,
+            name: raw.name,
+            is_subtask: raw.subtask,
+        }
+    }
+}
+
 impl From<RawStatus> for Status {
     fn from(raw: RawStatus) -> Self {
         Self {
@@ -188,6 +243,45 @@ impl From<RawComment> for Comment {
             is_waiting: false,
             is_internal: raw.jsd_public == Some(false),
         }
+    }
+}
+
+impl From<RawAttachment> for Attachment {
+    fn from(raw: RawAttachment) -> Self {
+        Self {
+            is_image: is_image(&raw.mime_type, &raw.filename),
+            id: raw.id,
+            name: raw.filename,
+            size: raw.size,
+            author: raw.author.map(|author| author.name),
+            created: raw.created,
+            media_id: None,
+        }
+    }
+}
+
+impl From<RawLinkedIssue> for LinkedIssue {
+    fn from(raw: RawLinkedIssue) -> Self {
+        Self {
+            id: raw.id,
+            key: raw.key,
+            summary: raw.fields.summary,
+            status: raw.fields.status.into(),
+        }
+    }
+}
+
+impl RawLink {
+    fn read(self) -> Option<Link> {
+        let (relation, issue) = match (self.inward_issue, self.outward_issue) {
+            (Some(issue), _) => (self.r#type.inward, issue),
+            (None, issue) => (self.r#type.outward, issue?),
+        };
+        Some(Link {
+            id: self.id,
+            relation,
+            issue: issue.into(),
+        })
     }
 }
 
@@ -239,12 +333,24 @@ fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
 
 impl RawIssue {
     /// For an answer that was asked for everything. What is missing in it is empty.
-    pub(super) fn with_details(self) -> IssueDetails {
+    pub(super) fn with_details(mut self) -> IssueDetails {
+        let fields = &mut self.fields;
+        let links = mem::take(&mut fields.issuelinks).into_iter();
+        let content = Content {
+            attachments: convert(mem::take(&mut fields.attachment)),
+            links: links.filter_map(RawLink::read).collect(),
+            subtasks: convert(mem::take(&mut fields.subtasks)),
+        };
         let mut details = IssueDetails::from(self);
+        details.content = Some(content);
         details.details_from = Some(details.issue.updated);
         details.transitions.get_or_insert_default();
         details
     }
+}
+
+fn convert<A, B: From<A>>(raw: Vec<A>) -> Vec<B> {
+    raw.into_iter().map(B::from).collect()
 }
 
 /// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
@@ -263,11 +369,7 @@ impl From<RawIssue> for IssueDetails {
                 is_mine: false,
                 in_sprint: false,
                 fields: Fields {
-                    kind: fields.issuetype.map(|kind| Kind {
-                        id: kind.id,
-                        name: kind.name,
-                        is_subtask: kind.subtask,
-                    }),
+                    kind: fields.issuetype.map(Kind::from),
                     labels: fields.labels,
                     parent: fields.parent.map(|parent| Parent {
                         id: parent.id,
@@ -292,6 +394,7 @@ impl From<RawIssue> for IssueDetails {
                 .flat_map(|page| page.comments)
                 .map(Comment::from)
                 .collect(),
+            content: None,
         }
     }
 }

@@ -4,7 +4,7 @@
   overflow-wrap: break-word;
 }
 
-.rich-text :is(p, ul, ol, pre, blockquote, aside, details, .table) {
+.rich-text :is(p, ul, ol, pre, blockquote, aside, details, figure, .table, .media-group) {
   margin: 0 0 12px;
 }
 

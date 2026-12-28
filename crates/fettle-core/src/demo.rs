@@ -1,21 +1,27 @@
 //! Made-up data for development, started with `bun run demo`. It needs no login and no network,
 //! and includes the cases that are hard to find in a real Jira.
 
-use std::{env, fs, path::PathBuf};
+use std::{env, error::Error, fs, path::PathBuf};
 
 use jiff::{SignedDuration, Timestamp, civil::date};
 use serde_json::{Value, json};
 
+use self::content::SHOWCASE;
 use crate::{
     app,
     change::{Edit, Rejection, document},
+    create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
+    files::Cache,
     issue::{
-        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Resolution,
-        Status, StatusCategory, Transition,
+        Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
+        Resolution, Status, StatusCategory, Transition,
     },
+    jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint},
-    store::{Store, StoreError, SyncState, Update, queue::Outcome},
+    store::{Changed, Store, StoreError, SyncState, Update, queue::Outcome},
 };
+
+pub mod content;
 
 const SUMMARIES: [&str; 12] = [
     "Kettle does not whistle",
@@ -49,13 +55,15 @@ pub fn database() -> PathBuf {
 }
 
 /// Starts with fresh data.
-pub fn prepare() -> Result<(), StoreError> {
+pub fn prepare(files: &Cache) -> Result<(), Box<dyn Error>> {
     let database = database();
     for ending in ["db", "db-wal", "db-shm"] {
         // The first start has nothing to remove.
         let _ = fs::remove_file(database.with_extension(ending));
     }
-    fill(&mut Store::open(&database)?)
+    fill(&mut Store::open(&database)?)?;
+    content::fill(files)?;
+    Ok(())
 }
 
 fn fill(store: &mut Store) -> Result<(), StoreError> {
@@ -89,6 +97,15 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     store.save_projects(&[&projects[..], &[project("4", "ATTIC", "Attic")]].concat())?;
     store.save_priorities(&priorities())?;
     store.save_labels(&LABELS.map(str::to_owned))?;
+    for project in &projects {
+        store.save_people(&project.key, &people())?;
+        let types = create_types();
+        store.save_create_types("demo", &project.id, &types)?;
+        for kind in &types {
+            let form = create_form(project, kind);
+            store.save_create_form("demo", &project.id, &kind.kind.id, &form)?;
+        }
+    }
 
     let synced = ListState {
         synced: Some(now),
@@ -184,6 +201,44 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     for project in &projects {
         store.save_people(&project.key, &people())?;
     }
+
+    let favourites = [
+        filter("1", "Urgent in the kitchen"),
+        filter("2", "Shared by someone who left"),
+        filter("3", "Everything about mugs"),
+    ];
+    store.save_filters(&favourites)?;
+    for Filter { id, name, .. } in &favourites[..2] {
+        store.choose_filter(id, name, true)?;
+    }
+    let list = |id: &str| ListId::Filter(id.into());
+    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
+    store.save_list(
+        &list("1"),
+        &ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),
+    )?;
+    store.save_list_state(&list("1"), &synced)?;
+    store.save_list_state(
+        &list("2"),
+        &ListState {
+            error: Some(JiraError::FilterGone.to_string()),
+            ..Default::default()
+        },
+    )?;
+    store.save_view(
+        None,
+        "Kettles in progress",
+        &json!({
+            "list": { "kind": "project", "id": "2" },
+            "filter": {
+                "text": "kettle", "status": ["In progress", "In review"], "assignee": [],
+                "priority": [], "type": [], "label": [],
+            },
+            "arrangement": { "sort": "priority", "group": "assignee" },
+            "names": {},
+        }),
+    )?;
+
     store.save_issues(&issues)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
@@ -192,6 +247,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,
         needs_resolution: false,
+        has_arrived: false,
     };
     let current = None;
     store.settle(&change, Outcome::Rejected { rejection, current })?;
@@ -202,13 +258,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
 fn issue(number: usize, now: Timestamp) -> IssueDetails {
-    let statuses = statuses();
-    let [kitchen, tea, ..] = projects();
-    let project = if number.is_multiple_of(2) {
-        tea
-    } else {
-        kitchen
-    };
+    let project = project_of(number);
     let hours = i64::try_from(number * number / 40 + 1).unwrap_or_default();
     let updated = now - SignedDuration::from_hours(hours);
     let is_mine = number % 5 == 2 || number % 7 == 1;
@@ -221,9 +271,9 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
     IssueDetails {
         issue: Issue {
             id: number.to_string(),
-            key: format!("{}-{number}", project.key),
-            summary: SUMMARIES[number * 7 % SUMMARIES.len()].into(),
-            status: statuses[number * 3 / 2 % statuses.len()].clone(),
+            key: key(number),
+            summary: summary(number).into(),
+            status: status(number),
             priority: (!number.is_multiple_of(6)).then(|| priorities()[number % 5].clone()),
             assignee: match number % 4 {
                 _ if is_mine => Some(me()),
@@ -261,14 +311,119 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         // Issues of others are only saved in part.
         details_from: is_mine.then_some(updated),
         description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
-        transitions: is_mine.then(|| transitions(number, statuses.into())),
+        transitions: is_mine.then(|| transitions(number, statuses().into())),
         comments: if is_mine {
             comments(number, updated)
         } else {
             Vec::new()
         },
-        comment_count: if is_mine { 3 } else { 0 },
+        comment_count: match number {
+            SHOWCASE => content::COMMENTS,
+            _ if is_mine => 3,
+            _ => 0,
+        },
+        content: is_mine.then(|| content::content(number, updated)),
     }
+}
+
+/// Creates an issue like Jira would.
+pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), StoreError> {
+    let number = store.issues()?.len() + 1;
+    let now = Timestamp::now();
+    let id = number.to_string();
+    let key = format!("{}-{number}", new.project.key);
+    let details = IssueDetails {
+        issue: Issue {
+            id: id.clone(),
+            key: key.clone(),
+            summary: new.summary,
+            status: statuses()[0].clone(),
+            priority: new.priority.or_else(|| priorities().get(2).cloned()),
+            assignee: new.assignee,
+            updated: now,
+            is_mine: false,
+            in_sprint: false,
+            fields: Fields {
+                kind: Some(new.kind),
+                labels: new.labels,
+                parent: new.parent,
+                due: None,
+                reporter: Some(me()),
+                created: Some(now),
+                has_customers: Some(new.project.key == "TEA"),
+                project: Some(new.project),
+            },
+            is_complete: true,
+        },
+        details_from: Some(now),
+        content: Some(Content::default()),
+        description: new.description,
+        transitions: Some(transitions(number, statuses().into())),
+        comments: Vec::new(),
+        comment_count: 0,
+    };
+    let changed = store.save_created("demo", Some(&details))?;
+    Ok((Creation::Created { key, id: Some(id) }, changed))
+}
+
+fn create_types() -> Vec<CreateType> {
+    [
+        ("Epic", 1),
+        ("Story", 0),
+        ("Task", 0),
+        ("Bug", 0),
+        ("Subtask", -1),
+    ]
+    .map(|(name, level)| CreateType {
+        kind: Kind {
+            id: name.into(),
+            name: name.into(),
+            is_subtask: level < 0,
+        },
+        level: Some(level),
+    })
+    .into()
+}
+
+fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
+    use CreateField::{Assignee, Description, Labels, Parent, Priority, Summary};
+    let name = kind.kind.name.as_str();
+    CreateForm {
+        fields: match name {
+            "Epic" => vec![Summary, Description, Assignee],
+            _ => vec![Summary, Description, Assignee, Priority, Labels, Parent],
+        },
+        required: vec![Summary],
+        priorities: priorities(),
+        // Fettle cannot create these.
+        unsupported: match (name, project.key.as_str()) {
+            ("Bug", "TEA") => vec!["Severity".into()],
+            _ => Vec::new(),
+        },
+        needs_reporter: false,
+    }
+}
+
+fn project_of(number: usize) -> Project {
+    let [kitchen, tea, ..] = projects();
+    if number.is_multiple_of(2) {
+        tea
+    } else {
+        kitchen
+    }
+}
+
+fn key(number: usize) -> String {
+    format!("{}-{number}", project_of(number).key)
+}
+
+fn summary(number: usize) -> &'static str {
+    SUMMARIES[number * 7 % SUMMARIES.len()]
+}
+
+fn status(number: usize) -> Status {
+    let statuses = statuses();
+    statuses[number * 3 / 2 % statuses.len()].clone()
 }
 
 fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
@@ -298,6 +453,9 @@ fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
 }
 
 fn description(number: usize) -> Value {
+    if number == SHOWCASE {
+        return content::description();
+    }
     let text = |text: &str| json!({ "type": "text", "text": text });
     let paragraph = |words: &str| json!({ "type": "paragraph", "content": [text(words)] });
     let mut content = vec![
@@ -316,6 +474,10 @@ fn description(number: usize) -> Value {
 }
 
 fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
+    if number == SHOWCASE {
+        let all = content::comments(updated);
+        return all[all.len() - 20..].to_vec();
+    }
     let texts = [
         "I can have a look tomorrow.",
         "Thanks! No hurry.",
@@ -377,6 +539,14 @@ fn project(id: &str, key: &str, name: &str) -> Project {
     }
 }
 
+fn filter(id: &str, name: &str) -> Filter {
+    Filter {
+        id: id.into(),
+        name: name.into(),
+        jql: String::new(),
+    }
+}
+
 fn person(id: &str, name: &str) -> Person {
     Person {
         id: id.into(),
@@ -417,8 +587,19 @@ mod tests {
         assert!(state(ListId::Project("3".into())).is_loading);
         let failed = store.list_states().unwrap().into_iter();
         let failed: Vec<_> = failed.filter(|(_, state)| state.error.is_some()).collect();
-        assert_eq!(failed.len(), 1);
-        assert_eq!(failed[0].0, ListId::Board("3".into()));
+        let failed: Vec<_> = failed.into_iter().map(|(list, _)| list).collect();
+        assert_eq!(failed.len(), 2);
+        assert!(failed.contains(&ListId::Board("3".into())));
+        assert!(failed.contains(&ListId::Filter("2".into())));
+        assert!(
+            !store
+                .list(&ListId::Filter("1".into()))
+                .unwrap()
+                .issues
+                .is_empty()
+        );
+        assert_eq!(store.filters().unwrap().len(), 3);
+        assert_eq!(store.views().unwrap().len(), 1);
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

@@ -34,6 +34,20 @@ export const PlusIcon = () => (
   </svg>
 );
 
+export const SubtaskIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M3.5 3v6a2 2 0 0 0 2 2h1.7M12 8.5v5M9.5 11h5M6.5 4.5h6" />
+  </svg>
+);
+
+export const SettingsIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M2.5 5h5.6m3.4 0h2M2.5 11h2m3.4 0h5.6" />
+    <circle cx="9.8" cy="5" r="1.7" />
+    <circle cx="6.2" cy="11" r="1.7" />
+  </svg>
+);
+
 export const CloseIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6" />
@@ -59,6 +73,24 @@ export const EditIcon = () => (
   </svg>
 );
 
+export const FileIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M4 2.5h5l3 3v8H4ZM9 2.5v3h3" />
+  </svg>
+);
+
+export const DownloadIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M8 2.5v7.5m-3-3 3 3 3-3M3 13h10" />
+  </svg>
+);
+
+export const LoadingIcon = () => (
+  <svg className="state-icon loading" viewBox="0 0 14 14" role="img" aria-label="Loading">
+    <path d="M7 2a5 5 0 1 1-5 5" />
+  </svg>
+);
+
 /** Shows that a list is loading or why it could not be loaded. Otherwise nothing. */
 export function StateIcon({ state }: { state: ListState | undefined }) {
   if (state?.error) {
@@ -69,12 +101,5 @@ export function StateIcon({ state }: { state: ListState | undefined }) {
       </svg>
     );
   }
-  if (state?.isLoading) {
-    return (
-      <svg className="state-icon loading" viewBox="0 0 14 14" role="img" aria-label="Loading">
-        <path d="M7 2a5 5 0 1 1-5 5" />
-      </svg>
-    );
-  }
-  return null;
+  return state?.isLoading ? <LoadingIcon /> : null;
 }

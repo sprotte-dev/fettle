@@ -28,7 +28,42 @@
               "body": { "type": "doc", "version": 1, "content": [] }
             }
           ]
-        }
+        },
+        "attachment": [
+          {
+            "id": "501",
+            "filename": "kettle.png",
+            "author": { "accountId": "alex", "displayName": "Alex Mug" },
+            "created": "2026-12-27T08:00:00.000-0500",
+            "size": 1234,
+            "mimeType": "image/png",
+            "content": "https://example.atlassian.net/rest/api/3/attachment/content/501"
+          }
+        ],
+        "issuelinks": [
+          {
+            "id": "61",
+            "type": { "id": "1", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" },
+            "outwardIssue": { "id": "10002", "key": "DEMO-2", "fields": {
+              "summary": "Another one",
+              "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } }
+            } }
+          },
+          {
+            "id": "62",
+            "type": { "id": "1", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" },
+            "inwardIssue": { "id": "10003", "key": "DEMO-3", "fields": {
+              "summary": "Another one",
+              "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } }
+            } }
+          }
+        ],
+        "subtasks": [
+          { "id": "10004", "key": "DEMO-4", "fields": {
+              "summary": "Another one",
+              "status": { "id": "1", "name": "To Do", "statusCategory": { "key": "new" } }
+            } }
+        ]
       },
       "transitions": [
         {

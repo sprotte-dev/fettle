@@ -78,7 +78,7 @@ export function RichEditor(props: EditorProps) {
     if (mentions.onKey(event)) return true;
     if (isActionKey(event, "send")) {
       // Sending needs the latest text, which the parent only has after this.
-      flushSync(() => linkAddress(view.state, view.dispatch));
+      flushSync(() => finishAddress(view));
       send();
     } else if (isActionKey(event, "close")) {
       props.onCancel();
@@ -93,10 +93,14 @@ export function RichEditor(props: EditorProps) {
   });
   const send = useEffectEvent(() => props.onSend());
 
+  /** Only opening a text must not change it. */
+  function finishAddress(view: EditorView) {
+    if (undoDepth(view.state) > 0) linkAddress(view.state, view.dispatch);
+  }
+
   const onBlur = useEffectEvent((view: EditorView) => {
     setIsFocused(false);
-    // Only opening a text must not change it.
-    if (undoDepth(view.state) > 0) linkAddress(view.state, view.dispatch);
+    finishAddress(view);
     props.onBlur?.();
   });
 
@@ -187,11 +191,18 @@ export function RichEditor(props: EditorProps) {
     });
   }, [view, isReadOnly, label, placeholder, isEmpty, mentions.activeId]);
 
+  // Without this, it would have the focus from before, but no cursor.
+  useLayoutEffect(() => {
+    if (view && !isReadOnly && document.activeElement === view.dom) view.focus();
+  }, [view, isReadOnly]);
+
   useImperativeHandle(
     ref,
     () => ({
       focus() {
-        view?.focus();
+        // ProseMirror ignores this while the text is read-only, and the next keys would run actions.
+        if (view?.editable) view.focus();
+        else view?.dom.focus();
         // What is below the text matters as well, such as who can read it.
         footer.current?.scrollIntoView({ block: "nearest" });
       },

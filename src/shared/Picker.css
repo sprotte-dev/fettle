@@ -87,6 +87,7 @@
   flex: 1;
 }
 
+.palette .note,
 .palette .jira-state {
   flex-shrink: 0;
   padding: 5px 16px;
