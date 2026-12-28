@@ -21,7 +21,7 @@ fn board(id: u64) -> ListId {
     ListId::Board(id.to_string())
 }
 
-fn someone_elses(id: u64) -> FakeIssue {
+pub fn someone_elses(id: u64) -> FakeIssue {
     FakeIssue {
         assignee: Some(SAM.into()),
         ..mine(id)
@@ -44,7 +44,7 @@ async fn chosen(jira: FakeJira) -> (Setup, Syncer) {
     (setup, syncer)
 }
 
-async fn load_all(syncer: &mut Syncer, visible: Option<&ListId>) -> Changed {
+pub async fn load_all(syncer: &mut Syncer, visible: Option<&ListId>) -> Changed {
     while syncer.load_next(visible).await.unwrap() {}
     syncer.take_changed()
 }
@@ -62,12 +62,12 @@ fn choose(setup: &Setup, is_chosen: bool) -> Changed {
     setup.store().choose_project(&id, is_chosen).unwrap()
 }
 
-fn ids(setup: &Setup, list: &ListId) -> Vec<String> {
+pub fn ids(setup: &Setup, list: &ListId) -> Vec<String> {
     let issues = setup.store().list(list).unwrap().issues;
     issues.into_iter().map(|issue| issue.id).collect()
 }
 
-fn state(setup: &Setup, list: &ListId) -> ListState {
+pub fn state(setup: &Setup, list: &ListId) -> ListState {
     setup.store().list(list).unwrap().state
 }
 

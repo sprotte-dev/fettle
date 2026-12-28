@@ -460,7 +460,7 @@ test("the next issue is safe when Fettle could not save that the last one is cre
 test("never gives an unfinished issue to another account", async () => {
   const user = await openDialog();
   await user.keyboard("Kettle leaks");
-  backend.account = "sam";
+  backend.session = { ...backend.session, account: "sam" };
   backend.unfinished = { draft: { summary: "Theirs" }, attempt: {} };
   escape(dialog());
 

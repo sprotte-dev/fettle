@@ -2,8 +2,12 @@
 import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { changeIssue, type Edit, type ListId, type SyncEvent } from "../backend";
 
+/** What changes without a sync. */
+type Local = "session" | "savedFilters";
+type KnownChange = SyncEvent["changed"] & { local?: Local };
+
 /** "all" when nobody knows what exactly. */
-export type Changed = SyncEvent["changed"] | "all";
+export type Changed = KnownChange | "all";
 
 const listeners = new Set<(changed: Changed) => unknown>();
 
@@ -11,6 +15,9 @@ const listeners = new Set<(changed: Changed) => unknown>();
 export async function announce(changed: Changed) {
   await Promise.all([...listeners].map((listener) => listener(changed)));
 }
+
+export const announceLocal = (local: Local) =>
+  announce({ issues: [], lists: [], projects: false, local });
 
 /** Saves the edit and shows it everywhere. Rejects with a message for the user. */
 export async function saveEdit(issueId: string, edit: Edit) {
@@ -34,12 +41,39 @@ interface Cached {
   isOutdated: boolean;
 }
 
-/** What outlives a page, so that going back to it is instant and finds everything in place. */
+/**
+ * What outlives a page, so that going back to it is instant and finds everything in place. Every
+ * account has its own.
+ */
 export class Memory {
   /** Selections, scroll positions and filters. */
   readonly places = new Map<string, unknown>();
   /** By `listKey`. */
   readonly lists = new Map<string, Cached>();
+  /**
+   * The names of everything the user has filtered by, by field and value. A chosen person can be on
+   * no issue any more, and their ID says nothing.
+   */
+  readonly names = new Map<string, string>();
+
+  constructor(private readonly account = "") {
+    if (!account) return;
+    // Older versions saved these without the account.
+    for (const key of Object.keys(localStorage)) {
+      if (!/^(arrangement|sprint):/.test(key)) continue;
+      if (this.stored(key) === null) this.store(key, localStorage.getItem(key)!);
+      localStorage.removeItem(key);
+    }
+  }
+
+  /** Like `localStorage`. */
+  stored(key: string) {
+    return localStorage.getItem(`${this.account} ${key}`);
+  }
+
+  store(key: string, value: string) {
+    localStorage.setItem(`${this.account} ${key}`, value);
+  }
 
   outdate(changed: Changed) {
     const keys = changed === "all" ? [...this.lists.keys()] : changed.lists.map(listKey);
@@ -68,7 +102,7 @@ interface Options<T> {
   /** Names what is read. A new key reads again. */
   key: string;
   read: () => Promise<T>;
-  isAffected: (changed: SyncEvent["changed"]) => boolean;
+  isAffected: (changed: KnownChange) => boolean;
   /** Shows the last value for the key at once and reads again only when it is outdated. */
   cache?: Map<string, Cached>;
 }

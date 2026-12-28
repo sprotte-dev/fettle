@@ -1,0 +1,313 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { Session } from "../backend";
+import { App } from "../shell/App";
+import {
+  backend,
+  changeSession,
+  issue,
+  ISSUES,
+  ME,
+  renderApp,
+  SAM,
+  SESSION,
+  useBackend,
+} from "../testing";
+import { applyAppearance } from "./appearance";
+
+useBackend();
+
+const LOGGED_OUT: Session = {
+  ...SESSION,
+  account: null,
+  user: null,
+  login: "missing",
+  site: null,
+  email: null,
+};
+const OTHER: Session = {
+  ...SESSION,
+  account: "sam other.atlassian.net",
+  user: SAM,
+  site: "https://other.atlassian.net",
+  email: "sam@example.com",
+};
+
+async function renderLogin() {
+  backend.session = LOGGED_OUT;
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByRole("heading", { name: "Log in to Jira" });
+  return user;
+}
+
+async function fillIn(user: UserEvent, site = "my-team", token = "secret") {
+  await user.type(screen.getByLabelText("Jira site"), site);
+  await user.type(screen.getByLabelText("Email"), "sam@example.com");
+  await user.type(screen.getByLabelText("API token"), token);
+  await user.keyboard("{Enter}");
+}
+
+async function openSettings(user: UserEvent) {
+  await user.keyboard("{Meta>},{/Meta}");
+  return screen.findByRole("dialog", { name: "Settings" });
+}
+
+test("asks for the login, checks it and shows the issues without a restart", async () => {
+  const user = await renderLogin();
+  expect(document.activeElement).toBe(screen.getByLabelText("Jira site"));
+  expect(screen.queryByRole("navigation")).toBeNull();
+
+  await fillIn(user);
+
+  await screen.findAllByRole("option");
+  expect(backend.logins).toEqual([{ site: "my-team", email: "sam@example.com", token: "secret" }]);
+  expect(screen.queryByLabelText("API token")).toBeNull();
+});
+
+test("hides the token and opens the page that creates one", async () => {
+  const user = await renderLogin();
+  expect(screen.getByLabelText("API token").getAttribute("type")).toBe("password");
+
+  await user.click(screen.getByRole("button", { name: "Create an API token" }));
+
+  expect(backend.opened).toEqual([
+    "https://id.atlassian.com/manage-profile/security/api-tokens",
+  ]);
+});
+
+test("says what is missing before it asks Jira", async () => {
+  const user = await renderLogin();
+  await user.type(screen.getByLabelText("Jira site"), "my-team{Enter}");
+
+  screen.getByText("Enter the email address of your Atlassian account.");
+  expect(document.activeElement).toBe(screen.getByLabelText("Email"));
+  expect(backend.logins).toEqual([]);
+});
+
+test("shows what is wrong next to the field and keeps what was typed", async () => {
+  backend.onCheckLogin = async () => ({ field: "site", message: "There is no such site." });
+  const user = await renderLogin();
+  await fillIn(user);
+
+  await screen.findByText("There is no such site.");
+  const site = screen.getByLabelText<HTMLInputElement>("Jira site");
+  expect(site.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(site);
+  expect(screen.getByLabelText<HTMLInputElement>("API token").value).toBe("secret");
+
+  backend.onCheckLogin = async () => ({ field: null, message: "Could not reach Jira." });
+  await user.keyboard("{Enter}");
+  await screen.findByText("Could not reach Jira.");
+  expect(site.getAttribute("aria-invalid")).toBe("false");
+});
+
+test("checks a login only once at a time", async () => {
+  backend.onCheckLogin = () => new Promise(() => {});
+  const user = await renderLogin();
+  await fillIn(user);
+  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("button", { name: "Checking" }));
+
+  expect(backend.logins).toHaveLength(1);
+});
+
+test("keeps the saved issues within reach when Jira refuses the login", async () => {
+  const user = await renderApp();
+  await changeSession({ isRejected: true });
+
+  const dialog = await screen.findByRole("dialog", { name: "Log in" });
+  within(dialog).getByRole("heading", { name: "Log in again" });
+  expect(within(dialog).getByLabelText<HTMLInputElement>("Jira site").value).toBe(
+    "example.atlassian.net",
+  );
+  expect(document.activeElement).toBe(within(dialog).getByLabelText("API token"));
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByText("Descale the kettle"));
+  await screen.findByRole("heading", { name: "Descale the kettle" });
+
+  await user.click(screen.getByRole("button", { name: "Log in" }));
+  await user.type(screen.getByLabelText("API token"), "new{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // It is the same account, so everything stays where it was.
+  screen.getByRole("heading", { name: "Descale the kettle" });
+  expect(screen.queryByRole("button", { name: "Log in" })).toBeNull();
+});
+
+test("does not interrupt writing when Jira refuses the login", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}c");
+  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Hello");
+  await changeSession({ isRejected: true });
+
+  await screen.findByRole("button", { name: "Log in" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("takes nothing along to another account", async () => {
+  backend.projects = [];
+  localStorage.setItem("arrangement:mine", JSON.stringify({ sort: "key", group: "assignee" }));
+  const user = await renderApp();
+  screen.getByText(ME.name, { selector: ".group *, .group" });
+  await user.keyboard("f");
+  await user.keyboard("kettle");
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  await user.click(screen.getAllByRole("option")[0]);
+  await user.keyboard("c");
+  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Only for the old one");
+
+  await user.keyboard("{Meta>},{/Meta}");
+  await user.click(await screen.findByRole("button", { name: "Switch account" }));
+  backend.nextSession = OTHER;
+  await fillIn(user);
+  backend.issues = [issue(9, "Water the plants", "toDo"), ...ISSUES];
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await screen.findByText("Water the plants");
+  expect(screen.getAllByRole("option")).toHaveLength(5);
+  expect(screen.queryByRole("search")).toBeNull();
+  expect(screen.queryByRole("article")).toBeNull();
+  // The default order again.
+  screen.getByText("In Progress", { selector: ".group *, .group" });
+  expect(Object.values(backend.drafts).map((draft) => draft.text)).toEqual([
+    "Only for the old one",
+  ]);
+
+  // The old account finds its order again.
+  await changeSession(SESSION);
+  await screen.findByText(ME.name, { selector: ".group *, .group" });
+});
+
+test("asks before unsent changes stay behind", async () => {
+  backend.changes = { waiting: 2, rejected: [] };
+  backend.nextSession = OTHER;
+  const user = await renderApp();
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Switch account" }));
+  await fillIn(user);
+
+  await screen.findByText(/^2 changes are not in Jira yet/);
+  expect(backend.session).toBe(SESSION);
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByLabelText<HTMLInputElement>("API token").value).toBe("secret");
+
+  await user.click(screen.getByRole("button", { name: "Log in" }));
+  await user.click(await screen.findByRole("button", { name: "Switch account" }));
+  await waitFor(() => expect(backend.session).toBe(OTHER));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("does not switch when the dialog was closed before Jira answered", async () => {
+  let answer = () => {};
+  backend.onCheckLogin = () => new Promise((resolve) => (answer = resolve));
+  backend.nextSession = OTHER;
+  const user = await renderApp();
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Switch account" }));
+  await fillIn(user);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await act(async () => answer());
+
+  expect(backend.session).toBe(SESSION);
+});
+
+test("stays with the account while a new issue could not be saved", async () => {
+  const user = await renderApp();
+  await user.keyboard("n");
+  const summary = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Summary" });
+  await waitFor(() => expect(summary.readOnly).toBe(false));
+  await user.type(summary, "Kettle leaks");
+  backend.draftError = "The disk is full";
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+  await within(dialog).findByText("The unfinished issue could not be saved: The disk is full");
+  expect(backend.session).toBe(SESSION);
+});
+
+test("stays with the account while a text could not be saved", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}c");
+  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Hello");
+  backend.draftError = "The disk is full";
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+  await within(dialog).findByText(/could not be saved: The disk is full/);
+  expect(backend.session).toBe(SESSION);
+});
+
+test("logs out after saying what stays", async () => {
+  backend.changes = { waiting: 1, rejected: [] };
+  const user = await renderApp();
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  within(dialog).getByText(/1 change is not in Jira yet/);
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+  await screen.findByRole("heading", { name: "Log in to Jira" });
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+test("shows the account, the version and where the data is", async () => {
+  const user = await renderApp();
+  const settings = await openSettings(user);
+
+  within(settings).getByText("Demo Person");
+  within(settings).getByText("demo@example.com, example.atlassian.net");
+  await within(settings).findByText("Fettle 0.1.0");
+  within(settings).getByText("Your data is in /Users/demo/fettle.db");
+});
+
+test("says when the login comes from the environment", async () => {
+  backend.session = { ...SESSION, login: "environment" };
+  const user = await renderApp();
+  const settings = await openSettings(user);
+
+  within(settings).getByText(/The login comes from FETTLE_SITE/);
+  expect(within(settings).queryByRole("button", { name: "Log out" })).toBeNull();
+  expect(within(settings).queryByRole("button", { name: "Switch account" })).toBeNull();
+});
+
+test("opens the settings from the menu of the app, but not over something else", async () => {
+  const user = await renderApp();
+  await act(() => emit("settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  // The window and the menu can both get the key.
+  await act(() => emit("settings"));
+  await user.keyboard("{Meta>},{/Meta}");
+  screen.getByRole("dialog", { name: "Settings" });
+  fireEvent(settings, new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("{Meta>}k{/Meta}");
+  await act(() => emit("settings"));
+  screen.getByRole("dialog", { name: "Search" });
+});
+
+test("keeps the chosen appearance", async () => {
+  const user = await renderApp();
+  await openSettings(user);
+  await user.click(screen.getByRole("radio", { name: "Light" }));
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+  expect(document.documentElement.style.colorScheme).toBe("dark");
+
+  // Like after a restart.
+  document.documentElement.style.colorScheme = "";
+  applyAppearance();
+  expect(document.documentElement.style.colorScheme).toBe("dark");
+
+  await user.click(screen.getByRole("radio", { name: "Like the system" }));
+  expect(document.documentElement.style.colorScheme).toBe("");
+});

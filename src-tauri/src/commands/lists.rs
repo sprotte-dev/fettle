@@ -43,7 +43,7 @@ pub fn choose_project(
 ) -> Result<(), String> {
     let changed = store.with(|store| store.choose_project(id, is_chosen))?;
     sync::notify(&app, changed);
-    background.projects_chosen();
+    background.lists_chosen();
     Ok(())
 }
 

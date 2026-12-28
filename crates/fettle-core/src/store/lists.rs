@@ -18,7 +18,7 @@ use crate::{
 const MOST_RECENT: usize = 50;
 
 impl Store {
-    /// The issues of a list with the user's changes. A board keeps the order of Jira, and
+    /// The issues of a list with the user's changes. Boards and filters keep the order of Jira, and
     /// the others start with the issue that was opened or updated last.
     pub fn list(&self, id: &ListId) -> Result<IssueList, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
@@ -110,7 +110,7 @@ impl Store {
     }
 
     /// The lists that Fettle keeps up to date besides those of the user: the chosen projects, and
-    /// their boards once they have been opened.
+    /// their boards once they have been opened, and the chosen filters.
     pub(crate) fn other_lists(&self) -> Result<Vec<ListId>, StoreError> {
         let projects = self
             .projects()?
@@ -125,6 +125,12 @@ impl Store {
                 .filter(|board| board.columns.is_some());
             lists.extend(opened.map(|board| ListId::Board(board.id)));
         }
+        let filters = self.filters()?.into_iter();
+        lists.extend(
+            filters
+                .filter(|filter| filter.is_chosen)
+                .map(|filter| ListId::Filter(filter.id)),
+        );
         Ok(lists)
     }
 
@@ -370,16 +376,27 @@ impl Store {
         field: DraftField,
         draft: Option<&Draft>,
     ) -> Result<(), StoreError> {
-        let account = account(&self.db)?;
+        self.save_draft_of(&account(&self.db)?, issue_id, field, draft)
+    }
+
+    /// Like `save_draft`, for the account that the text was written with. The user can have
+    /// switched to another one since then.
+    pub fn save_draft_of(
+        &self,
+        account: &str,
+        issue_id: &str,
+        field: DraftField,
+        draft: Option<&Draft>,
+    ) -> Result<(), StoreError> {
         match draft {
             Some(draft) => self.db.execute(
                 "INSERT OR REPLACE INTO drafts (account, issue_id, field, draft)
                  VALUES (?1, ?2, ?3, ?4)",
-                [&account, issue_id, &json(&field), &json(draft)],
+                [account, issue_id, &json(&field), &json(draft)],
             )?,
             None => self.db.execute(
                 "DELETE FROM drafts WHERE account = ?1 AND issue_id = ?2 AND field = ?3",
-                [&account, issue_id, &json(&field)],
+                [account, issue_id, &json(&field)],
             )?,
         };
         Ok(())
@@ -505,8 +522,9 @@ pub(super) fn remove_unused_issues(
     )
 }
 
-/// Removes the lists of projects that are not chosen any more, with their boards and issues.
-fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreError> {
+/// Removes the lists of projects and filters that are not chosen any more, with their boards and
+/// issues.
+pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreError> {
     db.execute(
         "DELETE FROM boards WHERE project_id NOT IN (
             SELECT id FROM projects WHERE account = ?1 AND is_chosen
@@ -519,6 +537,9 @@ fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreE
                 SELECT id FROM projects WHERE account = ?1 AND is_chosen
             )
             OR name ->> 'kind' = 'board' AND name ->> 'id' NOT IN (SELECT id FROM boards)
+            OR name ->> 'kind' = 'filter' AND name ->> 'id' NOT IN (
+                SELECT id FROM filters WHERE account = ?1 AND is_chosen
+            )
          RETURNING name",
     )?;
     let lists = query
@@ -533,7 +554,7 @@ fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreE
 
 /// Whether the list has an order of its own. The others sort by time.
 fn has_order(id: &ListId) -> bool {
-    matches!(id, ListId::Board(_) | ListId::Recent)
+    matches!(id, ListId::Board(_) | ListId::Filter(_) | ListId::Recent)
 }
 
 fn read_board(row: &Row) -> rusqlite::Result<Board> {

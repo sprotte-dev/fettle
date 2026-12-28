@@ -186,6 +186,14 @@ export class NewIssueStore {
     await this.saving;
   }
 
+  /** Like `flush`, but rejects when the issue is still only in this window. */
+  async flushAll() {
+    await this.flush();
+    if (!this.isSaved) {
+      throw `The unfinished issue could not be saved: ${this.state.storageError}`;
+    }
+  }
+
   private empty() {
     this.isSaved = false;
     this.show({ draft: null, phase: "editing", isMissing: false, problem: undefined, problems: {} });

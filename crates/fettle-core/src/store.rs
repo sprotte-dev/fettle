@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod create;
+mod filters;
 mod issues;
 mod lists;
 pub(crate) mod queue;
@@ -211,6 +212,8 @@ pub enum StoreError {
     TooNew,
     #[error("This issue is no longer saved in Fettle.")]
     UnknownIssue,
+    #[error("This filter does not exist any more.")]
+    UnknownView,
     #[error("This project is no longer in Jira.")]
     UnknownProject,
     #[error("Fettle has already sent a new issue and does not know yet whether Jira has it.")]
@@ -238,7 +241,7 @@ pub struct Changed {
     pub issues: BTreeSet<String>,
     /// Lists with other issues, another state, or one of the changed issues.
     pub lists: BTreeSet<ListId>,
-    /// Whether the projects or boards to choose from are different.
+    /// Whether the projects, boards or filters to choose from are different.
     pub projects: bool,
 }
 
@@ -303,6 +306,9 @@ pub struct SyncState {
     pub fully_synced: Timestamp,
 }
 
+/// Stands for a sync that has not happened yet.
+const NEVER: Timestamp = Timestamp::UNIX_EPOCH;
+
 /// The issues saved on this Mac.
 pub struct Store {
     db: Connection,
@@ -356,17 +362,7 @@ impl Store {
             .issues
             .extend(remove_unused_issues(&transaction, account)?);
         changed.add_lists(&transaction)?;
-        transaction.execute(
-            "INSERT OR REPLACE INTO sync (id, account, site, user, synced_ms, fully_synced_ms)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-            params![
-                update.state.account,
-                update.state.site,
-                json(&update.state.user),
-                update.state.synced.as_millisecond(),
-                update.state.fully_synced.as_millisecond(),
-            ],
-        )?;
+        save_sync_state(&transaction, &update.state)?;
         if update.state.synced == update.state.fully_synced {
             transaction.execute("DELETE FROM people", [])?;
         }
@@ -377,6 +373,46 @@ impl Store {
     /// `None` before the first sync.
     pub fn sync_state(&self) -> Result<Option<SyncState>, StoreError> {
         sync_state(&self.db)
+    }
+
+    /// The time of the last successful sync, also from an earlier start of the app.
+    pub fn last_sync(&self) -> Result<Option<Timestamp>, StoreError> {
+        let state = self.sync_state()?;
+        Ok(state
+            .map(|state| state.synced)
+            .filter(|synced| *synced != NEVER))
+    }
+
+    /// Makes this the account that Fettle works with. What the user has made with it is there at
+    /// once, the first sync loads the rest.
+    pub(crate) fn enter_account(
+        &mut self,
+        account: &str,
+        site: &str,
+        user: &Person,
+    ) -> Result<(), StoreError> {
+        let transaction = self.write()?;
+        if sync_state(&transaction)?.is_none_or(|state| state.account != account) {
+            forget_jira(&transaction)?;
+            let state = SyncState {
+                account: account.to_owned(),
+                site: site.to_owned(),
+                user: user.clone(),
+                synced: NEVER,
+                fully_synced: NEVER,
+            };
+            save_sync_state(&transaction, &state)?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    /// Clears everything that was loaded from Jira. What the user has made stays for when they
+    /// log in to this account again.
+    pub(crate) fn leave_account(&mut self) -> Result<(), StoreError> {
+        let transaction = self.write()?;
+        forget_jira(&transaction)?;
+        transaction.execute("DELETE FROM sync", [])?;
+        Ok(transaction.commit()?)
     }
 
     /// Keeps other Fettle processes from sending the same changes until the file is closed. This
@@ -392,7 +428,7 @@ impl Store {
 }
 
 /// Clears what was loaded with another account, because two sites can use the same issue IDs. The
-/// user's changes, drafts and chosen projects stay for when they return.
+/// user's changes, drafts, filters and chosen projects stay for when they return.
 fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
     let changed = Changed {
         issues: read_ids(db, "SELECT id FROM issues", [])?,
@@ -426,6 +462,21 @@ fn read_ids<C: FromIterator<String>>(
         .query_map(params, |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     Ok(ids)
+}
+
+fn save_sync_state(db: &Connection, state: &SyncState) -> Result<(), StoreError> {
+    db.execute(
+        "INSERT OR REPLACE INTO sync (id, account, site, user, synced_ms, fully_synced_ms)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+        params![
+            state.account,
+            state.site,
+            json(&state.user),
+            state.synced.as_millisecond(),
+            state.fully_synced.as_millisecond(),
+        ],
+    )?;
+    Ok(())
 }
 
 fn sync_state(db: &Connection) -> Result<Option<SyncState>, StoreError> {

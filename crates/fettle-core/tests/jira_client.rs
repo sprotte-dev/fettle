@@ -375,6 +375,8 @@ fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
         "https://fakeatlassian.net",
         "",
         "not a site",
+        // A token in the wrong field is longer than any name.
+        &"a".repeat(64),
     ] {
         let result = JiraClient::new(&credentials(site));
         assert!(matches!(result, Err(JiraError::InvalidSite(_))), "{site:?}");
@@ -382,6 +384,12 @@ fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
 }
 
 #[test]
-fn accepts_a_site_without_https() {
-    assert!(JiraClient::new(&credentials("example.atlassian.net")).is_ok());
+fn accepts_a_site_without_https_or_only_its_name() {
+    for (site, address) in [
+        ("example.atlassian.net", "https://example.atlassian.net"),
+        (" my-team ", "https://my-team.atlassian.net"),
+    ] {
+        // The window reads this address, and an older login can have the site as it was typed.
+        assert_eq!(client(site).site(), address);
+    }
 }

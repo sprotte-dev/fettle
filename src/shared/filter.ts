@@ -34,6 +34,16 @@ export interface FilterOption {
 export const isFiltering = (filter: Filter) =>
   filter.text.trim() !== "" || FILTER_FIELDS.some((field) => filter[field].length > 0);
 
+export const isSameFilter = (a: Filter, b: Filter) =>
+  a.text.trim() === b.text.trim() &&
+  FILTER_FIELDS.every(
+    (field) =>
+      a[field].length === b[field].length && a[field].every((value) => b[field].includes(value)),
+  );
+
+/** Names a value in `Memory.names`. */
+export const nameKey = (field: FilterField, value: string) => `${field} ${value}`;
+
 /** Keeps the order. */
 export function filterIssues(issues: Issue[], filter: Filter) {
   if (!isFiltering(filter)) return issues;
