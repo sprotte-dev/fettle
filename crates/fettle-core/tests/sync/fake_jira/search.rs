@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use wiremock::Request;
 
-use super::{FakeIssue, FakeJira, ME, SPRINT_FIELD, issue::full};
+use super::{FakeIssue, FakeJira, ME, PROJECT, SPRINT_FIELD, issue::full};
 
 impl FakeJira {
     pub(super) fn search(&mut self, request: &Request) -> Value {
@@ -24,6 +24,23 @@ impl FakeJira {
                 let mut ids = ids.trim_end_matches(')').split(',');
                 return ids.any(|id| id == issue.id.to_string());
             }
+            if jql.starts_with("text ~") {
+                return true;
+            }
+            // Boards and projects.
+            if jql.contains("project = ") || jql.contains("filter = ") {
+                let is_in = |what: &str, id: u64| {
+                    !jql.contains(what) || jql.contains(&format!("{what}{id} "))
+                };
+                return is_in("project = ", issue.project)
+                    && (!jql.contains("filter = ") || issue.project == PROJECT)
+                    && (!jql.contains("sprint = ")
+                        || issue
+                            .sprint
+                            .is_some_and(|id| jql.contains(&format!("sprint = {id}"))))
+                    && has_status(jql, &issue.status)
+                    && (issue.changed || !jql.contains("updated >= -"));
+            }
             let is_mine = issue.assignee.as_deref() == Some(ME);
             let in_scope = if jql.contains("openSprints()") {
                 is_mine && is_active(issue.sprint)
@@ -39,7 +56,7 @@ impl FakeJira {
         };
         let outdated = self.outdated.iter().flatten().filter(is_outdated);
         let current = self.issues.iter().filter(|issue| !is_outdated(issue));
-        let found: Vec<Value> = outdated
+        let mut found: Vec<Value> = outdated
             .chain(current)
             .filter(matches)
             .map(|issue| match fields.as_str() {
@@ -48,12 +65,59 @@ impl FakeJira {
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => full(issue),
+                _ => for_list(issue, true, self.asks_for_resolution),
             })
             .collect();
-        if fields.contains("summary") {
+        let most: usize = query("maxResults")[0].parse().unwrap();
+        let is_last = found.len() <= most;
+        found.truncate(most);
+        if fields.contains("description") {
             self.full_searches.push(jql.clone());
         }
-        json!({ "issues": found, "isLast": true })
+        let next = (!is_last).then_some("next");
+        json!({ "issues": found, "isLast": is_last, "nextPageToken": next })
     }
+
+    /// The fields of a list for single issues, which are never outdated.
+    pub(super) fn bulk(&mut self, request: &Request) -> Value {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        let ids = body["issueIdsOrKeys"].as_array().unwrap();
+        assert!(ids.len() <= 100);
+        self.loaded
+            .extend(ids.iter().map(|id| id.as_str().unwrap().to_owned()));
+        let with_transitions = body["expand"][0] == "transitions";
+        let issues = self.issues.iter();
+        let found: Vec<_> = issues
+            .filter(|issue| ids.contains(&json!(issue.id.to_string())))
+            .map(|issue| {
+                let mut body = for_list(issue, with_transitions, self.asks_for_resolution);
+                let fields = body["fields"].as_object_mut().unwrap();
+                fields.remove("comment");
+                fields.remove("description");
+                body
+            })
+            .collect();
+        json!({ "issues": found })
+    }
+}
+
+/// Whether the search asks for this status, or for none at all.
+fn has_status(jql: &str, status: &str) -> bool {
+    let Some((_, statuses)) = jql.split_once("status in (") else {
+        return true;
+    };
+    let (statuses, _) = statuses.split_once(')').unwrap();
+    statuses.split(',').any(|id| id == status)
+}
+
+/// Unlike a request for a single issue, this does not explain the forms of status changes.
+fn for_list(issue: &FakeIssue, with_transitions: bool, asks_for_resolution: bool) -> Value {
+    let mut body = full(issue, asks_for_resolution);
+    if !with_transitions {
+        body.as_object_mut().unwrap().remove("transitions");
+    }
+    for transition in body["transitions"].as_array_mut().into_iter().flatten() {
+        transition.as_object_mut().unwrap().remove("fields");
+    }
+    body
 }

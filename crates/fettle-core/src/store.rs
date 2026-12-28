@@ -6,7 +6,10 @@ use std::{
 };
 
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params, types::Type};
+use rusqlite::{
+    Connection, OptionalExtension, Params, Row, Transaction, TransactionBehavior, params,
+    types::Type,
+};
 use serde::{Serialize, de::DeserializeOwned};
 
 use self::{
@@ -205,14 +208,24 @@ pub struct Changed {
     pub issues: BTreeSet<String>,
     /// Lists with other issues, another state, or one of the changed issues.
     pub lists: BTreeSet<ListId>,
+    /// Whether the projects or boards to choose from are different.
+    pub projects: bool,
 }
 
 impl Changed {
+    /// A list with other issues or another state.
+    pub(crate) fn list(id: &ListId) -> Self {
+        Self {
+            lists: BTreeSet::from([id.clone()]),
+            ..Default::default()
+        }
+    }
+
     /// One changed issue and the lists that show it.
     fn issue(db: &Connection, id: &str) -> Result<Self, StoreError> {
         let mut changed = Self {
             issues: BTreeSet::from([id.to_owned()]),
-            lists: BTreeSet::new(),
+            ..Default::default()
         };
         changed.add_lists(db)?;
         Ok(changed)
@@ -240,10 +253,11 @@ impl Changed {
     pub fn extend(&mut self, other: Self) {
         self.issues.extend(other.issues);
         self.lists.extend(other.lists);
+        self.projects |= other.projects;
     }
 
     pub fn is_empty(&self) -> bool {
-        self.issues.is_empty() && self.lists.is_empty()
+        self.issues.is_empty() && self.lists.is_empty() && !self.projects
     }
 }
 
@@ -277,9 +291,16 @@ impl Store {
         Ok(Self { db })
     }
 
+    /// Takes the write lock first, so that nothing changes between reading and writing. Without it,
+    /// SQLite also gives up at once when the sync and the window write at the same time.
+    fn write(&mut self) -> rusqlite::Result<Transaction<'_>> {
+        self.db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+    }
+
     /// Applies what a sync found.
     pub fn apply(&mut self, update: &Update) -> Result<Changed, StoreError> {
-        let transaction = self.db.transaction()?;
+        let transaction = self.write()?;
         let account = &update.state.account;
         let mut changed = Changed::default();
         if sync_state(&transaction)?.is_some_and(|state| state.account != *account) {
@@ -344,14 +365,12 @@ impl Store {
 /// user's changes, drafts and chosen projects stay for when they return.
 fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
     let changed = Changed {
-        issues: db
-            .prepare("SELECT id FROM issues")?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?,
+        issues: read_ids(db, "SELECT id FROM issues", [])?,
         lists: db
             .prepare("SELECT name FROM lists")?
             .query_map([], |row| read_json(row, "name"))?
             .collect::<Result<_, _>>()?,
+        projects: true,
     };
     for table in [
         "list_issues",
@@ -364,6 +383,19 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
         db.execute(&format!("DELETE FROM {table}"), [])?;
     }
     Ok(changed)
+}
+
+/// Reads a query with one column.
+fn read_ids<C: FromIterator<String>>(
+    db: &Connection,
+    sql: &str,
+    params: impl Params,
+) -> Result<C, StoreError> {
+    let ids = db
+        .prepare(sql)?
+        .query_map(params, |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
 }
 
 fn sync_state(db: &Connection) -> Result<Option<SyncState>, StoreError> {

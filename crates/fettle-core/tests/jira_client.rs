@@ -93,8 +93,8 @@ async fn loads_all_pages_of_a_search() {
             .and(query_param("expand", "transitions"))
             .and(query_param(
                 "fields",
-                "summary,status,priority,assignee,updated,description,comment,\
-                 issuetype,labels,parent,duedate,reporter,created,project",
+                "summary,status,priority,assignee,updated,issuetype,labels,parent,duedate,\
+                 reporter,created,project,description,comment",
             ))
     };
     search()
@@ -166,12 +166,14 @@ async fn loads_all_pages_of_a_search() {
                         to: status("5", "Done", StatusCategory::Done),
                         needs_input: false,
                         resolutions: Vec::new(),
+                        has_unknown_form: false,
                     },
                     Transition {
                         id: "41".into(),
                         to: status("1", "To Do", StatusCategory::ToDo),
-                        needs_input: true,
+                        needs_input: false,
                         resolutions: Vec::new(),
+                        has_unknown_form: true,
                     },
                 ]),
                 comments: vec![Comment {

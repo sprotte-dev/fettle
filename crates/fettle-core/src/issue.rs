@@ -114,6 +114,10 @@ pub struct Transition {
     /// Jira requires one of these to be sent along. Empty when it does not ask for a resolution.
     #[serde(default)]
     pub resolutions: Vec<Resolution>,
+    /// Jira shows a form, but has not said which fields it requires. It only does so for a single
+    /// issue.
+    #[serde(default)]
+    pub has_unknown_form: bool,
 }
 
 /// Why an issue is finished, such as "Fixed" or "Won't do".

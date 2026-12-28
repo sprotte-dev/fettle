@@ -13,6 +13,7 @@ impl FakeJira {
         what: &str,
         body: Value,
     ) -> ResponseTemplate {
+        let id = id.trim_start_matches("DEMO-");
         let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
@@ -24,7 +25,7 @@ impl FakeJira {
             let mut body = if what == "comment" {
                 comments(issue)
             } else {
-                full(issue)
+                full(issue, self.asks_for_resolution)
             };
             if let Some(transitions) = body["transitions"].as_array_mut() {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
@@ -41,6 +42,8 @@ impl FakeJira {
             "transitions" => {
                 let transition = body["transition"]["id"].as_str().unwrap();
                 issue.status = transition.trim_start_matches('t').into();
+                let fields = issue.fields.as_object_mut().unwrap();
+                fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
             }
             "assignee" => issue.assignee = body["accountId"].as_str().map(str::to_owned),
             "comment" => {
@@ -85,10 +88,29 @@ impl FakeJira {
     }
 }
 
-pub(super) fn full(issue: &FakeIssue) -> Value {
+pub(super) fn full(issue: &FakeIssue, asks_for_resolution: bool) -> Value {
     let transitions: Vec<_> = STATUSES
         .iter()
-        .map(|(id, ..)| json!({ "id": format!("t{id}"), "to": status_json(id) }))
+        .map(|(id, ..)| {
+            let has_screen = asks_for_resolution && *id == "3";
+            let fields = if has_screen {
+                json!({
+                    "resolution": {
+                        "required": true,
+                        "allowedValues": [{ "id": "7", "name": "Fixed" }],
+                    },
+                    "comment": { "required": false },
+                })
+            } else {
+                json!({})
+            };
+            json!({
+                "id": format!("t{id}"),
+                "to": status_json(id),
+                "hasScreen": has_screen,
+                "fields": fields,
+            })
+        })
         .collect();
     let mut fields = json!({
         "summary": issue.summary,

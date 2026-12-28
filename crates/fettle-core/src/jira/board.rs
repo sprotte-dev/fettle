@@ -1,0 +1,212 @@
+//! What the user can choose from: projects, boards, priorities and labels.
+
+use serde::{Deserialize, de::DeserializeOwned};
+
+use super::{JiraClient, JiraError, unless_refused};
+use crate::{
+    issue::{Priority, Project},
+    list::{BoardKind, Column},
+};
+
+/// Most of these lists do not allow larger pages.
+const PAGE_SIZE: usize = 50;
+
+/// A board as Jira lists it.
+pub(crate) struct BoardEntry {
+    pub id: String,
+    pub name: String,
+    /// `None` when it belongs to a person.
+    pub project_id: Option<String>,
+    pub kind: BoardKind,
+}
+
+/// How a board turns issues into columns.
+pub(crate) struct BoardSetup {
+    pub columns: Vec<Column>,
+    /// The ID of the saved filter that finds its issues.
+    pub filter: String,
+    /// What a Kanban board adds to the filter.
+    pub sub_query: Option<String>,
+}
+
+pub(crate) struct ActiveSprint {
+    pub id: String,
+    pub name: String,
+}
+
+impl JiraClient {
+    pub(crate) async fn projects(&self) -> Result<Vec<Project>, JiraError> {
+        self.pages("/rest/api/3/project/search", &[], PAGE_SIZE)
+            .await
+    }
+
+    /// Every priority of the site, the highest first.
+    pub(crate) async fn priorities(&self) -> Result<Vec<Priority>, JiraError> {
+        self.pages("/rest/api/3/priority/search", &[], PAGE_SIZE)
+            .await
+    }
+
+    /// Every label of the site.
+    pub(crate) async fn labels(&self) -> Result<Vec<String>, JiraError> {
+        self.pages("/rest/api/3/label", &[], 1000).await
+    }
+
+    /// The boards that show issues of this project.
+    pub(crate) async fn boards(&self, project_id: &str) -> Result<Vec<BoardEntry>, JiraError> {
+        let raw: Vec<RawBoard> = self
+            .pages(
+                "/rest/agile/1.0/board",
+                &[("projectKeyOrId", project_id)],
+                PAGE_SIZE,
+            )
+            .await?;
+        let mut boards = Vec::new();
+        for board in raw {
+            let id = board.id.to_string();
+            let kind = match board.kind.as_str() {
+                "scrum" => BoardKind::Scrum,
+                "kanban" => BoardKind::Kanban,
+                // Boards of team-managed projects do not say what they are.
+                _ => match unless_refused(self.active_sprints_of(&id).await)? {
+                    Some(_) => BoardKind::Scrum,
+                    None => BoardKind::Kanban,
+                },
+            };
+            let project_id = board.location.and_then(|location| location.project_id);
+            boards.push(BoardEntry {
+                id,
+                name: board.name,
+                project_id: project_id.map(|id| id.to_string()),
+                kind,
+            });
+        }
+        Ok(boards)
+    }
+
+    pub(crate) async fn board_setup(&self, id: &str) -> Result<BoardSetup, JiraError> {
+        let request = self.get(&format!("/rest/agile/1.0/board/{id}/configuration"));
+        let raw: RawSetup = self.send(request).await?;
+        let column = |column: RawColumn| Column {
+            name: column.name,
+            status_ids: column
+                .statuses
+                .into_iter()
+                .map(|status| status.id)
+                .collect(),
+        };
+        Ok(BoardSetup {
+            columns: raw.column_config.columns.into_iter().map(column).collect(),
+            filter: raw.filter.id,
+            sub_query: raw
+                .sub_query
+                .map(|sub_query| sub_query.query)
+                .filter(|query| !query.trim().is_empty()),
+        })
+    }
+
+    /// The running sprints of a board. Jira refuses this for boards without sprints.
+    pub(crate) async fn active_sprints_of(
+        &self,
+        board_id: &str,
+    ) -> Result<Vec<ActiveSprint>, JiraError> {
+        let raw: Vec<RawSprint> = self
+            .pages(
+                &format!("/rest/agile/1.0/board/{board_id}/sprint"),
+                &[("state", "active")],
+                PAGE_SIZE,
+            )
+            .await?;
+        let sprint = |raw: RawSprint| ActiveSprint {
+            id: raw.id.to_string(),
+            name: raw.name,
+        };
+        Ok(raw.into_iter().map(sprint).collect())
+    }
+
+    /// Loads every page of a list.
+    async fn pages<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        page_size: usize,
+    ) -> Result<Vec<T>, JiraError> {
+        let mut values = Vec::new();
+        loop {
+            let request = self
+                .get(path)
+                .query(&[("startAt", values.len()), ("maxResults", page_size)])
+                .query(query);
+            let page: Page<T> = self.send(request).await?;
+            let is_empty = page.values.is_empty();
+            values.extend(page.values);
+            if page.is_last || is_empty {
+                return Ok(values);
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page<T> {
+    values: Vec<T>,
+    #[serde(default)]
+    is_last: bool,
+}
+
+#[derive(Deserialize)]
+struct RawBoard {
+    id: u64,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    location: Option<RawLocation>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawLocation {
+    project_id: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSetup {
+    filter: RawFilter,
+    sub_query: Option<RawSubQuery>,
+    column_config: RawColumns,
+}
+
+#[derive(Deserialize)]
+struct RawFilter {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct RawSubQuery {
+    #[serde(default)]
+    query: String,
+}
+
+#[derive(Deserialize)]
+struct RawColumns {
+    columns: Vec<RawColumn>,
+}
+
+#[derive(Deserialize)]
+struct RawColumn {
+    name: String,
+    #[serde(default)]
+    statuses: Vec<RawColumnStatus>,
+}
+
+#[derive(Deserialize)]
+struct RawColumnStatus {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct RawSprint {
+    id: u64,
+    name: String,
+}

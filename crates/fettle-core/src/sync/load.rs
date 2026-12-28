@@ -7,7 +7,7 @@ use jiff::{SignedDuration, Timestamp};
 use super::{SyncError, Syncer};
 use crate::{
     issue::Person,
-    jira::JiraError,
+    jira::{JiraError, unless_refused},
     store::{SyncState, Update},
 };
 
@@ -43,8 +43,8 @@ impl Syncer {
         let previous = previous.filter(|state| can_continue(state, &account, started));
         let query = match &previous {
             Some(state) => {
-                let minutes = started.duration_since(state.synced).as_mins() + OVERLAP_MINUTES;
-                format!("{relevant} AND updated >= -{minutes}m")
+                let is_updated = updated_since(state.synced, started);
+                format!("{relevant} AND {is_updated}")
             }
             None => relevant,
         };
@@ -58,8 +58,9 @@ impl Syncer {
                 }
             },)?;
 
-        // A starting sprint brings in issues that have not changed for a long time.
-        let mut known = self.store.issue_ids()?;
+        // A starting sprint brings in issues that have not changed for a long time. They may be
+        // saved already, but only with what a list shows or with old comments.
+        let mut known = self.store.ids_with_current_details()?;
         known.extend(issues.iter().map(|details| details.issue.id.clone()));
         let unknown: BTreeSet<&str> = mine
             .iter()
@@ -76,6 +77,7 @@ impl Syncer {
         // After a return to this account, the user's changes and drafts need their issues again.
         // One by one, because a search fails when one of them does not exist any more.
         if previous.is_none() {
+            self.lists.needs_choices = true;
             for id in self.store.missing_issue_ids(&account)? {
                 issues.extend(self.jira.find_issue(&id).await?);
             }
@@ -101,14 +103,10 @@ impl Syncer {
     /// do. The issues do not wait for it, because this can take a while on a large site.
     pub async fn load_people(&mut self) -> Result<(), SyncError> {
         for project in self.store.projects_without_people()? {
-            let people = match self.jira.assignable_people(&project).await {
-                // Not everyone may see other users.
-                Err(JiraError::RequestFailed {
-                    status: 400..=499, ..
-                }) => Vec::new(),
-                people => people?,
-            };
-            self.store.save_people(&project, &people)?;
+            // Not everyone may see other users.
+            let people = unless_refused(self.jira.assignable_people(&project).await)?;
+            self.store
+                .save_people(&project, &people.unwrap_or_default())?;
         }
         Ok(())
     }
@@ -127,10 +125,18 @@ impl Syncer {
 
 /// Whether loading only the changes since the previous sync is enough.
 fn can_continue(previous: &SyncState, account: &str, now: Timestamp) -> bool {
-    previous.account == account
-        // The clock of the Mac may have been set back.
-        && previous.synced <= now
-        && now.duration_since(previous.fully_synced) < FULL_SYNC_INTERVAL
+    previous.account == account && is_recent(previous.synced, previous.fully_synced, now)
+}
+
+pub(super) fn is_recent(synced: Timestamp, fully_synced: Timestamp, now: Timestamp) -> bool {
+    // The clock of the Mac may have been set back.
+    synced <= now && now.duration_since(fully_synced) < FULL_SYNC_INTERVAL
+}
+
+/// Finds the issues that were updated after this time.
+pub(super) fn updated_since(synced: Timestamp, now: Timestamp) -> String {
+    let minutes = now.duration_since(synced).as_mins() + OVERLAP_MINUTES;
+    format!("updated >= -{minutes}m")
 }
 
 #[cfg(test)]

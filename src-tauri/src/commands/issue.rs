@@ -1,29 +1,39 @@
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
     issue::{IssueDetails, Person, Priority},
-    store::StoreError,
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::{LocalStore, sync};
+use crate::{LocalStore, is_demo, sync};
 
 #[tauri::command(async)]
 pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
     store.with(|store| store.issue(id))
 }
 
-/// Loads the details of an issue that is only saved in part. Step 7A asks Jira for them.
-#[tauri::command(async)]
-pub fn load_issue(store: State<LocalStore>, id: &str) -> Result<(), String> {
-    store.with(|store| match store.issue(id)? {
-        Some(_) => Ok(()),
-        None => Err(StoreError::UnknownIssue),
-    })
+/// Loads everything about an issue that is only saved in part or outdated.
+#[tauri::command]
+pub async fn load_issue(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+) -> Result<(), String> {
+    if is_demo() {
+        return Ok(());
+    }
+    let loaded = background.login()?.issue(&id).await;
+    let loaded = loaded.map_err(|error| error.to_string())?;
+    let changed = store.with(|store| loaded.save(store))?;
+    sync::notify(&app, changed);
+    Ok(())
 }
 
 #[tauri::command(async)]
-pub fn keep_issue(store: State<LocalStore>, id: &str) -> Result<(), String> {
-    store.with(|store| store.keep_issue(id))
+pub fn keep_issue(app: AppHandle, store: State<LocalStore>, id: &str) -> Result<(), String> {
+    let changed = store.with(|store| store.keep_issue(id))?;
+    sync::notify(&app, changed);
+    Ok(())
 }
 
 #[tauri::command(async)]

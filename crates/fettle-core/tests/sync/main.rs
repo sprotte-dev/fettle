@@ -2,11 +2,16 @@
 
 mod changes;
 mod fake_jira;
+mod lists;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
-use fettle_core::{jira::JiraError, sync::SyncError};
+use fettle_core::{
+    jira::JiraError,
+    store::Changed,
+    sync::{SyncError, Syncer},
+};
 
-fn someone_elses(id: u64, sprint: u64) -> FakeIssue {
+fn in_sprint(id: u64, sprint: u64) -> FakeIssue {
     FakeIssue {
         assignee: Some(SAM.into()),
         sprint: Some(sprint),
@@ -14,42 +19,45 @@ fn someone_elses(id: u64, sprint: u64) -> FakeIssue {
     }
 }
 
+/// Returns what is different after a whole round.
+async fn sync(syncer: &mut Syncer) -> Changed {
+    syncer.begin_round();
+    syncer.sync().await.unwrap();
+    syncer.take_changed()
+}
+
 #[tokio::test]
 async fn loads_only_changed_issues_after_the_first_sync() {
     let setup = Setup::with_issues(vec![mine(1), mine(2)]).await;
     let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
-    assert!(!syncer.changed().is_empty());
+    assert!(!sync(&mut syncer).await.is_empty());
 
     setup.change(|jira| {
         jira.issues[1].summary = "Order more tea";
         jira.issues[1].changed = true;
     });
-    syncer.sync().await.unwrap();
-    assert!(!syncer.changed().is_empty());
+    assert!(!sync(&mut syncer).await.is_empty());
 
     assert_eq!(setup.saved()[1].summary, "Order more tea");
     assert_eq!(
         setup.jira().full_searches,
         ["assignee = currentUser() AND updated >= -5m"]
     );
-    syncer.sync().await.unwrap();
-    assert!(syncer.changed().is_empty());
+    assert!(sync(&mut syncer).await.is_empty());
 }
 
 #[tokio::test]
 async fn removes_deleted_and_reassigned_issues() {
     let setup = Setup::with_issues(vec![mine(1), mine(2), mine(3)]).await;
     let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
+    sync(&mut syncer).await;
 
     setup.change(|jira| {
         jira.issues[1].assignee = None;
         jira.issues.remove(0);
     });
 
-    syncer.sync().await.unwrap();
-    assert!(!syncer.changed().is_empty());
+    assert!(!sync(&mut syncer).await.is_empty());
     assert_eq!(setup.saved_ids(), ["3"]);
 }
 
@@ -61,9 +69,9 @@ async fn follows_the_current_sprint_from_start_to_end() {
                 sprint: Some(7),
                 ..mine(1)
             },
-            someone_elses(2, 7),
+            in_sprint(2, 7),
             // Another team's sprint, without an issue of the user.
-            someone_elses(3, 8),
+            in_sprint(3, 8),
         ],
         active_sprints: vec![8],
         has_sprint_field: true,
@@ -71,13 +79,12 @@ async fn follows_the_current_sprint_from_start_to_end() {
     })
     .await;
     let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
+    sync(&mut syncer).await;
     assert_eq!(setup.saved_ids(), ["1"]);
     assert!(!setup.saved()[0].in_sprint);
 
     setup.change(|jira| jira.active_sprints.push(7));
-    syncer.sync().await.unwrap();
-    assert!(!syncer.changed().is_empty());
+    assert!(!sync(&mut syncer).await.is_empty());
     let flags: Vec<_> = setup
         .saved()
         .into_iter()
@@ -86,8 +93,7 @@ async fn follows_the_current_sprint_from_start_to_end() {
     assert_eq!(flags, [("1".into(), true, true), ("2".into(), false, true)]);
 
     setup.change(|jira| jira.active_sprints = vec![8]);
-    syncer.sync().await.unwrap();
-    assert!(!syncer.changed().is_empty());
+    assert!(!sync(&mut syncer).await.is_empty());
     assert_eq!(setup.saved_ids(), ["1"]);
     assert!(!setup.saved()[0].in_sprint);
 }
@@ -111,7 +117,7 @@ async fn starts_over_for_another_account() {
 async fn a_failed_sync_changes_nothing() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
     let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
+    sync(&mut syncer).await;
     let last_sync = syncer.last_sync().unwrap();
 
     setup.change(|jira| {

@@ -1,10 +1,11 @@
 use fettle_core::{
-    issue::{Issue, find_key},
+    issue::Issue,
     list::{IssueList, ListId, ProjectChoice},
+    sync::lookup::{self, LookupError},
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::LocalStore;
+use crate::{LocalStore, is_demo, sync};
 
 #[tauri::command(async)]
 pub fn list_issues(store: State<LocalStore>) -> Result<Vec<Issue>, String> {
@@ -21,10 +22,10 @@ pub fn read_list(store: State<LocalStore>, list: ListId) -> Result<IssueList, St
     store.with(|store| store.list(&list))
 }
 
-/// Tells the sync which list the user is looking at. Step 7A uses it.
+/// Tells the sync which list the user is looking at.
 #[tauri::command(async)]
-pub fn show_list(list: ListId) {
-    let _ = list;
+pub fn show_list(background: State<sync::Background>, list: ListId) {
+    background.list_shown(list);
 }
 
 #[tauri::command(async)]
@@ -33,20 +34,50 @@ pub fn list_projects(store: State<LocalStore>) -> Result<Vec<ProjectChoice>, Str
 }
 
 #[tauri::command(async)]
-pub fn choose_project(store: State<LocalStore>, id: &str, is_chosen: bool) -> Result<(), String> {
-    store.with(|store| store.choose_project(id, is_chosen))
+pub fn choose_project(
+    app: AppHandle,
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: &str,
+    is_chosen: bool,
+) -> Result<(), String> {
+    let changed = store.with(|store| store.choose_project(id, is_chosen))?;
+    sync::notify(&app, changed);
+    background.projects_chosen();
+    Ok(())
 }
 
-/// Finds only saved issues until step 7A asks Jira.
-#[tauri::command(async)]
-pub fn find_in_jira(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, String> {
-    search_issues(store, query)
+#[tauri::command]
+pub async fn find_in_jira(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    query: String,
+) -> Result<Vec<Issue>, String> {
+    if is_demo() {
+        return store.with(|store| store.search(&query));
+    }
+    let found = background.login()?.find(&query).await;
+    let found = found.map_err(|error| error.to_string())?;
+    store.with(|store| store.show_found(found))
 }
 
-/// Finds only saved issues until step 7A asks Jira.
-#[tauri::command(async)]
-pub fn open_issue(store: State<LocalStore>, key_or_link: &str) -> Result<String, String> {
-    let key = find_key(key_or_link).ok_or("This is not the key or link of an issue.")?;
-    let id = store.with(|store| store.id_of_key(&key))?;
-    id.ok_or(format!("{key} was not found."))
+#[tauri::command]
+pub async fn open_issue(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    key_or_link: String,
+) -> Result<String, String> {
+    let key = lookup::key_of(&key_or_link).map_err(|error| error.to_string())?;
+    if let Some(id) = store.with(|store| store.id_of_key(&key))? {
+        return Ok(id);
+    }
+    if is_demo() {
+        return Err(LookupError::NotFound(key).to_string());
+    }
+    let loaded = background.login()?.issue(&key).await;
+    let loaded = loaded.map_err(|error| error.to_string())?;
+    let (id, changed) = store.with(|store| loaded.save_as_opened(store))?;
+    sync::notify(&app, changed);
+    Ok(id)
 }
