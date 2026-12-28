@@ -7,6 +7,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
+    time::Duration,
 };
 
 #[cfg(debug_assertions)]
@@ -38,6 +39,8 @@ use crate::{
 pub const SCHEME: &str = "fettle-file";
 /// More at once would get in the way of the sync.
 const MOST_DOWNLOADS: usize = 4;
+/// Gravatar keeps the address when someone changes their picture.
+const LONGEST_PICTURE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Says which upload a part of a file belongs to.
 const UPLOAD_HEADER: &str = "fettle-upload";
 const OTHER_ACCOUNT: &str = "This issue belongs to another Jira account.";
@@ -194,46 +197,70 @@ enum Wanted<'a> {
 /// The file on this Mac, which is downloaded first if necessary.
 async fn fetch(app: &AppHandle, account: &str, wanted: Wanted<'_>) -> Result<PathBuf, String> {
     let files = app.state::<Files>();
-    let (id, size, name, downloads) = match wanted {
-        Wanted::Attachment(attachment, size) => (
-            attachment.id.clone(),
-            size,
-            &*attachment.name,
-            &files.downloads,
-        ),
+    let (id, size, downloads) = match wanted {
+        Wanted::Attachment(attachment, size) => (attachment.id.clone(), size, &files.downloads),
         Wanted::Picture(address) => (
             files::picture_id(address),
             Size::Small,
-            "picture",
             &files.picture_downloads,
         ),
     };
     let known = || files.cache.find(account, &id, size);
-    if let Some(path) = known() {
+    let is_current = |path: &PathBuf| match wanted {
+        Wanted::Attachment(..) => true,
+        Wanted::Picture(_) => age(path).is_some_and(|age| age < LONGEST_PICTURE_AGE),
+    };
+    if let Some(path) = known().filter(is_current) {
         return Ok(path);
     }
     let _turn = downloads.acquire().await;
-    if let Some(path) = known() {
+    if let Some(path) = known().filter(is_current) {
         return Ok(path);
     }
-    let login = app
-        .state::<Background>()
-        .login_for(&app.state::<LocalStore>())?;
-    let unfinished = files.cache.unfinished().map_err(text)?;
-    let downloaded = match wanted {
-        Wanted::Attachment(attachment, size) => login.download(attachment, size, &unfinished).await,
-        Wanted::Picture(address) => login.download_picture(address, &unfinished).await,
+    let downloaded = download(app, &id, size, wanted).await;
+    // An old picture is better than none.
+    downloaded.or_else(|error| known().ok_or(error))
+}
+
+/// How long ago the file was downloaded. Looking at it only changes when it was modified.
+fn age(path: &Path) -> Option<Duration> {
+    fs::metadata(path).ok()?.created().ok()?.elapsed().ok()
+}
+
+async fn download(
+    app: &AppHandle,
+    id: &str,
+    size: Size,
+    wanted: Wanted<'_>,
+) -> Result<PathBuf, String> {
+    let cache = app.state::<Files>().cache();
+    let store = app.state::<LocalStore>();
+    let login = app.state::<Background>().login_for(&store)?;
+    let unfinished = cache.unfinished().map_err(text)?;
+    let (downloaded, name) = match wanted {
+        Wanted::Attachment(attachment, size) => (
+            login.download(attachment, size, &unfinished).await,
+            &*attachment.name,
+        ),
+        Wanted::Picture(address) => (
+            login.download_picture(address, &unfinished).await,
+            "picture",
+        ),
     };
     let path = downloaded.map_err(text).and_then(|()| {
-        // The account of the login, because it could have changed while this was waiting.
-        let kept = files
-            .cache
-            .keep(&unfinished, login.account(), &id, size, name);
+        let kept = cache.keep(&unfinished, login.account(), id, size, name);
         kept.map_err(text)
     });
     if path.is_err() {
         // There may be nothing.
         let _ = fs::remove_file(unfinished);
+    }
+    // The user can have left the account meanwhile, and its files with it.
+    let state = store.with(|store| store.sync_state())?;
+    let account = state.map(|state| state.account);
+    if account.as_deref() != Some(login.account()) {
+        cache.forget_others(account.as_deref());
+        return Err(OTHER_ACCOUNT.to_owned());
     }
     path
 }

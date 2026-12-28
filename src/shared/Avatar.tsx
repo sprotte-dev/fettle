@@ -53,6 +53,8 @@ export function Avatar({ person }: { person: Person | null }) {
             setLoaded(person.id);
           }}
           onError={() => {
+            seen.delete(person.id);
+            setLoaded(undefined);
             missing.add(person.id);
             tell();
           }}
@@ -63,7 +65,7 @@ export function Avatar({ person }: { person: Person | null }) {
 }
 
 /** The picture and the name of a person. */
-export function PersonName({ person, none }: { person: Person | null; none: string }) {
+export function PersonName({ person, none }: { person: Person | null; none?: string }) {
   return (
     <span className="person">
       <Avatar person={person} />

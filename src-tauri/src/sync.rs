@@ -225,16 +225,13 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
     // Other Fettle processes and the Keychain can take their time.
     let switched = tauri::async_runtime::spawn_blocking(move || {
         let mut store = crate::open_store()?;
-        let left = store.sync_state()?.map(|state| state.account);
         match login {
             Some(login) => login.log_in(&mut store, &Keychain)?,
             None => log_out(&mut store, &Keychain)?,
         }
-        // Files belong to the issues, which are gone now.
-        let current = store.sync_state()?.map(|state| state.account);
-        if let Some(account) = left.filter(|left| current.as_ref() != Some(left)) {
-            files.forget(&account);
-        }
+        // Files belong to the issues, which are gone after a switch.
+        let account = store.sync_state()?.map(|state| state.account);
+        files.forget_others(account.as_deref());
         Ok::<_, SyncError>(store.last_sync()?)
     });
     let last_sync = switched
@@ -391,7 +388,11 @@ async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
         let background = app.state::<Background>();
         // The first sync with a login can have switched the account. The window has to know before
         // it shows the lists of the other one.
-        if background.login.send_replace(syncer.login()).is_none() {
+        let login = syncer.login();
+        let account = login.as_ref().map(|login| login.account().to_owned());
+        if background.login.send_replace(login).is_none() {
+            let files = app.state::<Files>().cache();
+            files.forget_others(account.as_deref());
             background
                 .session
                 .send_modify(|session| session.is_rejected = false);

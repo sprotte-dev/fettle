@@ -21,7 +21,7 @@ import {
   type ProjectChoice,
 } from "../backend";
 import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
-import { Avatar } from "../shared/Avatar";
+import { PersonName } from "../shared/Avatar";
 import { CloseIcon } from "../shared/icons";
 import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
@@ -303,8 +303,11 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                         !isLocked && setPicker({ what: field, anchor: event.currentTarget })
                       }
                     >
-                      {field === "assignee" && draft.assignee && <Avatar person={draft.assignee} />}
-                      {value ?? NAMES[field]}
+                      {field === "assignee" && draft.assignee ? (
+                        <PersonName person={draft.assignee} />
+                      ) : (
+                        (value ?? NAMES[field])
+                      )}
                     </button>
                   );
                 })}

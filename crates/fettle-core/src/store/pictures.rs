@@ -2,7 +2,7 @@
 
 use rusqlite::{Connection, OptionalExtension};
 
-use super::{Store, StoreError, lists::account};
+use super::{Store, StoreError, issues::expect_account, lists::account};
 use crate::issue::Person;
 
 impl Store {
@@ -15,9 +15,10 @@ impl Store {
         Ok(address.map(|address| (account, address)))
     }
 
-    /// For people that are in nothing else that is saved.
+    /// For people from `account` that are in nothing else that is saved.
     pub fn save_pictures<'a>(
         &mut self,
+        account: &str,
         people: impl IntoIterator<Item = &'a Person>,
     ) -> Result<(), StoreError> {
         let mut new = Vec::new();
@@ -31,6 +32,7 @@ impl Store {
             return Ok(());
         }
         let transaction = self.write()?;
+        expect_account(&transaction, account)?;
         save_pictures(&transaction, new)?;
         transaction.commit()?;
         Ok(())

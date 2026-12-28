@@ -134,8 +134,8 @@ impl Store {
 
     /// Shows issues from a search in Jira like saved ones, with the user's changes.
     pub fn show_found(&mut self, mut found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
-        self.save_pictures(found.iter().flat_map(Issue::people))?;
         let state = self.sync_state()?.ok_or(StoreError::NoAccount)?;
+        self.save_pictures(&state.account, found.iter().flat_map(Issue::people))?;
         let unsent = queue::unsent(&self.db, &state.account)?;
         for issue in &mut found {
             show_changes(issue, &unsent, &state.user);

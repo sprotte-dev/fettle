@@ -199,12 +199,12 @@ const MIGRATIONS: &[&str] = &[
         value TEXT NOT NULL,
         PRIMARY KEY (account, name)
     ) STRICT",
-    // The next sync loads the people again, this time with their pictures.
+    // The next sync loads everything again, this time with the pictures.
     "CREATE TABLE pictures (
         person_id TEXT PRIMARY KEY,
         address TEXT NOT NULL
     ) STRICT;
-    DELETE FROM people",
+    UPDATE sync SET fully_synced_ms = 0",
 ];
 
 #[derive(Debug, thiserror::Error)]

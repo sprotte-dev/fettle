@@ -337,7 +337,9 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
         picture: Some("https://pictures.example/me".into()),
         ..me()
     };
-    store.save_pictures(&[pictured]).unwrap();
+    assert!(store.save_pictures("work", [&pictured]).is_err());
+    let account = store.sync_state().unwrap().unwrap().account;
+    store.save_pictures(&account, [&pictured]).unwrap();
     assert!(store.picture("me").unwrap().is_some());
 
     // The other site has a different issue with the same ID.

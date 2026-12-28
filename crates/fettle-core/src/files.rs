@@ -118,10 +118,16 @@ impl Cache {
         Ok(path)
     }
 
-    /// Removes the files of an account.
-    pub fn forget(&self, account: &str) {
-        // Usually there is nothing.
-        let _ = fs::remove_dir_all(self.folder.join(folder_name(account)));
+    /// Removes the files of every account except this one.
+    pub fn forget_others(&self, account: Option<&str>) {
+        let kept = [Some(UNFINISHED.to_owned()), account.map(folder_name)];
+        for folder in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
+            let name = folder.file_name().into_string().ok();
+            if !kept.contains(&name) {
+                // What is left goes the next time.
+                let _ = fs::remove_dir_all(folder.path());
+            }
+        }
     }
 
     fn place(&self, account: &str, id: &str, size: Size) -> PathBuf {
@@ -180,7 +186,7 @@ fn first_file(folder: &Path) -> Option<PathBuf> {
     Some(entry.path())
 }
 
-/// Stands for the picture of a person in the cache. Another picture has another address.
+/// Stands for the picture of a person in the cache.
 pub fn picture_id(address: &str) -> String {
     let mut hasher = DefaultHasher::new();
     address.hash(&mut hasher);
@@ -405,6 +411,13 @@ mod tests {
         assert_eq!(cache.find("me a.net", "../1", Size::Full), Some(path));
         assert_eq!(cache.find("me a.net", "../1", Size::Small), None);
         assert_eq!(cache.find("me b.net", "../1", Size::Full), None);
+
+        let on_its_way = unfinished(&cache, "tea");
+        cache.forget_others(Some("me a.net"));
+        assert!(cache.find("me a.net", "../1", Size::Full).is_some());
+        cache.forget_others(None);
+        assert_eq!(cache.find("me a.net", "../1", Size::Full), None);
+        assert!(on_its_way.exists());
     }
 
     #[test]

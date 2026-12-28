@@ -239,7 +239,7 @@ pub fn attach(
 
 /// Puts the files where downloads would be.
 pub(super) fn fill(files: &Cache) -> Result<(), FileError> {
-    files.forget(ACCOUNT);
+    files.forget_others(None);
     for (id, name) in FILES {
         for (size, picture) in [(Size::Full, PICTURE), (Size::Small, (96, 60))] {
             let path = files.unfinished()?;
