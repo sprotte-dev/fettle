@@ -1,27 +1,52 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { listProjects, listStates, type Issue, type ListId } from "../backend";
+import {
+  listFilters,
+  listProjects,
+  listSavedFilters,
+  listStates,
+  logOut,
+  onSettings,
+  type Issue,
+  type ListId,
+  type Session,
+} from "../backend";
 import { BoardPage } from "../board/BoardPage";
 import { IssuePanel } from "../issue/IssuePanel";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
+import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
+import { Settings } from "../setup/Settings";
+import { needsLogin, useSession } from "../setup/useSession";
 import {
   ACTION_IDS,
   ACTIONS,
   Actions,
   ActionsContext,
   goTo,
+  goToFilter,
   type ActionId,
   type Field,
 } from "../shared/actions";
+import { Confirm } from "../shared/Confirm";
 import { Drafts, DraftsContext, useDraftSaving } from "../shared/drafts";
+import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
 import { Menu } from "../shared/Menu";
 import { FieldPicker } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
-import { listKey, Memory, MemoryContext, useChanged, useSaved } from "../shared/saved";
+import {
+  announceLocal,
+  Memory,
+  MemoryContext,
+  useChanged,
+  useSaved,
+} from "../shared/saved";
 import { Tooltip } from "../shared/Tooltip";
+import { pageKey } from "../shared/useFilter";
+import { FilterDialog, type FilterTask } from "./FilterDialogs";
 import { Footer } from "./Footer";
+import { JiraFilterPicker } from "./JiraFilterPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import { isKnown, Sidebar, titleOf } from "./Sidebar";
@@ -33,9 +58,13 @@ import "./App.css";
 interface Route {
   /** A list or a board. */
   list: ListId;
+  /** The saved filter through which the user looks at it. */
+  filterId?: number;
   /** The open issue next to it. */
   issueId?: string;
 }
+
+type Dialog = "search" | "projects" | "jiraFilters" | "settings" | "login" | "logOut";
 
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
@@ -47,23 +76,45 @@ const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 
 export function App() {
-  const [memory] = useState(() => new Memory());
-  const [drafts] = useState(() => new Drafts());
+  const session = useSession();
+  if (!session) return null;
+  const { account, login } = session;
+  if (account === null) {
+    // The Keychain may be asking the user for permission.
+    if (login === "unknown") return null;
+    if (needsLogin(session)) return <LoginPage session={session} />;
+  }
+  // Nothing on the screen or in memory may get from one account to another.
+  return <AccountWindow key={account} account={account ?? ""} session={session} />;
+}
+
+function AccountWindow({ account, session }: { account: string; session: Session }) {
+  const [memory] = useState(() => new Memory(account));
+  const [drafts] = useState(() => new Drafts(account));
   useDraftSaving(drafts);
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
-        <Window memory={memory} />
+        <Window memory={memory} drafts={drafts} session={session} />
       </DraftsContext>
     </MemoryContext>
   );
 }
 
-function Window({ memory }: { memory: Memory }) {
+interface Props {
+  memory: Memory;
+  drafts: Drafts;
+  session: Session;
+}
+
+function Window({ memory, drafts, session }: Props) {
   const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
-  const [dialog, setDialog] = useState<"search" | "projects">();
+  const [dialog, setDialog] = useState<Dialog>();
+  const [filterTask, setFilterTask] = useState<FilterTask>();
+  /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
+  const [visit, setVisit] = useState(0);
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
@@ -76,20 +127,28 @@ function Window({ memory }: { memory: Memory }) {
 
   const [actions] = useState(() => {
     const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
+    const toggle = (dialog: Dialog) =>
+      setDialog((open) => (open === dialog ? undefined : dialog));
     const actions: Actions = new Actions({
       showList(list) {
         setRoute({ list });
         hideOverlay();
       },
+      showFilter({ id, view }) {
+        memory.places.delete(`filter:${pageKey(view.list, id)}`);
+        setVisit((visit) => visit + 1);
+        setRoute({ list: view.list, filterId: id });
+        hideOverlay();
+      },
       open(issue, takesFocus) {
         flushSync(() => {
           setKnown(issue);
-          setRoute(({ list }) => ({ list, issueId: issue.id }));
+          setRoute((route) => ({ ...route, issueId: issue.id }));
           hideOverlay();
         });
         if (takesFocus || narrow().matches) actions.parts.panel?.focus();
       },
-      closeIssue: () => setRoute(({ list }) => ({ list })),
+      closeIssue: () => setRoute((route) => ({ ...route, issueId: undefined })),
       pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done) =>
@@ -97,8 +156,14 @@ function Window({ memory }: { memory: Memory }) {
           () => done !== undefined && setNotice({ text: done }),
           (error) => setNotice({ text: String(error) }),
         ),
-      toggleSearch: () => setDialog((open) => (open === "search" ? undefined : "search")),
-      toggleProjects: () => setDialog((open) => (open === "projects" ? undefined : "projects")),
+      saveFilter: (view, current) => setFilterTask({ kind: "save", view, current }),
+      renameFilter: (filter) => setFilterTask({ kind: "rename", filter }),
+      deleteFilter: (filter) => setFilterTask({ kind: "delete", filter }),
+      toggleSearch: () => toggle("search"),
+      toggleProjects: () => toggle("projects"),
+      toggleJiraFilters: () => toggle("jiraFilters"),
+      // The menu of the app and the window can both react to the same key.
+      openSettings: () => setDialog("settings"),
       toggleSidebar: () =>
         setSidebar(({ isShown, isShownNarrow }) =>
           narrow().matches
@@ -109,11 +174,22 @@ function Window({ memory }: { memory: Memory }) {
     return actions;
   });
   useKeyboard(actions, dialog);
+  useSettingsMenu(actions);
 
   const { value: allProjects } = useSaved({
     key: "projects",
     read: listProjects,
     isAffected: (changed) => changed.projects ?? false,
+  });
+  const { value: allJiraFilters } = useSaved({
+    key: "filters",
+    read: listFilters,
+    isAffected: (changed) => changed.projects,
+  });
+  const { value: allFilters } = useSaved({
+    key: "savedFilters",
+    read: () => readSavedFilters(memory),
+    isAffected: ({ local }) => local === "savedFilters",
   });
   const { value: states } = useSaved({
     key: "states",
@@ -125,6 +201,15 @@ function Window({ memory }: { memory: Memory }) {
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
     [allProjects],
   );
+  const jiraFilters = useMemo(
+    () => (allJiraFilters ?? []).filter(({ isChosen }) => isChosen),
+    [allJiraFilters],
+  );
+  // Those of a removed project come back together with it.
+  const filters = useMemo(
+    () => (allFilters ?? []).filter(({ view }) => isKnown(view.list, projects, jiraFilters)),
+    [allFilters, projects, jiraFilters],
+  );
   const searchable = useMemo(
     () => [
       ...ACTION_IDS.map((id) => ACTIONS[id]),
@@ -132,12 +217,30 @@ function Window({ memory }: { memory: Memory }) {
         goTo(name, { kind: "project", id }),
         ...boards.map((board) => goTo(board.name, { kind: "board", id: board.id })),
       ]),
+      ...jiraFilters.map(({ id, name }) => goTo(name, { kind: "filter", id })),
+      ...filters.map(goToFilter),
     ],
-    [projects],
+    [projects, jiraFilters, filters],
   );
 
-  // The user or Jira can remove the project on the screen.
-  if (allProjects && !isKnown(route.list, projects)) setRoute({ list: { kind: "mine" } });
+  const { list, issueId, filterId } = route;
+  const filter = filters.find(({ id }) => id === filterId);
+  // The user or Jira can remove what is on the screen.
+  if (allProjects && allJiraFilters && !isKnown(list, projects, jiraFilters)) {
+    setRoute({ list: { kind: "mine" } });
+  } else if (allFilters && filterId !== undefined && !filter) {
+    setRoute({ list, issueId });
+  }
+
+  const mustLogIn = needsLogin(session);
+  const askForLogin = useEffectEvent(() => {
+    const isWriting = document.activeElement?.matches("input, textarea");
+    // The footer offers it as well.
+    if (!isWriting && !isDialogOpen()) setDialog("login");
+  });
+  useEffect(() => {
+    if (mustLogIn && isListening) askForLogin();
+  }, [mustLogIn, isListening]);
 
   useEffect(() => {
     const timer = setTimeout(() => setNotice(undefined), NOTICE_TIME);
@@ -149,13 +252,22 @@ function Window({ memory }: { memory: Memory }) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (!dialog && document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, actions]);
+    if (!dialog && !filterTask && document.activeElement === document.body) actions.parts.view?.focus?.();
+  }, [dialog, filterTask, actions]);
 
   if (!isListening || !rank) return null;
 
-  const { list, issueId } = route;
-  const title = titleOf(list, projects);
+  const title = titleOf(list, projects, jiraFilters);
+  const page = {
+    // Another list or filter needs another page.
+    key: `${pageKey(list, filterId)} ${visit}`,
+    title,
+    savedFilter: filter,
+    openId: issueId,
+    marked: menu?.issue,
+    sync,
+  };
+  const closeDialog = () => setDialog(undefined);
   const isCovered = isNarrow && issueId !== undefined;
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
@@ -164,7 +276,10 @@ function Window({ memory }: { memory: Memory }) {
         {isSidebarShown && (
           <Sidebar
             current={list}
+            currentFilter={filter}
             projects={projects}
+            filters={filters}
+            jiraFilters={jiraFilters}
             states={states}
             sync={sync}
             isOverlay={isNarrow}
@@ -173,28 +288,13 @@ function Window({ memory }: { memory: Memory }) {
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
           {list.kind === "board" ? (
-            <BoardPage
-              key={listKey(list)}
-              boardId={list.id}
-              title={title}
-              openId={issueId}
-              marked={menu?.issue}
-              sync={sync}
-            />
+            <BoardPage {...page} key={page.key} boardId={list.id} />
           ) : (
-            <ListPage
-              key={listKey(list)}
-              list={list}
-              title={title}
-              rank={rank}
-              openId={issueId}
-              marked={menu?.issue}
-              sync={sync}
-            />
+            <ListPage {...page} key={page.key} list={list} rank={rank} />
           )}
         </main>
         {issueId !== undefined && (
-          <IssuePanel id={issueId} known={known} back={isNarrow ? title : undefined} />
+          <IssuePanel id={issueId} known={known} back={isNarrow ? (filter?.name ?? title) : undefined} />
         )}
         <Footer
           notice={notice?.text}
@@ -203,6 +303,7 @@ function Window({ memory }: { memory: Memory }) {
           }
           sync={sync}
           changes={changes}
+          onLogin={mustLogIn ? () => setDialog("login") : undefined}
         />
       </div>
 
@@ -215,19 +316,88 @@ function Window({ memory }: { memory: Memory }) {
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
       {dialog === "search" && (
-        <SearchDialog
-          actions={searchable}
-          projects={allProjects}
-          onClose={() => setDialog(undefined)}
-        />
+        <SearchDialog actions={searchable} projects={allProjects} onClose={closeDialog} />
       )}
       {dialog === "projects" && (
-        <ProjectPicker projects={allProjects} sync={sync} onClose={() => setDialog(undefined)} />
+        <ProjectPicker projects={allProjects} sync={sync} onClose={closeDialog} />
+      )}
+      {dialog === "jiraFilters" && (
+        <JiraFilterPicker filters={allJiraFilters} sync={sync} onClose={closeDialog} />
+      )}
+      {dialog === "settings" && (
+        <Settings
+          session={session}
+          sync={sync}
+          projects={projects.length}
+          jiraFilters={jiraFilters.length}
+          onLogin={() => setDialog("login")}
+          onLogOut={() => setDialog("logOut")}
+          onProjects={() => setDialog("projects")}
+          onJiraFilters={() => setDialog("jiraFilters")}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog === "login" && <LoginDialog session={session} onClose={closeDialog} />}
+      {dialog === "logOut" && (
+        <Confirm
+          title="Log out?"
+          text={logOutText((changes?.waiting ?? 0) + (changes?.rejected.length ?? 0))}
+          action="Log out"
+          onConfirm={async () => {
+            await drafts.flushAll();
+            await logOut();
+            await announceLocal("session");
+          }}
+          onClose={closeDialog}
+        />
+      )}
+      {filterTask && (
+        <FilterDialog
+          task={filterTask}
+          filters={allFilters ?? []}
+          // An updated one is on the screen already.
+          onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
+          onDeleted={({ id }) =>
+            setRoute((route) => (route.filterId === id ? { ...route, filterId: undefined } : route))
+          }
+          onClose={() => setFilterTask(undefined)}
+        />
       )}
       <Tooltip />
     </ActionsContext>
   );
 }
+
+const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
+
+/** Opens the settings from the menu of the app, unless something else is open. */
+function useSettingsMenu(actions: Actions) {
+  useEffect(() => {
+    const listening = onSettings(() => {
+      if (!isDialogOpen()) actions.run("settings");
+    });
+    return () => {
+      listening.then((stop) => stop());
+    };
+  }, [actions]);
+}
+
+async function readSavedFilters({ names }: Memory) {
+  const filters = await listSavedFilters();
+  for (const { view } of filters) {
+    for (const [key, name] of Object.entries(view.names)) {
+      if (!names.has(key)) names.set(key, name);
+    }
+  }
+  // A newer version can filter by more than the one that has saved them.
+  return filters.map((filter) => ({
+    ...filter,
+    view: { ...filter.view, filter: { ...NO_FILTER, ...filter.view.filter } },
+  }));
+}
+
+const logOutText = (unsent: number) =>
+  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts and saved filters stay for your return."}`;
 
 function onWidthChange(handle: () => void) {
   const query = narrow();

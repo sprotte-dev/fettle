@@ -31,8 +31,10 @@ const FIELDS: DraftField[] = ["summary", "description", "comment"];
 
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
-/** Knows the latest text at once and brings it to the database shortly after. */
+/** Knows the latest texts of one account at once and brings them to the database shortly after. */
 export class Drafts {
+  constructor(private readonly account = "") {}
+
   private readonly entries = new Map<string, Entry>();
   private readonly listeners = new Set<() => void>();
 
@@ -105,6 +107,13 @@ export class Drafts {
     );
   }
 
+  /** Like `flush`, but rejects when a text is still only in this window. */
+  async flushAll() {
+    await this.flush();
+    const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
+    if (unsaved) throw `An unfinished ${unsaved.field} could not be saved: ${unsaved.state.error}`;
+  }
+
   private save(entry: Entry) {
     clearTimeout(entry.timer);
     const { draft } = entry.state;
@@ -114,7 +123,7 @@ export class Drafts {
     entry.saving = entry.saving.then(async () => {
       let error: string | undefined;
       try {
-        await saveDraft(entry.issueId, entry.field, draft);
+        await saveDraft(this.account, entry.issueId, entry.field, draft);
       } catch (reason) {
         entry.isSaved = false;
         error = String(reason);

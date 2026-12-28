@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import type { Arrangement } from "./lists/arrange";
+import type { Filter } from "./shared/filter";
 import type { AdfNode } from "./shared/RichText";
 
 export type StatusCategory = "toDo" | "inProgress" | "done";
@@ -142,7 +144,9 @@ export type ListId =
   /** Opened lately through the search, a key or a link. */
   | { kind: "recent" }
   | { kind: "project"; id: string }
-  | { kind: "board"; id: string };
+  | { kind: "board"; id: string }
+  /** What a filter that is saved in Jira finds, in its own order. */
+  | { kind: "filter"; id: string };
 
 export interface ListState {
   /** The last time the whole list was compared with Jira. */
@@ -163,6 +167,63 @@ export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
   isChosen: boolean;
   boards: Board[];
+}
+
+/** A filter that is saved in Jira. */
+export interface FilterChoice {
+  id: string;
+  name: string;
+  /** Whether the user wants to see it in Fettle. */
+  isChosen: boolean;
+}
+
+/** A filter that is saved in Fettle. */
+export interface SavedFilter {
+  id: number;
+  name: string;
+  view: FilterView;
+}
+
+/** A list or board, and how the user looks at it. */
+export interface FilterView {
+  list: ListId;
+  filter: Filter;
+  /** Missing for boards. */
+  arrangement?: Arrangement;
+  /** What the filter contains only as an ID, see `Memory.names`. */
+  names: Record<string, string>;
+}
+
+export interface Session {
+  /** Whose data is saved on this Mac, also when the login does not work any more. */
+  account: string | null;
+  user: Person | null;
+  login:
+    /** The Keychain has not answered yet. */
+    | "unknown"
+    | "missing"
+    /** The Keychain or the environment variables could not be used. `SyncStatus` says why. */
+    | "failed"
+    | "keychain"
+    | "environment"
+    | "demo";
+  site: string | null;
+  email: string | null;
+  /** Jira does not accept the login any more. */
+  isRejected: boolean;
+}
+
+/** Why a login does not work. */
+export interface LoginProblem {
+  /** What the user has to correct. Jira does not say which of the email and the token is wrong. */
+  field: "site" | "token" | null;
+  message: string;
+}
+
+export interface About {
+  version: string;
+  /** Where the database is. */
+  database: string;
 }
 
 export interface Board {
@@ -223,7 +284,7 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects or boards to choose from are different. */
+    /** Whether the projects, boards or filters to choose from are different. */
     projects: boolean;
   };
 }
@@ -242,6 +303,24 @@ export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
+
+/** The favourites from Jira and the chosen filters, by name. */
+export const listFilters = () => invoke<FilterChoice[]>("list_filters");
+
+/** Searches the names of all filters in Jira that the user can see. Needs a connection. */
+export const findFilters = (query: string) => invoke<FilterChoice[]>("find_filters", { query });
+
+export const chooseFilter = ({ id, name }: FilterChoice, isChosen: boolean) =>
+  invoke<void>("choose_filter", { id, name, isChosen });
+
+/** The filters that are saved in Fettle, by name. */
+export const listSavedFilters = () => invoke<SavedFilter[]>("list_views");
+
+/** Without an ID, it is a new one. Returns its ID. */
+export const saveFilter = (id: number | null, name: string, view: FilterView) =>
+  invoke<number>("save_view", { id, name, view });
+
+export const deleteFilter = (id: number) => invoke<void>("delete_view", { id });
 
 /** `null` when the board is not known any more. */
 export const readBoard = (id: string) => invoke<Board | null>("read_board", { id });
@@ -302,15 +381,44 @@ export const changeIssue = (id: string, edit: Edit, before?: Edit) =>
 export const readDraft = (id: string, field: DraftField) =>
   invoke<Draft | null>("read_draft", { id, field });
 
-/** Keeps an unfinished text, also after a restart. `null` removes it. */
-export const saveDraft = (id: string, field: DraftField, draft: Draft | null) =>
-  invoke<void>("save_draft", { id, field, draft });
+/** Keeps an unfinished text of this account, also after a restart. `null` removes it. */
+export const saveDraft = (account: string, id: string, field: DraftField, draft: Draft | null) =>
+  invoke<void>("save_draft", { account, id, field, draft });
 
 /** Tries a rejected change again, on top of what Jira has now. */
 export const retryChange = (id: number) => invoke<void>("retry_change", { id });
 
 /** Forgets a rejected change. */
 export const discardChange = (id: number) => invoke<void>("discard_change", { id });
+
+export const readSession = () => invoke<Session>("read_session");
+
+/** Calls `handle` when the login or the account is different. Resolves to a function that stops it. */
+export const onSession = (handle: () => void) => listen("session", handle);
+
+/**
+ * Asks Jira whether the login works and keeps it ready for `logIn`. Returns how many unsent changes
+ * would stay behind with the current account. Rejects with a `LoginProblem`.
+ */
+export const checkLogin = (site: string, email: string, token: string) =>
+  invoke<number>("check_login", { site, email, token });
+
+/** Forgets the login that `checkLogin` keeps ready. */
+export const forgetLogin = () => invoke<void>("forget_login");
+
+/** Saves the login that was checked last and switches to its account. */
+export const logIn = () => invoke<void>("log_in");
+
+/** Removes the login and what was loaded with it. What the user has made stays. */
+export const logOut = () => invoke<void>("log_out");
+
+export const createToken = () =>
+  openUrl("https://id.atlassian.com/manage-profile/security/api-tokens");
+
+export const about = () => invoke<About>("about");
+
+/** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */
+export const onSettings = (handle: () => void) => listen("settings", handle);
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 

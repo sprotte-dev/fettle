@@ -31,6 +31,8 @@ interface Props<T> {
   error?: string;
   /** While a choice is being saved. */
   isBusy?: boolean;
+  /** Below the choices. */
+  note?: string;
   /** Shown when there is nothing to choose. */
   empty: string;
   /** Closing the picker afterwards is up to the owner. */
@@ -40,7 +42,7 @@ interface Props<T> {
 
 /** Choices in a small list next to what they change. Typing narrows them down. */
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, width, error, isBusy, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, width, error, isBusy, note, empty, onChoose, onClose } = props;
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -108,6 +110,11 @@ export function Picker<T>(props: Props<T>) {
             </div>
           ))}
         </div>
+      )}
+      {note && (
+        <p className="note muted" role="status">
+          {note}
+        </p>
       )}
     </Palette>
   );

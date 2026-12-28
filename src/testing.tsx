@@ -10,12 +10,17 @@ import type {
   Comment,
   Draft,
   Edit,
+  FilterChoice,
+  FilterView,
   Issue,
   IssueDetails,
   ListId,
   ListState,
+  LoginProblem,
   Priority,
   ProjectChoice,
+  SavedFilter,
+  Session,
   Status,
   SyncEvent,
   SyncStatus,
@@ -79,6 +84,15 @@ const text = (text: string) => ({
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
 
+export const SESSION: Session = {
+  account: "me example.atlassian.net",
+  user: ME,
+  login: "keychain",
+  site: "https://example.atlassian.net",
+  email: "demo@example.com",
+  isRejected: false,
+};
+
 /** What the backend has saved. Every test starts with fresh data and changes what it needs. */
 export const backend = {
   /** Every saved issue, or why the database cannot be read. */
@@ -87,6 +101,17 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  session: SESSION,
+  /** What Jira says about a login, which can take a while. */
+  onCheckLogin: async (): Promise<LoginProblem | void> => undefined,
+  /** Whose login `log_in` switches to. */
+  nextSession: SESSION,
+  /** Every login that was checked. */
+  logins: [] as unknown[],
+  jiraFilters: [] as FilterChoice[],
+  /** What a search for filters in Jira finds, or why it fails. */
+  foundFilters: [] as FilterChoice[] | Error,
+  savedFilters: [] as SavedFilter[],
   boards: [] as Board[],
   /** From the highest to the lowest. */
   priorities: [] as Priority[],
@@ -97,7 +122,7 @@ export const backend = {
   comments: [] as Comment[],
   /** What an issue has instead of "Description 1". */
   descriptions: {} as Record<string, AdfNode | null>,
-  /** By field and issue ID. */
+  /** By field and issue ID. Those of another account start with its name. */
   drafts: {} as Record<string, Draft>,
   /** What every edit was based on, in the order of the edits. */
   before: [] as (Edit | undefined)[],
@@ -181,26 +206,38 @@ async function save(id: string, edit: Edit) {
   }
 }
 
+/** A text can arrive after the user has switched the account. */
+function saveDraft({ account, field, id, draft }: Payload) {
+  const isCurrent = account === backend.session.account;
+  const key = isCurrent ? `${field} ${id}` : `${account} ${field} ${id}`;
+  if (draft) backend.drafts[key] = draft;
+  else delete backend.drafts[key];
+}
+
 type Payload = Record<string, string> & {
   edit: Edit;
   before?: Edit;
   list: ListId;
   draft: Draft | null;
   isChosen: boolean;
+  view: FilterView;
 };
 
 async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
+  if (command === "read_session") return backend.session;
   const { issues } = backend;
   if (issues instanceof Error) throw issues.message;
-  const { id, query, edit, list, url, field, draft } = payload;
+  const { id, query, edit, list, url, field } = payload;
   switch (command) {
     case "read_list":
       return readList(list, issues);
     case "list_states": {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);
-      const synced = Object.fromEntries(chosen.map(({ id }) => [`project:${id}`, SYNCED]));
+      const filters = backend.jiraFilters.filter(({ isChosen }) => isChosen);
+      const keys = [...chosen.map(({ id }) => `project:${id}`), ...filters.map(({ id }) => `filter:${id}`)];
+      const synced = Object.fromEntries(keys.map((key) => [key, SYNCED]));
       return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
         const [kind, id] = key.split(":");
         return [id === undefined ? { kind } : { kind, id }, state];
@@ -208,6 +245,50 @@ async function answer(command: string, payload: Payload) {
     }
     case "list_projects":
       return backend.projects;
+    case "list_filters":
+      return backend.jiraFilters;
+    case "find_filters":
+      if (backend.foundFilters instanceof Error) throw backend.foundFilters.message;
+      return backend.foundFilters;
+    case "choose_filter": {
+      const others = backend.jiraFilters.filter((filter) => filter.id !== id);
+      const filter = { id, name: payload.name, isChosen: payload.isChosen };
+      backend.jiraFilters = [...others, filter];
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [], lists: [{ kind: "filter", id }], projects: true },
+      });
+    }
+    case "list_views":
+      return backend.savedFilters;
+    case "save_view": {
+      const saved = { id: Number(id ?? backend.savedFilters.length + 1), name: payload.name };
+      const others = backend.savedFilters.filter((filter) => filter.id !== saved.id);
+      // The database only keeps text.
+      const view = JSON.parse(JSON.stringify(payload.view));
+      backend.savedFilters = [...others, { ...saved, view }];
+      return saved.id;
+    }
+    case "delete_view":
+      backend.savedFilters = backend.savedFilters.filter((filter) => filter.id !== Number(id));
+      return;
+    case "check_login": {
+      const { site, email, token } = payload;
+      backend.logins.push({ site, email, token });
+      const problem = await backend.onCheckLogin();
+      if (problem) throw problem;
+      const isOther = backend.session.account !== backend.nextSession.account;
+      const { waiting, rejected } = backend.changes;
+      return isOther && backend.session.account ? waiting + rejected.length : 0;
+    }
+    case "log_in":
+      backend.session = backend.nextSession;
+      return emit("session");
+    case "log_out":
+      backend.session = { ...SESSION, account: null, user: null, login: "missing", site: null, email: null };
+      return emit("session");
+    case "about":
+      return { version: "0.1.0", database: "/Users/demo/fettle.db" };
     case "read_board":
       return backend.boards.find((board) => board.id === id) ?? null;
     case "choose_project":
@@ -267,8 +348,7 @@ async function answer(command: string, payload: Payload) {
     case "save_draft":
       await backend.onSaveDraft();
       if (backend.draftError) throw backend.draftError;
-      if (draft) backend.drafts[`${field} ${id}`] = draft;
-      else delete backend.drafts[`${field} ${id}`];
+      saveDraft(payload);
       return;
     case "plugin:window|destroy":
       backend.isClosed = true;
@@ -318,11 +398,19 @@ export function useBackend() {
   beforeEach(() => {
     isNarrow = false;
     localStorage.clear();
+    document.documentElement.style.colorScheme = "";
     Object.assign(backend, {
       issues: ISSUES,
       lists: {},
       states: {},
       projects: [],
+      session: SESSION,
+      onCheckLogin: async () => undefined,
+      nextSession: SESSION,
+      logins: [],
+      jiraFilters: [],
+      foundFilters: [],
+      savedFilters: [],
       boards: [],
       priorities: PRIORITIES,
       jira: [],
@@ -369,6 +457,12 @@ export const finishSync = ({ status = backend.status, changed }: Finished) =>
   act(() =>
     emit("sync", { status, changed: { issues: [], lists: [], projects: false, ...changed } }),
   );
+
+/** Tells the window that the login is different now. */
+export function changeSession(change: Partial<Session>) {
+  backend.session = { ...backend.session, ...change };
+  return act(() => emit("session"));
+}
 
 /** Renders the window and waits for the first list. */
 export async function renderApp() {

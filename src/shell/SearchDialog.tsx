@@ -1,6 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { openIssue, readIssue, searchIssues, type Issue, type ProjectChoice } from "../backend";
+import {
+  findInJira,
+  openIssue,
+  readIssue,
+  searchIssues,
+  type Issue,
+  type ProjectChoice,
+} from "../backend";
 import { IssueList, type IssueGroup } from "../lists/IssueList";
 import { actionKey, useActions, type Action } from "../shared/actions";
 import { Palette, rowId } from "../shared/Palette";
@@ -43,7 +50,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     read: async () => ({ query, issues: await searchIssues(text) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
-  const jira = useJira(text);
+  const jira = useJira(text, findInJira);
 
   const matches = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -57,18 +64,19 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       .filter(({ name, isKeyOnly }) => !isKeyOnly && isFound(name))
       .flatMap((action) => {
         const act = action.prepare?.(context);
-        return act ? [{ name: action.name, key: actionKey(action), choose: () => run(act) }] : [];
+        const { name, id = name } = action;
+        return act ? [{ id, name, key: actionKey(action), choose: () => run(act) }] : [];
       })
       .slice(0, MOST_ACTIONS);
   }, [actions, context, query]);
   const choices = key
-    ? [{ name: `Open ${key}`, key: undefined, choose: () => openFromJira(key) }, ...matches]
+    ? [{ id: "key", name: `Open ${key}`, key: undefined, choose: () => openFromJira(key) }, ...matches]
     : matches;
 
   const saved = shown?.issues ?? NO_ISSUES;
   const more = useMemo(() => {
     const known = new Set(saved.map(({ id }) => id));
-    return jira?.issues?.filter(({ id }) => !known.has(id)) ?? NO_ISSUES;
+    return jira?.found?.filter(({ id }) => !known.has(id)) ?? NO_ISSUES;
   }, [saved, jira]);
   const groups = useMemo(() => {
     const groups: IssueGroup[] = [{ key: "saved", issues: saved }];
@@ -77,7 +85,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   }, [saved, more]);
 
   const issueAt = (index: number) => saved[index] ?? more[index - saved.length];
-  const idAt = (index: number) => choices[index]?.name ?? issueAt(index - choices.length)?.id;
+  const idAt = (index: number) => choices[index]?.id ?? issueAt(index - choices.length)?.id;
   const count = choices.length + saved.length + more.length;
   // The results can change while the user is choosing.
   let index = Math.min(selection.index, count - 1);
@@ -116,7 +124,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     if (shown?.query === query) run(() => window.shell.open(issue, true));
   }
 
-  const isSearched = text.length < SHORTEST_QUERY || jira?.issues !== undefined;
+  const isSearched = text.length < SHORTEST_QUERY || jira?.found !== undefined;
   return (
     <Palette
       label="Search"
@@ -124,7 +132,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       query={query}
       onQuery={changeQuery}
       listId={choices.length > 0 ? `${choicesId} ${listId}` : listId}
-      activeId={choice ? rowId(choicesId, choice.name) : issue && rowId(listId, issue.id)}
+      activeId={choice ? rowId(choicesId, choice.id) : issue && rowId(listId, issue.id)}
       index={index}
       count={count}
       onSelect={(index) => setSelection({ index, id: idAt(index) })}
@@ -139,8 +147,8 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
           <div id={choicesId} className="choices" role="listbox" aria-label="Actions">
             {choices.map((other) => (
               <div
-                key={other.name}
-                id={rowId(choicesId, other.name)}
+                key={other.id}
+                id={rowId(choicesId, other.id)}
                 className="choice"
                 role="option"
                 aria-selected={other === choice}

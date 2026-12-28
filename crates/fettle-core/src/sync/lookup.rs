@@ -2,7 +2,7 @@
 
 use crate::{
     issue::{Issue, IssueDetails, Search, find_key},
-    jira::{JiraClient, JiraError},
+    jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
 };
 
@@ -40,6 +40,11 @@ impl Login {
             account: self.account.clone(),
             issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
         })
+    }
+
+    /// Searches the names of all filters that the user can see.
+    pub async fn find_filters(&self, query: &str) -> Result<Vec<Filter>, JiraError> {
+        self.jira.find_filters(query).await
     }
 
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words

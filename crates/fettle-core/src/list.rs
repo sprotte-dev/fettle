@@ -2,6 +2,7 @@
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::issue::{Issue, Project};
 
@@ -18,6 +19,8 @@ pub enum ListId {
     Project(String),
     /// The issues of a board, in the order Jira shows them.
     Board(String),
+    /// What a filter that is saved in Jira finds, in its own order.
+    Filter(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -49,6 +52,25 @@ pub struct ProjectChoice {
     /// Whether the user wants to see it in Fettle.
     pub is_chosen: bool,
     pub boards: Vec<Board>,
+}
+
+/// A filter that is saved in Jira.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterChoice {
+    pub id: String,
+    pub name: String,
+    /// Whether the user wants to see it in Fettle.
+    pub is_chosen: bool,
+}
+
+/// A filter that is saved in Fettle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct View {
+    pub id: i64,
+    pub name: String,
+    /// The list, and how the user filters, sorts and groups it. Only the window reads this.
+    pub view: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

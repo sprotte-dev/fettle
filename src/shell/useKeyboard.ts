@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
-import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
+import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
 import { isComposing } from "../shared/keys";
 
 const TEXT_FIELDS = "input, textarea, select";
@@ -9,7 +9,7 @@ const CONTROLS = "button, a, summary";
 const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " "];
 
 /** Runs the action whose key is pressed, unless the focused element needs the key itself. */
-export function useKeyboard(actions: Actions, openDialog: ActionId | undefined) {
+export function useKeyboard(actions: Actions, openDialog: string | undefined) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (isComposing(event)) return;
     const id = ACTION_IDS.find((id) => isActionKey(event, id));

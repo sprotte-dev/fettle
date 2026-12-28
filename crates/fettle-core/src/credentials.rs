@@ -1,6 +1,8 @@
 use std::env;
 
-use security_framework::passwords::{get_generic_password, set_generic_password};
+use security_framework::passwords::{
+    delete_generic_password, get_generic_password, set_generic_password,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::app;
@@ -11,103 +13,76 @@ const ITEM_NOT_FOUND: i32 = -25300;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
-    #[error("You are not logged in. Run `fettle-cli login` in the terminal.")]
+    #[error("You are not logged in.")]
     NotLoggedIn,
     #[error("The macOS Keychain could not be used: {0}")]
     Keychain(#[from] security_framework::base::Error),
     #[error("The saved login is damaged. Log in again.")]
-    Damaged(#[source] serde_json::Error),
+    Damaged,
     #[error("Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.")]
     IncompleteEnvironment,
 }
 
 /// A Jira login. It has no `Debug` so the token cannot end up in logs.
-#[derive(PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credentials {
     pub site: String,
     pub email: String,
     pub token: String,
 }
 
-impl Credentials {
-    /// Saves the login in the macOS Keychain and replaces an earlier one.
-    pub fn save(&self) -> Result<(), CredentialsError> {
-        self.save_as(app::ID)
-    }
+/// Where the login is saved. Tests have their own, so that none of them touches the Keychain.
+pub trait Vault {
+    fn load(&self) -> Result<Option<Credentials>, CredentialsError>;
+    /// Replaces an earlier login.
+    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError>;
+    fn clear(&self) -> Result<(), CredentialsError>;
+}
 
-    /// The environment variables take precedence over the saved login, so that scripts and tests
-    /// can run without the Keychain.
-    pub fn load() -> Result<Self, CredentialsError> {
-        match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
-            [Some(site), Some(email), Some(token)] => Ok(Self { site, email, token }),
-            [None, None, None] => Self::load_from(app::ID)?.ok_or(CredentialsError::NotLoggedIn),
-            _ => Err(CredentialsError::IncompleteEnvironment),
-        }
-    }
+/// The macOS Keychain.
+pub struct Keychain;
 
-    // Site, email and token share one Keychain item so that they always belong together.
-    fn save_as(&self, service: &str) -> Result<(), CredentialsError> {
-        let json = serde_json::to_vec(self).expect("a login is valid JSON");
-        Ok(set_generic_password(service, ACCOUNT, &json)?)
-    }
-
-    fn load_from(service: &str) -> Result<Option<Self>, CredentialsError> {
-        match get_generic_password(service, ACCOUNT) {
+impl Vault for Keychain {
+    fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
+        match get_generic_password(app::ID, ACCOUNT) {
+            // The reason could contain parts of the login.
             Ok(json) => serde_json::from_slice(&json)
                 .map(Some)
-                .map_err(CredentialsError::Damaged),
+                .map_err(|_| CredentialsError::Damaged),
             Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
+
+    // Site, email and token share one Keychain item so that they always belong together.
+    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError> {
+        let json = serde_json::to_vec(credentials).expect("a login is valid JSON");
+        Ok(set_generic_password(app::ID, ACCOUNT, &json)?)
+    }
+
+    fn clear(&self) -> Result<(), CredentialsError> {
+        match delete_generic_password(app::ID, ACCOUNT) {
+            Err(error) if error.code() != ITEM_NOT_FOUND => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use security_framework::passwords::delete_generic_password;
-
-    use super::*;
-
-    /// A Keychain item of its own, so tests never touch the real login.
-    struct TestService(String);
-
-    impl TestService {
-        fn new(name: &str) -> Self {
-            Self(format!("{}.test-{name}-{}", app::ID, std::process::id()))
+impl Credentials {
+    /// The environment variables take precedence over the saved login, so that scripts and tests
+    /// can run without the Keychain.
+    pub fn load() -> Result<Self, CredentialsError> {
+        match Self::from_environment()? {
+            Some(credentials) => Ok(credentials),
+            None => Keychain.load()?.ok_or(CredentialsError::NotLoggedIn),
         }
     }
 
-    impl Drop for TestService {
-        fn drop(&mut self) {
-            let _ = delete_generic_password(&self.0, ACCOUNT);
+    pub fn from_environment() -> Result<Option<Self>, CredentialsError> {
+        match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
+            [Some(site), Some(email), Some(token)] => Ok(Some(Self { site, email, token })),
+            [None, None, None] => Ok(None),
+            _ => Err(CredentialsError::IncompleteEnvironment),
         }
-    }
-
-    fn login(token: &str) -> Credentials {
-        Credentials {
-            site: "example.atlassian.net".into(),
-            email: "demo@example.com".into(),
-            token: token.into(),
-        }
-    }
-
-    #[test]
-    fn a_new_login_replaces_the_saved_one() {
-        let service = TestService::new("replace");
-        login("old").save_as(&service.0).unwrap();
-        login("new").save_as(&service.0).unwrap();
-
-        let saved = Credentials::load_from(&service.0).unwrap().unwrap();
-
-        assert_eq!(saved.site, "example.atlassian.net");
-        assert_eq!(saved.email, "demo@example.com");
-        assert_eq!(saved.token, "new");
-    }
-
-    #[test]
-    fn reports_when_no_login_is_saved() {
-        let service = TestService::new("missing");
-
-        assert!(Credentials::load_from(&service.0).unwrap().is_none());
     }
 }

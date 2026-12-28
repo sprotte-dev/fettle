@@ -2,7 +2,9 @@
 
 mod changes;
 mod fake_jira;
+mod filters;
 mod lists;
+mod setup;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
 use fettle_core::{

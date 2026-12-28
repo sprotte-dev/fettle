@@ -13,6 +13,7 @@ use crate::{
         Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Resolution,
         Status, StatusCategory, Transition,
     },
+    jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint},
     store::{Store, StoreError, SyncState, Update, queue::Outcome},
 };
@@ -179,6 +180,43 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             error: Some("You are not allowed to see the filter of this board.".into()),
             ..Default::default()
         },
+    )?;
+
+    let favourites = [
+        filter("1", "Urgent in the kitchen"),
+        filter("2", "Shared by someone who left"),
+        filter("3", "Everything about mugs"),
+    ];
+    store.save_filters(&favourites)?;
+    for Filter { id, name, .. } in &favourites[..2] {
+        store.choose_filter(id, name, true)?;
+    }
+    let list = |id: &str| ListId::Filter(id.into());
+    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
+    store.save_list(
+        &list("1"),
+        &ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),
+    )?;
+    store.save_list_state(&list("1"), &synced)?;
+    store.save_list_state(
+        &list("2"),
+        &ListState {
+            error: Some(JiraError::FilterGone.to_string()),
+            ..Default::default()
+        },
+    )?;
+    store.save_view(
+        None,
+        "Kettles in progress",
+        &json!({
+            "list": { "kind": "project", "id": "2" },
+            "filter": {
+                "text": "kettle", "status": ["In progress", "In review"], "assignee": [],
+                "priority": [], "type": [], "label": [],
+            },
+            "arrangement": { "sort": "priority", "group": "assignee" },
+            "names": {},
+        }),
     )?;
 
     store.save_issues(&issues)?;
@@ -371,6 +409,14 @@ fn project(id: &str, key: &str, name: &str) -> Project {
     }
 }
 
+fn filter(id: &str, name: &str) -> Filter {
+    Filter {
+        id: id.into(),
+        name: name.into(),
+        jql: String::new(),
+    }
+}
+
 fn person(id: &str, name: &str) -> Person {
     Person {
         id: id.into(),
@@ -411,8 +457,19 @@ mod tests {
         assert!(state(ListId::Project("3".into())).is_loading);
         let failed = store.list_states().unwrap().into_iter();
         let failed: Vec<_> = failed.filter(|(_, state)| state.error.is_some()).collect();
-        assert_eq!(failed.len(), 1);
-        assert_eq!(failed[0].0, ListId::Board("3".into()));
+        let failed: Vec<_> = failed.into_iter().map(|(list, _)| list).collect();
+        assert_eq!(failed.len(), 2);
+        assert!(failed.contains(&ListId::Board("3".into())));
+        assert!(failed.contains(&ListId::Filter("2".into())));
+        assert!(
+            !store
+                .list(&ListId::Filter("1".into()))
+                .unwrap()
+                .issues
+                .is_empty()
+        );
+        assert_eq!(store.filters().unwrap().len(), 3);
+        assert_eq!(store.views().unwrap().len(), 1);
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

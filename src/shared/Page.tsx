@@ -6,6 +6,8 @@ import "./Page.css";
 
 interface Props {
   title: string;
+  /** The list that a saved filter belongs to. */
+  subtitle?: string;
   state?: ListState;
   /** Buttons that only this page has. */
   buttons?: ReactNode;
@@ -13,7 +15,7 @@ interface Props {
 }
 
 /** A list or a board with its title bar. */
-export function Page({ title, state, buttons, children }: Props) {
+export function Page({ title, subtitle, state, buttons, children }: Props) {
   return (
     <>
       <header className="toolbar" data-tauri-drag-region="deep">
@@ -21,6 +23,7 @@ export function Page({ title, state, buttons, children }: Props) {
           <SidebarIcon />
         </ActionButton>
         <h1>{title}</h1>
+        {subtitle && <span className="subtitle muted">{subtitle}</span>}
         <StateIcon state={state} />
         <span className="space" />
         {buttons}

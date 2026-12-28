@@ -77,7 +77,7 @@ fn add_project(store: &mut Store) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn database() -> PathBuf {
+pub fn database() -> PathBuf {
     env::temp_dir().join("fettle-measure/fettle.db")
 }
 

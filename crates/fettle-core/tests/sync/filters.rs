@@ -1,0 +1,161 @@
+//! Filters that are saved in Jira, from a simulated one.
+
+use fettle_core::{
+    list::{FilterChoice, ListId, ListState},
+    sync::Syncer,
+};
+
+use crate::{
+    fake_jira::{FakeFilter, FakeJira, SAM, Setup, mine},
+    lists::{ids, load_all, someone_elses, state},
+    sync,
+};
+
+fn list(id: u64) -> ListId {
+    ListId::Filter(id.to_string())
+}
+
+fn filter(id: u64, name: &'static str, jql: &'static str, issues: &[u64]) -> FakeFilter {
+    FakeFilter {
+        id,
+        name,
+        jql,
+        is_favourite: false,
+        issues: issues.to_vec(),
+    }
+}
+
+/// The user has chosen the first filter, but it is not loaded yet.
+async fn chosen(filters: Vec<FakeFilter>) -> (Setup, Syncer) {
+    let setup = Setup::new(FakeJira {
+        issues: vec![mine(1), someone_elses(2), someone_elses(3)],
+        filters,
+        ..Default::default()
+    })
+    .await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
+    choose(&setup, true);
+    (setup, syncer)
+}
+
+fn choose(setup: &Setup, is_chosen: bool) {
+    let filter = setup.jira().filters[0].clone();
+    let changed = setup
+        .store()
+        .choose_filter(&filter.id.to_string(), filter.name, is_chosen)
+        .unwrap();
+    assert!(changed.projects);
+}
+
+fn known(setup: &Setup) -> Vec<(String, bool)> {
+    let filters = setup.store().filters().unwrap().into_iter();
+    filters
+        .map(|filter| (filter.name, filter.is_chosen))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_chosen_filter_loads_in_its_own_order_and_stays_up_to_date() {
+    let jql = "project = DEMO ORDER BY due ASC";
+    let (setup, mut syncer) = chosen(vec![filter(100, "Late", jql, &[3, 1, 2])]).await;
+
+    let changed = load_all(&mut syncer, None).await;
+    assert!(changed.lists.contains(&list(100)));
+    assert_eq!(
+        setup.jira().filter_searches,
+        ["filter = 100 ORDER BY due ASC"]
+    );
+    assert_eq!(ids(&setup, &list(100)), ["3", "1", "2"]);
+    let loaded = state(&setup, &list(100));
+    assert!(loaded.synced.is_some() && !loaded.is_loading);
+
+    setup.change(|jira| {
+        jira.filters[0].name = "Later";
+        jira.filters[0].issues = vec![2, 3];
+        jira.issues[2].summary = "Order more tea";
+        jira.issues[2].changed = true;
+    });
+    sync(&mut syncer).await;
+    let changed = load_all(&mut syncer, Some(&list(100))).await;
+
+    assert!(changed.projects && changed.issues.contains("3"));
+    assert_eq!(known(&setup), [("Later".to_owned(), true)]);
+    assert_eq!(ids(&setup, &list(100)), ["2", "3"]);
+    assert_eq!(setup.jira().loaded, ["3"]);
+}
+
+#[tokio::test]
+async fn a_filter_that_is_gone_says_so_and_keeps_its_issues() {
+    let (setup, mut syncer) = chosen(vec![filter(100, "Late", "", &[1, 2])]).await;
+    load_all(&mut syncer, None).await;
+
+    let deleted = setup.jira().filters[0].clone();
+    setup.change(|jira| jira.filters.clear());
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&list(100))).await;
+
+    assert_eq!(
+        state(&setup, &list(100)).error.unwrap(),
+        "This filter was deleted, or it is not shared with you any more."
+    );
+    assert_eq!(ids(&setup, &list(100)).len(), 2);
+
+    setup.change(|jira| jira.filters.push(deleted));
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&list(100))).await;
+    assert_eq!(state(&setup, &list(100)).error, None);
+}
+
+#[tokio::test]
+async fn removing_a_filter_removes_what_only_it_needs() {
+    let (setup, mut syncer) = chosen(vec![filter(100, "Late", "", &[1, 2])]).await;
+    load_all(&mut syncer, None).await;
+    assert_eq!(setup.saved_ids(), ["1", "2"]);
+
+    choose(&setup, false);
+    // Even if it is still on screen.
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&list(100))).await;
+
+    assert_eq!(setup.saved_ids(), ["1"]);
+    assert_eq!(state(&setup, &list(100)), ListState::default());
+}
+
+#[tokio::test]
+async fn offers_favourites_and_finds_all_others() {
+    let mut favourite = filter(101, "Tea", "", &[]);
+    favourite.is_favourite = true;
+    let others = [
+        filter(100, "Late", "", &[]),
+        filter(102, "Team tea", "", &[]),
+    ];
+    let filters = [&others[..], &[favourite]].concat();
+    let (setup, mut syncer) = chosen(filters).await;
+    assert_eq!(
+        known(&setup),
+        [("Late".to_owned(), true), ("Tea".to_owned(), false)]
+    );
+
+    let found = syncer.login().unwrap().find_filters("tea").await.unwrap();
+    let found = setup.store().show_found_filters(found).unwrap();
+    let choice = |id: &str, name: &str| FilterChoice {
+        id: id.into(),
+        name: name.into(),
+        is_chosen: false,
+    };
+    assert_eq!(found, [choice("102", "Team tea"), choice("101", "Tea")]);
+
+    // One that is no favourite any more leaves, a chosen one stays.
+    setup.change(|jira| jira.filters.last_mut().unwrap().is_favourite = false);
+    let mut restarted = setup.syncer();
+    sync(&mut restarted).await;
+    load_all(&mut restarted, None).await;
+    assert_eq!(known(&setup), [("Late".to_owned(), true)]);
+
+    // Another account has its own.
+    setup.change(|jira| jira.user = Some(SAM));
+    sync(&mut syncer).await;
+    assert!(known(&setup).is_empty());
+}

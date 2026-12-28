@@ -18,6 +18,7 @@ use crate::{
 
 pub(crate) mod board;
 mod edit;
+pub(crate) mod filter;
 mod raw;
 pub(crate) mod search;
 
@@ -39,6 +40,8 @@ const LIST_FIELDS: [&str; 12] = [
 /// What only the page of an issue shows.
 const DETAIL_FIELDS: &str = "description,comment";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest part that a web address can have between two dots.
+const LONGEST_NAME: usize = 63;
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +65,8 @@ pub enum JiraError {
     },
     #[error("Jira took too long to respond. Try again in a moment.")]
     TimedOut(#[source] reqwest::Error),
+    #[error("This filter was deleted, or it is not shared with you any more.")]
+    FilterGone,
     #[error("Jira did not send the complete list of issues. Try again in a moment.")]
     IncompleteResults,
     #[error("Jira sent a response Fettle does not understand: {0}")]
@@ -102,7 +107,7 @@ pub struct JiraClient {
 }
 
 impl JiraClient {
-    /// The site may leave out `https://` and may be a link to any page of the site.
+    /// The site can be its name, its address or a link to any of its pages.
     pub fn new(credentials: &Credentials) -> Result<Self, JiraError> {
         Ok(Self {
             http: Client::builder()
@@ -228,8 +233,15 @@ fn all_fields() -> String {
 
 fn parse_site(input: &str) -> Result<Url, JiraError> {
     let input = input.trim();
+    let is_name = !input.is_empty()
+        && input.len() <= LONGEST_NAME
+        && input
+            .chars()
+            .all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
     let with_scheme = if input.contains("://") {
         input.to_owned()
+    } else if is_name {
+        format!("https://{input}.atlassian.net")
     } else {
         format!("https://{input}")
     };

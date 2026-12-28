@@ -1,18 +1,23 @@
-import { useMemo, useState } from "react";
-import { listPriorities, type ListId } from "../backend";
-import { listKey, useSaved } from "../shared/saved";
+import { use, useMemo, useState } from "react";
+import { listPriorities, type ListId, type SavedFilter } from "../backend";
+import { listKey, MemoryContext, useSaved } from "../shared/saved";
 import { defaultArrangement, type Arrangement, type Rank } from "./arrange";
 
-/** How the user has sorted and grouped the list, also after a restart. */
-export function useArrangement(list: ListId) {
+/**
+ * How the user has sorted and grouped the list, also after a restart. A saved filter has its own,
+ * which only changes when the user saves it again.
+ */
+export function useArrangement(list: ListId, savedFilter: SavedFilter | undefined) {
+  const memory = use(MemoryContext);
   const key = `arrangement:${listKey(list)}`;
   const [arrangement, setArrangement] = useState<Arrangement>(() => {
-    const saved = localStorage.getItem(key);
+    if (savedFilter?.view.arrangement) return savedFilter.view.arrangement;
+    const saved = memory.stored(key);
     return saved ? JSON.parse(saved) : defaultArrangement(list);
   });
 
   function change(next: Arrangement) {
-    localStorage.setItem(key, JSON.stringify(next));
+    if (!savedFilter) memory.store(key, JSON.stringify(next));
     setArrangement(next);
   }
   return [arrangement, change] as const;

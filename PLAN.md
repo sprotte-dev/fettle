@@ -233,9 +233,9 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8D Your setup** (`src/setup`, `credentials.rs`, `commands/setup.rs`, `sync/lists.rs`, `scripts`)
 
-- [ ] Login and settings in the app. Switching the account closes open issues.
-- [ ] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
-- [ ] A stable signature, so that updates do not ask for the Keychain again
+- [x] Login and settings in the app. Switching the account closes open issues.
+- [x] Saved filters (table `views`) and Jira's own filters (table `filters`) in the sidebar
+- [x] A stable signature with a certificate of your own, so that macOS does not ask about the Keychain again. Every update needs the password of the Mac once.
 
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 
@@ -328,4 +328,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Agents merge pull requests themselves once CI passes | Parallel tracks do not wait for each other |
 | 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
+| 2026-12-28 | A self-made certificate signs Fettle | It costs nothing. One from Apple would also save the password at every update, but needs a paid account. |
 | 2026-12-28 | Lists load their issues through Jira's bulk request instead of the search | It is never outdated, leaves out deleted issues, and 5,000 issues take about 12 seconds |

@@ -1,19 +1,28 @@
 //! Runs the sync in the background and tells the window about it.
 
-use std::time::{Duration, Instant};
+use std::{
+    convert::Infallible,
+    sync::OnceLock,
+    time::{Duration, Instant},
+};
 
 use fettle_core::{
-    credentials::Credentials,
+    credentials::{Credentials, CredentialsError, Keychain},
     jira::JiraError,
     list::ListId,
     store::Changed,
-    sync::{LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer, lookup::Login, wait_before_next_sync},
+    sync::{
+        LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer,
+        account::{CheckedLogin, log_out},
+        lookup::Login,
+        wait_before_next_sync,
+    },
 };
 use jiff::Timestamp;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
-    sync::watch,
+    sync::{mpsc, oneshot, watch},
     time::{sleep, sleep_until},
 };
 
@@ -35,8 +44,43 @@ struct SyncEvent {
     changed: Changed,
 }
 
+/// The login that Fettle uses, without the token.
+#[derive(Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub login: LoginState,
+    pub site: Option<String>,
+    pub email: Option<String>,
+    /// Jira does not accept the login any more.
+    pub is_rejected: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoginState {
+    /// The Keychain has not answered yet.
+    #[default]
+    Unknown,
+    Missing,
+    /// The Keychain or the environment variables could not be used. `SyncStatus` says why.
+    Failed,
+    Keychain,
+    Environment,
+    #[cfg(debug_assertions)]
+    Demo,
+}
+
+/// Another login that the user has asked for, or none to log out.
+struct Switch {
+    login: Option<CheckedLogin>,
+    done: oneshot::Sender<Result<(), String>>,
+}
+
 #[derive(Default)]
 pub struct Background {
+    session: watch::Sender<Session>,
+    /// Missing in versions that never sync.
+    switches: OnceLock<mpsc::UnboundedSender<Switch>>,
     status: watch::Sender<SyncStatus>,
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
@@ -65,9 +109,29 @@ impl Background {
         });
     }
 
-    /// Loads the lists of a project soon that the user has just chosen.
-    pub fn projects_chosen(&self) {
+    /// Loads the lists soon that the user has just chosen.
+    pub fn lists_chosen(&self) {
         self.visible.send_modify(|_| {});
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn show_demo(&self) {
+        self.session
+            .send_modify(|session| session.login = LoginState::Demo);
+    }
+
+    pub fn session(&self) -> Session {
+        self.session.borrow().clone()
+    }
+
+    /// Changes the login, `None` logs out. The sync does it itself, so that nothing of the old
+    /// account can arrive after that.
+    pub async fn switch(&self, login: Option<CheckedLogin>) -> Result<(), String> {
+        const STOPPED: &str = "Fettle is not syncing. Restart it.";
+        let (done, result) = oneshot::channel();
+        let switches = self.switches.get().ok_or(STOPPED)?;
+        switches.send(Switch { login, done }).map_err(|_| STOPPED)?;
+        result.await.map_err(|_| STOPPED)?
     }
 
     /// For requests that cannot wait for the sync.
@@ -86,6 +150,12 @@ pub fn sync_status(background: State<Background>) -> SyncStatus {
 }
 
 pub fn start(app: AppHandle) {
+    let (sender, mut switches) = mpsc::unbounded_channel();
+    let background = app.state::<Background>();
+    background
+        .switches
+        .set(sender)
+        .expect("the sync starts only once");
     tauri::async_runtime::spawn(async move {
         let background = app.state::<Background>();
         let mut signals = Signals {
@@ -94,41 +164,118 @@ pub fn start(app: AppHandle) {
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
-        if let Ok(Some(state)) = crate::open_store().and_then(|store| store.sync_state()) {
+        if let Ok(last_sync) = crate::open_store().and_then(|store| store.last_sync()) {
             background
                 .status
-                .send_modify(|status| status.last_sync = Some(state.synced));
+                .send_modify(|status| status.last_sync = last_sync);
         }
 
-        let mut rejected = None;
         loop {
-            match connect(&rejected).await {
-                Ok(Some((credentials, syncer))) => {
-                    sync_until_rejected(&app, syncer, &mut signals).await;
-                    background.login.send_replace(None);
-                    rejected = Some((credentials, Instant::now()));
-                }
-                Ok(None) => {}
-                Err(error) => publish(&app, None, Changed::default(), Some(&error)),
-            }
-            // Only the user can solve this, by logging in again or by unlocking the Keychain. The
-            // window also gets focus when a Keychain prompt closes, which must not open the next.
-            sleep(SHORTEST_WAIT).await;
-            signals.focus.mark_unchanged();
-            let _ = signals.focus.changed().await;
+            // Stopping the sync halfway is like losing the connection. A change that is on its way
+            // counts as not confirmed, and the next sync with its account finds out.
+            let Switch { login, done } = tokio::select! {
+                biased;
+                Some(switch) = switches.recv() => switch,
+                never = keep_in_sync(&app, &mut signals) => match never {},
+            };
+            // The window can be gone by now.
+            let _ = done.send(switch_login(&app, login).await);
         }
     });
+}
+
+async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<(), String> {
+    let background = app.state::<Background>();
+    background.login.send_replace(None);
+    let session = match &login {
+        Some(login) => Session {
+            login: LoginState::Keychain,
+            site: Some(login.site().to_owned()),
+            email: Some(login.email().to_owned()),
+            is_rejected: false,
+        },
+        None => Session {
+            login: LoginState::Missing,
+            ..Default::default()
+        },
+    };
+    // Other Fettle processes and the Keychain can take their time.
+    let switched = tauri::async_runtime::spawn_blocking(move || {
+        let mut store = crate::open_store()?;
+        match login {
+            Some(login) => login.log_in(&mut store, &Keychain)?,
+            None => log_out(&mut store, &Keychain)?,
+        }
+        Ok::<_, SyncError>(store.last_sync()?)
+    });
+    let last_sync = switched
+        .await
+        .expect("switching the login does not panic")
+        .map_err(|error| error.to_string())?;
+
+    background.visible.send_replace(None);
+    background.status.send_replace(SyncStatus {
+        last_sync,
+        error: None,
+    });
+    background.session.send_replace(session);
+    emit_session(app);
+    emit(app, Changed::default());
+    Ok(())
+}
+
+/// Uses the saved login for as long as nobody changes it.
+async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
+    let background = app.state::<Background>();
+    let mut rejected = None;
+    loop {
+        match connect(app, &rejected).await {
+            Ok(Some((credentials, syncer))) => {
+                sync_until_rejected(app, syncer, signals).await;
+                background.login.send_replace(None);
+                rejected = Some((credentials, Instant::now()));
+                change_session(app, |session| session.is_rejected = true);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                publish(app, None, Changed::default(), Some(&error));
+                let login = match error {
+                    SyncError::Credentials(
+                        CredentialsError::NotLoggedIn | CredentialsError::Damaged,
+                    ) => LoginState::Missing,
+                    _ => LoginState::Failed,
+                };
+                change_session(app, |session| session.login = login);
+            }
+        }
+        // Only the user can solve this, by logging in again or by unlocking the Keychain. The
+        // window also gets focus when a Keychain prompt closes, which must not open the next.
+        sleep(SHORTEST_WAIT).await;
+        signals.focus.mark_unchanged();
+        let _ = signals.focus.changed().await;
+    }
 }
 
 /// Returns `None` when Jira has just rejected the saved login. Trying it again and again could
 /// make Jira block the account.
 async fn connect(
+    app: &AppHandle,
     rejected: &Option<(Credentials, Instant)>,
 ) -> Result<Option<(Credentials, Syncer)>, SyncError> {
     // The Keychain may ask the user for permission, which can take any amount of time.
     let credentials = tauri::async_runtime::spawn_blocking(Credentials::load)
         .await
         .expect("reading the login does not panic")?;
+    let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
+    change_session(app, |session| {
+        session.login = if is_from_environment {
+            LoginState::Environment
+        } else {
+            LoginState::Keychain
+        };
+        session.site = Some(credentials.site.clone());
+        session.email = Some(credentials.email.clone());
+    });
     if let Some((login, time)) = rejected
         && *login == credentials
         && time.elapsed() < LONGEST_WAIT
@@ -208,6 +355,17 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut 
 
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
     let result = syncer.sync().await;
+    if result.is_ok() {
+        let background = app.state::<Background>();
+        // The first sync with a login can have switched the account. The window has to know before
+        // it shows the lists of the other one.
+        if background.login.send_replace(syncer.login()).is_none() {
+            background
+                .session
+                .send_modify(|session| session.is_rejected = false);
+            emit_session(app);
+        }
+    }
     publish(
         app,
         syncer.last_sync().ok().flatten(),
@@ -215,10 +373,6 @@ async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
         syncer.take_changed(),
         result.as_ref().err(),
     );
-    if result.is_ok() {
-        let background = app.state::<Background>();
-        background.login.send_replace(syncer.login());
-    }
     result
 }
 
@@ -269,6 +423,20 @@ pub fn notify(app: &AppHandle, changed: Changed) {
     if !changed.is_empty() {
         emit(app, changed);
     }
+}
+
+/// Tells the window when the login is different now.
+fn change_session(app: &AppHandle, change: impl FnOnce(&mut Session)) {
+    let mut session = app.state::<Background>().session();
+    change(&mut session);
+    let background = app.state::<Background>();
+    if background.session.send_replace(session.clone()) != session {
+        emit_session(app);
+    }
+}
+
+fn emit_session(app: &AppHandle) {
+    app.emit("session", ()).expect("the event is valid JSON");
 }
 
 fn emit(app: &AppHandle, changed: Changed) {

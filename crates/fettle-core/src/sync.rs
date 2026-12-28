@@ -10,6 +10,7 @@ use crate::{
     store::{Changed, Store, StoreError},
 };
 
+pub mod account;
 mod lists;
 mod load;
 pub mod lookup;
@@ -56,8 +57,7 @@ impl Syncer {
     pub async fn sync(&mut self) -> Result<(), SyncError> {
         let _lock = wait_for(self.store.lock_sync()).await?;
         let user = self.jira.current_user().await?;
-        // The email address can change, the user ID cannot.
-        let account = format!("{} {}", user.id, self.jira.host());
+        let account = account::name(&user, &self.jira);
         self.lists.set_account(&account);
         self.send_changes(&account).await?;
         self.load_changes(account, user).await
@@ -80,7 +80,7 @@ impl Syncer {
 
     /// The time of the last successful sync, also from an earlier start of the app.
     pub fn last_sync(&self) -> Result<Option<Timestamp>, StoreError> {
-        Ok(self.store.sync_state()?.map(|state| state.synced))
+        self.store.last_sync()
     }
 }
 

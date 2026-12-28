@@ -11,6 +11,7 @@
     "app": "scripts/run-app.sh",
     "demo": "FETTLE_DEMO=1 scripts/run-app.sh",
     "install-app": "scripts/install-app.sh",
+    "create-certificate": "scripts/create-certificate.sh",
     "test": "vitest run",
     "measure": "VITE_MEASURE=1 tauri build --no-bundle --features measure && target/release/fettle"
   },

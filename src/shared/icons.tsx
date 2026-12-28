@@ -34,6 +34,14 @@ export const PlusIcon = () => (
   </svg>
 );
 
+export const SettingsIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M2.5 5h5.6m3.4 0h2M2.5 11h2m3.4 0h5.6" />
+    <circle cx="9.8" cy="5" r="1.7" />
+    <circle cx="6.2" cy="11" r="1.7" />
+  </svg>
+);
+
 export const CloseIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6" />
