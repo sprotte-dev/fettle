@@ -35,25 +35,40 @@ const isCustomerProject = () => {
   backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: true }));
 };
 
-test("a word that macOS corrects stays bold", async () => {
-  const user = await write();
-  await user.keyboard("{Meta>}b{/Meta}tea");
+/** What WebKit does when macOS replaces a word. */
+function correct(word: Node, data: string) {
   const range = document.createRange();
-  range.selectNodeContents(comment().querySelector("strong")!.firstChild!);
+  range.selectNodeContents(word);
   const correction = new InputEvent("beforeinput", {
     inputType: "insertReplacementText",
-    data: "Tea",
+    data,
     bubbles: true,
     cancelable: true,
   });
   correction.getTargetRanges = () => [range];
   fireEvent(comment(), correction);
-  await user.keyboard(" is out");
+}
+
+test("a word that macOS corrects keeps its formatting and its link", async () => {
+  const user = await write();
+  await user.keyboard("{Meta>}b{/Meta}tea{Meta>}b{/Meta} https://a.example ");
+  correct(comment().querySelector("strong")!.firstChild!, "Tea");
+  correct(comment().querySelector("a")!.firstChild!, "here");
   await send(user);
 
+  const link = { type: "link", attrs: { href: "https://a.example/" } };
   await waitFor(() =>
-    expect(backend.requests).toEqual([
-      ["2", { field: "comment", value: { body: doc(p(text("Tea is out", "strong"))) } }],
+    expect(backend.requests).toMatchObject([
+      [
+        "2",
+        {
+          value: {
+            body: doc(
+              p(text("Tea", "strong"), text(" "), { ...text("here"), marks: [link] }, text(" ")),
+            ),
+          },
+        },
+      ],
     ]),
   );
 });

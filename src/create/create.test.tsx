@@ -518,6 +518,31 @@ test("formats the description, mentions someone and sends both", async () => {
   ]);
 });
 
+test("Esc in the link dialog leaves the new issue open", async () => {
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks{Enter}Wet{Shift>}{ArrowLeft}{/Shift}");
+  await user.click(button("Link"));
+  escape(screen.getByRole("dialog", { name: "Link" }));
+
+  expect(screen.queryByRole("dialog", { name: "Link" })).toBeNull();
+  dialog();
+});
+
+test("tasks cannot be ticked while the issue may be in Jira already", async () => {
+  const task = { type: "taskItem", attrs: { localId: "2", state: "TODO" }, content: [] };
+  const content = [{ type: "taskList", attrs: { localId: "1" }, content: [task] }];
+  const description = { type: "doc", version: 1, content };
+  backend.unfinished = {
+    draft: { ...EMPTY, project: TEA, summary: "Leaks", description },
+    attempt: {},
+  };
+  const user = await renderApp();
+  await user.keyboard("n");
+  const box = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Done" });
+  await user.click(box);
+  expect(box.checked).toBe(false);
+});
+
 test("continues a description that an older version has saved as plain text", async () => {
   backend.unfinished.draft = { ...EMPTY, project: TEA, summary: "Leaks", description: "A\n\nB" };
   await openDialog();

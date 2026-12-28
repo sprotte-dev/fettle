@@ -39,10 +39,13 @@ const taskItem: NodeViewConstructor = (first, view, getPos) => {
   const update = (node: EditorNode) => {
     if (node.type !== first.type) return false;
     box.checked = node.attrs.state === "DONE";
-    box.disabled = !view.editable;
     return true;
   };
   update(first);
+  // Nobody tells the box when the text becomes read-only.
+  box.addEventListener("click", (event) => {
+    if (!view.editable) event.preventDefault();
+  });
   box.addEventListener("change", () => {
     const state = box.checked ? "DONE" : "TODO";
     view.dispatch(view.state.tr.setNodeAttribute(getPos()!, "state", state));
