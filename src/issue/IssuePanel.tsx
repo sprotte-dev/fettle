@@ -1,9 +1,17 @@
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { keepIssue, openIssue, readIssue, type Issue, type Parent } from "../backend";
+import {
+  assignablePeople,
+  findPeople,
+  keepIssue,
+  openIssue,
+  readIssue,
+  type Issue,
+  type Parent,
+} from "../backend";
+import type { EditorHandle, People } from "../editor/Editor";
 import { useActions, useProvide } from "../shared/actions";
 import { useUnsent } from "../shared/drafts";
 import { CloseIcon, ExternalIcon, LinkIcon } from "../shared/icons";
-import { isPlain } from "../shared/plainText";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
@@ -28,9 +36,9 @@ export function IssuePanel({ id, known, back }: Props) {
   const { shell } = actions;
   const memory = use(MemoryContext);
   const scroller = useRef<HTMLElement>(null);
-  /** Of the summary or description, whichever is open. */
-  const textField = useRef<HTMLTextAreaElement>(null);
-  const commentField = useRef<HTMLTextAreaElement>(null);
+  const summaryField = useRef<HTMLTextAreaElement>(null);
+  const descriptionField = useRef<EditorHandle>(null);
+  const commentField = useRef<EditorHandle>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id);
   const issue = details ?? (known?.id === id ? known : undefined);
 
@@ -40,7 +48,8 @@ export function IssuePanel({ id, known, back }: Props) {
   function edit(field: "summary" | "description") {
     setEditing({ id, field });
     // It stays open without the focus when it contains a new text.
-    if (editing?.field === field) textField.current?.focus();
+    if (editing?.field !== field) return;
+    (field === "summary" ? summaryField : descriptionField).current?.focus();
   }
   function leaveText() {
     setEditing(undefined);
@@ -54,11 +63,8 @@ export function IssuePanel({ id, known, back }: Props) {
   function editDescription() {
     if (!details) return;
     // The draft knows what it was based on.
-    if (unsent.includes("description")) return () => edit("description");
-    if (!isCurrent(details)) return;
-    return isPlain(details.description)
-      ? () => edit("description")
-      : () => actions.run("openInJira", details);
+    const canEdit = unsent.includes("description") || isCurrent(details);
+    return canEdit ? () => edit("description") : undefined;
   }
 
   async function openParent({ key }: Parent) {
@@ -78,6 +84,11 @@ export function IssuePanel({ id, known, back }: Props) {
     continueText: first === "comment" ? comment : first && (() => edit(first)),
     openParent: parent ? () => shell.tell(openParent(parent)) : undefined,
   });
+
+  const people: People = {
+    saved: () => assignablePeople(id),
+    find: (query) => findPeople(id, query),
+  };
 
   const isGone = details === null;
   const close = useEffectEvent(shell.closeIssue);
@@ -147,7 +158,7 @@ export function IssuePanel({ id, known, back }: Props) {
               onEdit={() => edit("summary")}
               onClose={() => setEditing(undefined)}
               onLeave={leaveText}
-              field={textField}
+              field={summaryField}
             />
             <Fields issue={issue} />
             {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
@@ -163,19 +174,20 @@ export function IssuePanel({ id, known, back }: Props) {
               <Description
                 key={`description ${id}`}
                 details={details}
+                people={people}
                 isLoading={isLoading}
                 isEditing={editing?.field === "description"}
                 onEdit={() => edit("description")}
                 onLeave={leaveText}
-                field={textField}
+                field={descriptionField}
               />
             )}
             {details && (
               <Comments details={details}>
                 <CommentForm
                   key={`comment ${id}`}
-                  issueId={id}
-                  count={details.comments.length}
+                  details={details}
+                  people={people}
                   field={commentField}
                   onLeave={() => scroller.current?.focus()}
                 />

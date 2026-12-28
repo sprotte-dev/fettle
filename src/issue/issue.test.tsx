@@ -6,6 +6,7 @@ import {
   finishSync,
   ISSUES,
   makeNarrow,
+  plain,
   renderApp,
   SAM,
   selected,
@@ -145,7 +146,7 @@ test("adds a comment and keeps an unfinished one", async () => {
 
   await screen.findByText("The jug is fine");
   await screen.findByText("Not sent yet");
-  expect(backend.requests).toEqual([["2", { field: "comment", value: "The jug is fine" }]]);
+  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("The jug is fine") } }]]);
 
   // Leaving the field makes the shortcuts work again.
   await user.keyboard("jk{Escape}");
@@ -153,7 +154,7 @@ test("adds a comment and keeps an unfinished one", async () => {
   await screen.findByText("Description 4");
   await user.keyboard("k");
   await screen.findByText("Description 2");
-  expect(screen.getByRole("textbox")).toHaveProperty("value", "jk");
+  expect(screen.getByRole("textbox").textContent).toBe("jk");
 });
 
 test("keeps the text of a comment that could not be saved", async () => {
@@ -165,5 +166,5 @@ test("keeps the text of a comment that could not be saved", async () => {
   await user.keyboard("Too much{Meta>}{Enter}{/Meta}");
 
   await screen.findByText("The disk is full");
-  expect(screen.getByRole("textbox")).toHaveProperty("value", "Too much");
+  expect(screen.getByRole("textbox").textContent).toBe("Too much");
 });

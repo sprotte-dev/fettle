@@ -14,6 +14,7 @@ import type {
   IssueDetails,
   ListId,
   ListState,
+  Person,
   Priority,
   ProjectChoice,
   Status,
@@ -22,6 +23,7 @@ import type {
   Transition,
 } from "./backend";
 import type { AdfNode } from "./shared/RichText";
+import { loadEditor } from "./editor/Editor";
 import { App } from "./shell/App";
 import { listKey } from "./shared/saved";
 
@@ -57,6 +59,7 @@ export function issue(id: number, summary: string, category: Status["category"])
     created: null,
     project: null,
     isComplete: true,
+    hasCustomers: false,
   };
 }
 
@@ -74,8 +77,10 @@ export const SYNCED: ListState = {
   isShortened: false,
 };
 
-const text = (text: string) => ({
+/** What the editor makes of a text without formatting. */
+export const plain = (text: string): AdfNode => ({
   type: "doc",
+  version: 1,
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
 
@@ -113,6 +118,8 @@ export const backend = {
   /** Run before an edit or a draft is saved, which waits for a promise. */
   onSave: (): unknown => undefined,
   onSaveDraft: (): unknown => undefined,
+  /** Answers instead of Jira's search for people. */
+  onFindPeople: (_query: string): Person[] | Promise<Person[]> => [],
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -145,7 +152,7 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
       ? null
       : id in backend.descriptions
         ? backend.descriptions[id]
-        : text(`Description ${id}`),
+        : plain(`Description ${id}`),
     transitions: isLoaded ? backend.transitions : null,
     comments: [...backend.comments],
     commentCount: backend.comments.length,
@@ -175,8 +182,9 @@ async function save(id: string, edit: Edit) {
       id: "new",
       author: ME.name,
       created,
-      body: text(edit.value),
+      body: edit.value.body,
       isWaiting: true,
+      isInternal: edit.value.audience === "team",
     });
   }
 }
@@ -243,7 +251,7 @@ async function answer(command: string, payload: Payload) {
     case "list_changes":
       return backend.changes;
     case "change_issue":
-      if (edit.value === "Too much") throw "The disk is full";
+      if (JSON.stringify(edit.value).includes("Too much")) throw "The disk is full";
       backend.before.push(payload.before);
       return save(id, edit);
     case "retry_change":
@@ -253,6 +261,8 @@ async function answer(command: string, payload: Payload) {
       return;
     case "assignable_people":
       return [ME, SAM];
+    case "find_people":
+      return backend.onFindPeople(query);
     case "list_priorities":
       return backend.priorities;
     case "list_labels":
@@ -294,7 +304,10 @@ export function makeNarrow() {
 
 /** Call this once in every file that renders the window. */
 export function useBackend() {
-  beforeAll(() => {
+  beforeAll(async () => {
+    // The editor asks for it to find out what Cmd is.
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    await loadEditor();
     // jsdom has no layout, no dialogs and no media queries.
     Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
     Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
@@ -311,6 +324,9 @@ export function useBackend() {
     HTMLDialogElement.prototype.close = function () {
       this.open = false;
     };
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    document.elementFromPoint = () => null;
     window.matchMedia = () =>
       Object.assign(new EventTarget(), { matches: isNarrow }) as MediaQueryList;
   });
@@ -339,6 +355,7 @@ export function useBackend() {
       onLoad: (): unknown => undefined,
       onSave: (): unknown => undefined,
       onSaveDraft: (): unknown => undefined,
+      onFindPeople: () => [],
       requests: [],
       read: [],
       loaded: [],

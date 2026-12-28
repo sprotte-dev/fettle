@@ -192,32 +192,63 @@
   margin-top: 16px;
 }
 
+.comments .internal {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .issue-content textarea {
   resize: none;
   field-sizing: content;
 }
 
-.text-form textarea {
-  display: block;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  font: inherit;
-  font-size: 14px;
-  line-height: 1.6;
-  color: inherit;
-  background: var(--surface);
+.text-form p[role="alert"],
+.audience {
+  flex-basis: 100%;
 }
 
-.text-form > button {
-  margin-top: 6px;
-}
-
-.text-form textarea ~ button:first-of-type {
+.text-form .editor-footer > button:first-of-type {
   margin-left: -8px;
 }
 
 .text-form button:disabled {
   opacity: 0.5;
+}
+
+.audience {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+}
+
+.audience label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.audience input {
+  margin: 0;
+}
+
+.audience label:has(:checked) {
+  color: var(--text);
+}
+
+/* Nobody should notice only afterwards that customers can read it. */
+[data-audience="customers"] .editor-text {
+  border-color: var(--patina);
+}
+
+[data-audience="customers"] .audience label:has(:checked) {
+  font-weight: 600;
+  color: var(--patina);
 }

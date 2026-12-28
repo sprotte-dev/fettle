@@ -1,0 +1,275 @@
+// What the editor can edit. Everything else stays in the document as a `kept` node or mark.
+import { Schema, type AttributeSpec, type MarkSpec, type NodeSpec } from "prosemirror-model";
+import type { AdfNode } from "../shared/RichText";
+
+/** Attributes and marks of a block that Fettle only passes on. */
+export interface Extra {
+  attrs?: Record<string, unknown>;
+  marks?: AdfNode["marks"];
+}
+
+const EXTRA = { extra: { default: null } };
+/** Jira needs a number for each of these. An empty one is replaced, see `numbering`. */
+const NUMBERED = { localId: { default: "" }, ...EXTRA };
+
+/** The only kinds of links that work in Fettle. */
+export function safeUrl(url: string) {
+  const target = URL.parse(url);
+  return target && ["http:", "https:", "mailto:"].includes(target.protocol) ? target.href : null;
+}
+
+/** `crypto.randomUUID` is missing on pages that do not count as secure. */
+export const newId = () =>
+  "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) =>
+    (+digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+digit / 4)))).toString(16),
+  );
+
+/**
+ * What was copied in this window, by a name that no website can know. A pasted page could smuggle
+ * in anything otherwise.
+ */
+const copied = new Map<string, unknown>();
+const names = new WeakMap<object, string>();
+
+function nameOf(value: object) {
+  const name = names.get(value) ?? newId();
+  names.set(value, name);
+  copied.set(name, value);
+  return name;
+}
+
+const readCopied = (attribute: string, key: string) => (element: HTMLElement) => {
+  const value = copied.get(element.getAttribute(attribute) ?? "");
+  return value ? { [key]: value } : false;
+};
+
+const kept = (group: string, isInline: boolean): NodeSpec => ({
+  group,
+  inline: isInline,
+  atom: true,
+  attrs: { node: {} },
+  toDOM: (node) => [
+    isInline ? "span" : "div",
+    { [`data-${group}`]: nameOf(node.attrs.node as AdfNode) },
+    group,
+  ],
+  parseDOM: [{ tag: `[data-${group}]`, getAttrs: readCopied(`data-${group}`, "node") }],
+});
+
+const numberOrNothing: AttributeSpec = { default: null, validate: "number|null" };
+
+/** What Jira allows inside of quotes and lists. */
+const nodes: Record<string, NodeSpec> = {
+  doc: {
+    content:
+      "(paragraph | heading | list | taskList | blockquote | codeBlock | rule | keptTop | keptNested)+",
+    /** Everything about the document except for its content. */
+    attrs: { rest: { default: { type: "doc", version: 1 } } },
+  },
+  paragraph: {
+    content: "inline*",
+    attrs: EXTRA,
+    toDOM: () => ["p", 0],
+    parseDOM: [{ tag: "p" }],
+  },
+  heading: {
+    content: "inline*",
+    attrs: {
+      level: {
+        default: 1,
+        validate(level) {
+          if (![1, 2, 3, 4, 5, 6].includes(level as number)) throw new RangeError("No such level");
+        },
+      },
+      ...EXTRA,
+    },
+    defining: true,
+    toDOM: (node) => [`h${node.attrs.level}`, 0],
+    parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
+  },
+  bulletList: {
+    group: "list",
+    content: "listItem+",
+    attrs: EXTRA,
+    toDOM: () => ["ul", 0],
+    parseDOM: [{ tag: "ul" }],
+  },
+  orderedList: {
+    group: "list",
+    content: "listItem+",
+    attrs: { order: numberOrNothing, ...EXTRA },
+    toDOM: ({ attrs }) => ["ol", attrs.order === null ? {} : { start: attrs.order }, 0],
+    parseDOM: [
+      {
+        tag: "ol",
+        getAttrs: (element) => ({
+          order: element.hasAttribute("start") ? (element as HTMLOListElement).start : null,
+        }),
+      },
+    ],
+  },
+  listItem: {
+    content: "(paragraph | list | taskList | codeBlock | keptNested)+",
+    attrs: EXTRA,
+    defining: true,
+    toDOM: () => ["li", 0],
+    parseDOM: [{ tag: "li" }],
+  },
+  taskList: {
+    content: "(taskItem | taskList | keptNested)+",
+    attrs: NUMBERED,
+    toDOM: () => ["ul", { class: "tasks", "data-tasks": "" }, 0],
+    // The second one comes from Jira.
+    parseDOM: [
+      { tag: "ul[data-tasks]", priority: 60 },
+      { tag: "[data-task-list-local-id]", priority: 60 },
+    ],
+  },
+  taskItem: {
+    content: "inline*",
+    attrs: { state: { default: "TODO" }, ...NUMBERED },
+    defining: true,
+    toDOM: ({ attrs }) => ["li", { "data-task-state": attrs.state }, 0],
+    parseDOM: [
+      {
+        tag: "[data-task-state]",
+        priority: 60,
+        getAttrs: (element) => ({ state: element.dataset.taskState === "DONE" ? "DONE" : "TODO" }),
+      },
+    ],
+  },
+  blockquote: {
+    content: "(paragraph | list | codeBlock | keptNested)+",
+    attrs: EXTRA,
+    defining: true,
+    toDOM: () => ["blockquote", 0],
+    parseDOM: [{ tag: "blockquote" }],
+  },
+  codeBlock: {
+    content: "text*",
+    marks: "",
+    code: true,
+    attrs: { language: { default: null }, ...EXTRA },
+    defining: true,
+    toDOM: ({ attrs }) => {
+      const { language } = attrs;
+      return ["pre", ["code", language ? { class: `language-${language}` } : {}, 0]];
+    },
+    parseDOM: [
+      {
+        tag: "pre",
+        preserveWhitespace: "full",
+        getAttrs: (element) => ({
+          language: /language-([\w+#-]+)/.exec(element.innerHTML.slice(0, 200))?.[1] ?? null,
+        }),
+      },
+    ],
+  },
+  rule: { attrs: EXTRA, toDOM: () => ["hr"], parseDOM: [{ tag: "hr" }] },
+  /** Only allowed where it was, because Jira would refuse a table in a list, for example. */
+  keptTop: kept("keptTop", false),
+  keptNested: kept("keptNested", false),
+  text: { group: "inline" },
+  hardBreak: {
+    group: "inline",
+    inline: true,
+    selectable: false,
+    linebreakReplacement: true,
+    attrs: EXTRA,
+    leafText: () => "\n",
+    toDOM: () => ["br"],
+    parseDOM: [{ tag: "br" }],
+  },
+  mention: {
+    group: "inline",
+    inline: true,
+    atom: true,
+    attrs: { id: { validate: "string" }, text: { default: null }, ...EXTRA },
+    leafText: ({ attrs }) => attrs.text ?? "@unknown",
+    toDOM: ({ attrs }) => [
+      "span",
+      { class: "mention", "data-mention-id": attrs.id },
+      attrs.text ?? "@unknown",
+    ],
+    parseDOM: [
+      {
+        tag: "span[data-mention-id]",
+        getAttrs: (element) => ({ id: element.dataset.mentionId, text: element.textContent }),
+      },
+    ],
+  },
+  keptInline: { ...kept("keptInline", true), group: "inline" },
+};
+
+const isBold = (value: string) => /^(bold(er)?|[5-9]\d{2,})$/.test(value) && null;
+
+const marks: Record<string, MarkSpec> = {
+  link: {
+    /** `attrs` is what Jira has, with at least `href`. */
+    attrs: { attrs: {} },
+    inclusive: false,
+    toDOM: ({ attrs }) => {
+      const { href } = attrs.attrs as { href: string };
+      return ["a", { href: safeUrl(href), title: href }, 0];
+    },
+    parseDOM: [
+      {
+        tag: "a[href]",
+        getAttrs: (element) => {
+          const href = safeUrl(element.getAttribute("href")!);
+          return href ? { attrs: { href } } : false;
+        },
+      },
+    ],
+  },
+  strong: {
+    toDOM: () => ["strong", 0],
+    parseDOM: [
+      { tag: "strong" },
+      // Google Docs puts everything into one of these.
+      { tag: "b", getAttrs: (element) => element.style.fontWeight !== "normal" && null },
+      { style: "font-weight", getAttrs: isBold },
+    ],
+  },
+  em: {
+    toDOM: () => ["em", 0],
+    parseDOM: [{ tag: "em" }, { tag: "i" }, { style: "font-style=italic" }],
+  },
+  underline: {
+    toDOM: () => ["u", 0],
+    parseDOM: [{ tag: "u" }, { style: "text-decoration=underline" }],
+  },
+  strike: {
+    toDOM: () => ["s", 0],
+    parseDOM: [
+      { tag: "s" },
+      { tag: "del" },
+      { tag: "strike" },
+      { style: "text-decoration=line-through" },
+    ],
+  },
+  /** Colors and whatever else Jira knows. The text in it can be edited. */
+  kept: {
+    attrs: { mark: {} },
+    // Several of them can be on the same text.
+    excludes: "",
+    toDOM: ({ attrs }) => {
+      const { type, attrs: { type: position } = {} } = attrs.mark as {
+        type: string;
+        attrs?: { type?: string };
+      };
+      const tag = type !== "subsup" ? "span" : position === "sub" ? "sub" : "sup";
+      return [tag, { "data-kept-mark": nameOf(attrs.mark) }, 0];
+    },
+    parseDOM: [{ tag: "[data-kept-mark]", getAttrs: readCopied("data-kept-mark", "mark") }],
+  },
+  /** Jira allows only links on top of it. */
+  code: {
+    excludes: "code strong em underline strike kept",
+    code: true,
+    toDOM: () => ["code", 0],
+    parseDOM: [{ tag: "code" }, { tag: "tt" }],
+  },
+};
+
+export const schema = new Schema({ nodes, marks });

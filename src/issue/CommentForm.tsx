@@ -1,69 +1,94 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
-import { ACTIONS, actionKey, isActionKey } from "../shared/actions";
-import { isComposing } from "../shared/keys";
-import { useText } from "./useText";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { Audience, IssueDetails } from "../backend";
+import { trim } from "../editor/document";
+import { Editor, type EditorHandle, type People } from "../editor/Editor";
+import { ACTIONS, actionKey } from "../shared/actions";
+import { useText, withText } from "./useText";
 
 interface Props {
-  issueId: string;
-  /** How many comments are above the form. */
-  count: number;
-  field: RefObject<HTMLTextAreaElement | null>;
+  details: IssueDetails;
+  people: People;
+  field: RefObject<EditorHandle | null>;
   /** Called when the user is done with the text field. */
   onLeave: () => void;
 }
 
-export function CommentForm({ issueId, count, field, onLeave }: Props) {
+const AUDIENCES: Record<Audience, string> = {
+  team: "Only your team",
+  customers: "Customers can see this",
+};
+
+export function CommentForm({ details, people, field, onLeave }: Props) {
+  const { id, hasCustomers, comments } = details;
   const form = useRef<HTMLFormElement>(null);
-  const comment = useText(issueId, "comment", { text: "", before: null });
+  const comment = useText(id, "comment", { text: "", document: null, before: null });
+  /** Chosen before there is a text that can remember it. */
+  const [chosen, setChosen] = useState<Audience>();
+  const audience = hasCustomers ? (comment.audience ?? chosen ?? "team") : undefined;
+  const body = trim(comment.document);
 
   // A new comment above pushes the text field down while the user is still in it.
   useEffect(() => {
-    if (document.activeElement === field.current) {
-      form.current?.scrollIntoView({ block: "nearest" });
+    if (form.current?.contains(document.activeElement)) {
+      form.current.scrollIntoView({ block: "nearest" });
     }
-  }, [count, field]);
+  }, [comments.length]);
 
-  function send() {
-    const value = comment.text.trim();
-    if (value) comment.save({ field: "comment", value });
+  function choose(audience: Audience) {
+    setChosen(audience);
+    if (comment.isChanged) comment.change({ ...withText(comment.document), audience });
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (isComposing(event.nativeEvent)) return;
-    if (isActionKey(event, "send")) {
-      event.preventDefault();
-      send();
-    } else if (isActionKey(event, "close")) {
-      // Otherwise the window would close the issue.
-      event.stopPropagation();
-      onLeave();
-    }
+  function send() {
+    if (!body) return;
+    // The next comment starts with the team again.
+    setChosen(undefined);
+    comment.save({ field: "comment", value: { body, audience } });
   }
 
   return (
     <form
       ref={form}
       className="text-form"
+      data-audience={audience}
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
     >
-      <textarea
+      <Editor
         ref={field}
-        rows={3}
-        aria-label="Add a comment"
+        label="Add a comment"
         placeholder="Add a comment"
-        readOnly={!comment.isRead}
-        value={comment.text}
-        onChange={(event) => comment.change(event.target.value)}
-        onKeyDown={onKeyDown}
+        value={comment.document}
+        onChange={(document) => comment.change({ ...withText(document), audience })}
+        people={people}
+        onSend={send}
+        onCancel={onLeave}
         onBlur={comment.flush}
-      />
-      {comment.error !== undefined && <p role="alert">{comment.error}</p>}
-      <button disabled={!comment.text.trim()}>
-        Comment <kbd>{actionKey(ACTIONS.send)}</kbd>
-      </button>
+        isReadOnly={!comment.isRead}
+      >
+        {comment.error !== undefined && <p role="alert">{comment.error}</p>}
+        {audience && (
+          <fieldset className="audience" aria-label="Who can read the comment">
+            {(Object.keys(AUDIENCES) as Audience[]).map((value) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="audience"
+                  checked={audience === value}
+                  disabled={!comment.isRead}
+                  onChange={() => choose(value)}
+                />
+                {AUDIENCES[value]}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <button disabled={!body}>
+          Comment <kbd>{actionKey(ACTIONS.send)}</kbd>
+        </button>
+      </Editor>
     </form>
   );
 }

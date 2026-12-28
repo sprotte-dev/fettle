@@ -19,6 +19,7 @@ const BASE: Issue = {
   created: null,
   project: null,
   isComplete: true,
+  hasCustomers: false,
 };
 const ISSUES: Issue[] = [
   BASE,

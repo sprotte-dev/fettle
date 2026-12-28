@@ -228,8 +228,8 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8C Writing** (`src/editor`, `src/issue/{CommentForm,Description,useText}.tsx`, `change.rs`, `sync/send.rs`)
 
-- [ ] Rich text for descriptions and comments with @mentions. Parts Fettle does not know are kept unchanged.
-- [ ] A clear hint when customers can see a comment
+- [x] Rich text for descriptions and comments with @mentions. Parts Fettle does not know are kept unchanged.
+- [x] A clear hint when customers can see a comment. Only the team can, unless the user chooses otherwise.
 
 **8D Your setup** (`src/setup`, `credentials.rs`, `commands/setup.rs`, `sync/lists.rs`, `scripts`)
 
@@ -281,7 +281,9 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
-- In Jira Service Management projects, comments from Fettle are visible to customers. Internal notes need another API.
+- In Jira Service Management projects, comments are visible to customers by default. The only [documented way](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/) to add an internal one takes plain text. Fettle uses it and then adds the formatting with the normal API, together with the property `sd.public.comment`, which keeps it internal and is not part of the reference. If the second step fails, the comment is internal but plain.
+- Fettle only trusts the project types `software`, `business` and `product_discovery` to have no customers. For all others, a comment without a choice is internal.
+- Jira may add numbers (`localId`), reorder marks or drop empty parts of a description. Fettle ignores these when it looks for conflicts, everything else counts.
 - Webhooks need a public server, so Fettle has to poll.
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
 - The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
@@ -329,3 +331,6 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
 | 2026-12-28 | Lists load their issues through Jira's bulk request instead of the search | It is never outdated, leaves out deleted issues, and 5,000 issues take about 12 seconds |
+| 2026-12-28 | ProseMirror for writing, without Atlassian's own editor | Its documents have the same structure as Jira's, it handles input methods and pasting, and it brings no look of its own. |
+| 2026-12-28 | What the editor does not know stays in the text as one block with the original inside | Saving can never destroy it. Every document is converted back and compared before it can be edited. |
+| 2026-12-28 | Comments in service projects are internal unless the user chooses the customers | A mistake can then never publish an internal text |

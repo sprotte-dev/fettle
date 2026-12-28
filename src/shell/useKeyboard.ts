@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent } from "react";
 import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
 import { isComposing } from "../shared/keys";
 
-const TEXT_FIELDS = "input, textarea, select";
+const TEXT_FIELDS = "input, textarea, select, [role=textbox]";
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */

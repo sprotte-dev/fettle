@@ -1,0 +1,270 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { Draft, Edit, Person } from "../backend";
+import type { AdfNode } from "../shared/RichText";
+import { backend, ISSUES, plain, renderApp, useBackend } from "../testing";
+
+useBackend();
+
+const comment = () => screen.getByRole("textbox", { name: "Add a comment" });
+
+/** Opens DEMO-2 with the cursor in the comment. */
+async function write() {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("textbox", { name: "Add a comment" });
+  await user.keyboard("c");
+  return user;
+}
+
+const send = (user: UserEvent) => user.keyboard("{Meta>}{Enter}{/Meta}");
+
+const doc = (...content: AdfNode[]): AdfNode => ({ type: "doc", version: 1, content });
+const p = (...content: AdfNode[]): AdfNode => ({ type: "paragraph", content });
+const text = (text: string, mark?: string): AdfNode => ({
+  type: "text",
+  text,
+  ...(mark !== undefined && { marks: [{ type: mark }] }),
+});
+const mention = ({ id, name }: Person) => ({ type: "mention", attrs: { id, text: `@${name}` } });
+const SAM = { id: "sam", name: "Sam Potter" };
+
+const isCustomerProject = () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: true }));
+};
+
+test("makes text bold with Cmd+B instead of hiding the sidebar", async () => {
+  const user = await write();
+  await user.keyboard("a {Meta>}b{/Meta}b");
+  screen.getByRole("navigation", { name: "Lists" });
+  expect(screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed")).toBe("true");
+  await send(user);
+
+  await screen.findByText("Not sent yet");
+  expect(backend.requests).toEqual([
+    ["2", { field: "comment", value: { body: doc(p(text("a "), text("b", "strong"))) } }],
+  ]);
+
+  await user.keyboard("{Escape}{Meta>}b{/Meta}");
+  expect(screen.queryByRole("navigation", { name: "Lists" })).toBeNull();
+});
+
+test("formats with the toolbar, and the text keeps the focus", async () => {
+  const user = await write();
+  await user.click(screen.getByRole("button", { name: "Bullet list" }));
+  await user.keyboard("a");
+  await send(user);
+
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  const list = { type: "bulletList", content: [{ type: "listItem", content: [p(text("a"))] }] };
+  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: doc(list) } }]]);
+});
+
+test("opens the search with Cmd+K, but edits the link when there is one", async () => {
+  const user = await write();
+  await user.keyboard("See https://a.example/ {Meta>}k{/Meta}");
+  await screen.findByRole("dialog", { name: "Search" });
+  await user.keyboard("{Meta>}k{/Meta}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.click(screen.getByRole("button", { name: "Link" }));
+  await screen.findByRole("dialog", { name: "Link" });
+  await user.keyboard("nowhere at all{Enter}");
+  await screen.findByText("This is not a web address.");
+  await user.clear(screen.getByRole("textbox", { name: "Address of the link" }));
+  await user.keyboard("b.example{Enter}");
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const links = [...comment().querySelectorAll("a")].map(({ href }) => href);
+  expect(links).toEqual(["https://a.example/", "https://b.example/"]);
+});
+
+test("mentions people with the keyboard", async () => {
+  const user = await write();
+  await user.keyboard("Ask @");
+  expect((await screen.findAllByRole("option", { name: /Demo|Sam/ })).length).toBe(2);
+  await user.keyboard("po{Enter}now");
+  expect(screen.queryByRole("listbox", { name: "People" })).toBeNull();
+  await send(user);
+
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  const body = doc(p(text("Ask "), mention(SAM), text(" now")));
+  expect(backend.requests).toEqual([["2", { field: "comment", value: { body } }]]);
+});
+
+test("asks Jira for other people and drops late answers", async () => {
+  const answers = new Map<string, (people: Person[]) => void>();
+  backend.onFindPeople = (query) => new Promise((resolve) => answers.set(query, resolve));
+  const user = await write();
+  await user.keyboard("@l");
+  await waitFor(() => expect([...answers.keys()]).toEqual(["l"]));
+  await user.keyboard("i");
+  await waitFor(() => expect([...answers.keys()]).toEqual(["l", "li"]));
+
+  answers.get("li")!([{ id: "li", name: "Li Wei" }]);
+  await screen.findByRole("option", { name: "Li Wei" });
+  answers.get("l")!([{ id: "late", name: "Lilo Late" }]);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(screen.queryByRole("option", { name: "Lilo Late" })).toBeNull();
+
+  await user.click(screen.getByRole("option", { name: "Li Wei" }));
+  expect(comment().textContent).toBe("@Li Wei ");
+});
+
+test("closes only the list of people with Esc, also without a connection", async () => {
+  backend.onFindPeople = () => Promise.reject("Could not reach Jira.");
+  const user = await write();
+  await user.keyboard("@sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox", { name: "People" })).toBeNull();
+  expect(document.activeElement).toBe(comment());
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
+test("leaves the keys to an input method that is composing", async () => {
+  const user = await write();
+  await user.keyboard("@sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  fireEvent.keyDown(comment(), { key: "Enter", keyCode: 229 });
+  fireEvent.keyDown(comment(), { key: "Escape", keyCode: 229 });
+  expect(comment().textContent).toBe("@sam");
+  expect(document.activeElement).toBe(comment());
+});
+
+test("shows a comment only to the team unless the user chooses the customers", async () => {
+  isCustomerProject();
+  const user = await write();
+  const customers = () =>
+    screen.getByRole<HTMLInputElement>("radio", { name: "Customers can see this" });
+  expect(customers().checked).toBe(false);
+  await user.keyboard("Internal");
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  await waitFor(() => expect(comment().textContent).toBe(""));
+
+  await user.click(customers());
+  await user.click(comment());
+  await user.keyboard("Public");
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  expect(backend.requests).toEqual([
+    ["2", { field: "comment", value: { body: plain("Internal"), audience: "team" } }],
+    ["2", { field: "comment", value: { body: plain("Public"), audience: "customers" } }],
+  ]);
+  // The next one starts with the team again.
+  await waitFor(() => expect(customers().checked).toBe(false));
+});
+
+test("remembers who can see an unfinished comment", async () => {
+  isCustomerProject();
+  let user = await write();
+  await user.keyboard("Half a");
+  await user.click(screen.getByRole("radio", { name: "Customers can see this" }));
+  await waitFor(() => expect(backend.drafts["comment 2"]?.audience).toBe("customers"));
+  cleanup();
+
+  user = await write();
+  await waitFor(() => expect(comment().textContent).toBe("Half a"));
+  expect(screen.getByRole("radio", { name: "Customers can see this" })).toHaveProperty(
+    "checked",
+    true,
+  );
+  await user.click(screen.getByRole("radio", { name: "Only your team" }));
+  await waitFor(() => expect(backend.drafts["comment 2"]?.audience).toBe("team"));
+});
+
+test("marks comments that only the team can read", async () => {
+  const about = { author: "Sam Potter", created: "2026-12-01T10:00:00Z", isWaiting: false };
+  backend.comments = [
+    { ...about, id: "1", body: plain("Secret"), isInternal: true },
+    { ...about, id: "2", body: plain("Hello"), isInternal: false },
+  ];
+  await write();
+  expect(screen.getByText("Only your team").closest("article")!.textContent).toContain("Secret");
+});
+
+test("keeps formatting and mentions of an unfinished text after a restart", async () => {
+  let user = await write();
+  await user.keyboard("**b** @sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  await user.keyboard("{Enter}");
+  const document = doc(p(text("b", "strong"), text(" "), mention(SAM), text(" ")));
+  await waitFor(() => expect(backend.drafts["comment 2"]?.document).toEqual(document));
+  cleanup();
+
+  user = await write();
+  await waitFor(() => expect(comment().textContent).toBe("b @Sam Potter "));
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: document } }]]);
+});
+
+test("reads unfinished texts of older versions, which had no formatting", async () => {
+  const before = { field: "description", value: plain("Before") };
+  backend.drafts = JSON.parse(`{
+    "comment 2": { "text": "One\\nTwo\\n\\nThree", "before": null },
+    "description 2": { "text": "After", "before": ${JSON.stringify(before)} }
+  }`) as Record<string, Draft>;
+  const user = await write();
+  await waitFor(() => expect(comment().querySelectorAll("p")).toHaveLength(2));
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+
+  await user.keyboard("{Escape}{Shift>}e{/Shift}!");
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  const lines = p(text("One"), { type: "hardBreak" }, text("Two"));
+  expect(backend.requests).toEqual([
+    ["2", { field: "comment", value: { body: doc(lines, p(text("Three"))) } }],
+    ["2", { field: "description", value: plain("After!") }],
+  ]);
+  expect(backend.before).toEqual([undefined, before]);
+});
+
+test("makes a rejected text with formatting a draft again", async () => {
+  isCustomerProject();
+  const body = doc(p(text("b", "strong"), mention(SAM)));
+  const edit: Edit = { field: "comment", value: { body, audience: "customers" } };
+  backend.changes = {
+    waiting: 0,
+    rejected: [
+      {
+        id: 7,
+        issueId: "2",
+        issueKey: "DEMO-2",
+        edit,
+        before: null,
+        reason: "No",
+        isConflict: false,
+        needsResolution: false,
+      },
+    ],
+  };
+  const user = await renderApp();
+  await screen.findByText('DEMO-2: Comment not added: "b@Sam Potter".');
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+
+  await waitFor(() => expect(comment().textContent).toBe("b@Sam Potter"));
+  expect(backend.drafts["comment 2"]).toEqual({
+    text: "b@Sam Potter",
+    document: body,
+    audience: "customers",
+    before: null,
+  });
+});
+
+test("keeps the meaning when only the text around a mention changes", async () => {
+  const content = [{ type: "heading", attrs: { level: 2 }, content: [mention(SAM)] }, p(text("a"))];
+  backend.descriptions["2"] = doc(...content);
+  const user = await write();
+  await user.keyboard("{Escape}{Shift>}e{/Shift}b");
+  await send(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toEqual([
+    ["2", { field: "description", value: doc(content[0], p(text("ab"))) }],
+  ]);
+});

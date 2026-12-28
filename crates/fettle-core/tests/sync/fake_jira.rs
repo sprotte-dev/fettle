@@ -12,6 +12,7 @@ use fettle_core::{
     store::Store,
     sync::Syncer,
 };
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
@@ -83,6 +84,12 @@ pub struct FakeJira {
     pub full_searches: Vec<String>,
     /// The IDs of all issues that were loaded for a list.
     pub loaded: Vec<String>,
+    /// Whether `PROJECT` is a service project.
+    pub has_customers: bool,
+    /// The type of `PROJECT` when asked for it directly.
+    pub project_type: Option<&'static str>,
+    /// Jira does not accept the formatting of an internal comment.
+    pub refuses_formatting: bool,
 }
 
 impl FakeJira {
@@ -99,6 +106,11 @@ impl FakeJira {
         }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);
+        }
+        if let Some(path) = path.strip_prefix("/rest/servicedeskapi/request/") {
+            let (id, _) = path.split_once('/').unwrap();
+            let body = serde_json::from_slice(&request.body).unwrap();
+            return self.answer_issue(id, "POST", "internal comment", body);
         }
         if let Some(path) = path.strip_prefix("issue/")
             && path != "bulkfetch"
@@ -121,6 +133,7 @@ impl FakeJira {
                 { "id": PROJECT.to_string(), "key": "DEMO", "name": "Demo" },
                 { "id": "11", "key": "TEA", "name": "Tea shop" },
             ])),
+            "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
             "issue/bulkfetch" => ok(self.bulk(request)),
@@ -188,6 +201,11 @@ impl Setup {
 
     pub fn store(&self) -> Store {
         Store::open(&self.folder.path().join("fettle.db")).unwrap()
+    }
+
+    /// For rows that only an older version of Fettle would write.
+    pub fn database(&self) -> Connection {
+        Connection::open(self.folder.path().join("fettle.db")).unwrap()
     }
 
     pub fn syncer(&self) -> Syncer {

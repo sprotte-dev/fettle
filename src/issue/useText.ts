@@ -1,38 +1,55 @@
-import { use, useState } from "react";
-import { changeIssue, type DraftField, type Edit } from "../backend";
+import { use, useMemo, useState } from "react";
+import { changeIssue, type Audience, type Draft, type DraftField, type Edit } from "../backend";
+import { after, isSame } from "../editor/document";
 import { DraftsContext, useDraft } from "../shared/drafts";
+import { toDocument, toText } from "../shared/plainText";
+import type { AdfNode } from "../shared/RichText";
 import { announce } from "../shared/saved";
+
+/** What a field contains. */
+interface Written {
+  text: string;
+  /** For the description and comments, whose text is only for showing it in one line. */
+  document?: AdfNode | null;
+  audience?: Audience;
+}
+
+const isEqual = (a: Written, b: Written) =>
+  a.document === undefined || b.document === undefined
+    ? a.text === b.text
+    : isSame(a.document, b.document);
+
+export const withText = (document: AdfNode | null) => ({ text: toText(document), document });
 
 /**
  * A text of an issue while the user writes it. Every change is kept as a draft until it is saved.
- * `current` is what the issue contains now, as text and as an edit. Give the component another key
- * for another issue.
+ * `current` is what the issue contains now, also as an edit. Give the component another key for
+ * another issue.
  */
 export function useText(
   issueId: string,
   field: DraftField,
-  current: { text: string; before: Edit | null },
+  current: Written & { before: Edit | null },
 ) {
   const drafts = use(DraftsContext);
   const { draft, error: draftError } = useDraft(issueId, field);
   const [saveError, setSaveError] = useState<string>();
-  const text = draft?.text ?? current.text;
+  const written = useMemo(() => (draft ? complete(field, draft) : draft), [field, draft]);
+  const { text, document, audience } = written ?? current;
 
-  function change(text: string) {
+  function change(next: Written) {
     setSaveError(undefined);
     // Someone else may change the field while the user types. The first value decides.
     const before = draft ? draft.before : current.before;
-    drafts.change(issueId, field, text === current.text ? null : { text, before });
+    drafts.change(issueId, field, isEqual(next, current) ? null : { ...next, before });
   }
 
   /** Keeps only what the user has typed since `sent`. Returns whether that is nothing. */
   function settle(sent: Edit) {
-    const left = drafts.state(issueId, field).draft?.text ?? "";
-    // What follows a comment is the next comment.
-    const isNext = field === "comment" && left.startsWith(text);
-    const rest = left === text ? "" : isNext ? left.slice(text.length) : left;
+    const left = drafts.state(issueId, field).draft;
+    const rest = left && whatIsNew({ text, document }, complete(field, left));
     const before = field === "comment" ? null : sent;
-    drafts.change(issueId, field, rest ? { text: rest, before } : null);
+    drafts.change(issueId, field, rest ? { ...rest, before } : null);
     return !rest;
   }
 
@@ -59,11 +76,21 @@ export function useText(
       }
     });
 
+  /** What follows a comment is the next comment. */
+  function whatIsNew(sent: Written, left: Written): Written | null {
+    if (isEqual(sent, left)) return null;
+    if (field !== "comment") return left;
+    const rest = after(sent.document ?? null, left.document ?? null);
+    return rest && withText(rest);
+  }
+
   return {
     /** Before the draft is read, typing would replace it. */
     isRead: draft !== undefined,
     isChanged: Boolean(draft),
     text,
+    document: document ?? null,
+    audience,
     error:
       saveError ??
       (draftError &&
@@ -81,3 +108,7 @@ export function useText(
     flush: () => drafts.flush(),
   };
 }
+
+/** Older versions of Fettle have saved only the text. */
+const complete = (field: DraftField, draft: Draft): Draft =>
+  field === "summary" ? draft : { ...draft, document: draft.document ?? toDocument(draft.text) };

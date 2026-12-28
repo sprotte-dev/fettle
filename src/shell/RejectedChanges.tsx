@@ -60,13 +60,13 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }
 
   /** Makes the text a draft again, so that the user can change it. */
-  async function editAgain({ field, text }: Written) {
+  async function editAgain({ field, ...written }: Written) {
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, field);
     if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${field} first.`;
     // Not what Jira has now. Otherwise, sending it would silently replace what someone else wrote.
-    drafts.change(issueId, field, { text, before: change.before });
+    drafts.change(issueId, field, { ...written, before: change.before });
     await drafts.flush();
     // Until it is saved there, the rejected change is the only safe copy.
     const { error } = drafts.state(issueId, field);
@@ -108,10 +108,13 @@ type Written = NonNullable<ReturnType<typeof writtenIn>>;
 function writtenIn(edit: Edit) {
   switch (edit.field) {
     case "summary":
-    case "comment":
       return { field: edit.field, text: edit.value };
+    case "comment": {
+      const { body, audience } = edit.value;
+      return { field: edit.field, text: toText(body), document: body, audience };
+    }
     case "description":
-      return { field: edit.field, text: toText(edit.value) };
+      return { field: edit.field, text: toText(edit.value), document: edit.value };
   }
 }
 
@@ -122,7 +125,7 @@ function describe(edit: Edit) {
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
     case "comment":
-      return `Comment not added: "${edit.value}".`;
+      return `Comment not added: "${toText(edit.value.body)}".`;
     case "summary":
       return `Summary not changed to "${edit.value}".`;
     case "description":

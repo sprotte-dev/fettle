@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { listProjects, listStates, type Issue, type ListId } from "../backend";
 import { BoardPage } from "../board/BoardPage";
+import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
@@ -41,6 +42,8 @@ interface Route {
 const narrow = () => matchMedia("(max-width: 760px)");
 
 const NOTICE_TIME = 4000;
+/** By then, the first list is on the screen. */
+const EDITOR_DELAY = 500;
 
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
@@ -50,6 +53,10 @@ export function App() {
   const [memory] = useState(() => new Memory());
   const [drafts] = useState(() => new Drafts());
   useDraftSaving(drafts);
+  useEffect(() => {
+    const timer = setTimeout(loadEditor, EDITOR_DELAY);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>

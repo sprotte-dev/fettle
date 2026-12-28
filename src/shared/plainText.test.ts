@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { AdfNode } from "./RichText";
-import { isPlain, toDocument, toText } from "./plainText";
+import { toDocument, toText } from "./plainText";
 
 const text = (text: string): AdfNode => ({ type: "text", text });
 const paragraph = (...content: AdfNode[]): AdfNode => ({ type: "paragraph", content });
@@ -18,19 +18,14 @@ test("turns text into paragraphs and lines and back", () => {
   }
 });
 
-test("only calls a document plain when nothing gets lost", () => {
-  expect(isPlain(null)).toBe(true);
-  expect(isPlain(doc())).toBe(true);
-  expect(isPlain(doc({ type: "paragraph" }))).toBe(true);
-  expect(isPlain(doc(paragraph(text("a")), paragraph(), paragraph(text("b"), br, text("c"))))).toBe(true);
-  // What editors add without a meaning, in any order.
-  const numbered = { attrs: { localId: "1" }, content: [{ text: "a", type: "text", marks: [] }], type: "paragraph" };
-  expect(isPlain({ type: "doc", content: [numbered] })).toBe(true);
+test("shows formatted text without its formatting", () => {
+  const item = (words: string) => ({ type: "listItem", content: [paragraph(text(words))] });
+  const document = doc(
+    paragraph(text("Ask "), { type: "mention", attrs: { id: "sam", text: "@Sam" } }),
+    { type: "bulletList", content: [item("Fill it"), item("Switch it on")] },
+    { type: "orderedList", attrs: { order: 3 }, content: [item("Wait")] },
+    { type: "somethingNew" },
+  );
 
-  expect(isPlain(doc(paragraph({ ...text("a"), marks: [{ type: "strong" }] })))).toBe(false);
-  expect(isPlain(doc(paragraph({ type: "mention", attrs: { id: "sam" } })))).toBe(false);
-  expect(isPlain(doc({ type: "bulletList", content: [] }))).toBe(false);
-  expect(isPlain(doc({ type: "heading", attrs: { level: 1 }, content: [text("a")] }))).toBe(false);
-  // Two breaks in a row would come back as a new paragraph.
-  expect(isPlain(doc(paragraph(text("a"), br, br, text("b"))))).toBe(false);
+  expect(toText(document)).toBe("Ask @Sam\n\n- Fill it\n- Switch it on\n\n3. Wait\n\n");
 });

@@ -58,13 +58,31 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Shift+P | Change the parent |
 | U | Open the parent |
 | E | Edit the summary of the open issue. Enter saves it. |
-| Shift+E | Edit the description, Cmd+Enter saves it. One with formatting opens in Jira. |
+| Shift+E | Edit the description, Cmd+Enter saves it |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
 | Y | Copy the key |
 | Shift+Y | Copy the link |
 | O | Open in Jira |
 
 The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+
+Descriptions and comments have formatting, which you can type like in Markdown or choose below the text:
+
+| Type or press | What it does |
+|---|---|
+| `**bold**` `*italic*` `~~struck~~` `` `code` `` | Cmd+B, Cmd+I, Cmd+Shift+S and Cmd+Shift+M do the same, Cmd+U underlines |
+| `# ` to `###### ` | Heading, also with Cmd+Option+1 to 6. Cmd+Option+0 makes it normal text again. |
+| `- `, `1. `, `[] ` | Bullets, numbers and tasks, also with Cmd+Shift+8, 7 and 6. Tab and Shift+Tab change the level. |
+| `> `, ```` ``` ````, `---` | Quote (Cmd+Shift+9), code block, line. Three times Enter leaves a code block. |
+| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one. |
+| `@` | Mention someone who can see the issue |
+| Backspace | Right after typing one of these, it brings back the characters |
+
+While you write, Cmd+B always means bold, not the sidebar. Cmd+K still opens the search when no text is selected and the cursor is not in a link.
+
+Fettle cannot edit pictures, tables, panels, macros and whatever else Jira knows. It shows them in the text, you can delete them, and it sends them back exactly as they were.
+
+In a service project, a comment is only for your team unless you choose "Customers can see this" below it. The next comment starts with your team again.
 
 Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 

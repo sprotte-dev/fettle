@@ -181,6 +181,9 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         },
     )?;
 
+    for project in &projects {
+        store.save_people(&project.key, &people())?;
+    }
     store.save_issues(&issues)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
@@ -249,6 +252,8 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                     .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
                 reporter: Some(people()[number % 3].clone()),
                 created: Some(updated - SignedDuration::from_hours(48)),
+                // The customers of the tea shop can see its issues.
+                has_customers: Some(project.key == "TEA"),
                 project: Some(project),
             },
             is_complete: true,
@@ -325,6 +330,7 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
             created: updated - SignedDuration::from_hours(3 - index as i64),
             body: document(text),
             is_waiting: false,
+            is_internal: number.is_multiple_of(2) && index == 1,
         })
         .collect()
 }

@@ -9,6 +9,7 @@ import {
   issue,
   ISSUES,
   makeNarrow,
+  plain,
   renderApp,
   STATUSES,
   SYNCED,
@@ -230,7 +231,7 @@ test("explains rejected changes one after another", async () => {
         id: 8,
         issueId: "3",
         issueKey: "DEMO-3",
-        edit: { field: "comment", value: "Hello" },
+        edit: { field: "comment", value: { body: plain("Hello") } },
         reason: "Jira says no.",
         isConflict: false,
         needsResolution: false,
@@ -324,7 +325,7 @@ test("turns a rejected text into a draft again instead of losing it", async () =
 
 test("keeps a rejected text while there is another unsent one", async () => {
   backend.drafts["comment 2"] = { text: "Newer", before: null };
-  backend.changes = { waiting: 0, rejected: [rejection({ field: "comment", value: "Older" }, "No")] };
+  backend.changes = { waiting: 0, rejected: [rejection({ field: "comment", value: { body: plain("Older") } }, "No")] };
   const user = await renderApp();
 
   await user.click(await screen.findByRole("button", { name: "Edit" }));

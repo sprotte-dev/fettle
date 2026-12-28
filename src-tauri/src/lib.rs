@@ -107,6 +107,7 @@ pub fn run() {
             issue::keep_issue,
             issue::issue_url,
             issue::assignable_people,
+            issue::find_people,
             issue::list_priorities,
             issue::list_labels,
             issue::possible_parents,

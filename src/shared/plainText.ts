@@ -1,18 +1,39 @@
-// Turns descriptions into plain text and back. `document` in change.rs does the same for comments.
+// Turns documents into plain text and back. `document` in change.rs does the same for old comments.
 import type { AdfNode } from "./RichText";
 
-/** An empty line separates paragraphs. Everything except for text and line breaks gets lost. */
-export const toText = (document: AdfNode | null) =>
-  (document?.content ?? [])
-    .map(({ content = [] }) =>
-      content.map(({ type, text = "" }) => (type === "hardBreak" ? "\n" : text)).join(""),
-    )
-    .join("\n\n");
+/** An empty line separates paragraphs. Formatting gets lost, so this is only for showing the text. */
+export function toText(node: AdfNode | null): string {
+  if (!node) return "";
+  const { type, attrs = {}, content = [] } = node;
+  const parts = content.map(toText);
+  switch (type) {
+    case "text":
+      return node.text ?? "";
+    case "hardBreak":
+      return "\n";
+    case "rule":
+      return "---";
+    case "doc":
+      return parts.join("\n\n");
+    case "paragraph":
+    case "heading":
+    case "codeBlock":
+    case "taskItem":
+    case "decisionItem":
+      return parts.join("");
+    case "bulletList":
+      return parts.map((part) => `- ${part}`).join("\n");
+    case "orderedList":
+      return parts.map((part, index) => `${Number(attrs.order ?? 1) + index}. ${part}`).join("\n");
+  }
+  // Mentions, emojis, links and the like name themselves.
+  const name = attrs.text ?? attrs.shortName ?? attrs.url ?? attrs.alt ?? "";
+  return parts.length > 0 ? parts.join("\n") : String(name);
+}
 
 /** `null` when there is nothing in it. */
-export const toDocument = (text: string) => (text.trim() ? build(text) : null);
-
-function build(text: string): AdfNode {
+export function toDocument(text: string): AdfNode | null {
+  if (!text.trim()) return null;
   const paragraph = (text: string): AdfNode => {
     const content = text.split("\n").flatMap((line, index): AdfNode[] => [
       ...(index > 0 ? [{ type: "hardBreak" }] : []),
@@ -23,18 +44,3 @@ function build(text: string): AdfNode {
   };
   return { type: "doc", version: 1, content: text.split("\n\n").map(paragraph) };
 }
-
-/** Whether the document stays the same on its way to text and back, so that nothing gets lost. */
-export const isPlain = (document: AdfNode | null) =>
-  !document?.content?.length || essence(document) === essence(build(toText(document)));
-
-/** Two documents with the same essence mean the same. */
-const essence = (node: AdfNode) =>
-  JSON.stringify(node, (key, value: unknown) => {
-    // Editors number the paragraphs, which nobody sees.
-    if (key === "version" || key === "localId") return undefined;
-    if (typeof value !== "object" || value === null) return value;
-    if (Array.isArray(value)) return key !== "" && value.length === 0 ? undefined : value;
-    const entries = Object.entries(value).filter(([key]) => key !== "localId");
-    return entries.length === 0 ? undefined : Object.fromEntries(entries.sort());
-  });

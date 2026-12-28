@@ -71,6 +71,8 @@ export interface Issue {
    * of Fettle get them with the next sync. Until then, these fields cannot be edited.
    */
   isComplete: boolean;
+  /** Whether customers can read comments, see `Audience`. `null` when Fettle does not know. */
+  hasCustomers: boolean | null;
 }
 
 export interface IssueDetails extends Issue {
@@ -109,12 +111,23 @@ export interface Comment {
   body: AdfNode;
   /** Jira does not have it yet. */
   isWaiting: boolean;
+  /** Only the team can read it, and not the customers of the service project. */
+  isInternal: boolean;
+}
+
+/** Who can read a comment in a service project. */
+export type Audience = "team" | "customers";
+
+export interface NewComment {
+  body: AdfNode;
+  /** When it is missing and there are customers, only the team can read the comment. */
+  audience?: Audience;
 }
 
 export type Edit =
   | { field: "status"; value: Status & { resolution?: Resolution } }
   | { field: "assignee"; value: Person | null }
-  | { field: "comment"; value: string }
+  | { field: "comment"; value: NewComment }
   | { field: "summary"; value: string }
   | { field: "description"; value: AdfNode | null }
   | { field: "priority"; value: Priority | null }
@@ -128,7 +141,12 @@ export type DraftField = "summary" | "description" | "comment";
 
 /** A text the user has not finished yet. */
 export interface Draft {
+  /** Without formatting. */
   text: string;
+  /** The text of a description or comment. Missing when an older version of Fettle has saved it. */
+  document?: AdfNode | null;
+  /** Only for a comment in a service project. */
+  audience?: Audience;
   /** What the field contained when the user began to write. `null` for a comment. */
   before: Edit | null;
 }
@@ -271,6 +289,10 @@ export const searchIssues = (query: string) =>
 /** Everyone who can be assigned to the issue, the user first. */
 export const assignablePeople = (id: string) =>
   invoke<[Person, ...Person[]]>("assignable_people", { id });
+
+/** Asks Jira for people who can see the issue. Needs a connection. */
+export const findPeople = (id: string, query: string) =>
+  invoke<Person[]>("find_people", { id, query });
 
 /** Every priority of the site, the highest first. */
 export const listPriorities = () => invoke<Priority[]>("list_priorities");

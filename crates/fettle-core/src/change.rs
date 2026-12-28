@@ -15,8 +15,7 @@ pub enum Edit {
     Status(NewStatus),
     /// `None` removes the assignee.
     Assignee(Option<Person>),
-    /// A new comment in plain text.
-    Comment(String),
+    Comment(NewComment),
     Summary(String),
     /// Rich text in the Atlassian Document Format.
     Description(Option<Value>),
@@ -49,6 +48,54 @@ impl Deref for NewStatus {
 
     fn deref(&self) -> &Status {
         &self.status
+    }
+}
+
+/// A comment that Jira does not have yet. Older versions of Fettle have saved it as plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SavedComment")]
+pub struct NewComment {
+    /// Rich text in the Atlassian Document Format.
+    pub body: Value,
+    /// `None` when the user was not asked, because the issue did not seem to belong to a service
+    /// project. If it does, only the team gets to see the comment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audience: Option<Audience>,
+}
+
+/// Who can read a comment in a service project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Audience {
+    Team,
+    Customers,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedComment {
+    PlainText(String),
+    Document {
+        body: Value,
+        audience: Option<Audience>,
+    },
+}
+
+impl From<SavedComment> for NewComment {
+    fn from(saved: SavedComment) -> Self {
+        match saved {
+            SavedComment::PlainText(text) => text.as_str().into(),
+            SavedComment::Document { body, audience } => Self { body, audience },
+        }
+    }
+}
+
+impl From<&str> for NewComment {
+    fn from(text: &str) -> Self {
+        Self {
+            body: document(text),
+            audience: None,
+        }
     }
 }
 
@@ -98,7 +145,9 @@ impl Edit {
                 a.as_ref().map(|parent| &parent.id) == b.as_ref().map(|parent| &parent.id)
             }
             (Self::Summary(a), Some(Self::Summary(b))) => a == b,
-            (Self::Description(a), Some(Self::Description(b))) => a == b,
+            (Self::Description(a), Some(Self::Description(b))) => {
+                a.as_ref().map(essence) == b.as_ref().map(essence)
+            }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
             _ => false,
         }
@@ -219,7 +268,14 @@ pub enum DraftField {
 /// A text the user has not finished yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
+    /// Without formatting. Older versions of Fettle know only this.
     pub text: String,
+    /// The same with formatting, for everything except the summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<Value>,
+    /// Only for a comment in a service project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<Audience>,
     /// What the field contained when the user began to write. `None` for a comment.
     pub before: Option<Edit>,
 }
@@ -252,6 +308,78 @@ pub(crate) fn document(text: &str) -> Value {
     json!({ "type": "doc", "version": 1, "content": paragraphs })
 }
 
+/// Text without formatting, for requests that accept nothing else.
+pub(crate) fn plain_text(node: &Value) -> String {
+    let children = node["content"].as_array().map_or(&[][..], Vec::as_slice);
+    match node["type"].as_str() {
+        Some("text") => node["text"].as_str().unwrap_or_default().to_owned(),
+        Some("hardBreak") => "\n".to_owned(),
+        Some("paragraph" | "heading" | "taskItem" | "codeBlock") => {
+            children.iter().map(plain_text).collect()
+        }
+        // Mentions, emojis and the like name themselves.
+        _ if children.is_empty() => {
+            let text = &node["attrs"]["text"];
+            text.as_str().unwrap_or_default().to_owned()
+        }
+        kind => {
+            let separator = if kind == Some("doc") { "\n\n" } else { "\n" };
+            let blocks: Vec<_> = children.iter().map(plain_text).collect();
+            blocks.join(separator)
+        }
+    }
+}
+
+/// What a document means, without the parts that nobody sees and that Jira adds or reorders on its
+/// own. Everything else counts, also what Fettle does not know.
+fn essence(node: &Value) -> Value {
+    let Value::Object(parts) = node else {
+        return exact(node);
+    };
+    let parts = parts.iter().filter_map(|(name, value)| {
+        let value = match (name.as_str(), value) {
+            ("attrs", Value::Object(attrs)) => attrs
+                .iter()
+                .filter(|(name, value)| *name != "localId" && !is_nothing(value))
+                .map(|(name, value)| (name.clone(), exact(value)))
+                .collect(),
+            ("content", Value::Array(nodes)) => nodes.iter().map(essence).collect(),
+            ("marks", Value::Array(marks)) => {
+                let mut marks: Vec<_> = marks.iter().map(essence).collect();
+                marks.sort_by_cached_key(Value::to_string);
+                marks.into()
+            }
+            _ => exact(value),
+        };
+        let is_part = matches!(name.as_str(), "attrs" | "content" | "marks");
+        (!is_part || !is_nothing(&value)).then(|| (name.clone(), value))
+    });
+    parts.collect()
+}
+
+/// The window sends 1 where Jira has sent 1.0.
+fn exact(value: &Value) -> Value {
+    match value {
+        Value::Number(number) => number.as_f64().map_or_else(|| value.clone(), Value::from),
+        Value::Array(values) => values.iter().map(exact).collect(),
+        Value::Object(values) => values
+            .iter()
+            .map(|(name, value)| (name.clone(), exact(value)))
+            .collect(),
+        _ => value.clone(),
+    }
+}
+
+fn is_nothing(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(values) => values.is_empty(),
+        Value::Object(values) => values.is_empty(),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,5 +396,101 @@ mod tests {
                 paragraph(json!([text("Thanks")])),
             ] })
         );
+    }
+
+    #[test]
+    fn reads_comments_and_drafts_of_older_versions() {
+        let edit = |json: &str| serde_json::from_str::<Edit>(json).unwrap();
+        let old = r#"{"field":"comment","value":"Order tea.\nAnd milk.\n\nThanks"}"#;
+        let comment = NewComment {
+            body: document("Order tea.\nAnd milk.\n\nThanks"),
+            audience: None,
+        };
+        assert_eq!(edit(old), Edit::Comment(comment));
+        let new = Edit::Comment(NewComment {
+            audience: Some(Audience::Customers),
+            ..NewComment::from("Hello")
+        });
+        assert_eq!(edit(&serde_json::to_string(&new).unwrap()), new);
+
+        let old = r#"{"text":"Half a sen","before":{"field":"summary","value":"Kettle"}}"#;
+        let draft: Draft = serde_json::from_str(old).unwrap();
+        assert_eq!(draft.text, "Half a sen");
+        assert_eq!(draft.document, None);
+        assert_eq!(draft.before, Some(Edit::Summary("Kettle".into())));
+        // An unchanged one also stays readable for the older version.
+        assert_eq!(serde_json::to_string(&draft).unwrap(), old);
+    }
+
+    #[test]
+    fn a_description_is_the_same_when_only_hidden_parts_differ() {
+        let is_same = |a: &Value, b: &Value| {
+            let description = |value: &Value| Edit::Description(Some(value.clone()));
+            description(a).is_same_value(Some(&description(b)))
+        };
+        let read = |json: &str| serde_json::from_str::<Value>(json).unwrap();
+        let sent = read(
+            r#"{"type":"doc","version":1,"content":[
+                {"type":"paragraph","content":[
+                    {"type":"text","text":"Ask ","marks":[{"type":"strong"},{"type":"em"}]},
+                    {"type":"mention","attrs":{"id":"sam","text":"@Sam"}}]},
+                {"type":"paragraph"},
+                {"type":"mediaSingle","attrs":{"width":50,"layout":"center"}}]}"#,
+        );
+        let from_jira = read(
+            r#"{"version":1,"content":[
+                {"content":[
+                    {"text":"Ask ","type":"text","marks":[{"type":"em"},{"type":"strong"}]},
+                    {"attrs":{"accessLevel":"","text":"@Sam","id":"sam","localId":"1"},"type":"mention"}],
+                  "type":"paragraph","attrs":{"localId":"2"},"marks":[]},
+                {"type":"paragraph","content":[],"attrs":{}},
+                {"type":"mediaSingle","attrs":{"layout":"center","width":50.0}}],"type":"doc"}"#,
+        );
+        assert!(is_same(&sent, &from_jira));
+
+        for (from, to) in [
+            ("Ask ", "Ask"),
+            ("strong", "underline"),
+            (r#""id":"sam""#, r#""id":"alex""#),
+            (r#""width":50"#, r#""width":51"#),
+            (r#""version":1"#, r#""version":2"#),
+            (r#"{"type":"paragraph"},"#, ""),
+            // Nobody knows what this means, so it counts.
+            (r#""layout":"center""#, r#""layout":"center","new":false"#),
+        ] {
+            let other = sent.to_string();
+            assert!(other.contains(from), "{from}");
+            assert!(
+                !is_same(&sent, &read(&other.replacen(from, to, 1))),
+                "{from}"
+            );
+        }
+
+        assert!(!Edit::Description(Some(sent)).is_same_value(Some(&Edit::Description(None))));
+        // The macro decides what its parameters mean, not Fettle.
+        let macro_with =
+            |id: &str| json!({ "type": "extension", "attrs": { "parameters": { "localId": id } } });
+        assert!(!is_same(&macro_with("1"), &macro_with("2")));
+    }
+
+    #[test]
+    fn keeps_exact_widths() {
+        let json = r#"{"width":66.66666666666667,"other":33.33333333333333}"#;
+        let value: Value = serde_json::from_str(json).unwrap();
+        assert!(value.to_string().contains("66.66666666666667"));
+        assert!(value.to_string().contains("33.33333333333333"));
+    }
+
+    #[test]
+    fn turns_a_document_into_plain_text() {
+        let text = "Order tea.\nAnd milk.\n\nThanks";
+        assert_eq!(plain_text(&document(text)), text);
+        let item = |text: &str| json!({ "type": "listItem", "content": document(text)["content"] });
+        let mention = json!({ "type": "mention", "attrs": { "id": "sam", "text": "@Sam" } });
+        let document = json!({ "type": "doc", "content": [
+            { "type": "paragraph", "content": [mention] },
+            { "type": "bulletList", "content": [item("Fill it"), item("Switch it on")] },
+        ] });
+        assert_eq!(plain_text(&document), "@Sam\n\nFill it\nSwitch it on");
     }
 }

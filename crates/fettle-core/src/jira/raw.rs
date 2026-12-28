@@ -34,7 +34,7 @@ struct RawFields {
     duedate: Option<Date>,
     reporter: Option<RawUser>,
     created: Option<Timestamp>,
-    project: Option<Project>,
+    project: Option<RawProject>,
     description: Option<Value>,
     comment: Option<RawComments>,
 }
@@ -45,6 +45,15 @@ struct RawKind {
     name: String,
     #[serde(default)]
     subtask: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawProject {
+    id: String,
+    key: String,
+    name: String,
+    project_type_key: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -87,11 +96,14 @@ struct RawComments {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct RawComment {
     id: String,
     author: Option<Named>,
     created: Timestamp,
     body: Value,
+    /// Also `true` outside of service projects.
+    jsd_public: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +155,29 @@ impl From<RawStatus> for Status {
     }
 }
 
+/// Whether customers can see the issues of a project of this type. A type that Fettle does not know
+/// counts as one of these, because an internal comment must never become public.
+pub(super) fn has_customers(project_type: &str) -> bool {
+    !matches!(project_type, "software" | "business" | "product_discovery")
+}
+
+impl RawProject {
+    fn has_customers(&self) -> Option<bool> {
+        let kind = self.project_type_key.as_ref()?;
+        Some(has_customers(kind))
+    }
+}
+
+impl From<RawProject> for Project {
+    fn from(raw: RawProject) -> Self {
+        Self {
+            id: raw.id,
+            key: raw.key,
+            name: raw.name,
+        }
+    }
+}
+
 impl From<RawComment> for Comment {
     fn from(raw: RawComment) -> Self {
         Self {
@@ -151,6 +186,7 @@ impl From<RawComment> for Comment {
             created: raw.created,
             body: raw.body,
             is_waiting: false,
+            is_internal: raw.jsd_public == Some(false),
         }
     }
 }
@@ -241,7 +277,8 @@ impl From<RawIssue> for IssueDetails {
                     due: fields.duedate,
                     reporter: fields.reporter.map(Person::from),
                     created: fields.created,
-                    project: fields.project,
+                    has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
+                    project: fields.project.map(Project::from),
                 },
                 is_complete: true,
             },
