@@ -411,6 +411,32 @@ fn the_board_of_a_project_goes_from_open_to_done() {
 }
 
 #[test]
+fn a_status_set_offline_has_a_column_on_the_board_of_its_project() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let project = Project {
+        id: "1".into(),
+        key: "DEMO".into(),
+        name: "Demo".into(),
+    };
+    store.save_projects(&[project]).unwrap();
+    store.choose_project("1", true).unwrap();
+    let list = ListId::Project("1".into());
+    store.save_list(&list, &strings(&["1"])).unwrap();
+    let done = Status {
+        id: "99".into(),
+        ..status("Done", StatusCategory::Done)
+    };
+    store.change("1", Edit::Status(done.into())).unwrap();
+
+    let columns = store.project_board("1").unwrap().unwrap().columns.unwrap();
+
+    let ids: Vec<_> = columns.iter().map(|column| &column.status_ids[0]).collect();
+    assert_eq!(ids, [&kettle().issue.status.id, "99"]);
+}
+
+#[test]
 fn an_opened_issue_stays_until_fifty_others_were_opened() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);

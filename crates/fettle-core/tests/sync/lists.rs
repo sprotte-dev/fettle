@@ -226,6 +226,15 @@ async fn a_project_without_a_board_has_a_column_for_every_status() {
     load_all(&mut syncer, Some(&project())).await;
     assert_eq!(board(&setup).columns.unwrap().len(), 3);
 
+    // Jira refuses them later on.
+    setup.change(|jira| jira.failing = Some(("project/10/statuses", 403)));
+    // The next check is a full one, like once a day.
+    let expire = "UPDATE lists SET state = json_remove(state, '$.fullySynced')";
+    setup.connection().execute(expire, []).unwrap();
+    syncer.begin_round();
+    load_all(&mut syncer, Some(&project())).await;
+    assert_eq!(board(&setup).columns.unwrap().len(), 3);
+
     choose(&setup, false);
     let id = PROJECT.to_string();
     assert_eq!(setup.store().project_board(&id).unwrap(), None);

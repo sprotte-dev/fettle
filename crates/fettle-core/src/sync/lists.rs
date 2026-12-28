@@ -206,7 +206,7 @@ impl Syncer {
         let contents = match list {
             ListId::Project(id) => {
                 let needs_boards = since.is_none();
-                let needs_statuses = needs_boards || !self.store.knows_statuses(id)?;
+                let knows_statuses = self.store.knows_statuses(id)?;
                 (boards, statuses) = tokio::try_join!(
                     async {
                         if !needs_boards {
@@ -216,12 +216,13 @@ impl Syncer {
                         unless_refused(self.jira.boards(id).await)
                     },
                     async {
-                        if !needs_statuses {
+                        if knows_statuses && !needs_boards {
                             return Ok(None);
                         }
-                        // Without them, the board has those of its issues.
-                        let statuses = unless_refused(self.jira.project_statuses(id).await)?;
-                        Ok(Some(statuses.unwrap_or_default()))
+                        let found = unless_refused(self.jira.project_statuses(id).await)?;
+                        // What is known stays. Otherwise the board has those of its issues, and
+                        // Fettle does not ask again every minute.
+                        Ok(found.or_else(|| (!knows_statuses).then(Vec::new)))
                     },
                 )?;
                 project_contents(&self.jira, id).await?

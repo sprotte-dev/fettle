@@ -332,17 +332,22 @@ impl Store {
         let Some((name, statuses)): Option<(String, Option<Vec<Status>>)> = project else {
             return Ok(None);
         };
-        // Every issue needs a column, also while the statuses are missing or outdated.
+        // Every issue needs a column, also while the statuses are missing or outdated. One with an
+        // unsent status needs both, because the user can take the change back.
+        let list = json(&ListId::Project(id.to_owned()));
         let used: Vec<Status> = self
             .db
             .prepare(
-                "SELECT DISTINCT status FROM issues
-                 JOIN list_issues ON issue_id = issues.id
-                 JOIN lists ON lists.id = list_id AND name = ?1",
+                "WITH ids AS (
+                    SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id WHERE name = ?1
+                 )
+                 SELECT status FROM issues WHERE id IN ids
+                 UNION
+                 SELECT edit -> 'value' FROM changes
+                 WHERE rejection IS NULL AND account = ?2 AND edit ->> 'field' = 'status'
+                    AND issue_id IN ids",
             )?
-            .query_map([json(&ListId::Project(id.to_owned()))], |row| {
-                read_json(row, "status")
-            })?
+            .query_map([&list, &state.account], |row| read_json(row, "status"))?
             .collect::<Result<_, _>>()?;
         let is_loaded = statuses.is_some() || !used.is_empty();
         let statuses = statuses.unwrap_or_default().into_iter().chain(used);

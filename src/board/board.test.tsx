@@ -550,6 +550,45 @@ test("changes the status on the board of a project", async () => {
   await waitFor(() => expect(keysIn("Done, 1")).toEqual(["DEMO-11"]));
 });
 
+test("finishes a move after the user has switched to the list", async () => {
+  backend.notLoaded.add("11");
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+  const user = await openProject();
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 2" });
+
+  // The list started with the issue in review.
+  await user.keyboard("{ArrowLeft}{Shift>}{ArrowRight}{/Shift}");
+  await waitFor(() => expect(backend.loaded).toEqual(["11"]));
+  await user.keyboard("b");
+  await screen.findByRole("button", { name: "Board", pressed: false });
+  await act(async () => answer());
+
+  await waitFor(() =>
+    expect(backend.requests).toEqual([["11", { field: "status", value: STATUSES[1] }]]),
+  );
+});
+
+test("says when a move cannot be finished without the board", async () => {
+  backend.notLoaded.add("11");
+  backend.transitions = [to(STATUSES[1], { resolutions: [FIXED] })];
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+  const user = await openProject();
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 2" });
+
+  // The list started with the issue in review.
+  await user.keyboard("{ArrowLeft}{Shift>}{ArrowRight}{/Shift}");
+  await waitFor(() => expect(backend.loaded).toEqual(["11"]));
+  await user.keyboard("{Meta>}1{/Meta}");
+  await act(async () => answer());
+
+  await screen.findByText(/DEMO-11 did not move to "In Progress"/);
+  expect(backend.requests).toEqual([]);
+});
+
 test("sorts the board of a project and comes back to it as a board", async () => {
   backend.issues = (backend.issues as Issue[]).map((issue) =>
     issue.id === "12" ? { ...issue, due: "2026-12-05" } : issue,
