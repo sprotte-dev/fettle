@@ -20,7 +20,7 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 
 - **Rust** owns Jira requests, SQLite, sync and the offline queue.
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
-- **The Jira login** (site, email and API token) lives in one macOS Keychain item (service `dev.sprotte.fettle`). The token never reaches the UI, the database, logs or git.
+- **The Jira login** (site, email and API token) lives in one macOS Keychain item (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
 - **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
 
 Planned layout (a Cargo workspace):
@@ -132,13 +132,14 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 
 **6A Installed app** (first)
 
-- [ ] `bun run install-app` builds Fettle and puts it into /Applications, so that daily use no longer runs in the checkout where agents work. It also installs the CLI, which is still needed for the login.
-- [ ] Development versions, including the CLI, use their own app ID, database folder, Keychain item and port. They never touch real data, and several can run at once.
+- [x] `bun run install-app` builds Fettle and puts it into /Applications, so that daily use no longer runs in the checkout where agents work. It also installs the CLI, which is still needed for the login.
+- [x] Development versions, including the CLI, use their own app ID, database folder, Keychain item and port. They never touch real data, and several can run at once.
 
 **6B Contract** (short, by the coordinating agent)
 
 - [ ] Migration 5, tested with a filled version 4 database including waiting and rejected changes. It only adds, keeps the `sync` row, fills the lists "My issues" and "Current sprint" from the saved issues, and makes the next sync a full one.
 - [ ] New for issues: type, labels, parent, due date, reporter, created, project, priority ID. New tables: lists and their issues, projects, boards, priorities, labels, drafts.
+- [ ] A status change can carry a resolution, because the work Jira requires one to finish an issue. A transition says which fields it requires and which resolutions are possible.
 - [ ] All types, commands and events of steps 6 and 7 in `backend.ts` and Rust. They always read the database, so later tracks only fill it. The old commands stay until 6D is merged.
 - [ ] Demo mode: a development version whose database is filled with made-up data, without login or network. It includes the hard cases: details not loaded, a list that is loading or has failed, board columns with several statuses or none, a rejected change.
 
@@ -159,7 +160,7 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 
 - [ ] Sidebar, routes, and the issue as a side panel next to a list or board
 - [ ] One registry of actions (name, key, when allowed) for keyboard, right-click menu, tooltips and Cmd+K
-- [ ] Shared parts, built once: popover, right-click menu, tooltip, pickers for status, person and priority, issue preview, filter bar with one filter function
+- [ ] Shared parts, built once: popover, right-click menu, tooltip, pickers for status (with the resolution when Jira requires one), person and priority, issue preview, filter bar with one filter function
 - [ ] Split by feature, including tests and styles: `src/{shell,lists,board,issue,shared}`
 
 **Done when:** everything from steps 1 to 5 works in the installed app, a version 4 database with unsent changes survives the upgrade, also when started offline, and two demo versions run side by side.
@@ -177,6 +178,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [ ] Every list has its own state. Issues leave a list only after a complete ID list. A list that fails never affects the others.
 - [ ] The visible list syncs every minute, others every 10 minutes, a daily full load in blocks
 - [ ] Boards: columns, the saved filter plus the kanban sub-filter in board order, for Scrum the active sprints of this board with all their issues, for Kanban only finished issues of the last 14 days. Cards load light plus their allowed status changes, at most 1,000 with a notice. The limit only shortens the first column.
+- [ ] Status changes with the fields they require. A form without required fields no longer counts as needing the browser.
 - [ ] Find in all of Jira, and open an issue by key or link
 - [ ] Check a team-managed project. The test site has none yet.
 
@@ -199,12 +201,13 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 - [ ] Click or key for every field: summary, status, priority, assignee, labels, due date, parent
 - [ ] Description as text when it is empty or survives the conversion to text and back unchanged. Otherwise "Edit in Jira" until 8C.
+- [ ] Send the resolution with the status. If Jira refuses a status change because the resolution is missing, Fettle asks for it.
 - [ ] Copy key and link, open in Jira
 - [ ] Unfinished texts survive closing the issue and the app
 
 **Merge order:** 7A, 7D, 7B, 7C, then one check of the whole app.
 
-**Done when:** Tony can choose a project, filter it, move a card on a Kanban and a Scrum board with mouse and keyboard, preview an issue on hover, use the right-click menu, and edit every listed field on the test site. Every action stays under 50 ms with 10,000 saved issues, also during a sync.
+**Done when:** Tony can choose a project, filter it, move a card on a Kanban and a Scrum board with mouse and keyboard, preview an issue on hover, use the right-click menu, finish an issue that requires a resolution, and edit every listed field on the test site. Every action stays under 50 ms with 10,000 saved issues, also during a sync.
 
 ### Step 8: Fewer trips to the browser
 
@@ -219,12 +222,12 @@ The coordinating agent first adds the tables this step needs and separates showi
 
 ### Step 9: decided by that week
 
-Candidates: ranking, backlog and sprint planning, changing several issues at once, notifications, forms for status changes, creating issues offline.
+Candidates: ranking, backlog and sprint planning, changing several issues at once, notifications, forms for status changes that require more than a resolution, creating issues offline.
 
 ### Rules for parallel work
 
 - Every track works in its own worktree with demo data and changes only its own files. The coordinating agent owns everything shared, including database migrations. Additions to shared files stay small and are named in the pull request.
-- Before a merge: green CI, deslop, /simplify, one review, screenshots.
+- Before a merge: deslop, /simplify, one review, screenshots, green CI. The coordinating agent merges.
 
 ## Later: Windows
 
@@ -298,8 +301,11 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-27 | If someone else changed the same field, their change stays and Fettle tells the user | Nobody's work is replaced unnoticed. One click applies the own change anyway |
 | 2026-12-27 | Only the latest unsent value of a field is sent | Colleagues do not get notifications about steps in between |
 | 2026-12-27 | A change that fails five times because of an error in Jira is given up | It would block all changes behind it |
-| 2026-12-27 | Status changes that need more information open in the browser | Their forms differ in every project |
+| 2026-12-27 | Status changes that need more information open in the browser. Since 2026-12-28, Fettle asks for the resolution itself. | Their forms differ in every project, but the work Jira requires a resolution to finish an issue |
 | 2026-12-28 | More features come before the week of real work | Without boards, projects, filters and editing, Fettle cannot replace the browser |
 | 2026-12-28 | Boards are built from Jira's saved filter and column settings | The direct endpoints are being removed |
 | 2026-12-28 | Projects load only what a list shows, details follow on demand | Full issues would take minutes for a large project |
+| 2026-12-28 | An issue opens in a panel next to the list or board, full width in small windows | The list or board stays visible |
+| 2026-12-28 | Agents merge pull requests themselves once CI passes | Parallel tracks do not wait for each other |
+| 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |

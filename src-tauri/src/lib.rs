@@ -31,7 +31,7 @@ impl LocalStore {
 
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
-    Store::open(&Store::default_path())
+    Store::open(&fettle_core::app::database())
 }
 
 #[cfg(feature = "measure")]

@@ -3,7 +3,8 @@ use std::env;
 use security_framework::passwords::{get_generic_password, set_generic_password};
 use serde::{Deserialize, Serialize};
 
-const SERVICE: &str = "dev.sprotte.fettle";
+use crate::app;
+
 const ACCOUNT: &str = "jira";
 /// `errSecItemNotFound` from Apple's Security framework.
 const ITEM_NOT_FOUND: i32 = -25300;
@@ -31,7 +32,7 @@ pub struct Credentials {
 impl Credentials {
     /// Saves the login in the macOS Keychain and replaces an earlier one.
     pub fn save(&self) -> Result<(), CredentialsError> {
-        self.save_as(SERVICE)
+        self.save_as(app::ID)
     }
 
     /// The environment variables take precedence over the saved login, so that scripts and tests
@@ -39,7 +40,7 @@ impl Credentials {
     pub fn load() -> Result<Self, CredentialsError> {
         match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
             [Some(site), Some(email), Some(token)] => Ok(Self { site, email, token }),
-            [None, None, None] => Self::load_from(SERVICE)?.ok_or(CredentialsError::NotLoggedIn),
+            [None, None, None] => Self::load_from(app::ID)?.ok_or(CredentialsError::NotLoggedIn),
             _ => Err(CredentialsError::IncompleteEnvironment),
         }
     }
@@ -72,7 +73,7 @@ mod tests {
 
     impl TestService {
         fn new(name: &str) -> Self {
-            Self(format!("{SERVICE}.test-{name}-{}", std::process::id()))
+            Self(format!("{}.test-{name}-{}", app::ID, std::process::id()))
         }
     }
 

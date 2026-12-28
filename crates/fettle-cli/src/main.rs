@@ -2,6 +2,7 @@ use std::{error::Error, io, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use fettle_core::{
+    app,
     credentials::Credentials,
     issue::{Issue, search},
     jira::JiraClient,
@@ -93,7 +94,7 @@ fn saved_issues() -> Result<Vec<Issue>, Box<dyn Error>> {
 }
 
 fn open_store() -> Result<Store, Box<dyn Error>> {
-    Ok(Store::open(&Store::default_path())?)
+    Ok(Store::open(&app::database())?)
 }
 
 fn ask(label: &str, read: impl FnOnce() -> io::Result<String>) -> io::Result<String> {

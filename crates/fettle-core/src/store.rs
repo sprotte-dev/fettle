@@ -1,9 +1,8 @@
 use std::{
     collections::HashSet,
-    env,
     fs::{self, File},
     io,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use jiff::Timestamp;
@@ -131,13 +130,6 @@ pub struct Store {
 }
 
 impl Store {
-    /// Where Fettle keeps its database: `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
-    pub fn default_path() -> PathBuf {
-        env::home_dir()
-            .expect("every macOS user has a home folder")
-            .join("Library/Application Support/dev.sprotte.fettle/fettle.db")
-    }
-
     /// Opens the database, creating or upgrading it when needed.
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(folder) = path.parent() {
