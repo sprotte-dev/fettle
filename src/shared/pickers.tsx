@@ -56,9 +56,10 @@ export function StatusPicker(props: StatusProps) {
   });
 
   async function choose(transition: Transition, isOpen: () => boolean) {
-    const unanswered = await applyTransition(issue, transition, isOpen);
-    if (!unanswered) return;
-    setChosen(unanswered);
+    const known = await completeTransition(issue.id, transition);
+    if (!isOpen()) return;
+    if (!asksResolution(known)) return applyTransition(issue, known);
+    setChosen(known);
     return "stay";
   }
 
@@ -77,27 +78,22 @@ export function StatusPicker(props: StatusProps) {
   );
 }
 
-/**
- * Changes the status, or opens Jira when it needs to know more. When Jira requires a resolution, it
- * only returns the transition to ask for it, see `ResolutionPicker`. Does nothing if the user has
- * cancelled while Jira was asked, which `isWanted` tells.
- */
-export async function applyTransition(
-  issue: Issue,
-  transition: Transition,
-  isWanted: () => boolean,
-): Promise<Transition | undefined> {
-  if (transition.hasUnknownForm) {
-    const transitions = await loadTransitions(issue.id);
-    if (!isWanted()) return;
-    const known = transitions.find(({ to }) => to.id === transition.to.id);
-    if (!known) throw "Jira does not allow this status any more.";
-    transition = known;
-  }
-  if (transition.needsInput) await openInJira(issue.id);
-  else if (transition.resolutions.length > 0) return transition;
-  else await saveEdit(issue.id, { field: "status", value: transition.to });
+/** Asks Jira what it wants to know for the transition, if that is still unknown. */
+export async function completeTransition(issueId: string, transition: Transition) {
+  if (!transition.hasUnknownForm) return transition;
+  const transitions = await loadTransitions(issueId);
+  const known = transitions.find(({ to }) => to.id === transition.to.id);
+  if (!known) throw "Jira does not allow this status any more.";
+  return known;
 }
+
+/** Whether the user has to choose a resolution first, see `ResolutionPicker`. */
+export const asksResolution = ({ needsInput, resolutions }: Transition) =>
+  !needsInput && resolutions.length > 0;
+
+/** Changes the status, or opens Jira when it needs to know more. */
+export const applyTransition = ({ id }: Issue, { to, needsInput }: Transition) =>
+  needsInput ? openInJira(id) : saveEdit(id, { field: "status", value: to });
 
 /** Changes the status together with the resolution that Jira requires for it. */
 export function ResolutionPicker({

@@ -356,6 +356,76 @@ test("takes a waiting move back by dragging the card home", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("forgets a waiting move when the user chooses another status meanwhile", async () => {
+  backend.transitions = [to(REVIEW), to(STATUSES[2], { hasUnknownForm: true })];
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+  const user = await openBoard();
+  grab("DEMO-11");
+  drop("Finished, 0");
+  await waitFor(() => expect(backend.loaded).toEqual(["11"]));
+
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: "In Review" });
+  await user.keyboard("review{Enter}");
+  await waitFor(() => expect(keysIn("Doing, 2")).toContain("DEMO-11"));
+  backend.transitions = [to(STATUSES[2])];
+  await act(async () => answer());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  expect(backend.requests).toEqual([["11", { field: "status", value: REVIEW }]]);
+});
+
+test("takes a move back that is already being saved", async () => {
+  backend.transitions = [to(REVIEW), to(STATUSES[0])];
+  let save = () => {};
+  backend.onSave = () => new Promise<void>((resolve) => (save = resolve));
+  const user = await openBoard();
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  // Too late for Escape.
+  await user.keyboard("{Escape}");
+  expect(keysIn("Doing, 2")).toContain("DEMO-11");
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(keysIn("Open, 2")).toContain("DEMO-11");
+  backend.onSave = () => undefined;
+  await act(async () => save());
+
+  await waitFor(() =>
+    expect(backend.requests).toEqual([
+      ["11", { field: "status", value: REVIEW }],
+      ["11", { field: "status", value: STATUSES[0] }],
+    ]),
+  );
+  expect(keysIn("Open, 2")).toContain("DEMO-11");
+});
+
+test("ends the drag with a right-click or when the release was missed", async () => {
+  await openBoard();
+  const pot = card("DEMO-12");
+  grab("DEMO-12");
+  fireEvent.contextMenu(pot);
+  expect(document.querySelector(".ghost")).toBeNull();
+  expect(screen.queryByRole("menu")).toBeNull();
+
+  grab("DEMO-12");
+  fireEvent.pointerMove(window, { buttons: 0, clientX: 60, clientY: 10 });
+  expect(document.querySelector(".ghost")).toBeNull();
+  expect(keysIn("Open, 2")).toHaveLength(2);
+});
+
+test("selects a card of another column when the last columns disappear", async () => {
+  backend.issues = [...(backend.issues as Issue[]), issue(15, "Wash up", "done")];
+  show(BOARD, ["11", "15"]);
+  const user = await openBoard();
+  await user.click(card("DEMO-15"));
+
+  backend.boards = [{ ...BOARD, columns: BOARD.columns!.slice(0, 2) }];
+  await finishSync({ changed: { lists: [LIST] } });
+  expect(selected()).toContain("DEMO-11");
+});
+
 test("leaves Shift and the arrows to selected text in the open issue", async () => {
   const user = await openBoard();
   await user.keyboard("{Enter}");

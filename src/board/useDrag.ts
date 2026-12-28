@@ -54,6 +54,8 @@ export function useDrag({ board, ghost, ...options }: Options) {
 
     function onMove(event: PointerEvent) {
       if (!press) return;
+      // Another button can keep the browser from reporting the release.
+      if (!(event.buttons & 1)) return cancel();
       mouse = { x: event.clientX, y: event.clientY };
       if (!isDragging) {
         if (Math.hypot(mouse.x - press.x, mouse.y - press.y) < THRESHOLD) return;
@@ -127,6 +129,15 @@ export function useDrag({ board, ghost, ...options }: Options) {
       event.stopPropagation();
     }
 
+    /** A right-click ends the drag. While a card is in the air, it opens no menu. */
+    function onContextMenu(event: MouseEvent) {
+      if (isDragging) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      cancel();
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       if (!isDragging) return;
       event.preventDefault();
@@ -140,6 +151,7 @@ export function useDrag({ board, ghost, ...options }: Options) {
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", cancel);
     window.addEventListener("click", onClick, true);
+    window.addEventListener("contextmenu", onContextMenu, true);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       cancelAnimationFrame(frame);
@@ -149,6 +161,7 @@ export function useDrag({ board, ghost, ...options }: Options) {
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", cancel);
       window.removeEventListener("click", onClick, true);
+      window.removeEventListener("contextmenu", onContextMenu, true);
       window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [board, ghost]);

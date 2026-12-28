@@ -53,6 +53,9 @@ export function useCardSelection(
 function closestCard(columns: FilledColumn[], { column, index }: Position): Position | undefined {
   const count = columns[column]?.issues.length ?? 0;
   if (count > 0) return { column, index: Math.min(index, count - 1) };
-  const other = nextFilled(columns, column, "right") ?? nextFilled(columns, column, "left");
+  const other =
+    nextFilled(columns, column, "right") ??
+    // The board can have lost columns.
+    nextFilled(columns, Math.min(column, columns.length), "left");
   return other === undefined ? undefined : { column: other, index: 0 };
 }

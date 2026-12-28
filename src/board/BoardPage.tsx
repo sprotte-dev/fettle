@@ -26,7 +26,7 @@ import { fillColumns, findCard, nextFilled, waysInto, type Position } from "./co
 import { useBoard, useSprint } from "./useBoard";
 import { useCardSelection } from "./useCardSelection";
 import { useDrag } from "./useDrag";
-import { useMoves, type CardMove } from "./useMoves";
+import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
 
 /** Long enough that a mouse on its way elsewhere opens no previews. */
@@ -65,7 +65,7 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
   const savedIssues = saved?.issues ?? NO_ISSUES;
   /** Why a card could not be moved. */
   const [problem, setProblem] = useState<string>();
-  const { moves: currentMoves, start, cancel } = useMoves(setProblem);
+  const { moves: currentMoves, start, cancel } = useMoves(savedIssues, setProblem);
   const [drag, setDrag] = useState<Drag>();
   const { board, issues, moves } = drag ?? {
     board: savedBoard,
@@ -181,8 +181,7 @@ export function BoardPage({ boardId, title, openId, marked, sync }: Props) {
     goTo({ column, index: indexBeside(position.index, from, to) });
   }
 
-  /** Without a question, the move waits for Jira. */
-  const waiting = moves.find(({ question }) => !question);
+  const waiting = moves.find(isWaiting);
   function leave() {
     if (waiting) return cancel(waiting.issue.id);
     if (problem !== undefined) return setProblem(undefined);
