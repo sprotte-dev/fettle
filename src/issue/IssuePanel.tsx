@@ -1,14 +1,16 @@
-import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
-import { keepIssue, type Issue } from "../backend";
-import { useActions, useProvide, type Field } from "../shared/actions";
-import { fullDate } from "../shared/dates";
-import { CloseIcon } from "../shared/icons";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { keepIssue, openIssue, readIssue, type Issue, type Parent } from "../backend";
+import { useActions, useProvide } from "../shared/actions";
+import { useUnsent } from "../shared/drafts";
+import { CloseIcon, ExternalIcon, LinkIcon } from "../shared/icons";
+import { isPlain } from "../shared/plainText";
 import { MemoryContext } from "../shared/saved";
-import { StatusIcon } from "../shared/StatusIcon";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { Comments } from "./Comments";
-import { RichText } from "../shared/RichText";
+import { Description, isCurrent } from "./Description";
+import { Fields } from "./Fields";
+import { Summary } from "./Summary";
 import "./IssuePanel.css";
 
 interface Props {
@@ -21,18 +23,53 @@ interface Props {
 
 /** The open issue. It stays the same panel while the user moves through the list. */
 export function IssuePanel({ id, known, back }: Props) {
-  const { shell } = useActions();
+  const actions = useActions();
+  const { shell } = actions;
   const memory = use(MemoryContext);
   const scroller = useRef<HTMLElement>(null);
   const commentField = useRef<HTMLTextAreaElement>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id);
   const issue = details ?? (known?.id === id ? known : undefined);
 
+  /** The text field that is open. Comments always have theirs. */
+  const [editing, setEditing] = useState<{ id: string; field: "summary" | "description" }>();
+  if (editing && editing.id !== id) setEditing(undefined);
+  const edit = (field: "summary" | "description") => setEditing({ id, field });
+  function leaveText() {
+    setEditing(undefined);
+    scroller.current?.focus();
+  }
+
+  const unsent = useUnsent(id);
+  const [first] = unsent;
+  const comment = details ? () => commentField.current?.focus() : undefined;
+
+  function editDescription() {
+    if (!details) return;
+    // The draft knows what it was based on.
+    if (unsent.includes("description")) return () => edit("description");
+    if (!isCurrent(details)) return;
+    return isPlain(details.description)
+      ? () => edit("description")
+      : () => actions.run("openInJira", details);
+  }
+
+  async function openParent({ key }: Parent) {
+    const parent = await readIssue(await openIssue(key));
+    // Asking Jira takes a while, and the user may have gone on.
+    if (parent && actions.parts.panel?.issue?.id === id) shell.open(parent, true);
+  }
+
+  const parent = issue?.parent;
   useProvide("panel", {
     issue,
     focus: () => scroller.current?.focus(),
     coversView: back !== undefined,
-    comment: details ? () => commentField.current?.focus() : undefined,
+    editSummary: issue && (() => edit("summary")),
+    editDescription: editDescription(),
+    comment,
+    continueText: first === "comment" ? comment : first && (() => edit(first)),
+    openParent: parent ? () => shell.tell(openParent(parent)) : undefined,
   });
 
   const isGone = details === null;
@@ -62,8 +99,31 @@ export function IssuePanel({ id, known, back }: Props) {
             ‹ {back}
           </button>
         )}
-        <span className="key muted">{issue?.key}</span>
+        <button
+          type="button"
+          className="key"
+          {...tip("Copy key", "copyKey")}
+          onClick={() => actions.run("copyKey")}
+        >
+          {issue?.key}
+        </button>
+        {unsent.length > 0 && (
+          <button
+            type="button"
+            className="unsent"
+            {...tip(`Continue the ${unsent.join(" and ")}`)}
+            onClick={() => actions.run("continueText")}
+          >
+            Unsent text
+          </button>
+        )}
         <span className="space" />
+        <ActionButton action="copyLink">
+          <LinkIcon />
+        </ActionButton>
+        <ActionButton action="openInJira">
+          <ExternalIcon />
+        </ActionButton>
         {back === undefined && (
           <ActionButton action="close">
             <CloseIcon />
@@ -73,22 +133,14 @@ export function IssuePanel({ id, known, back }: Props) {
       <article ref={scroller} className="issue" tabIndex={-1} aria-label={issue?.key}>
         {issue && (
           <div className="issue-content" data-issue={id}>
-            <h1>{issue.summary}</h1>
-            <dl>
-              <FieldRow name="Status" field="status" issue={issue}>
-                <StatusIcon category={issue.status.category} /> {issue.status.name}
-              </FieldRow>
-              {issue.isComplete && (
-                <FieldRow name="Priority" field="priority" issue={issue}>
-                  {issue.priority?.name ?? "None"}
-                </FieldRow>
-              )}
-              <FieldRow name="Assignee" field="assignee" issue={issue}>
-                {issue.assignee?.name ?? "Unassigned"}
-              </FieldRow>
-              <dt>Updated</dt>
-              <dd>{fullDate(issue.updated)}</dd>
-            </dl>
+            <Summary
+              key={id}
+              issue={issue}
+              isEditing={editing?.field === "summary"}
+              onEdit={() => edit("summary")}
+              onClose={leaveText}
+            />
+            <Fields issue={issue} />
             {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
             {loadError !== undefined && (
               <p className="not-loaded" role="alert">
@@ -98,23 +150,19 @@ export function IssuePanel({ id, known, back }: Props) {
                 </button>
               </p>
             )}
-            {details &&
-              (details.description?.content?.length ? (
-                <div className="rich-text">
-                  <RichText node={details.description} />
-                </div>
-              ) : details.detailsFrom !== null ? (
-                <p className="muted">No description</p>
-              ) : (
-                isLoading && (
-                  <p className="muted" role="status">
-                    Loading
-                  </p>
-                )
-              ))}
+            {details && (
+              <Description
+                key={`description ${id}`}
+                details={details}
+                isLoading={isLoading}
+                isEditing={editing?.field === "description"}
+                onEdit={() => edit("description")}
+                onClose={leaveText}
+              />
+            )}
             {details && (
               <Comments
-                key={id}
+                key={`comments ${id}`}
                 details={details}
                 field={commentField}
                 onLeave={() => scroller.current?.focus()}
@@ -124,31 +172,5 @@ export function IssuePanel({ id, known, back }: Props) {
         )}
       </article>
     </section>
-  );
-}
-
-interface FieldRowProps {
-  name: string;
-  field: Field;
-  issue: Issue;
-  children: ReactNode;
-}
-
-function FieldRow({ name, field, issue, children }: FieldRowProps) {
-  const actions = useActions();
-  return (
-    <>
-      <dt>{name}</dt>
-      <dd>
-        <button
-          type="button"
-          data-field={field}
-          {...tip(`Change ${name.toLowerCase()}`, field)}
-          onClick={(event) => actions.run(field, issue, event.currentTarget)}
-        >
-          {children}
-        </button>
-      </dd>
-    </>
   );
 }

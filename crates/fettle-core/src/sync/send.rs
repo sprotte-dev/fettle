@@ -30,7 +30,7 @@ impl Syncer {
                 Err(SyncError::Jira(JiraError::RequestFailed {
                     status: 400..=499,
                     message,
-                })) => rejected(message, None),
+                })) => rejected(message),
                 // The login has just worked, so the change itself may be the cause.
                 Err(SyncError::Jira(
                     error @ (JiraError::RequestFailed { .. }
@@ -41,7 +41,7 @@ impl Syncer {
                         self.store.count_failure(&change)?;
                         return Err(error.into());
                     }
-                    rejected(error.to_string(), None)
+                    rejected(error.to_string())
                 }
                 Err(error) => return Err(error),
             };
@@ -96,6 +96,7 @@ impl Syncer {
                     rejection: Rejection {
                         reason: conflict(&value),
                         is_conflict: true,
+                        needs_resolution: false,
                     },
                     current: Some(Box::new(current)),
                 }));
@@ -111,7 +112,12 @@ impl Syncer {
                     let resolution = new.resolution.as_ref();
                     self.jira.change_status(id, &transition, resolution).await?;
                 }
-                Err(reason) => return Ok(Some(rejected(reason, Some(current)))),
+                Err(refusal) => {
+                    return Ok(Some(Outcome::Rejected {
+                        rejection: refusal,
+                        current: Some(Box::new(current)),
+                    }));
+                }
             },
             Edit::Assignee(assignee) => self.jira.assign(id, assignee.as_ref()).await?,
             edit => self.jira.edit(id, edit).await?,
@@ -120,30 +126,38 @@ impl Syncer {
     }
 }
 
-fn rejected(reason: String, current: Option<IssueDetails>) -> Outcome {
+fn rejected(reason: String) -> Outcome {
     Outcome::Rejected {
-        rejection: Rejection {
-            reason,
-            is_conflict: false,
-        },
-        current: current.map(Box::new),
+        rejection: refusal(reason),
+        current: None,
+    }
+}
+
+fn refusal(reason: String) -> Rejection {
+    Rejection {
+        reason,
+        is_conflict: false,
+        needs_resolution: false,
     }
 }
 
 /// Finds the way to a status. The error explains to the user why there is none.
-fn transition_to(issue: &IssueDetails, status: &NewStatus) -> Result<String, String> {
+fn transition_to(issue: &IssueDetails, status: &NewStatus) -> Result<String, Rejection> {
     let mut transitions = issue.transitions.iter().flatten();
     let transition = transitions.find(|way| way.to.id == status.id);
     match transition {
-        None => Err(format!(
+        None => Err(refusal(format!(
             "Jira does not allow this change from {}.",
             issue.issue.status.name
+        ))),
+        Some(transition) if transition.needs_input => Err(refusal(
+            "Jira needs more information for this. Change it in the browser.".to_owned(),
         )),
-        Some(transition) if transition.needs_input => {
-            Err("Jira needs more information for this. Change it in the browser.".to_owned())
-        }
         Some(transition) if !transition.resolutions.is_empty() && status.resolution.is_none() => {
-            Err("Jira needs a resolution for this.".to_owned())
+            Err(Rejection {
+                needs_resolution: true,
+                ..refusal("Jira needs a resolution for this.".to_owned())
+            })
         }
         Some(transition) => Ok(transition.id.clone()),
     }

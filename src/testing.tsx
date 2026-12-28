@@ -1,12 +1,13 @@
 // A made-up backend for the tests of the interface, which run the whole window.
 import { emit } from "@tauri-apps/api/event";
-import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
   Changes,
   Comment,
+  Draft,
   Edit,
   Issue,
   IssueDetails,
@@ -18,6 +19,7 @@ import type {
   SyncStatus,
   Transition,
 } from "./backend";
+import type { AdfNode } from "./shared/RichText";
 import { App } from "./shell/App";
 import { listKey } from "./shared/saved";
 
@@ -81,13 +83,23 @@ export const backend = {
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
+  /** What an issue has instead of "Description 1". */
+  descriptions: {} as Record<string, AdfNode | null>,
+  /** By field and issue ID. */
+  drafts: {} as Record<string, Draft>,
+  /** What every edit was based on, in the order of the edits. */
+  before: [] as (Edit | undefined)[],
   transitions: [] as Transition[],
   /** Issues without details until `load_issue` has loaded them. */
   notLoaded: new Set<string>(),
   /** Makes `load_issue` fail. */
   loadError: undefined as string | undefined,
+  /** Makes `save_draft` fail. */
+  draftError: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
+  /** Runs before an edit is saved, which waits for a promise. */
+  onChange: (): unknown => undefined,
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists the app has read. */
@@ -96,6 +108,8 @@ export const backend = {
   kept: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
+  /** Whether the window is gone. */
+  isClosed: false,
 };
 
 function readList(list: ListId, issues: Issue[]) {
@@ -114,7 +128,11 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
   return {
     ...issue,
     detailsFrom: isLoaded ? issue.updated : null,
-    description: isLoaded ? text(`Description ${id}`) : null,
+    description: !isLoaded
+      ? null
+      : id in backend.descriptions
+        ? backend.descriptions[id]
+        : text(`Description ${id}`),
     transitions: isLoaded ? backend.transitions : null,
     comments: [...backend.comments],
     commentCount: backend.comments.length,
@@ -125,10 +143,18 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
 function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   backend.issues = (backend.issues as Issue[]).map((issue) => {
-    if (issue.id !== id || edit.field === "comment") return { ...issue };
+    if (issue.id !== id || edit.field === "comment" || edit.field === "description") {
+      return { ...issue };
+    }
+    if (edit.field === "labels") {
+      const { added, removed } = edit.value;
+      const labels = issue.labels.filter((label) => !removed.includes(label));
+      return { ...issue, labels: [...labels, ...added] };
+    }
     const changed = { ...issue, [edit.field]: edit.value };
     return { ...changed, isMine: changed.assignee?.id === ME.id };
   });
+  if (edit.field === "description") backend.descriptions[id] = edit.value;
   if (edit.field === "comment") {
     const created = "2026-12-01T10:00:00Z";
     backend.comments.push({
@@ -141,14 +167,19 @@ function save(id: string, edit: Edit) {
   }
 }
 
-type Payload = Record<string, string> & { edit: Edit; list: ListId };
+type Payload = Record<string, string> & {
+  edit: Edit;
+  before?: Edit;
+  list: ListId;
+  draft: Draft | null;
+};
 
 function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
   const { issues } = backend;
   if (issues instanceof Error) throw issues.message;
-  const { id, query, edit, list, url } = payload;
+  const { id, query, edit, list, url, field, draft } = payload;
   switch (command) {
     case "read_list":
       return readList(list, issues);
@@ -173,7 +204,10 @@ function answer(command: string, payload: Payload) {
       return backend.changes;
     case "change_issue":
       if (edit.value === "Too much") throw "The disk is full";
-      return save(id, edit);
+      return Promise.resolve(backend.onChange()).then(() => {
+        backend.before.push(payload.before);
+        save(id, edit);
+      });
     case "retry_change":
     case "discard_change":
       backend.requests.push([command, id]);
@@ -183,6 +217,24 @@ function answer(command: string, payload: Payload) {
       return [ME, SAM];
     case "list_priorities":
       return ["Highest", "High", "Low"].map((name, index) => ({ id: String(index + 1), name }));
+    case "list_labels":
+      return ["kitchen", "urgent"];
+    case "possible_parents":
+      return issues.filter(
+        (issue) => issue.id !== id && issue.summary.toLowerCase().includes(query.toLowerCase()),
+      );
+    case "open_issue":
+      return issues.find(({ key }) => key === payload.keyOrLink)?.id;
+    case "read_draft":
+      return backend.drafts[`${field} ${id}`] ?? null;
+    case "save_draft":
+      if (backend.draftError) throw backend.draftError;
+      if (draft) backend.drafts[`${field} ${id}`] = draft;
+      else delete backend.drafts[`${field} ${id}`];
+      return;
+    case "plugin:window|destroy":
+      backend.isClosed = true;
+      return;
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
@@ -235,16 +287,23 @@ export function useBackend() {
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],
+      descriptions: {},
+      drafts: {},
+      before: [],
       transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [], hasUnknownForm: false })),
       notLoaded: new Set(),
       loadError: undefined,
+      draftError: undefined,
       onLoad: (): unknown => undefined,
+      onChange: (): unknown => undefined,
       requests: [],
       read: [],
       loaded: [],
       kept: [],
       opened: [],
+      isClosed: false,
     });
+    mockWindows("main");
     mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), {
       shouldMockEvents: true,
     });

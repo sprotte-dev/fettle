@@ -1,47 +1,128 @@
-import { useState } from "react";
-import type { Edit, RejectedChange } from "../backend";
-
-interface Props {
-  rejected: RejectedChange[];
-  /** Both reject with a message for the user. */
-  onRetry: (id: number) => Promise<unknown>;
-  onDiscard: (id: number) => Promise<unknown>;
-}
+import { use, useState } from "react";
+import {
+  discardChange,
+  openInJira,
+  readIssue,
+  retryChange,
+  type Edit,
+  type IssueDetails,
+  type RejectedChange,
+  type Transition,
+} from "../backend";
+import { useActions } from "../shared/actions";
+import { DraftsContext } from "../shared/drafts";
+import { findTransition, ResolutionPicker } from "../shared/pickers";
+import { toText } from "../shared/plainText";
+import { announce } from "../shared/saved";
 
 /** Explains changes that Jira did not accept, one at a time. */
-export function RejectedChanges({ rejected, ...actions }: Props) {
+export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
   const [change] = rejected;
-  return change && <Rejected key={change.id} change={change} count={rejected.length} {...actions} />;
+  return change && <Rejected key={change.id} change={change} count={rejected.length} />;
 }
 
-interface RejectedProps extends Omit<Props, "rejected"> {
-  change: RejectedChange;
-  count: number;
-}
-
-function Rejected({ change, count, onRetry, onDiscard }: RejectedProps) {
+function Rejected({ change, count }: { change: RejectedChange; count: number }) {
+  const { id, issueId, edit } = change;
+  const { shell } = useActions();
+  const drafts = use(DraftsContext);
   const [error, setError] = useState<string>();
-  const run = (action: (id: number) => Promise<unknown>) =>
-    action(change.id).then(
+  const [picker, setPicker] = useState<{
+    issue: IssueDetails;
+    transition: Transition;
+    anchor: Element;
+  }>();
+  /** Fettle has asked for the possible resolutions, and there are none. */
+  const [hasNoResolution, setHasNoResolution] = useState(false);
+  const written = writtenIn(edit);
+
+  const run = (work: Promise<unknown>) =>
+    work.then(
       () => setError(undefined),
       (error) => setError(String(error)),
     );
+
+  async function retry() {
+    await retryChange(id);
+    await announce("all");
+  }
+
+  async function dismiss() {
+    await discardChange(id);
+    await announce("all");
+  }
+
+  async function chooseResolution(anchor: Element) {
+    if (edit.field !== "status") return;
+    const transition = await findTransition(issueId, edit.value.id);
+    const issue = await readIssue(issueId);
+    if (issue && transition?.resolutions.length) setPicker({ issue, transition, anchor });
+    else setHasNoResolution(true);
+  }
+
+  /** Makes the text a draft again, so that the user can change it. */
+  async function editAgain({ field, text }: Written) {
+    const issue = await readIssue(issueId);
+    if (!issue) throw "The issue is not saved any more.";
+    await drafts.read(issueId, field);
+    if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${field} first.`;
+    drafts.change(issueId, field, { text, before: currentOf(field, issue) });
+    await drafts.flush();
+    // Until it is saved there, the rejected change is the only safe copy.
+    const { error } = drafts.state(issueId, field);
+    if (error !== undefined) throw error;
+    shell.open(issue, true);
+    await dismiss();
+  }
 
   return (
     <div className="rejected" role="alert">
       <p>
         <strong>
-          {change.issueKey}: {describe(change.edit)}
+          {change.issueKey}: {describe(edit)}
         </strong>{" "}
-        {error ?? change.reason}
+        {error ?? (hasNoResolution ? "Jira offers no resolution to choose from." : change.reason)}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
-      <button onClick={() => run(onRetry)}>
-        {change.isConflict ? "Change anyway" : "Try again"}
-      </button>
-      <button onClick={() => run(onDiscard)}>Dismiss</button>
+      {written && <button onClick={() => run(editAgain(written))}>Edit</button>}
+      {!change.needsResolution ? (
+        <button onClick={() => run(retry())}>
+          {change.isConflict ? "Change anyway" : "Try again"}
+        </button>
+      ) : hasNoResolution ? (
+        <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
+      ) : (
+        <button onClick={(event) => run(chooseResolution(event.currentTarget))}>
+          Choose resolution
+        </button>
+      )}
+      <button onClick={() => run(dismiss())}>Dismiss</button>
+      {picker && <ResolutionPicker {...picker} onClose={() => setPicker(undefined)} />}
     </div>
   );
+}
+
+type Written = NonNullable<ReturnType<typeof writtenIn>>;
+
+/** The text the user wrote, if the edit is one. */
+function writtenIn(edit: Edit) {
+  switch (edit.field) {
+    case "summary":
+    case "comment":
+      return { field: edit.field, text: edit.value };
+    case "description":
+      return { field: edit.field, text: toText(edit.value) };
+  }
+}
+
+function currentOf(field: Written["field"], { summary, description }: IssueDetails): Edit | null {
+  switch (field) {
+    case "summary":
+      return { field, value: summary };
+    case "description":
+      return { field, value: description };
+    case "comment":
+      return null;
+  }
 }
 
 function describe(edit: Edit) {

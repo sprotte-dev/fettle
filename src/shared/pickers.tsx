@@ -2,17 +2,20 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   assignablePeople,
+  listLabels,
   listPriorities,
   loadIssue,
   openInJira,
+  possibleParents,
   readIssue,
   type Issue,
   type Transition,
 } from "../backend";
 import type { Field } from "./actions";
-import { Picker, type Choice } from "./Picker";
+import { DayPicker } from "./DayPicker";
+import { findChoices, Picker, type Choice } from "./Picker";
 import type { Anchor } from "./Popover";
-import { saveEdit } from "./saved";
+import { saveEdit, useSaved } from "./saved";
 import { StatusIcon } from "./StatusIcon";
 
 interface Props {
@@ -29,6 +32,12 @@ export function FieldPicker({ field, ...props }: Props & { field: Field }) {
       return <PersonPicker {...props} />;
     case "priority":
       return <PriorityPicker {...props} />;
+    case "labels":
+      return <LabelsPicker {...props} />;
+    case "due":
+      return <DuePicker {...props} />;
+    case "parent":
+      return <ParentPicker {...props} />;
   }
 }
 
@@ -151,6 +160,130 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
       onClose={onClose}
     />
   );
+}
+
+/** Stays open, so that several labels can be chosen. Every choice counts at once. */
+export function LabelsPicker({ issue, anchor, onClose }: Props) {
+  const [chosen, setChosen] = useState(issue.labels);
+  const [saveError, setSaveError] = useState<string>();
+  const toChoice = (label: string) => ({ id: label, label, value: label });
+  const loaded = useChoices(async () =>
+    [...new Set([...issue.labels, ...(await listLabels())])].map(toChoice),
+  );
+  const isNew = (label: string) => !loaded.choices?.some(({ id }) => id === label);
+  const choices =
+    loaded.choices &&
+    [...loaded.choices, ...chosen.filter(isNew).map(toChoice)].map((choice) => ({
+      ...choice,
+      isChosen: chosen.includes(choice.id),
+    }));
+
+  function find(query: string): Choice<string>[] | undefined {
+    if (!choices) return;
+    // Jira does not allow spaces in a label.
+    const label = query.trim().replace(/\s+/g, "-");
+    const found = findChoices(choices, query);
+    if (choices.some(({ id }) => id === label)) return found;
+    return [...found, { id: `new ${label}`, label: `Add "${label}"`, value: label }];
+  }
+
+  async function toggle(label: string) {
+    const change = (labels: string[], isAdded: boolean) =>
+      isAdded ? [...labels, label] : labels.filter((other) => other !== label);
+    const isAdded = !chosen.includes(label);
+    setChosen((labels) => change(labels, isAdded));
+    setSaveError(undefined);
+    try {
+      const value = isAdded ? { added: [label], removed: [] } : { added: [], removed: [label] };
+      await saveEdit(issue.id, { field: "labels", value });
+    } catch (error) {
+      setChosen((labels) => change(labels, !isAdded));
+      setSaveError(String(error));
+    }
+  }
+
+  return (
+    <Picker
+      label={`Change labels of ${issue.key}`}
+      anchor={anchor}
+      choices={choices}
+      find={find}
+      error={loaded.error ?? saveError}
+      empty="Type to add the first label"
+      onChoose={toggle}
+      onClose={onClose}
+    />
+  );
+}
+
+export function DuePicker({ issue, anchor, onClose }: Props) {
+  const { error, run } = useChoosing(onClose);
+  return (
+    <DayPicker
+      label={`Change due date of ${issue.key}`}
+      value={issue.due}
+      anchor={anchor}
+      error={error}
+      onChoose={(day) => run(() => saveEdit(issue.id, { field: "due", value: day }))}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Searches the saved issues of the same project. */
+export function ParentPicker({ issue, anchor, onClose }: Props) {
+  const { error, isBusy, run } = useChoosing(onClose);
+  const [query, setQuery] = useState("");
+  const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
+  const { value: found, error: searchError } = useSaved({
+    key: query,
+    read: async () => ({ query, issues: await possibleParents(issue.id, query) }),
+    isAffected: ({ issues }) => issues.length > 0,
+  });
+  // The last results stay until the next ones are there, so that the list does not flicker.
+  if (found && found !== shown) setShown(found);
+
+  const parents = shown?.issues
+    .filter(({ id }) => id !== issue.parent?.id)
+    .map(({ id, key, summary, kind }) => ({
+      id,
+      label: `${key} ${summary}`,
+      hint: kind?.name,
+      value: { id, key, summary },
+    }));
+  // A subtask cannot be without one.
+  const canRemove = issue.parent !== null && !issue.kind?.isSubtask;
+
+  return (
+    <Picker
+      label={`Change parent of ${issue.key}`}
+      anchor={anchor}
+      width={400}
+      choices={
+        parents && canRemove
+          ? [{ id: "", label: "No parent", value: null }, ...parents]
+          : parents
+      }
+      find={() => parents}
+      onQuery={setQuery}
+      error={searchError ?? error}
+      empty="No saved issue of this project fits"
+      isBusy={isBusy}
+      onChoose={(parent) => {
+        // The results may still belong to what was typed before.
+        if (shown?.query === query) run(() => saveEdit(issue.id, { field: "parent", value: parent }));
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+/** The way to a status with everything it requires. Asks Jira when that is not known yet. */
+export async function findTransition(issueId: string, statusId: string) {
+  const find = (transitions: Transition[] | null) =>
+    transitions?.find(({ to }) => to.id === statusId);
+  const known = find(await readTransitions(issueId));
+  return known?.resolutions.length ? known : find(await loadTransitions(issueId));
 }
 
 /** `null` when Fettle has not loaded them. */

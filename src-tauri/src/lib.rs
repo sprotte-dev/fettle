@@ -109,6 +109,7 @@ pub fn run() {
             issue::assignable_people,
             issue::list_priorities,
             issue::list_labels,
+            issue::possible_parents,
             issue::list_changes,
             issue::change_issue,
             issue::retry_change,

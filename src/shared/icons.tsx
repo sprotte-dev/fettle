@@ -28,6 +28,25 @@ export const CloseIcon = () => (
   </svg>
 );
 
+export const LinkIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M7 9a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9" />
+    <path d="M9 7a2.6 2.6 0 0 0-3.7 0L3.1 9.2a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
+  </svg>
+);
+
+export const ExternalIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M9.5 3h3.5v3.5M13 3 7.5 8.5M11.5 9.5V12A1.5 1.5 0 0 1 10 13.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5" />
+  </svg>
+);
+
+export const EditIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="m3 13 .7-2.8 7-7a1.5 1.5 0 0 1 2.1 2.1l-7 7Z" />
+  </svg>
+);
+
 /** Shows that a list is loading or why it could not be loaded. Otherwise nothing. */
 export function StateIcon({ state }: { state: ListState | undefined }) {
   if (state?.error) {

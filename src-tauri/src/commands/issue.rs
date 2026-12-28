@@ -1,6 +1,6 @@
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
-    issue::{IssueDetails, Person, Priority},
+    issue::{Issue, IssueDetails, Person, Priority},
 };
 use tauri::{AppHandle, State};
 
@@ -88,6 +88,15 @@ pub fn list_priorities(store: State<LocalStore>) -> Result<Vec<Priority>, String
 #[tauri::command(async)]
 pub fn list_labels(store: State<LocalStore>) -> Result<Vec<String>, String> {
     store.with(|store| store.labels())
+}
+
+#[tauri::command(async)]
+pub fn possible_parents(
+    store: State<LocalStore>,
+    id: &str,
+    query: &str,
+) -> Result<Vec<Issue>, String> {
+    store.with(|store| store.possible_parents(id, query))
 }
 
 #[tauri::command(async)]

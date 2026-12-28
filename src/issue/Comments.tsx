@@ -1,12 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { openInJira, type IssueDetails } from "../backend";
 import { ACTIONS, actionKey, isActionKey } from "../shared/actions";
 import { fullDate } from "../shared/dates";
-import { saveEdit } from "../shared/saved";
 import { RichText } from "../shared/RichText";
-
-/** Unsent texts by issue, so that a look at another issue does not lose them. */
-const drafts = new Map<string, string>();
+import { useText } from "./useText";
 
 interface Props {
   details: IssueDetails;
@@ -55,8 +52,7 @@ interface FormProps extends Pick<Props, "field" | "onLeave"> {
 
 function CommentForm({ issueId, count, field, onLeave }: FormProps) {
   const form = useRef<HTMLFormElement>(null);
-  const [text, setText] = useState(drafts.get(issueId) ?? "");
-  const [error, setError] = useState<string>();
+  const comment = useText(issueId, "comment", { text: "", before: null });
 
   // A new comment above pushes the text field down while the user is still in it.
   useEffect(() => {
@@ -65,26 +61,14 @@ function CommentForm({ issueId, count, field, onLeave }: FormProps) {
     }
   }, [count, field]);
 
-  function changeText(text: string) {
-    setText(text);
-    drafts.set(issueId, text);
-  }
-
-  async function send() {
-    if (!text.trim()) return;
-    changeText("");
-    try {
-      await saveEdit(issueId, { field: "comment", value: text.trim() });
-      setError(undefined);
-    } catch (error) {
-      changeText(text);
-      setError(String(error));
-    }
+  function send() {
+    const value = comment.text.trim();
+    if (value) comment.save({ field: "comment", value });
   }
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing) return;
-    if (isActionKey(event, "sendComment")) {
+    if (isActionKey(event, "send")) {
       event.preventDefault();
       send();
     } else if (isActionKey(event, "close")) {
@@ -97,6 +81,7 @@ function CommentForm({ issueId, count, field, onLeave }: FormProps) {
   return (
     <form
       ref={form}
+      className="text-form"
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -107,13 +92,15 @@ function CommentForm({ issueId, count, field, onLeave }: FormProps) {
         rows={3}
         aria-label="Add a comment"
         placeholder="Add a comment"
-        value={text}
-        onChange={(event) => changeText(event.target.value)}
+        readOnly={!comment.isRead}
+        value={comment.text}
+        onChange={(event) => comment.change(event.target.value)}
         onKeyDown={onKeyDown}
+        onBlur={comment.flush}
       />
-      {error !== undefined && <p role="alert">{error}</p>}
-      <button disabled={!text.trim()}>
-        Comment <kbd>{actionKey(ACTIONS.sendComment)}</kbd>
+      {comment.error !== undefined && <p role="alert">{comment.error}</p>}
+      <button disabled={!comment.text.trim()}>
+        Comment <kbd>{actionKey(ACTIONS.send)}</kbd>
       </button>
     </form>
   );

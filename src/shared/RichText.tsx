@@ -9,6 +9,8 @@ export interface AdfNode {
   attrs?: Record<string, unknown>;
   marks?: { type: string; attrs?: Record<string, unknown> }[];
   content?: AdfNode[];
+  /** Only at the top. */
+  version?: number;
 }
 
 export function RichText({ node }: { node: AdfNode }) {

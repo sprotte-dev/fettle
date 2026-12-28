@@ -183,7 +183,18 @@ test("changes the clicked issue from its right-click menu, not the selected one"
   const names = within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.textContent);
-  expect(names).toEqual(["Open ↵", "Change status S", "Assign A", "Change priority P"]);
+  expect(names).toEqual([
+    "Open ↵",
+    "Change status S",
+    "Assign A",
+    "Change priority P",
+    "Change labels L",
+    "Change due date D",
+    "Change parent ⇧P",
+    "Copy key Y",
+    "Copy link ⇧Y",
+    "Open in Jira O",
+  ]);
   await user.keyboard("{ArrowDown}{Enter}");
 
   await screen.findByRole("dialog", { name: "Change status of DEMO-3" });
