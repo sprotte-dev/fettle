@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent } from "react";
 import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
+import { isComposing } from "../shared/keys";
 
 const TEXT_FIELDS = "input, textarea, select";
 /** These use Enter and Space themselves. */
@@ -10,7 +11,7 @@ const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", 
 /** Runs the action whose key is pressed, unless the focused element needs the key itself. */
 export function useKeyboard(actions: Actions, openDialog: ActionId | undefined) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.isComposing) return;
+    if (isComposing(event)) return;
     const id = ACTION_IDS.find((id) => isActionKey(event, id));
     if (!id) return;
     // Dialogs keep the keys to themselves, except that some close with the key that opens them.

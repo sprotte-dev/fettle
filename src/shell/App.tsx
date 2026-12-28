@@ -14,6 +14,7 @@ import {
   type ActionId,
   type Field,
 } from "../shared/actions";
+import { Drafts, DraftsContext, useDraftSaving } from "../shared/drafts";
 import { useMouseMark } from "../shared/hover";
 import { Menu } from "../shared/Menu";
 import { FieldPicker } from "../shared/pickers";
@@ -39,15 +40,21 @@ interface Route {
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
 
+const NOTICE_TIME = 4000;
+
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 
 export function App() {
   const [memory] = useState(() => new Memory());
+  const [drafts] = useState(() => new Drafts());
+  useDraftSaving(drafts);
   return (
     <MemoryContext value={memory}>
-      <Window memory={memory} />
+      <DraftsContext value={drafts}>
+        <Window memory={memory} />
+      </DraftsContext>
     </MemoryContext>
   );
 }
@@ -62,6 +69,7 @@ function Window({ memory }: { memory: Memory }) {
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
   const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
+  const [notice, setNotice] = useState<{ text: string }>();
   const { isListening, sync, changes } = useSync();
   useChanged((changed) => memory.outdate(changed));
   useMouseMark();
@@ -84,6 +92,11 @@ function Window({ memory }: { memory: Memory }) {
       closeIssue: () => setRoute(({ list }) => ({ list })),
       pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
+      tell: (work, done) =>
+        work.then(
+          () => done !== undefined && setNotice({ text: done }),
+          (error) => setNotice({ text: String(error) }),
+        ),
       toggleSearch: () => setDialog((open) => (open === "search" ? undefined : "search")),
       toggleProjects: () => setDialog((open) => (open === "projects" ? undefined : "projects")),
       toggleSidebar: () =>
@@ -125,6 +138,11 @@ function Window({ memory }: { memory: Memory }) {
 
   // The user or Jira can remove the project on the screen.
   if (allProjects && !isKnown(route.list, projects)) setRoute({ list: { kind: "mine" } });
+
+  useEffect(() => {
+    const timer = setTimeout(() => setNotice(undefined), NOTICE_TIME);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // A narrow window starts without the sidebar every time.
   useEffect(() => setSidebar((current) => ({ ...current, isShownNarrow: false })), [isNarrow]);
@@ -179,6 +197,7 @@ function Window({ memory }: { memory: Memory }) {
           <IssuePanel id={issueId} known={known} back={isNarrow ? title : undefined} />
         )}
         <Footer
+          notice={notice?.text}
           hints={
             issueId !== undefined ? ISSUE_HINTS : list.kind === "board" ? BOARD_HINTS : LIST_HINTS
           }

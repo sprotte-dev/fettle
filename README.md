@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change the status, assign issues and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -53,13 +53,24 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
 | P | Change the priority |
+| L | Choose labels or add new ones |
+| D | Change the due date: click a day or type one, such as "fri", "31 jan" or "in 2 weeks" |
+| Shift+P | Change the parent |
+| U | Open the parent |
+| E | Edit the summary of the open issue. Enter saves it. |
+| Shift+E | Edit the description, Cmd+Enter saves it. One with formatting opens in Jira. |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
+| Y | Copy the key |
+| Shift+Y | Copy the link |
+| O | Open in Jira |
 
-The mouse works as well: click a status, a person or a priority to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
 
 Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 
-Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again or dismiss the message.
+Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
+
+Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, choose the resolution that Jira asks for, or dismiss the message.
 
 ### Speed
 

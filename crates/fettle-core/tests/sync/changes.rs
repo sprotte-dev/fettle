@@ -454,12 +454,15 @@ async fn notices_a_change_that_arrived_while_the_user_was_typing() {
     syncer.sync().await.unwrap();
 
     let edit = Edit::Summary("Kettle is silent".into());
-    setup.store().change_from("1", edit, Some(before)).unwrap();
+    let own = Some(before.clone());
+    setup.store().change_from("1", edit, own).unwrap();
     syncer.sync().await.unwrap();
 
     let reason = "Someone else changed the summary to \"Kettle leaks\".";
     assert_eq!(rejection(&setup), (reason.to_owned(), true));
     assert_eq!(first(&setup).summary, "Kettle leaks");
+    // The text can become a draft again and still knows what it was based on.
+    assert_eq!(changes(&setup).rejected[0].before, Some(before));
 }
 
 #[tokio::test]

@@ -23,6 +23,10 @@ interface Props<T> {
   anchor?: Anchor;
   /** Missing while they load. */
   choices: Choice<T>[] | undefined;
+  /** Finds the choices for what is typed. By default, those whose label contains it. */
+  find?: (query: string) => Choice<T>[] | undefined;
+  onQuery?: (query: string) => void;
+  width?: number;
   /** What went wrong while loading or saving. */
   error?: string;
   /** While a choice is being saved. */
@@ -36,12 +40,13 @@ interface Props<T> {
 
 /** Choices in a small list next to what they change. Typing narrows them down. */
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, error, isBusy, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, width, error, isBusy, empty, onChoose, onClose } = props;
+  const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
 
-  const matches = query.trim() ? findChoices(choices, query) : choices?.slice(0, MOST_ROWS);
+  const matches = query.trim() ? find(query) : choices?.slice(0, MOST_ROWS);
   const selected = matches?.[index];
   const activeId = selected && rowId(listId, selected.id);
   useEffect(() => {
@@ -53,17 +58,22 @@ export function Picker<T>(props: Props<T>) {
       label={label}
       placeholder={label}
       anchor={anchor}
+      width={width}
       query={query}
       onQuery={(query) => {
         setQuery(query);
         setIndex(0);
+        onQuery?.(query);
       }}
       listId={listId}
       activeId={activeId}
       index={index}
       count={matches?.length ?? 0}
       onSelect={setIndex}
-      onEnter={() => selected && onChoose(selected.value)}
+      onEnter={() => {
+        if (selected) onChoose(selected.value);
+        return selected !== undefined;
+      }}
       onClose={onClose}
     >
       {error !== undefined ? (
@@ -71,7 +81,15 @@ export function Picker<T>(props: Props<T>) {
       ) : matches?.length === 0 ? (
         <p className="muted">{choices?.length === 0 ? empty : "Nothing matches"}</p>
       ) : (
-        <div id={listId} className="choices" role="listbox" aria-label={label} aria-busy={isBusy}>
+        <div
+          id={listId}
+          className="choices"
+          role="listbox"
+          aria-label={label}
+          aria-busy={isBusy}
+          // The text field keeps the focus.
+          onMouseDown={(event) => event.preventDefault()}
+        >
           {matches?.map((choice, index) => (
             <div
               key={choice.id}
@@ -95,9 +113,9 @@ export function Picker<T>(props: Props<T>) {
   );
 }
 
-function findChoices<T>(choices: Choice<T>[] | undefined, query: string) {
+export function findChoices<T>(choices: Choice<T>[], query: string) {
   const isFound = finder(query);
   return choices
-    ?.filter(({ label, hint = "" }) => isFound(`${label} ${hint}`))
+    .filter(({ label, hint = "" }) => isFound(`${label} ${hint}`))
     .slice(0, MOST_ROWS);
 }

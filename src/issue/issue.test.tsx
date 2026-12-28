@@ -160,7 +160,7 @@ test("keeps the text of a comment that could not be saved", async () => {
   const user = await renderApp();
   await user.keyboard("{Enter}");
   await screen.findByText("Description 2");
-  await user.clear(screen.getByRole("textbox"));
+  await user.keyboard("c");
 
   await user.keyboard("Too much{Meta>}{Enter}{/Meta}");
 

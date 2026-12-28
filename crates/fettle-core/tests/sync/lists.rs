@@ -307,6 +307,7 @@ async fn an_issue_can_be_finished_with_the_resolution_jira_requires() {
     sync(&mut syncer).await;
     let rejected = setup.store().changes().unwrap().rejected;
     assert!(rejected[0].rejection.reason.contains("needs a resolution"));
+    assert!(rejected[0].rejection.needs_resolution);
 
     setup.store().change("1", finish(Some(fixed))).unwrap();
     sync(&mut syncer).await;

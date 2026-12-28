@@ -1,12 +1,17 @@
 // Everything the user can do. The keyboard, the right-click menu, tooltips and Cmd+K all read it
 // from here, so a key is defined only once.
 import { createContext, use, useLayoutEffect } from "react";
-import type { Issue, ListId } from "../backend";
+import { issueUrl, openInJira, type Issue, type ListId } from "../backend";
+import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
-export type Field = "status" | "assignee" | "priority";
+export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "parent";
+
+/** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
+export const isLoaded = (issue: Issue, field: Field) =>
+  field === "status" || field === "assignee" || issue.isComplete;
 
 /** What the window can always do. */
 export interface Shell {
@@ -17,6 +22,8 @@ export interface Shell {
   /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
   pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
+  /** Shows for a moment that something is done, or why it has failed. */
+  tell: (work: Promise<unknown>, done?: string) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleSidebar: () => void;
@@ -50,7 +57,12 @@ export interface Panel {
   focus: () => void;
   /** Whether the view behind it is out of reach, because the window is small. */
   coversView: boolean;
+  editSummary?: () => void;
+  editDescription?: () => void;
   comment?: () => void;
+  /** Goes back to a text that is not sent yet. */
+  continueText?: () => void;
+  openParent?: () => void;
 }
 
 interface Parts {
@@ -116,10 +128,30 @@ const pick = (name: string, field: Field, key: string): Action => ({
   keys: [key],
   isInMenu: true,
   prepare: ({ shell, issue, anchor }) =>
-    // Nobody knows yet what an incomplete issue contains.
-    issue && (field !== "priority" || issue.isComplete)
-      ? () => shell.pick(field, issue, anchor)
-      : undefined,
+    issue && isLoaded(issue, field) ? () => shell.pick(field, issue, anchor) : undefined,
+});
+
+/** Only for the open issue. */
+const onPage = (
+  name: string,
+  act: "editSummary" | "editDescription" | "comment" | "continueText" | "openParent",
+  key?: string,
+): Action => ({
+  name,
+  keys: key === undefined ? undefined : [key],
+  prepare: ({ panel }) => panel?.[act],
+});
+
+/** Takes the issue somewhere else. */
+const share = (
+  name: string,
+  key: string,
+  run: (issue: Issue, tell: Shell["tell"]) => void,
+): Action => ({
+  name,
+  keys: [key],
+  isInMenu: true,
+  prepare: ({ shell, issue }) => issue && (() => run(issue, shell.tell)),
 });
 
 const ALL = {
@@ -132,12 +164,20 @@ const ALL = {
   status: pick("Change status", "status", "s"),
   assignee: pick("Assign", "assignee", "a"),
   priority: pick("Change priority", "priority", "p"),
-  comment: {
-    name: "Comment",
-    keys: ["c"],
-    prepare: ({ panel }) => panel?.comment,
-  },
-  sendComment: { name: "Send comment", keys: ["mod+Enter"] },
+  labels: pick("Change labels", "labels", "l"),
+  due: pick("Change due date", "due", "d"),
+  parent: pick("Change parent", "parent", "shift+p"),
+  openParent: onPage("Open parent", "openParent", "u"),
+  summary: onPage("Edit summary", "editSummary", "e"),
+  description: onPage("Edit description", "editDescription", "shift+e"),
+  comment: onPage("Comment", "comment", "c"),
+  continueText: onPage("Continue unsent text", "continueText"),
+  send: { name: "Save or send the text", keys: ["mod+Enter"] },
+  copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),
+  copyLink: share("Copy link", "shift+y", ({ id, key }, tell) =>
+    tell(copy(issueUrl(id)), `Copied the link to ${key}`),
+  ),
+  openInJira: share("Open in Jira", "o", ({ id }, tell) => tell(openInJira(id))),
   next: move("Next issue", "next", ["j", "ArrowDown"]),
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
   first: move("First issue", "first", ["Home"]),

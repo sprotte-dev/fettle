@@ -189,6 +189,9 @@ pub struct Rejection {
     pub reason: String,
     /// Someone else changed the same field, so trying again would replace their change.
     pub is_conflict: bool,
+    /// The status change only works together with a resolution.
+    #[serde(default)]
+    pub needs_resolution: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -198,6 +201,8 @@ pub struct RejectedChange {
     pub issue_id: String,
     pub issue_key: String,
     pub edit: Edit,
+    /// See `Change`.
+    pub before: Option<Edit>,
     #[serde(flatten)]
     pub rejection: Rejection,
 }

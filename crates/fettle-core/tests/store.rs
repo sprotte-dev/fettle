@@ -5,7 +5,8 @@ use std::thread;
 use fettle_core::{
     change::{Draft, DraftField, Edit},
     issue::{
-        Comment, Fields, Issue, IssueDetails, Person, Priority, Project, Status, StatusCategory,
+        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
+        StatusCategory,
     },
     list::{Board, BoardKind, ListId, ListState},
     store::{Changed, Store, SyncState, Update},
@@ -386,6 +387,40 @@ fn the_search_knows_unsent_summaries() {
     assert_eq!(found("demo-1 kettle"), ["DEMO-1"]);
     assert!(found("whistle").is_empty());
     assert_eq!(store.id_of_key("DEMO-2").unwrap(), Some("2".into()));
+}
+
+#[test]
+fn a_parent_comes_from_the_same_project_and_is_no_subtask_or_child() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let named = |id: &str, key: &str| issue(id, key, "Open the tea room", "2026-12-01T10:00:00Z");
+    let mut subtask = named("4", "DEMO-4");
+    subtask.issue.fields.kind = Some(Kind {
+        id: "10".into(),
+        name: "Subtask".into(),
+        is_subtask: true,
+    });
+    let mut child = named("5", "DEMO-5");
+    child.issue.fields.parent = Some(Parent {
+        id: "1".into(),
+        key: "DEMO-1".into(),
+        summary: "Kettle does not whistle".into(),
+    });
+    let elsewhere = named("6", "SHOP-6");
+    store
+        .apply(&update(&[kettle(), tea(), subtask, child, elsewhere]))
+        .unwrap();
+    store
+        .change("2", Edit::Summary("Order the tea room sign".into()))
+        .unwrap();
+    let found = |query: &str| -> Vec<String> {
+        let issues = store.possible_parents("1", query).unwrap();
+        issues.into_iter().map(|issue| issue.key).collect()
+    };
+
+    assert_eq!(found(""), ["DEMO-2"]);
+    assert_eq!(found("room sign"), ["DEMO-2"]);
+    assert!(found("more").is_empty());
 }
 
 #[test]

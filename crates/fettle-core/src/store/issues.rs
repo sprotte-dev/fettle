@@ -34,6 +34,28 @@ impl Store {
 
     /// The saved issues that match the query, most recently updated first.
     pub fn search(&self, query: &str) -> Result<Vec<Issue>, StoreError> {
+        self.search_in("issues", [], query, usize::MAX)
+    }
+
+    /// The saved issues that can be the parent of this one, as far as Fettle knows: those of the
+    /// same project, without subtasks and its own children.
+    pub fn possible_parents(&self, id: &str, query: &str) -> Result<Vec<Issue>, StoreError> {
+        let same_project = format!(
+            "issues WHERE {PROJECT} = (SELECT {PROJECT} FROM issues WHERE id = ?1) AND id <> ?1
+             AND fields ->> '$.kind.isSubtask' IS NOT TRUE AND fields ->> '$.parent.id' IS NOT ?1
+             ORDER BY updated_ms DESC, id"
+        );
+        self.search_in(&same_project, [id], query, MOST_PARENTS)
+    }
+
+    /// `source` is a table, which can have a condition and an order.
+    fn search_in(
+        &self,
+        source: &str,
+        params: impl Params,
+        query: &str,
+        most: usize,
+    ) -> Result<Vec<Issue>, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
@@ -47,15 +69,18 @@ impl Store {
             })
             .collect();
         // Reading the other columns of every issue would take most of the time.
-        let mut keys = snapshot.prepare("SELECT id, key, summary FROM issues")?;
+        let mut keys = snapshot.prepare(&format!("SELECT id, key, summary FROM {source}"))?;
         let search = Search::new(query);
         let mut found: Vec<String> = Vec::new();
-        let mut rows = keys.query([])?;
+        let mut rows = keys.query(params)?;
         while let Some(row) = rows.next()? {
             let (id, key, summary): (String, String, String) = row.try_into()?;
             let summary = summaries.get(id.as_str()).copied().unwrap_or(&summary);
             if search.finds(&key, summary) {
                 found.push(id);
+            }
+            if found.len() == most {
+                break;
             }
         }
         read_issues(
@@ -246,6 +271,9 @@ impl Store {
         Ok(())
     }
 }
+
+/// Nobody looks through more, typing another word is faster.
+const MOST_PARENTS: usize = 100;
 
 /// The project key at the start of an issue key.
 const PROJECT: &str = "substr(issues.key, 1, instr(issues.key, '-') - 1)";

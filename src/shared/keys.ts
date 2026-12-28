@@ -37,3 +37,10 @@ export function matchesKey(
     !event.altKey
   );
 }
+
+/**
+ * Whether the key belongs to an input method that composes a character. WebKit reports the Enter
+ * that ends composing only afterwards, but with this code.
+ */
+export const isComposing = ({ isComposing, keyCode }: KeyboardEvent) =>
+  isComposing || keyCode === 229;

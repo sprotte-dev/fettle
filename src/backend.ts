@@ -1,6 +1,7 @@
 // The only file that talks to Rust. See `src-tauri/src/commands.rs` for the other side.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { AdfNode } from "./shared/RichText";
 
@@ -193,9 +194,13 @@ export interface RejectedChange {
   issueId: string;
   issueKey: string;
   edit: Edit;
+  /** What the field contained when the user changed it. `null` for comments and labels. */
+  before: Edit | null;
   reason: string;
   /** Someone else changed the same field, so trying again would replace their change. */
   isConflict: boolean;
+  /** Jira only accepts this status together with a resolution, see `Transition`. */
+  needsResolution: boolean;
 }
 
 export interface Changes {
@@ -273,6 +278,13 @@ export const listPriorities = () => invoke<Priority[]>("list_priorities");
 /** Every label of the site. */
 export const listLabels = () => invoke<string[]>("list_labels");
 
+/**
+ * Saved issues that can be the parent of this one, the latest first and at most 100. Jira can still
+ * refuse one, because every project has its own rules.
+ */
+export const possibleParents = (id: string, query: string) =>
+  invoke<Issue[]>("possible_parents", { id, query });
+
 /** The page of the issue in the browser. */
 export const issueUrl = (id: string) => invoke<string>("issue_url", { id });
 
@@ -305,3 +317,6 @@ export const syncStatus = () => invoke<SyncStatus>("sync_status");
 /** Calls `handle` after every sync. Resolves to a function that stops it. */
 export const onSync = (handle: (event: SyncEvent) => void) =>
   listen<SyncEvent>("sync", ({ payload }) => handle(payload));
+
+/** The window closes once `handle` is done, so it must not fail. Resolves to a function that stops it. */
+export const onClose = (handle: () => Promise<void>) => getCurrentWindow().onCloseRequested(handle);

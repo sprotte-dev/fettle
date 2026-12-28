@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { backend, renderApp, selected, STATUSES, useBackend } from "../testing";
+import { backend, ISSUES, renderApp, selected, STATUSES, useBackend } from "../testing";
 
 useBackend();
 
@@ -109,4 +109,111 @@ test("forgets a choice that still waits for Jira when the picker closes", async 
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(backend.requests).toEqual([]);
   screen.getByRole("dialog", { name: "Assign DEMO-2" });
+});
+
+test("changes several labels in a row and adds a new one", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: ["old"] }));
+  const user = await renderApp();
+
+  await user.keyboard("l");
+  await screen.findByRole("option", { name: /^old/, checked: true });
+  // The next text replaces the last one.
+  await user.keyboard("kit{Enter}");
+  await screen.findByRole("option", { name: /^kitchen/, checked: true });
+  await user.keyboard("tea room{Enter}");
+  await screen.findByRole("option", { name: /^tea-room/, checked: true });
+  await user.keyboard("old{Enter}{Escape}");
+
+  await waitFor(() => expect(backend.requests).toHaveLength(3));
+  const labels = (added: string[], removed: string[]) => [
+    "2",
+    { field: "labels", value: { added, removed } },
+  ];
+  expect(backend.requests).toEqual([
+    labels(["kitchen"], []),
+    labels(["tea-room"], []),
+    labels([], ["old"]),
+  ]);
+});
+
+test("changes the due date by typing, with the arrow keys and with a click", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, due: "2027-01-30" }));
+  const user = await renderApp();
+  const sent = (day: string | null) => ["2", { field: "due", value: day }];
+  const isDone = () => waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.keyboard("d");
+  await screen.findByText("Sat 30 Jan 2027");
+  await user.keyboard("{ArrowRight}{ArrowDown}{Enter}");
+  await isDone();
+  await user.keyboard("d5 mar 2027{Enter}");
+  await isDone();
+  await user.keyboard("dsoon{Enter}");
+  screen.getByText("Fettle does not know this day");
+  await user.clear(screen.getByRole("textbox"));
+  await user.click(screen.getByRole("button", { name: "Next month" }));
+  await user.click(screen.getByRole("button", { name: "Mon 12 Apr 2027" }));
+  await isDone();
+  await user.keyboard("d");
+  await user.click(screen.getByRole("button", { name: "Remove due date" }));
+  await isDone();
+
+  expect(backend.requests).toEqual([
+    sent("2027-02-07"),
+    sent("2027-03-05"),
+    sent("2027-04-12"),
+    sent(null),
+  ]);
+});
+
+test("finds a parent and removes it again", async () => {
+  const user = await renderApp();
+
+  await user.keyboard("{Shift>}p{/Shift}");
+  await screen.findByRole("dialog", { name: "Change parent of DEMO-2" });
+  await user.keyboard("tins");
+  await waitFor(() => expect(within(screen.getByRole("dialog")).getAllByRole("option")).toHaveLength(1));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.keyboard("{Shift>}p{/Shift}");
+  await user.click(await screen.findByRole("option", { name: "No parent" }));
+  const parent = { id: "4", key: "DEMO-4", summary: "Label the tea tins" };
+  await waitFor(() =>
+    expect(backend.requests).toEqual([
+      ["2", { field: "parent", value: parent }],
+      ["2", { field: "parent", value: null }],
+    ]),
+  );
+});
+
+test("does not offer fields that are not loaded", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, isComplete: false }));
+  const user = await renderApp();
+
+  await user.keyboard("ldp{Shift>}p{/Shift}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("button", { name: "In Progress" });
+  for (const name of ["Priority", "Labels", "Due date", "Parent", "Reporter"]) {
+    expect(screen.queryByText(name)).toBeNull();
+  }
+});
+
+test("keeps what is typed when Enter has chosen nothing", async () => {
+  const user = await renderApp();
+  await user.keyboard("a");
+  await screen.findByRole("option", { name: /Unassigned/ });
+  await user.keyboard("samm{Enter}y");
+  expect(screen.getByRole<HTMLInputElement>("combobox").value).toBe("sammy");
+});
+
+test("leaves the Enter that confirms an input method alone", async () => {
+  const user = await renderApp();
+  await user.keyboard("a");
+  await user.keyboard("sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", keyCode: 229 });
+  expect(backend.requests).toEqual([]);
+  screen.getByRole("dialog");
 });

@@ -188,6 +188,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     let rejection = Rejection {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,
+        needs_resolution: false,
     };
     let current = None;
     store.settle(&change, Outcome::Rejected { rejection, current })?;

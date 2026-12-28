@@ -1,13 +1,17 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { isComposing } from "./keys";
 import { Popover, type Anchor } from "./Popover";
 
 /** Next to an anchor. */
-const SIZE = { width: 280, height: 360 };
+const WIDTH = 280;
+const HEIGHT = 360;
 
 interface Props {
   label: string;
   placeholder: string;
   anchor?: Anchor;
+  /** Next to an anchor, for longer texts than usual. */
+  width?: number;
   query: string;
   onQuery: (query: string) => void;
   /** The elements with the results, and the selected row in one of them. */
@@ -16,7 +20,8 @@ interface Props {
   index: number;
   count: number;
   onSelect: (index: number) => void;
-  onEnter: () => void;
+  /** Can return whether something was chosen from a list that may stay open. */
+  onEnter: () => boolean | void;
   onClose: () => void;
   children: ReactNode;
 }
@@ -26,13 +31,15 @@ export const rowId = (listId: string, id: string) => `${listId}-${id}`;
 
 /** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {
-  const { label, placeholder, anchor, query, onQuery, listId, activeId, index, count } = props;
+  const { label, placeholder, anchor, width = WIDTH, query, onQuery, listId, activeId, index, count } = props;
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event.nativeEvent)) return;
     if (event.key === "Enter") {
-      props.onEnter();
+      const hasChosen = props.onEnter();
+      // When the list stays open to choose more, the next text replaces this one.
+      if (hasChosen && event.target instanceof HTMLInputElement) event.target.select();
     } else if (event.key === "ArrowDown") {
       props.onSelect(Math.max(0, Math.min(index + 1, count - 1)));
     } else if (event.key === "ArrowUp") {
@@ -50,7 +57,7 @@ export function Palette(props: Props) {
       label={label}
       className="palette"
       anchor={anchor}
-      size={SIZE}
+      size={{ width, height: HEIGHT }}
       onKeyDown={onKeyDown}
       onClose={props.onClose}
     >

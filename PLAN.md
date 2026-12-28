@@ -199,11 +199,11 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **7D Issue page** (`src/issue`, `change.rs`, `store/queue.rs`, `sync/send.rs`, `jira/edit.rs`, `commands/issue.rs`)
 
-- [ ] Click or key for every field: summary, status, priority, assignee, labels, due date, parent
-- [ ] Description as text when it is empty or survives the conversion to text and back unchanged. Otherwise "Edit in Jira" until 8C.
-- [ ] If Jira refuses a status change because the resolution is missing, Fettle asks for it. (7A already sends it with the status.)
-- [ ] Copy key and link, open in Jira
-- [ ] Unfinished texts survive closing the issue and the app
+- [x] Click or key for every field: summary, status, priority, assignee, labels, due date, parent
+- [x] Description as text when it is empty or survives the conversion to text and back unchanged. Otherwise "Edit in Jira" until 8C.
+- [x] If Jira refuses a status change because the resolution is missing, Fettle asks for it. (7A already sends it with the status.)
+- [x] Copy key and link, open in Jira
+- [x] Unfinished texts survive closing the issue and the app
 
 **Merge order:** 7A, 7D, 7B, 7C, then one check of the whole app.
 

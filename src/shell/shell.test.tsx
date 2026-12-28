@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { Issue, ProjectChoice } from "../backend";
+import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
 import {
   backend,
   finishSync,
@@ -223,6 +223,8 @@ test("explains rejected changes one after another", async () => {
         edit: { field: "status", value: STATUSES[2] },
         reason: "Someone else changed the status to To Do.",
         isConflict: true,
+        needsResolution: false,
+        before: null,
       },
       {
         id: 8,
@@ -231,6 +233,8 @@ test("explains rejected changes one after another", async () => {
         edit: { field: "comment", value: "Hello" },
         reason: "Jira says no.",
         isConflict: false,
+        needsResolution: false,
+        before: null,
       },
     ],
   };
@@ -247,6 +251,87 @@ test("explains rejected changes one after another", async () => {
     ["retry_change", 7],
     ["discard_change", 8],
   ]);
+});
+
+const rejection = (edit: Edit, reason: string, needsResolution = false): RejectedChange => ({
+  id: 7,
+  issueId: "2",
+  issueKey: "DEMO-2",
+  edit,
+  before: null,
+  reason,
+  isConflict: false,
+  needsResolution,
+});
+const NEEDS_RESOLUTION = rejection(
+  { field: "status", value: STATUSES[2] },
+  "Jira needs a resolution for this.",
+  true,
+);
+
+test("asks for a resolution when Jira has refused a status without one", async () => {
+  backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
+  // Fettle did not know about it before.
+  backend.onLoad = () => {
+    const resolutions = [{ id: "10", name: "Fixed" }];
+    backend.transitions = [
+      { to: STATUSES[2], needsInput: false, resolutions, hasUnknownForm: false },
+    ];
+  };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
+  await screen.findByRole("dialog", { name: "Resolution for Done" });
+  await user.keyboard("fix{Enter}");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toEqual([
+    [
+      "2",
+      { field: "status", value: { ...STATUSES[2], resolution: { id: "10", name: "Fixed" } } },
+    ],
+  ]);
+});
+
+test("offers Jira when there is no resolution to choose from", async () => {
+  backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
+  await screen.findByText(/Jira offers no resolution/);
+  await user.click(screen.getByRole("button", { name: "Open in Jira" }));
+
+  await waitFor(() => expect(backend.opened).toHaveLength(1));
+});
+
+test("turns a rejected text into a draft again instead of losing it", async () => {
+  const edit: Edit = { field: "summary", value: "Far too long" };
+  // Someone else has changed it since then, which must not get lost.
+  const before: Edit = { field: "summary", value: "Kettle is loud" };
+  backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "Too long"), before }] };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+
+  expect(screen.getByRole("textbox", { name: "Summary" })).toHaveProperty("value", "Far too long");
+  expect(backend.requests).toEqual([["discard_change", 7]]);
+  expect(backend.drafts["summary 2"]).toEqual({
+    text: "Far too long",
+    before,
+  });
+});
+
+test("keeps a rejected text while there is another unsent one", async () => {
+  backend.drafts["comment 2"] = { text: "Newer", before: null };
+  backend.changes = { waiting: 0, rejected: [rejection({ field: "comment", value: "Older" }, "No")] };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+  await screen.findByText("Finish the other unsent comment first.");
+  expect(backend.drafts["comment 2"].text).toBe("Newer");
+  expect(backend.requests).toEqual([]);
 });
 
 test("finds actions with Cmd+K and runs them on the selected issue", async () => {
