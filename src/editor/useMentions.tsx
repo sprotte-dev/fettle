@@ -9,6 +9,7 @@ import {
   type CSSProperties,
 } from "react";
 import type { Person } from "../backend";
+import { Avatar } from "../shared/Avatar";
 import { isRealMove } from "../shared/hover";
 import { rowId } from "../shared/Palette";
 import { nextTo } from "../shared/Popover";
@@ -125,6 +126,7 @@ export function useMentions(
             onClick={() => insert(person)}
             onPointerMove={(event) => isRealMove(event.nativeEvent) && select(row)}
           >
+            <Avatar person={person} />
             <span>{person.name}</span>
           </div>
         ))}

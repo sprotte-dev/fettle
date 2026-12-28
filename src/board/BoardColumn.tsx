@@ -10,6 +10,7 @@ import {
   type Ref,
 } from "react";
 import type { Issue } from "../backend";
+import { PersonName } from "../shared/Avatar";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -178,7 +179,7 @@ function CardContent({ issue }: { issue: Issue }) {
         </span>
         <span className="key">{key}</span>
         <span className="assignee" data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>
-          {assignee?.name ?? "Unassigned"}
+          <PersonName person={assignee} none="Unassigned" />
         </span>
       </div>
       <p className="summary">{summary}</p>

@@ -22,7 +22,7 @@
 }
 
 .with-assignee .row {
-  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 128px 80px 84px;
+  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 148px 80px 84px;
 }
 
 :root[data-mouse] .row[role="option"]:hover {
@@ -99,7 +99,7 @@
   }
 
   .with-assignee .row {
-    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 96px 84px;
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 118px 84px;
   }
 
   .row .priority {

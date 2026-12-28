@@ -26,7 +26,7 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::LocalStore;
+use crate::{LocalStore, commands::files::Files};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -221,6 +221,7 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
             ..Default::default()
         },
     };
+    let files = app.state::<Files>().cache();
     // Other Fettle processes and the Keychain can take their time.
     let switched = tauri::async_runtime::spawn_blocking(move || {
         let mut store = crate::open_store()?;
@@ -228,6 +229,9 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
             Some(login) => login.log_in(&mut store, &Keychain)?,
             None => log_out(&mut store, &Keychain)?,
         }
+        // Files belong to the issues, which are gone after a switch.
+        let account = store.sync_state()?.map(|state| state.account);
+        files.forget_others(account.as_deref());
         Ok::<_, SyncError>(store.last_sync()?)
     });
     let last_sync = switched
@@ -384,7 +388,11 @@ async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
         let background = app.state::<Background>();
         // The first sync with a login can have switched the account. The window has to know before
         // it shows the lists of the other one.
-        if background.login.send_replace(syncer.login()).is_none() {
+        let login = syncer.login();
+        let account = login.as_ref().map(|login| login.account().to_owned());
+        if background.login.send_replace(login).is_none() {
+            let files = app.state::<Files>().cache();
+            files.forget_others(account.as_deref());
             background
                 .session
                 .send_modify(|session| session.is_rejected = false);

@@ -115,7 +115,8 @@
   padding: 0 12px;
 }
 
-.choice > span:first-of-type {
+.choice > span:first-of-type,
+.choice > .avatar + span {
   overflow: hidden;
   text-overflow: ellipsis;
 }

@@ -1,5 +1,5 @@
 use jiff::{Timestamp, civil::Date};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
@@ -25,6 +25,13 @@ pub struct Issue {
     /// Whether `fields` and the ID of the priority are known. Issues saved by an older version of
     /// Fettle get them with the next sync. Until then, these fields cannot be edited.
     pub is_complete: bool,
+}
+
+impl Issue {
+    /// Everyone in the fields.
+    pub(crate) fn people(&self) -> impl Iterator<Item = &Person> {
+        self.assignee.iter().chain(&self.fields.reporter)
+    }
 }
 
 /// The fields that Fettle has saved since version 5 of the database.
@@ -157,6 +164,9 @@ pub struct Status {
 pub struct Person {
     pub id: String,
     pub name: String,
+    /// Where Jira has the picture, only on the way from Jira to `Store::save_pictures`.
+    #[serde(skip)]
+    pub picture: Option<String>,
 }
 
 /// A way to change the status of an issue.
@@ -187,8 +197,10 @@ pub struct Resolution {
 #[serde(rename_all = "camelCase")]
 pub struct Comment {
     pub id: String,
-    /// `None` when Jira does not tell, for example for a deleted account.
-    pub author: Option<String>,
+    /// `None` when Jira does not tell, for example for a deleted account. The ID is empty in
+    /// comments that an older version has saved.
+    #[serde(deserialize_with = "read_author")]
+    pub author: Option<Person>,
     pub created: Timestamp,
     /// Rich text in the Atlassian Document Format.
     pub body: Value,
@@ -197,6 +209,25 @@ pub struct Comment {
     /// Hidden from the customers of a service project.
     #[serde(default)]
     pub is_internal: bool,
+}
+
+/// Older versions saved only the name.
+fn read_author<'de, D: Deserializer<'de>>(author: D) -> Result<Option<Person>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Author {
+        Person(Person),
+        Name(String),
+    }
+    let author = Option::deserialize(author)?;
+    Ok(author.map(|author| match author {
+        Author::Person(person) => person,
+        Author::Name(name) => Person {
+            id: String::new(),
+            name,
+            picture: None,
+        },
+    }))
 }
 
 /// Jira sorts every status, including custom ones, into one of these.
@@ -261,6 +292,8 @@ pub fn find_key(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -302,5 +335,26 @@ mod tests {
         );
         assert_eq!(key("order tea"), None);
         assert_eq!(key("well-known 12-3"), None);
+    }
+
+    #[test]
+    fn reads_comments_that_an_older_version_has_saved() {
+        let read = |author: Value| {
+            let comment = json!({
+                "id": "1", "author": author, "created": "2026-12-01T10:00:00Z",
+                "body": null, "isWaiting": false,
+            });
+            serde_json::from_value::<Comment>(comment).unwrap().author
+        };
+        let sam = |id: &str| Person {
+            id: id.into(),
+            name: "Sam Potter".into(),
+            picture: None,
+        };
+
+        assert_eq!(read(json!("Sam Potter")), Some(sam("")));
+        let saved = serde_json::to_value(sam("sam")).unwrap();
+        assert_eq!(read(saved), Some(sam("sam")));
+        assert_eq!(read(json!(null)), None);
     }
 }

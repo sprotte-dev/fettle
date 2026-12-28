@@ -10,7 +10,7 @@ import {
 } from "../backend";
 import { Picker } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
-import { useChoices } from "../shared/pickers";
+import { personChoice, useChoices } from "../shared/pickers";
 
 interface Props<T> {
   anchor: Anchor;
@@ -60,10 +60,8 @@ export function AssigneePicker({ project, current, ...props }: AssigneeProps) {
   const { choices, error } = useChoices(async () => {
     const people = await peopleInProject(project);
     const others = people.map((person, index) => ({
-      id: person.id,
-      label: person.name,
+      ...personChoice(person),
       hint: index === 0 ? "You" : undefined,
-      value: person,
     }));
     return [...(current ? [LEAVE_TO_JIRA] : []), ...others];
   });

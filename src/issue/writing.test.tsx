@@ -214,7 +214,7 @@ test("remembers who can see an unfinished comment", async () => {
 });
 
 test("marks comments that only the team can read", async () => {
-  const about = { author: "Sam Potter", created: "2026-12-01T10:00:00Z", isWaiting: false };
+  const about = { author: SAM, created: "2026-12-01T10:00:00Z", isWaiting: false };
   backend.comments = [
     { ...about, id: "1", body: plain("Secret"), isInternal: true },
     { ...about, id: "2", body: plain("Hello"), isInternal: false },

@@ -1,0 +1,57 @@
+.avatar {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ffffff;
+  background: oklch(0.54 0.09 var(--hue));
+}
+
+.avatar::before {
+  content: attr(data-initials);
+}
+
+/* A picture can be transparent in places. */
+.avatar.loaded {
+  background: none;
+}
+
+.avatar.loaded::before {
+  content: none;
+}
+
+.avatar.nobody {
+  border: 1px dashed var(--muted);
+  background: none;
+}
+
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.person {
+  display: inline-flex;
+  /* The baseline of a picture is not the one of its initials. */
+  vertical-align: top;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.person > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

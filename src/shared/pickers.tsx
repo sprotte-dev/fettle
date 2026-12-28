@@ -10,9 +10,11 @@ import {
   readIssue,
   type Issue,
   type Parent,
+  type Person,
   type Transition,
 } from "../backend";
 import type { Field } from "./actions";
+import { Avatar } from "./Avatar";
 import { DayPicker } from "./DayPicker";
 import { findChoices, Picker, type Choice } from "./Picker";
 import type { Anchor } from "./Popover";
@@ -131,14 +133,21 @@ export function ResolutionPicker({
   );
 }
 
+export const personChoice = (person: Person) => ({
+  id: person.id,
+  label: person.name,
+  icon: <Avatar person={person} />,
+  value: person,
+});
+
 export function PersonPicker({ issue, anchor, onClose }: Props) {
   const { error, isBusy, run } = useChoosing(onClose);
   const loaded = useChoices(async () => {
     const [user, ...others] = await assignablePeople(issue.id);
     return [
-      { id: user.id, label: user.name, hint: "You", value: user },
-      { id: "", label: "Unassigned", value: null },
-      ...others.map((person) => ({ id: person.id, label: person.name, value: person })),
+      { ...personChoice(user), hint: "You" },
+      { id: "", label: "Unassigned", icon: <Avatar person={null} />, value: null },
+      ...others.map(personChoice),
     ].filter(({ id }) => id !== (issue.assignee?.id ?? ""));
   });
 

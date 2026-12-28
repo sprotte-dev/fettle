@@ -228,7 +228,10 @@ fn user(id: &str) -> Value {
     } else {
         "Sam Potter"
     };
-    json!({ "accountId": id, "displayName": name, "active": true, "accountType": "atlassian" })
+    json!({
+        "accountId": id, "displayName": name, "active": true, "accountType": "atlassian",
+        "avatarUrls": { "48x48": format!("https://pictures.example/{id}") },
+    })
 }
 
 fn status_json(id: &str) -> Value {
@@ -355,6 +358,7 @@ pub fn me() -> Person {
     Person {
         id: ME.into(),
         name: "Demo Person".into(),
+        picture: None,
     }
 }
 
@@ -362,5 +366,6 @@ pub fn sam() -> Person {
     Person {
         id: SAM.into(),
         name: "Sam Potter".into(),
+        picture: None,
     }
 }

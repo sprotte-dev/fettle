@@ -44,7 +44,24 @@ impl JiraClient {
         size: u64,
         path: &Path,
     ) -> Result<(), TransferError> {
-        let mut response = self.follow(self.locate(id, variant).await?, size).await?;
+        let response = self.follow(self.locate(id, variant).await?, size).await?;
+        self.write(response, path).await
+    }
+
+    /// Loads the picture of a person, which is not on the site of the user. Jira gives the address,
+    /// and the token stays here.
+    pub(crate) async fn download_picture(
+        &self,
+        address: &str,
+        path: &Path,
+    ) -> Result<(), TransferError> {
+        let url = Url::parse(address).ok().filter(|url| self.is_safe(url));
+        let url = url.ok_or(JiraError::NoSafeAddress)?;
+        let response = self.fetch(url, 0).await?;
+        self.write(self.follow(response, 0).await?, path).await
+    }
+
+    async fn write(&self, mut response: Response, path: &Path) -> Result<(), TransferError> {
         let mut file = std::fs::File::create(path).map_err(FileError)?;
         while let Some(chunk) = response.chunk().await.map_err(|e| self.network_error(e))? {
             file.write_all(&chunk).map_err(FileError)?;
@@ -84,12 +101,7 @@ impl JiraClient {
             let Some(target) = self.target(&response)? else {
                 break;
             };
-            let host = target.host_str().unwrap_or_default().to_owned();
-            let request = self.http.get(target).timeout(patience(size));
-            response = request
-                .send()
-                .await
-                .map_err(|source| JiraError::Unreachable { host, source })?;
+            response = self.fetch(target, size).await?;
         }
         let status = response.status();
         if status.is_success() {
@@ -102,6 +114,18 @@ impl JiraClient {
         })
     }
 
+    async fn fetch(&self, url: Url, size: u64) -> Result<Response, JiraError> {
+        let host = url.host_str().unwrap_or_default().to_owned();
+        let request = self.http.get(url).timeout(patience(size));
+        let response = request.send().await;
+        response.map_err(|source| JiraError::Unreachable { host, source })
+    }
+
+    /// A simulated Jira has no certificate.
+    fn is_safe(&self, url: &Url) -> bool {
+        url.scheme() == "https" || self.site.scheme() == "http"
+    }
+
     /// Where the response redirects to, or `None` when it does not.
     fn target(&self, response: &Response) -> Result<Option<Url>, JiraError> {
         if !response.status().is_redirection() {
@@ -111,12 +135,8 @@ impl JiraClient {
         let target = location
             .and_then(|location| location.to_str().ok())
             .and_then(|location| response.url().join(location).ok())
-            // A simulated Jira has no certificate.
-            .filter(|url| url.scheme() == "https" || self.site.scheme() == "http");
-        target.map(Some).ok_or_else(|| JiraError::RequestFailed {
-            status: response.status().as_u16(),
-            message: "Jira sent no safe address for this file.".to_owned(),
-        })
+            .filter(|url| self.is_safe(url));
+        target.map(Some).ok_or(JiraError::NoSafeAddress)
     }
 
     /// Adds a file to an issue. `on_progress` receives the number of bytes that are on their way.
