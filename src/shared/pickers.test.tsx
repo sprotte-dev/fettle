@@ -60,7 +60,7 @@ test("loads the possible statuses of an issue that is only saved in part", async
   const user = await renderApp();
 
   await user.keyboard("s");
-  await screen.findByText("To Do");
+  await screen.findByRole("option", { name: "To Do" });
 
   expect(backend.loaded).toEqual(["2"]);
 });

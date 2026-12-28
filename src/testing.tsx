@@ -12,6 +12,7 @@ import type {
   IssueDetails,
   ListId,
   ListState,
+  Priority,
   ProjectChoice,
   Status,
   SyncEvent,
@@ -26,6 +27,11 @@ export const STATUSES: Status[] = [
   { id: "2", name: "In Progress", category: "inProgress" },
   { id: "3", name: "Done", category: "done" },
 ];
+
+const PRIORITIES = ["Highest", "High", "Low"].map((name, index) => ({
+  id: String(index + 1),
+  name,
+}));
 
 export const ME = { id: "me", name: "Demo Person" };
 export const SAM = { id: "sam", name: "Sam Potter" };
@@ -78,6 +84,10 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  /** From the highest to the lowest. */
+  priorities: [] as Priority[],
+  /** What only Jira has, or why it cannot be reached. */
+  jira: [] as Issue[] | Promise<Issue[]> | Error,
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
@@ -141,9 +151,9 @@ function save(id: string, edit: Edit) {
   }
 }
 
-type Payload = Record<string, string> & { edit: Edit; list: ListId };
+type Payload = Record<string, string> & { edit: Edit; list: ListId; isChosen: boolean };
 
-function answer(command: string, payload: Payload) {
+async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
   const { issues } = backend;
@@ -152,13 +162,36 @@ function answer(command: string, payload: Payload) {
   switch (command) {
     case "read_list":
       return readList(list, issues);
-    case "list_states":
-      return Object.entries(backend.states).map(([key, state]) => {
+    case "list_states": {
+      const chosen = backend.projects.filter(({ isChosen }) => isChosen);
+      const synced = Object.fromEntries(chosen.map(({ id }) => [`project:${id}`, SYNCED]));
+      return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
         const [kind, id] = key.split(":");
         return [id === undefined ? { kind } : { kind, id }, state];
       });
+    }
     case "list_projects":
       return backend.projects;
+    case "choose_project":
+      backend.projects = backend.projects.map((project) =>
+        project.id === id ? { ...project, isChosen: payload.isChosen } : project,
+      );
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [], lists: [{ kind: "project", id }], projects: true },
+      });
+    case "find_in_jira":
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      return backend.jira;
+    case "open_issue": {
+      const known = issues.find(({ key }) => key === payload.keyOrLink);
+      if (known) return known.id;
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      const loaded = (await backend.jira).find(({ key }) => key === payload.keyOrLink);
+      if (!loaded) throw `${payload.keyOrLink} does not exist, or you are not allowed to see it.`;
+      backend.issues = [...issues, loaded];
+      return loaded.id;
+    }
     case "read_issue":
       return readIssue(id, issues);
     case "load_issue":
@@ -182,7 +215,7 @@ function answer(command: string, payload: Payload) {
     case "assignable_people":
       return [ME, SAM];
     case "list_priorities":
-      return ["Highest", "High", "Low"].map((name, index) => ({ id: String(index + 1), name }));
+      return backend.priorities;
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
@@ -227,11 +260,14 @@ export function useBackend() {
 
   beforeEach(() => {
     isNarrow = false;
+    localStorage.clear();
     Object.assign(backend, {
       issues: ISSUES,
       lists: {},
       states: {},
       projects: [],
+      priorities: PRIORITIES,
+      jira: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],

@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues and the current sprint up to date and searchable. You can change the status, assign issues and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change the status, assign issues and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -43,15 +43,17 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
+| Cmd+P | Choose the projects that the sidebar shows |
 | Cmd+B | Show or hide the sidebar |
-| Cmd+K | Find issues and actions |
+| Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type or label |
+| V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
 | P | Change the priority |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
 
-The mouse works as well: click a status, a person or a priority to change it, and right-click an issue for its menu. Tooltips show the keys.
+The mouse works as well: click a status, a person or a priority to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again or dismiss the message.
 

@@ -18,6 +18,7 @@ export interface Shell {
   pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   toggleSearch: () => void;
+  toggleProjects: () => void;
   toggleSidebar: () => void;
 }
 
@@ -29,8 +30,11 @@ export interface View {
   move?: (to: Move) => void;
   preview?: () => void;
   filter?: () => void;
+  /** Asks how to sort and group. */
+  arrange?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
+  focus?: () => void;
 }
 
 /** What the open issue offers. */
@@ -127,6 +131,11 @@ const ALL = {
     keys: ["f"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
   },
+  arrange: {
+    name: "Sort and group",
+    keys: ["v"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.arrange),
+  },
   close: {
     name: "Close",
     keys: ["Escape"],
@@ -143,6 +152,11 @@ const ALL = {
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  projects: {
+    name: "Choose projects",
+    keys: ["mod+p"],
+    prepare: ({ shell }) => shell.toggleProjects,
+  },
   sidebar: {
     name: "Show or hide the sidebar",
     keys: ["mod+b"],
