@@ -114,7 +114,15 @@ export function RichEditor(props: EditorProps) {
         handleKeyDown: (view, event) => onKeyDown(view, event),
         handleDOMEvents: {
           blur: (view) => onBlur(view),
-          focus: () => setIsFocused(true),
+          focus(view) {
+            setIsFocused(true);
+            // A dialog that is removed after giving the focus back takes the cursor with it, and
+            // typing would go nowhere.
+            queueMicrotask(() => {
+              const isLost = !view.dom.contains(getSelection()?.anchorNode ?? null);
+              if (!view.isDestroyed && view.hasFocus() && isLost) view.focus();
+            });
+          },
           beforeinput(view, event) {
             // From the menu of the window.
             const command = { historyUndo: undo, historyRedo: redo }[event.inputType];

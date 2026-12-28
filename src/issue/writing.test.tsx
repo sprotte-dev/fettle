@@ -81,6 +81,15 @@ test("opens the search with Cmd+K, but edits the link when there is one", async 
   expect(links).toEqual(["https://a.example/", "https://b.example/"]);
 });
 
+test("gets the cursor back after a dialog that took it away", async () => {
+  await write();
+  comment().blur();
+  // What browsers do when they remove a dialog after it has given the focus back.
+  comment().focus();
+  getSelection()!.collapse(document.body, 0);
+  await waitFor(() => expect(comment().contains(getSelection()!.anchorNode)).toBe(true));
+});
+
 test("mentions people with the keyboard", async () => {
   const user = await write();
   await user.keyboard("Ask @");
