@@ -1,0 +1,102 @@
+.app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.app.with-sidebar {
+  grid-template-columns: 200px minmax(0, 1fr) auto;
+}
+
+.app > .bottom {
+  grid-column: 1 / -1;
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Leaves room for the window buttons. */
+.app:not(.with-sidebar) .page .toolbar {
+  padding-left: 84px;
+}
+
+.page > .list {
+  flex: 1;
+}
+
+.page > .message {
+  margin: auto;
+}
+
+/* The same width as in App.tsx */
+@media (max-width: 760px) {
+  .page,
+  .app > .issue-panel {
+    grid-area: 1 / 1 / 2 / -1;
+  }
+
+  .app > .issue-panel {
+    z-index: 1;
+    width: auto;
+    border-left: 0;
+  }
+
+  .issue-panel .toolbar {
+    padding-left: 84px;
+  }
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 28px;
+  padding: 0 16px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--chrome);
+}
+
+.footer span {
+  flex-shrink: 0;
+}
+
+.footer .sync {
+  flex: 1;
+  overflow: hidden;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.rejected {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--selected);
+}
+
+.rejected p {
+  flex: 1;
+  max-height: 60px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.rejected button {
+  flex-shrink: 0;
+  color: var(--text);
+}
+
+.rejected button:hover {
+  background: var(--surface);
+}

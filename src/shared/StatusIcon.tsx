@@ -1,4 +1,5 @@
-import type { StatusCategory } from "./backend";
+import type { StatusCategory } from "../backend";
+import "./StatusIcon.css";
 
 /**
  * An empty, half-filled or complete circle, so the status does not depend on color.
@@ -10,9 +11,9 @@ export function StatusIcon({ category, name }: { category: StatusCategory; name?
       className={`status-icon ${category}`}
       viewBox="0 0 14 14"
       role="img"
+      aria-label={name}
       aria-hidden={name === undefined}
     >
-      {name && <title>{name}</title>}
       {category === "done" ? (
         <>
           <circle cx="7" cy="7" r="6.5" fill="currentColor" />

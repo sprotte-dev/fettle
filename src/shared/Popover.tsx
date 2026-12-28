@@ -1,0 +1,91 @@
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+
+/** What something opens next to: an element, or where the mouse was. */
+export type Anchor = Element | { x: number; y: number };
+
+const GAP = 4;
+const MARGIN = 8;
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** Styles that put something of at most this size next to the anchor and keep it in the window. */
+export function nextTo(anchor: Anchor, { width, height }: Size): CSSProperties {
+  const rect =
+    anchor instanceof Element
+      ? anchor.getBoundingClientRect()
+      : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
+  const { left, right } = rect;
+  // The anchor can be scrolled out of sight.
+  const [top, bottom] = [rect.top, rect.bottom].map((y) =>
+    Math.min(Math.max(y, MARGIN), innerHeight - MARGIN),
+  );
+  const above = top - GAP - MARGIN;
+  const below = innerHeight - bottom - GAP - MARGIN;
+  const horizontal =
+    left + width + MARGIN <= innerWidth
+      ? { left: Math.max(left, MARGIN) }
+      : { right: Math.max(innerWidth - right, MARGIN) };
+  const vertical =
+    below >= height || below >= above
+      ? { top: bottom + GAP, maxHeight: Math.min(below, height) }
+      : { bottom: innerHeight - top + GAP, maxHeight: Math.min(above, height) };
+  return { ...horizontal, ...vertical };
+}
+
+interface Props {
+  label: string;
+  className: string;
+  /** Without one, it opens in the middle of the window. */
+  anchor?: Anchor;
+  /** The largest one it can have next to the anchor. */
+  size: Size;
+  onKeyDown: (event: KeyboardEvent) => void;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** Lies on top of everything else until the user chooses something, presses Esc or clicks away. */
+export function Popover(props: Props) {
+  const { label, className, anchor, size, onKeyDown, onClose, children } = props;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [style] = useState(() => anchor && { ...nextTo(anchor, size), width: size.width });
+
+  // Closing the dialog gives the focus back to where it was.
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className={anchor ? `popover anchored ${className}` : `popover ${className}`}
+      style={style}
+      aria-label={label}
+      onCancel={(event) => {
+        // The owner removes it. Closing it here as well would leave an invisible dialog behind.
+        event.preventDefault();
+        onClose();
+      }}
+      onKeyDown={onKeyDown}
+      onClick={(event) => event.target === dialog.current && onClose()}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        if (event.target === dialog.current) onClose();
+      }}
+    >
+      {children}
+    </dialog>
+  );
+}

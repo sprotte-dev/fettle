@@ -158,10 +158,10 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 
 **6D Window** (UI, against demo data)
 
-- [ ] Sidebar, routes, and the issue as a side panel next to a list or board
-- [ ] One registry of actions (name, key, when allowed) for keyboard, right-click menu, tooltips and Cmd+K
-- [ ] Shared parts, built once: popover, right-click menu, tooltip, pickers for status (with the resolution when Jira requires one), person and priority, issue preview, filter bar with one filter function
-- [ ] Split by feature, including tests and styles: `src/{shell,lists,board,issue,shared}`
+- [x] Sidebar, routes, and the issue as a side panel next to a list or board
+- [x] One registry of actions (name, key, when allowed) for keyboard, right-click menu, tooltips and Cmd+K
+- [x] Shared parts, built once: popover, right-click menu, tooltip, pickers for status (with the resolution when Jira requires one), person and priority, issue preview, filter bar with one filter function
+- [x] Split by feature, including tests and styles: `src/{shell,lists,board,issue,shared}`
 
 **Done when:** everything from steps 1 to 5 works in the installed app, a version 4 database with unsent changes survives the upgrade, also when started offline, and two demo versions run side by side.
 

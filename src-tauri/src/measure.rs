@@ -77,6 +77,9 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
     let paragraph = json!({ "type": "paragraph", "content": [
         { "type": "text", "text": "The kettle should whistle as soon as the water boils. ".repeat(5) },
     ] });
+    let updated = format!("2026-12-01T{:02}:{:02}:00Z", number / 60 % 24, number % 60)
+        .parse()
+        .expect("the time is valid");
     IssueDetails {
         issue: Issue {
             id: number.to_string(),
@@ -88,15 +91,13 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                 name: "Medium".into(),
             }),
             assignee: Some(demo_person()),
-            updated: format!("2026-12-01T{:02}:{:02}:00Z", number / 60 % 24, number % 60)
-                .parse()
-                .expect("the time is valid"),
+            updated,
             is_mine: true,
             in_sprint: false,
             fields: Fields::default(),
             is_complete: true,
         },
-        details_from: Some(Timestamp::UNIX_EPOCH),
+        details_from: Some(updated),
         description: Some(json!({ "type": "doc", "content": vec![&paragraph; 10] })),
         transitions: Some(
             statuses

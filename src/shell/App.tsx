@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
+import { listProjects, listStates, type Issue, type ListId } from "../backend";
+import { BoardPage } from "../board/BoardPage";
+import { IssuePanel } from "../issue/IssuePanel";
+import { ListPage } from "../lists/ListPage";
+import {
+  ACTION_IDS,
+  ACTIONS,
+  Actions,
+  ActionsContext,
+  goTo,
+  type ActionId,
+  type Field,
+} from "../shared/actions";
+import { useMouseMark } from "../shared/hover";
+import { Menu } from "../shared/Menu";
+import { FieldPicker } from "../shared/pickers";
+import type { Anchor } from "../shared/Popover";
+import { listKey, Memory, MemoryContext, useChanged, useSaved } from "../shared/saved";
+import { Tooltip } from "../shared/Tooltip";
+import { Footer } from "./Footer";
+import { SearchDialog } from "./SearchDialog";
+import { Sidebar, titleOf } from "./Sidebar";
+import { useKeyboard } from "./useKeyboard";
+import { useSync } from "./useSync";
+import "./App.css";
+
+/** What the window shows. */
+interface Route {
+  /** A list or a board. */
+  list: ListId;
+  /** The open issue next to it. */
+  issueId?: string;
+}
+
+/** Below this width, the open issue covers everything. `App.css` has the same number. */
+const narrow = () => matchMedia("(max-width: 760px)");
+
+const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
+const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
+
+export function App() {
+  const [memory] = useState(() => new Memory());
+  return (
+    <MemoryContext value={memory}>
+      <Window memory={memory} />
+    </MemoryContext>
+  );
+}
+
+function Window({ memory }: { memory: Memory }) {
+  const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
+  /** What the list or the search knew about the open issue. */
+  const [known, setKnown] = useState<Issue>();
+  const [isSearchOpen, setSearchOpen] = useState(false);
+  /** Both keep their issue even if a sync moves the selection meanwhile. */
+  const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
+  const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
+  const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
+  const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
+  const { isListening, sync, changes } = useSync();
+  useChanged((changed) => memory.outdate(changed));
+  useMouseMark();
+
+  const [actions] = useState(() => {
+    const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
+    const actions: Actions = new Actions({
+      showList(list) {
+        setRoute({ list });
+        hideOverlay();
+      },
+      open(issue, takesFocus) {
+        flushSync(() => {
+          setKnown(issue);
+          setRoute(({ list }) => ({ list, issueId: issue.id }));
+          hideOverlay();
+        });
+        if (takesFocus || narrow().matches) actions.parts.panel?.focus();
+      },
+      closeIssue: () => setRoute(({ list }) => ({ list })),
+      pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
+      showMenu: (issue, anchor) => setMenu({ issue, anchor }),
+      toggleSearch: () => setSearchOpen((isOpen) => !isOpen),
+      toggleSidebar: () =>
+        setSidebar(({ isShown, isShownNarrow }) =>
+          narrow().matches
+            ? { isShown, isShownNarrow: !isShownNarrow }
+            : { isShown: !isShown, isShownNarrow },
+        ),
+    });
+    return actions;
+  });
+  useKeyboard(actions, isSearchOpen);
+
+  const { value: allProjects } = useSaved({
+    key: "projects",
+    read: listProjects,
+    isAffected: (changed) => changed.projects ?? false,
+  });
+  const { value: states = [] } = useSaved({
+    key: "states",
+    read: listStates,
+    isAffected: (changed) => changed.lists.length > 0,
+  });
+  const projects = useMemo(
+    () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
+    [allProjects],
+  );
+  const searchable = useMemo(
+    () => [
+      ...ACTION_IDS.map((id) => ACTIONS[id]),
+      ...projects.flatMap(({ id, name, boards }) => [
+        goTo(name, { kind: "project", id }),
+        ...boards.map((board) => goTo(board.name, { kind: "board", id: board.id })),
+      ]),
+    ],
+    [projects],
+  );
+
+  // A narrow window starts without the sidebar every time.
+  useEffect(() => setSidebar((current) => ({ ...current, isShownNarrow: false })), [isNarrow]);
+
+  if (!isListening) return null;
+
+  const { list, issueId } = route;
+  const title = titleOf(list, projects);
+  const isCovered = isNarrow && issueId !== undefined;
+  const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
+  return (
+    <ActionsContext value={actions}>
+      <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
+        {isSidebarShown && (
+          <Sidebar current={list} projects={projects} states={states} isOverlay={isNarrow} />
+        )}
+        {/* It stays mounted behind an open issue, so going back is instant. */}
+        <main className="page" inert={isCovered}>
+          {list.kind === "board" ? (
+            <BoardPage key={listKey(list)} title={title} />
+          ) : (
+            <ListPage
+              key={listKey(list)}
+              list={list}
+              title={title}
+              openId={issueId}
+              marked={menu?.issue}
+              sync={sync}
+            />
+          )}
+        </main>
+        {issueId !== undefined && (
+          <IssuePanel id={issueId} known={known} back={isNarrow ? title : undefined} />
+        )}
+        <Footer
+          hints={issueId === undefined ? LIST_HINTS : ISSUE_HINTS}
+          sync={sync}
+          changes={changes}
+        />
+      </div>
+
+      {picker && <FieldPicker {...picker} onClose={() => setPicker(undefined)} />}
+      {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {isSearchOpen && <SearchDialog actions={searchable} onClose={() => setSearchOpen(false)} />}
+      <Tooltip />
+    </ActionsContext>
+  );
+}
+
+function onWidthChange(handle: () => void) {
+  const query = narrow();
+  query.addEventListener("change", handle);
+  return () => query.removeEventListener("change", handle);
+}
+
+/** Where the window shows a field of the issue. The open issue comes before its row or card. */
+function findField(issue: Issue, field: Field) {
+  const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].reverse();
+  const isVisible = (element: Element) => element.getClientRects().length > 0;
+  const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${field}"]`)]);
+  return fields.find(isVisible) ?? places.find(isVisible);
+}

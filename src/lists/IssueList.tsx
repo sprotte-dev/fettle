@@ -1,0 +1,220 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import {
+  memo,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  type MouseEvent,
+  type RefObject,
+} from "react";
+import type { Issue, StatusCategory } from "../backend";
+import type { Field } from "../shared/actions";
+import { shortDate } from "../shared/dates";
+import { rowId } from "../shared/Palette";
+import { StatusIcon } from "../shared/StatusIcon";
+import { tip } from "../shared/Tooltip";
+import "./IssueList.css";
+
+const ROW_HEIGHT = 32;
+
+export interface IssueGroup {
+  /** Groups without a title show only their issues. */
+  title?: string;
+  issues: Issue[];
+}
+
+const GROUPS: [StatusCategory, string][] = [
+  ["inProgress", "In progress"],
+  ["toDo", "To do"],
+  ["done", "Done"],
+];
+
+export function groupByStatus(issues: Issue[]): IssueGroup[] {
+  return GROUPS.map(([category, title]) => ({
+    title,
+    issues: issues.filter((issue) => issue.status.category === category),
+  })).filter((group) => group.issues.length > 0);
+}
+
+interface Props {
+  /** The start of every row ID, see `rowId`. */
+  id: string;
+  label: string;
+  groups: IssueGroup[];
+  selected: Issue | undefined;
+  /** Shown as the one a menu belongs to. */
+  marked?: Issue;
+  onOpen: (issue: Issue) => void;
+  onPick?: (field: Field, issue: Issue, anchor: Element) => void;
+  onMenu?: (issue: Issue, point: { x: number; y: number }) => void;
+  showsAssignee?: boolean;
+  scroller?: RefObject<HTMLDivElement | null>;
+  /** Where the list was scrolled to when it was last on the screen. */
+  offset?: number;
+  onScroll?: (offset: number) => void;
+}
+
+/** Renders only the visible rows, so thousands of issues stay fast. */
+export function IssueList(props: Props) {
+  const { id, label, groups, selected, marked, onOpen, onPick, onMenu, showsAssignee } = props;
+  const ownScroller = useRef<HTMLDivElement>(null);
+  const scroller = props.scroller ?? ownScroller;
+  const rows = useMemo(
+    () =>
+      groups.flatMap(({ title, issues }) => [
+        ...(title ? [{ title, count: issues.length }] : []),
+        ...issues,
+      ]),
+    [groups],
+  );
+  const keyWidth = useMemo(
+    () => Math.max(0, ...groups.map(({ issues }) => longestKey(issues))),
+    [groups],
+  );
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 10,
+    initialOffset: props.offset,
+  });
+
+  /** A new status moves the selected issue to another group. */
+  const place = selected && `${selected.id} ${selected.status.category}`;
+  const shownPlace = useRef(place);
+  // Does not depend on the rows, because a sync must not scroll the list away from the user.
+  const scrollToSelected = useEffectEvent(() => {
+    const index = rows.findIndex((row) => "id" in row && row.id === selected?.id);
+    // Selecting the first issue also shows the group title above it.
+    if (index >= 0) virtualizer.scrollToIndex(index === 1 ? 0 : index);
+  });
+  useEffect(() => {
+    // A list that comes back stays where the user has left it.
+    if (place === shownPlace.current) return;
+    shownPlace.current = place;
+    scrollToSelected();
+  }, [place]);
+
+  function find({ target }: MouseEvent) {
+    const row = target instanceof Element && target.closest("[data-issue]");
+    if (!row) return;
+    return rows.find((other) => "id" in other && other.id === row.getAttribute("data-issue")) as
+      | Issue
+      | undefined;
+  }
+
+  function onClick(event: MouseEvent) {
+    const issue = find(event);
+    if (!issue) return;
+    const field = (event.target as Element).closest("[data-field]");
+    if (field && onPick) onPick(field.getAttribute("data-field") as Field, issue, field);
+    else onOpen(issue);
+  }
+
+  function onContextMenu(event: MouseEvent) {
+    const issue = find(event);
+    if (!issue || !onMenu) return;
+    event.preventDefault();
+    onMenu(issue, { x: event.clientX, y: event.clientY });
+  }
+
+  return (
+    <div
+      ref={scroller}
+      id={id}
+      className={showsAssignee ? "list with-assignee" : "list"}
+      role="listbox"
+      aria-label={label}
+      aria-activedescendant={selected && rowId(id, selected.id)}
+      tabIndex={0}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      onScroll={(event) => props.onScroll?.(event.currentTarget.scrollTop)}
+    >
+      <div
+        style={{
+          height: virtualizer.getTotalSize(),
+          // "ch" is the width of a zero, and capital letters are wider.
+          ["--key-width" as string]: `${keyWidth * 1.25}ch`,
+        }}
+      >
+        {virtualizer.getVirtualItems().map(({ index, start }) => {
+          const row = rows[index];
+          return "title" in row ? (
+            <div
+              key={row.title}
+              className="row group"
+              role="presentation"
+              style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
+            >
+              {row.title} <span className="muted">{row.count}</span>
+            </div>
+          ) : (
+            <Row
+              key={row.id}
+              id={rowId(id, row.id)}
+              issue={row}
+              start={start}
+              isSelected={row.id === selected?.id}
+              isMarked={row.id === marked?.id}
+              showsAssignee={showsAssignee}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface RowProps {
+  id: string;
+  issue: Issue;
+  start: number;
+  isSelected: boolean;
+  isMarked: boolean;
+  showsAssignee?: boolean;
+}
+
+/** Moving the selection renders only the two rows that it concerns. */
+const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
+  const { status, assignee, priority } = issue;
+  return (
+    <div
+      id={id}
+      className="row"
+      role="option"
+      aria-selected={props.isSelected}
+      data-issue={issue.id}
+      data-marked={props.isMarked || undefined}
+      style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
+    >
+      <span className="status" data-field="status" {...tip(status.name, "status")}>
+        <StatusIcon category={status.category} name={status.name} />
+      </span>
+      <span className="key muted">{issue.key}</span>
+      <span className="summary">{issue.summary}</span>
+      {props.showsAssignee && (
+        <span className="assignee muted">
+          <span data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>
+            {assignee?.name ?? "Unassigned"}
+          </span>
+        </span>
+      )}
+      <span className="priority muted">
+        {priority && (
+          <span data-field="priority" {...tip(priority.name, "priority")}>
+            {priority.name}
+          </span>
+        )}
+      </span>
+      <time className="muted" dateTime={issue.updated}>
+        {shortDate(issue.updated)}
+      </time>
+    </div>
+  );
+});
+
+function longestKey(issues: Issue[]) {
+  return issues.reduce((longest, issue) => Math.max(longest, issue.key.length), 0);
+}

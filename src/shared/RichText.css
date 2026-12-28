@@ -1,0 +1,111 @@
+.rich-text {
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+.rich-text :is(p, ul, ol, pre, blockquote, aside, details, .table) {
+  margin: 0 0 12px;
+}
+
+.rich-text :is(li, blockquote, aside, th, td) > :last-child {
+  margin-bottom: 0;
+}
+
+.rich-text :is(h2, h3, h4, h5, h6) {
+  margin: 24px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.rich-text h2 {
+  font-size: 16px;
+}
+
+.rich-text :is(ul, ol) {
+  padding-left: 22px;
+}
+
+.rich-text .tasks {
+  padding-left: 0;
+  list-style: none;
+}
+
+.rich-text .tasks label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rich-text .tasks input {
+  margin: 0;
+}
+
+.rich-text a {
+  color: var(--patina);
+  cursor: pointer;
+}
+
+.rich-text code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  font: 12px ui-monospace, monospace;
+  background: var(--chrome);
+}
+
+.rich-text pre {
+  padding: 10px 12px;
+  border-radius: 6px;
+  overflow-x: auto;
+  background: var(--chrome);
+}
+
+.rich-text pre code {
+  padding: 0;
+  line-height: 1.5;
+  background: none;
+}
+
+.rich-text blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+}
+
+.rich-text .panel {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--chrome);
+}
+
+.rich-text hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.rich-text .table {
+  overflow-x: auto;
+}
+
+.rich-text table {
+  border-collapse: collapse;
+}
+
+.rich-text :is(th, td) {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rich-text .mention {
+  font-weight: 600;
+}
+
+.rich-text .lozenge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: var(--selected);
+}

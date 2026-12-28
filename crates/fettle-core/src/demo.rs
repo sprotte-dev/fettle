@@ -407,6 +407,10 @@ mod tests {
         assert!(board("3").columns.is_none());
         assert!(state(ListId::Board("3".into())).error.is_some());
         assert!(state(ListId::Project("3".into())).is_loading);
+        let failed = store.list_states().unwrap().into_iter();
+        let failed: Vec<_> = failed.filter(|(_, state)| state.error.is_some()).collect();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, ListId::Board("3".into()));
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

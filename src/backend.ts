@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { AdfNode } from "./RichText";
+import type { AdfNode } from "./shared/RichText";
 
 export type StatusCategory = "toDo" | "inProgress" | "done";
 
@@ -57,8 +57,6 @@ export interface Issue {
   assignee: Person | null;
   updated: string;
   isMine: boolean;
-  /** Part of a running sprint that also contains an issue of the user. */
-  inSprint: boolean;
   kind: Kind | null;
   labels: string[];
   parent: Parent | null;
@@ -96,6 +94,11 @@ export interface Transition {
   needsInput: boolean;
   /** Jira requires one of these to be sent along. Empty when it does not ask for a resolution. */
   resolutions: Resolution[];
+  /**
+   * Jira shows a form, but Fettle does not know yet what it requires. `loadIssue` finds out, and
+   * `needsInput` and `resolutions` are only right afterwards. Step 7A sends it.
+   */
+  hasUnknownForm?: boolean;
 }
 
 export interface Comment {
@@ -140,17 +143,19 @@ export type ListId =
   | { kind: "project"; id: string }
   | { kind: "board"; id: string };
 
+export interface ListState {
+  /** The last time the whole list was compared with Jira. */
+  synced: string | null;
+  isLoading: boolean;
+  /** Why the list could not be loaded. The saved issues are still there. */
+  error: string | null;
+  /** Jira has more issues than Fettle loads. */
+  isShortened: boolean;
+}
+
 export interface IssueList {
   issues: Issue[];
-  state: {
-    /** The last time the whole list was compared with Jira. */
-    synced: string | null;
-    isLoading: boolean;
-    /** Why the list could not be loaded. The saved issues are still there. */
-    error: string | null;
-    /** Jira has more issues than Fettle loads. */
-    isShortened: boolean;
-  };
+  state: ListState;
 }
 
 export interface ProjectChoice extends Project {
@@ -213,14 +218,16 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
+    /** The projects or boards to choose from are different. Step 7A sends it. */
+    projects?: boolean;
   };
 }
 
-/** All saved issues, most recently updated first. Replaced by `readList`. */
-export const listIssues = () => invoke<Issue[]>("list_issues");
-
 /** A board keeps the order of Jira, the others start with the issue opened or updated last. */
 export const readList = (list: ListId) => invoke<IssueList>("read_list", { list });
+
+/** The state of every list that Fettle knows, without its issues. */
+export const listStates = () => invoke<[ListId, ListState][]>("list_states");
 
 /** Tells the sync which list the user is looking at, so that it comes first. */
 export const showList = (list: ListId) => invoke<void>("show_list", { list });

@@ -1,0 +1,121 @@
+.popover {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--surface);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.24);
+}
+
+.popover::backdrop {
+  background: rgb(0 0 0 / 0.16);
+}
+
+.popover.anchored {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  overflow: hidden auto;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.popover.anchored::backdrop {
+  background: none;
+}
+
+.palette:not(.anchored) {
+  width: min(640px, calc(100vw - 48px));
+  margin: 72px auto 0;
+  overflow: hidden;
+}
+
+.palette[open].anchored {
+  display: flex;
+}
+
+.palette-content {
+  flex: 1;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  height: min(400px, calc(100vh - 144px));
+}
+
+.anchored .palette-content {
+  grid-template-rows: 34px minmax(0, 1fr);
+}
+
+/* Short lists only take the space they need. */
+.palette-content:not(:has(.results)) {
+  height: auto;
+  max-height: min(360px, calc(100vh - 144px));
+}
+
+.palette input {
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  outline: none;
+  font: inherit;
+  font-size: 15px;
+  color: inherit;
+  background: none;
+}
+
+.anchored.palette input {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.palette p {
+  padding: 12px 16px;
+}
+
+.anchored.palette p {
+  padding: 8px 12px;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.results > .list {
+  flex: 1;
+}
+
+.choices {
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.anchored .choice {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.choice > span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.choice .chosen,
+.choice kbd {
+  margin-left: auto;
+}
+
+.choice[aria-selected="true"] {
+  background: var(--selected);
+}

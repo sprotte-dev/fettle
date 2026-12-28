@@ -36,16 +36,22 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 
 | Key | Action |
 |---|---|
-| ↑ ↓ or J K | Move through the list |
-| Enter | Open the issue |
-| J K | Next or previous issue while one is open |
-| Esc | Back to the list |
-| Cmd+1 | Issues assigned to you |
+| ↑ ↓ or J K | Move through the list. An open issue follows. |
+| Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
+| Space | Preview the issue |
+| Esc | Close the issue, the preview or the filter |
+| Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
-| Cmd+K | Search |
-| S | Change the status |
+| Cmd+3 | Recently opened: the last 50 issues |
+| Cmd+B | Show or hide the sidebar |
+| Cmd+K | Find issues and actions |
+| F | Filter the list by text, status, assignee, priority, type or label |
+| S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
+| P | Change the priority |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
+
+The mouse works as well: click a status, a person or a priority to change it, and right-click an issue for its menu. Tooltips show the keys.
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again or dismiss the message.
 
@@ -91,6 +97,6 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 | `crates/fettle-core` | Jira client, storage, sync, unsent changes and demo data |
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
-| `src` | React UI |
+| `src` | React UI: `shell` (window, sidebar, search), `lists`, `board`, `issue` and what they share |
 
 Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.

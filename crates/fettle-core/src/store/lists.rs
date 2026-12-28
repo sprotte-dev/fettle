@@ -81,6 +81,17 @@ impl Store {
         Ok(changed)
     }
 
+    /// The state of every list, without its issues.
+    pub fn list_states(&self) -> Result<Vec<(ListId, ListState)>, StoreError> {
+        let mut query = self.db.prepare("SELECT name, state FROM lists")?;
+        let states = query
+            .query_map([], |row| {
+                Ok((read_json(row, "name")?, read_json(row, "state")?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(states)
+    }
+
     /// Notes that the user has opened an issue. The last ones stay saved, even when they leave every
     /// other list.
     pub fn keep_issue(&mut self, issue_id: &str) -> Result<(), StoreError> {

@@ -1,0 +1,269 @@
+// A made-up backend for the tests of the interface, which run the whole window.
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeAll, beforeEach } from "vitest";
+import type {
+  Changes,
+  Comment,
+  Edit,
+  Issue,
+  IssueDetails,
+  ListId,
+  ListState,
+  ProjectChoice,
+  Status,
+  SyncEvent,
+  SyncStatus,
+  Transition,
+} from "./backend";
+import { App } from "./shell/App";
+import { listKey } from "./shared/saved";
+
+export const STATUSES: Status[] = [
+  { id: "1", name: "To Do", category: "toDo" },
+  { id: "2", name: "In Progress", category: "inProgress" },
+  { id: "3", name: "Done", category: "done" },
+];
+
+export const ME = { id: "me", name: "Demo Person" };
+export const SAM = { id: "sam", name: "Sam Potter" };
+
+export function issue(id: number, summary: string, category: Status["category"]): Issue {
+  return {
+    id: String(id),
+    key: `DEMO-${id}`,
+    summary,
+    status: STATUSES.find((status) => status.category === category)!,
+    priority: { id: "2", name: "High" },
+    assignee: ME,
+    updated: "2026-12-01T10:00:00Z",
+    isMine: true,
+    kind: null,
+    labels: [],
+    parent: null,
+    due: null,
+    reporter: null,
+    created: null,
+    project: null,
+    isComplete: true,
+  };
+}
+
+export const ISSUES = [
+  issue(1, "Order more tea", "done"),
+  issue(2, "Kettle does not whistle", "inProgress"),
+  issue(3, "Descale the kettle", "toDo"),
+  issue(4, "Label the tea tins", "inProgress"),
+];
+
+export const SYNCED: ListState = {
+  synced: "2026-12-01T10:00:00Z",
+  isLoading: false,
+  error: null,
+  isShortened: false,
+};
+
+const text = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+
+/** What the backend has saved. Every test starts with fresh data and changes what it needs. */
+export const backend = {
+  /** Every saved issue, or why the database cannot be read. */
+  issues: ISSUES as Issue[] | Error,
+  /** The issues of every list except "My issues", by `listKey`. */
+  lists: {} as Record<string, string[]>,
+  states: {} as Record<string, ListState>,
+  projects: [] as ProjectChoice[],
+  status: {} as SyncStatus,
+  changes: {} as Changes,
+  comments: [] as Comment[],
+  transitions: [] as Transition[],
+  /** Issues without details until `load_issue` has loaded them. */
+  notLoaded: new Set<string>(),
+  /** Makes `load_issue` fail. */
+  loadError: undefined as string | undefined,
+  /** Runs when `load_issue` succeeds. */
+  onLoad: () => {},
+  /** Every edit, retry and discard the app has asked for. */
+  requests: [] as unknown[],
+  /** The lists the app has read. */
+  read: [] as string[],
+  loaded: [] as string[],
+  kept: [] as string[],
+  /** Pages opened in the browser. */
+  opened: [] as string[],
+};
+
+function readList(list: ListId, issues: Issue[]) {
+  const key = listKey(list);
+  backend.read.push(key);
+  const state = backend.states[key] ?? { ...SYNCED, synced: backend.status.lastSync };
+  if (list.kind === "mine") return { issues: issues.filter(({ isMine }) => isMine), state };
+  const ids = backend.lists[key] ?? [];
+  return { issues: issues.filter(({ id }) => ids.includes(id)), state };
+}
+
+function readIssue(id: string, issues: Issue[]): IssueDetails | null {
+  const issue = issues.find((issue) => issue.id === id);
+  if (!issue) return null;
+  const isLoaded = !backend.notLoaded.has(id);
+  return {
+    ...issue,
+    detailsFrom: isLoaded ? issue.updated : null,
+    description: isLoaded ? text(`Description ${id}`) : null,
+    transitions: isLoaded ? backend.transitions : null,
+    comments: [...backend.comments],
+    commentCount: backend.comments.length,
+  };
+}
+
+/** Saves an edit like the real backend does. */
+function save(id: string, edit: Edit) {
+  backend.requests.push([id, edit]);
+  backend.issues = (backend.issues as Issue[]).map((issue) => {
+    if (issue.id !== id || edit.field === "comment") return { ...issue };
+    const changed = { ...issue, [edit.field]: edit.value };
+    return { ...changed, isMine: changed.assignee?.id === ME.id };
+  });
+  if (edit.field === "comment") {
+    const created = "2026-12-01T10:00:00Z";
+    backend.comments.push({
+      id: "new",
+      author: ME.name,
+      created,
+      body: text(edit.value),
+      isWaiting: true,
+    });
+  }
+}
+
+type Payload = Record<string, string> & { edit: Edit; list: ListId };
+
+function answer(command: string, payload: Payload) {
+  if (command === "sync_status") return backend.status;
+  if (command === "show_list") return;
+  const { issues } = backend;
+  if (issues instanceof Error) throw issues.message;
+  const { id, query, edit, list, url } = payload;
+  switch (command) {
+    case "read_list":
+      return readList(list, issues);
+    case "list_states":
+      return Object.entries(backend.states).map(([key, state]) => {
+        const [kind, id] = key.split(":");
+        return [id === undefined ? { kind } : { kind, id }, state];
+      });
+    case "list_projects":
+      return backend.projects;
+    case "read_issue":
+      return readIssue(id, issues);
+    case "load_issue":
+      if (backend.loadError) throw backend.loadError;
+      backend.loaded.push(id);
+      backend.notLoaded.delete(id);
+      return backend.onLoad();
+    case "keep_issue":
+      backend.kept.push(id);
+      return;
+    case "list_changes":
+      return backend.changes;
+    case "change_issue":
+      if (edit.value === "Too much") throw "The disk is full";
+      return save(id, edit);
+    case "retry_change":
+    case "discard_change":
+      backend.requests.push([command, id]);
+      backend.changes = { waiting: 0, rejected: backend.changes.rejected.slice(1) };
+      return;
+    case "assignable_people":
+      return [ME, SAM];
+    case "list_priorities":
+      return ["Highest", "High", "Low"].map((name, index) => ({ id: String(index + 1), name }));
+    case "issue_url":
+      return `https://example.atlassian.net/browse/DEMO-${id}`;
+    case "plugin:opener|open_url":
+      backend.opened.push(url);
+      return;
+    case "search_issues":
+      if (query === "broken") throw "The disk is full";
+      if (query === "tea tins") return new Promise(() => {});
+      return issues.filter((issue) => issue.summary.toLowerCase().includes(query));
+  }
+}
+
+/** Whether the window is too small for a list and an issue next to each other. */
+let isNarrow = false;
+
+export function makeNarrow() {
+  isNarrow = true;
+}
+
+/** Call this once in every file that renders the window. */
+export function useBackend() {
+  beforeAll(() => {
+    // jsdom has no layout, no dialogs and no media queries.
+    Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
+    Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
+    Element.prototype.scrollIntoView = () => {};
+    HTMLDialogElement.prototype.showModal = function () {
+      this.open = true;
+      this.querySelector<HTMLElement>("input, button")?.focus();
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.open = false;
+    };
+    window.matchMedia = () =>
+      Object.assign(new EventTarget(), { matches: isNarrow }) as MediaQueryList;
+  });
+
+  beforeEach(() => {
+    isNarrow = false;
+    Object.assign(backend, {
+      issues: ISSUES,
+      lists: {},
+      states: {},
+      projects: [],
+      status: { lastSync: "2026-12-01T10:00:00Z", error: null },
+      changes: { waiting: 0, rejected: [] },
+      comments: [],
+      transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [] })),
+      notLoaded: new Set(),
+      loadError: undefined,
+      onLoad: () => {},
+      requests: [],
+      read: [],
+      loaded: [],
+      kept: [],
+      opened: [],
+    });
+    mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), {
+      shouldMockEvents: true,
+    });
+  });
+
+  afterEach(async () => {
+    cleanup();
+    // Lets the app stop listening for events before the backend is gone.
+    await new Promise((resolve) => setTimeout(resolve));
+    clearMocks();
+  });
+}
+
+export const finishSync = (event: Partial<SyncEvent>) =>
+  act(() =>
+    emit("sync", { status: backend.status, changed: { issues: [], lists: [] }, ...event }),
+  );
+
+/** Renders the window and waits for the first list. */
+export async function renderApp() {
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findAllByRole("option");
+  return user;
+}
+
+export const selected = () => screen.getByRole("option", { selected: true }).textContent;

@@ -1,0 +1,33 @@
+.preview {
+  position: fixed;
+  z-index: 2;
+  width: 400px;
+  padding: 12px 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.preview h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.preview .facts {
+  margin: 4px 0 8px;
+}
+
+.preview .facts .status-icon {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.preview .rich-text {
+  font-size: 13px;
+}
+
+.preview .rich-text > :last-child {
+  margin-bottom: 0;
+}

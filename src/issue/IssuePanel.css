@@ -1,0 +1,117 @@
+.issue-panel {
+  display: flex;
+  flex-direction: column;
+  width: clamp(360px, 50vw - 120px, 640px);
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.issue-panel .toolbar .key {
+  padding-left: 16px;
+}
+
+.issue {
+  flex: 1;
+  overflow-y: auto;
+  outline: none;
+}
+
+.issue-content {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 24px 64px;
+  cursor: auto;
+  user-select: text;
+}
+
+.issue-content > h1 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+.issue-content dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 16px 0 24px;
+}
+
+.issue-content dt {
+  color: var(--muted);
+}
+
+.issue-content :is(dt, dd) {
+  line-height: 26px;
+}
+
+.issue-content dd {
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.issue-content dd button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin-left: -8px;
+  color: var(--text);
+}
+
+.issue-content .not-loaded {
+  margin: 0 0 12px;
+}
+
+.issue-content .not-loaded button {
+  padding: 0;
+  color: var(--patina);
+  background: none;
+}
+
+.comments {
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.comments h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.comments > button {
+  margin: 4px 0 0 -8px;
+}
+
+.comments article {
+  margin-top: 14px;
+}
+
+.comments form {
+  margin-top: 16px;
+}
+
+.comments textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  background: var(--surface);
+  resize: vertical;
+  field-sizing: content;
+}
+
+.comments form button {
+  margin: 6px 0 0 -8px;
+}
+
+.comments button:disabled {
+  opacity: 0.5;
+}
