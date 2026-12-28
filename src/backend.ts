@@ -96,6 +96,11 @@ export interface Transition {
   needsInput: boolean;
   /** Jira requires one of these to be sent along. Empty when it does not ask for a resolution. */
   resolutions: Resolution[];
+  /**
+   * Jira shows a form whose fields are not known yet. `loadIssue` finds out, after that
+   * `needsInput` and `resolutions` can be trusted.
+   */
+  hasUnknownForm: boolean;
 }
 
 export interface Comment {
@@ -213,6 +218,8 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
+    /** Whether the projects or boards to choose from are different. */
+    projects: boolean;
   };
 }
 

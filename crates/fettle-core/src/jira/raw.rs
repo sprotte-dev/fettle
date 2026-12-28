@@ -1,5 +1,7 @@
 //! Mirrors the nested JSON that Jira uses for issues.
 
+use std::collections::HashMap;
+
 use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,8 +16,8 @@ pub(super) struct RawIssue {
     id: String,
     key: String,
     fields: RawFields,
-    #[serde(default)]
-    transitions: Vec<RawTransition>,
+    /// Missing when they were not asked for.
+    transitions: Option<Vec<RawTransition>>,
 }
 
 #[derive(Deserialize)]
@@ -34,8 +36,7 @@ struct RawFields {
     created: Option<Timestamp>,
     project: Option<Project>,
     description: Option<Value>,
-    #[serde(default)]
-    comment: RawComments,
+    comment: Option<RawComments>,
 }
 
 #[derive(Deserialize)]
@@ -65,10 +66,21 @@ struct RawTransition {
     to: RawStatus,
     #[serde(default)]
     has_screen: bool,
+    fields: Option<HashMap<String, RawFormField>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawFormField {
+    required: bool,
+    #[serde(default)]
+    has_default_value: bool,
+    #[serde(default)]
+    allowed_values: Vec<Value>,
 }
 
 /// One page of comments.
-#[derive(Default, Deserialize)]
+#[derive(Deserialize)]
 struct RawComments {
     comments: Vec<RawComment>,
     total: u32,
@@ -143,26 +155,60 @@ impl From<RawComment> for Comment {
     }
 }
 
-/// Different ways can lead to the same status. One that needs no input is the best.
-fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
-    let mut transitions: Vec<Transition> = Vec::new();
-    for raw in raw {
-        let new = Transition {
+impl From<RawTransition> for Transition {
+    fn from(raw: RawTransition) -> Self {
+        let has_unknown_form = raw.has_screen && raw.fields.is_none();
+        let mut required = raw.fields.unwrap_or_default();
+        required.retain(|_, field| field.required && !field.has_default_value);
+        let resolutions: Option<Vec<_>> = required.remove("resolution").map(|field| {
+            let values = field.allowed_values.into_iter();
+            values
+                .filter_map(|value| serde_json::from_value(value).ok())
+                .collect()
+        });
+        let has_no_choice = resolutions.as_ref().is_some_and(Vec::is_empty);
+        Self {
             id: raw.id,
             to: raw.to.into(),
-            needs_input: raw.has_screen,
-            resolutions: Vec::new(),
-        };
+            needs_input: !required.is_empty() || has_no_choice,
+            resolutions: resolutions.unwrap_or_default(),
+            has_unknown_form,
+        }
+    }
+}
+
+/// Different ways can lead to the same status. The one that asks for the least is the best.
+fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
+    let effort = |transition: &Transition| {
+        (
+            transition.needs_input,
+            transition.has_unknown_form,
+            !transition.resolutions.is_empty(),
+        )
+    };
+    let mut transitions: Vec<Transition> = Vec::new();
+    for raw in raw {
+        let new = Transition::from(raw);
         match transitions
             .iter_mut()
             .find(|known| known.to.id == new.to.id)
         {
-            Some(known) if known.needs_input => *known = new,
+            Some(known) if effort(&new) < effort(known) => *known = new,
             Some(_) => {}
             None => transitions.push(new),
         }
     }
     transitions
+}
+
+impl RawIssue {
+    /// For an answer that was asked for everything. What is missing in it is empty.
+    pub(super) fn with_details(self) -> IssueDetails {
+        let mut details = IssueDetails::from(self);
+        details.details_from = Some(details.issue.updated);
+        details.transitions.get_or_insert_default();
+        details
+    }
 }
 
 /// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
@@ -199,14 +245,14 @@ impl From<RawIssue> for IssueDetails {
                 },
                 is_complete: true,
             },
-            details_from: Some(fields.updated),
+            details_from: None,
             description: fields.description,
-            transitions: Some(transitions(raw.transitions)),
-            comment_count: fields.comment.total,
+            transitions: raw.transitions.map(transitions),
+            comment_count: fields.comment.as_ref().map_or(0, |page| page.total),
             comments: fields
                 .comment
-                .comments
                 .into_iter()
+                .flat_map(|page| page.comments)
                 .map(Comment::from)
                 .collect(),
         }

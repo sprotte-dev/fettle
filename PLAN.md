@@ -169,17 +169,17 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 
 Every UI track brings its own mouse support: hover, click, right-click menu, and tooltips that show the key.
 
-**7A Jira data** (`sync/load.rs`, `store/lists.rs`, `jira/{search,board}.rs`, `commands/{lists,board}.rs`, `src-tauri/src/sync.rs`). It also loads the details of single issues.
+**7A Jira data** (`sync/{lists,lookup}.rs`, `store/lists.rs`, `jira/{search,board}.rs`, `commands/{lists,board}.rs`, `src-tauri/src/sync.rs`). It also loads the details of single issues.
 
-- [ ] What to choose from: all projects, their boards, priorities, labels
-- [ ] Chosen projects load light, meaning only what a list shows: everything open plus 30 days of finished issues, newest first, at most 5,000 per project with a notice. My issues and the current sprint load completely, for working offline.
-- [ ] Details of a light issue load when it is opened or previewed, or when its status picker opens. They stay saved.
-- [ ] First the complete ID list, then blocks of 100, four at a time. Loading continues after an interruption, and edits go out in between.
-- [ ] Every list has its own state. Issues leave a list only after a complete ID list. A list that fails never affects the others.
-- [ ] The visible list syncs every minute, others every 10 minutes, a daily full load in blocks
-- [ ] Boards: columns, the saved filter plus the kanban sub-filter in board order, for Scrum the active sprints of this board with all their issues, for Kanban only finished issues of the last 14 days. Cards load light plus their allowed status changes, at most 1,000 with a notice. The limit only shortens the first column.
-- [ ] Status changes with the fields they require. A form without required fields no longer counts as needing the browser.
-- [ ] Find in all of Jira, and open an issue by key or link
+- [x] What to choose from: all projects, their boards, priorities, labels
+- [x] Chosen projects load light, meaning only what a list shows: everything open plus 30 days of finished issues, newest first, at most 5,000 per project with a notice. My issues and the current sprint load completely, for working offline.
+- [x] Details of a light issue load when it is opened or previewed, or when its status picker opens. They stay saved.
+- [x] First the complete ID list, then blocks of 100, four at a time. Loading continues after an interruption, and edits go out in between.
+- [x] Every list has its own state. Issues leave a list only after a complete ID list. A list that fails never affects the others.
+- [x] The visible list syncs every minute, others every 10 minutes, a daily full load in blocks
+- [x] Boards: columns, the saved filter plus the kanban sub-filter in board order, for Scrum the active sprints of this board with all their issues, for Kanban only finished issues of the last 14 days. Cards load light plus their allowed status changes, at most 1,000 with a notice. The limit only shortens the first column.
+- [x] Status changes with the fields they require. A form without required fields no longer counts as needing the browser. Jira names the fields only for single issues, so they are looked up ahead for the user's own issues and on demand for others.
+- [x] Find in all of Jira, and open an issue by key or link
 - [ ] Check a team-managed project. The test site has none yet.
 
 **7B Lists** (`src/lists`, `src/shell`)
@@ -201,7 +201,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 - [ ] Click or key for every field: summary, status, priority, assignee, labels, due date, parent
 - [ ] Description as text when it is empty or survives the conversion to text and back unchanged. Otherwise "Edit in Jira" until 8C.
-- [ ] Send the resolution with the status. If Jira refuses a status change because the resolution is missing, Fettle asks for it.
+- [ ] If Jira refuses a status change because the resolution is missing, Fettle asks for it. (7A already sends it with the status.)
 - [ ] Copy key and link, open in Jira
 - [ ] Unfinished texts survive closing the issue and the app
 
@@ -309,3 +309,4 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Agents merge pull requests themselves once CI passes | Parallel tracks do not wait for each other |
 | 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
+| 2026-12-28 | Lists load their issues through Jira's bulk request instead of the search | It is never outdated, leaves out deleted issues, and 5,000 issues take about 12 seconds |

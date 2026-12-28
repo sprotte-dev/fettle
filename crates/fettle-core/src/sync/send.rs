@@ -2,8 +2,8 @@
 
 use super::{SyncError, Syncer};
 use crate::{
-    change::{Change, Edit, Rejection},
-    issue::{IssueDetails, Status},
+    change::{Change, Edit, NewStatus, Rejection},
+    issue::IssueDetails,
     jira::JiraError,
     store::queue::Outcome,
 };
@@ -107,7 +107,10 @@ impl Syncer {
         match &change.edit {
             // The user may have picked from an outdated list.
             Edit::Status(new) => match transition_to(&current, new) {
-                Ok(transition) => self.jira.change_status(id, &transition).await?,
+                Ok(transition) => {
+                    let resolution = new.resolution.as_ref();
+                    self.jira.change_status(id, &transition, resolution).await?;
+                }
                 Err(reason) => return Ok(Some(rejected(reason, Some(current)))),
             },
             Edit::Assignee(assignee) => self.jira.assign(id, assignee.as_ref()).await?,
@@ -128,7 +131,7 @@ fn rejected(reason: String, current: Option<IssueDetails>) -> Outcome {
 }
 
 /// Finds the way to a status. The error explains to the user why there is none.
-fn transition_to(issue: &IssueDetails, status: &Status) -> Result<String, String> {
+fn transition_to(issue: &IssueDetails, status: &NewStatus) -> Result<String, String> {
     let mut transitions = issue.transitions.iter().flatten();
     let transition = transitions.find(|way| way.to.id == status.id);
     match transition {
@@ -138,6 +141,9 @@ fn transition_to(issue: &IssueDetails, status: &Status) -> Result<String, String
         )),
         Some(transition) if transition.needs_input => {
             Err("Jira needs more information for this. Change it in the browser.".to_owned())
+        }
+        Some(transition) if !transition.resolutions.is_empty() && status.resolution.is_none() => {
+            Err("Jira needs a resolution for this.".to_owned())
         }
         Some(transition) => Ok(transition.id.clone()),
     }

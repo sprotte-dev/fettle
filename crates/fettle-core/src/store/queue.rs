@@ -2,7 +2,7 @@
 //! a restart.
 
 use jiff::{SignedDuration, Timestamp};
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
@@ -83,12 +83,6 @@ impl Store {
             [id],
         )?;
         Ok(())
-    }
-
-    /// Takes the write lock first, so that nothing changes between reading and writing.
-    fn write(&mut self) -> rusqlite::Result<Transaction<'_>> {
-        self.db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
     }
 
     pub fn changes(&self) -> Result<Changes, StoreError> {
@@ -199,6 +193,9 @@ fn apply(
         return Ok(());
     };
     change.edit.apply_to_details(&mut details);
+    if matches!(change.edit, Edit::Status(_)) {
+        details.transitions = None;
+    }
     if let Some(comment) = comment
         && !details.comments.iter().any(|known| known.id == comment.id)
     {

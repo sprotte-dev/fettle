@@ -1,0 +1,502 @@
+//! Keeps projects and boards up to date, in small steps so that the user's changes go out in
+//! between.
+
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
+
+use futures_util::future::try_join_all;
+use jiff::Timestamp;
+
+use super::{
+    SyncError, Syncer,
+    load::{is_recent, updated_since},
+    wait_for,
+};
+use crate::{
+    issue::IssueDetails,
+    jira::{
+        JiraClient, JiraError,
+        board::{ActiveSprint, BoardEntry, BoardSetup},
+        search::{Found, IDS_PER_REQUEST},
+        unless_refused,
+    },
+    list::{Board, BoardKind, ListId, ListState, Sprint},
+};
+
+/// How often lists are checked that the user is not looking at.
+const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
+const MOST_IN_PROJECT: usize = 5000;
+const MOST_ON_BOARD: usize = 1000;
+/// Jira answers this many requests at once without slowing down.
+const REQUESTS_AT_ONCE: usize = 4;
+
+/// Which lists are loaded when.
+#[derive(Default)]
+pub(super) struct Lists {
+    /// The account of the latest sync. Lists are only loaded for this one.
+    pub(super) account: Option<String>,
+    /// The visible list and everything that has failed get one try in every round.
+    round_started: Option<Instant>,
+    /// Projects, priorities and labels change rarely, so they come with every full sync.
+    pub(super) needs_choices: bool,
+    choices_tried: Option<Instant>,
+    checked: HashMap<ListId, Instant>,
+    /// These continue where they stopped, even if another list comes in between.
+    loading: Vec<Loading>,
+    /// Issues whose status changes were looked up in this round.
+    forms_asked: HashSet<String>,
+}
+
+/// A list whose IDs are saved, but not all of its issues.
+struct Loading {
+    list: ListId,
+    /// The saved state. It is different when the user has removed the list meanwhile, even if they
+    /// have added it again.
+    previous: ListState,
+    /// The state once everything is loaded.
+    state: ListState,
+    waiting: Vec<String>,
+}
+
+/// All issues of a list, without the issues themselves.
+#[derive(Default)]
+struct Contents {
+    ids: Vec<String>,
+    is_shortened: bool,
+    /// Finds the issues of the list. `None` when a search cannot do that.
+    jql: Option<String>,
+}
+
+impl Lists {
+    pub(super) fn set_account(&mut self, account: &str) {
+        if self.account.as_deref() != Some(account) {
+            *self = Self {
+                account: Some(account.to_owned()),
+                round_started: self.round_started,
+                needs_choices: true,
+                ..Self::default()
+            };
+        }
+    }
+
+    fn is_due(&self, list: &ListId, state: &ListState, is_visible: bool) -> bool {
+        match self.checked.get(list) {
+            Some(_) if is_new(state) => true,
+            Some(checked) if is_visible => Some(*checked) < self.round_started,
+            Some(checked) => checked.elapsed() >= HIDDEN_INTERVAL,
+            None => true,
+        }
+    }
+}
+
+/// Whether the list has never been loaded.
+fn is_new(state: &ListState) -> bool {
+    state.synced.is_none() && state.error.is_none()
+}
+
+impl Syncer {
+    /// Makes `load_next` check the visible list again.
+    pub fn begin_round(&mut self) {
+        self.lists.round_started = Some(Instant::now());
+        self.lists.forms_asked.clear();
+    }
+
+    /// Loads the next part of the lists that are due, beginning with the visible one. Returns
+    /// `false` when everything is up to date. Only useful after a sync.
+    pub async fn load_next(&mut self, visible: Option<&ListId>) -> Result<bool, SyncError> {
+        // Keeps other Fettle processes from switching the account before the answers are saved.
+        let _lock = wait_for(self.store.lock_sync()).await?;
+        let state = self.store.sync_state()?;
+        if state.is_none() || state.map(|state| state.account) != self.lists.account {
+            return Ok(false);
+        }
+
+        let others = self.store.other_lists()?;
+        let visible = match visible {
+            // It is not one of the others until it has been opened once.
+            Some(ListId::Board(id)) if self.store.board(id)?.is_some() => visible,
+            visible => visible.filter(|list| others.contains(list)),
+        };
+        self.lists
+            .loading
+            .retain(|loading| others.contains(&loading.list) || visible == Some(&loading.list));
+
+        if let Some(list) = visible
+            && self.load_part(list, true).await?
+        {
+            return Ok(true);
+        }
+        if self.lists.needs_choices
+            && (self.lists.choices_tried.is_none()
+                || self.lists.choices_tried < self.lists.round_started)
+        {
+            self.load_choices().await?;
+            return Ok(true);
+        }
+        for list in others.iter().filter(|list| visible != Some(list)) {
+            if self.load_part(list, false).await? {
+                return Ok(true);
+            }
+        }
+        self.load_forms().await
+    }
+
+    /// Returns `false` when the list is up to date.
+    async fn load_part(&mut self, list: &ListId, is_visible: bool) -> Result<bool, SyncError> {
+        let state = self.store.list_state(list)?;
+        self.lists
+            .loading
+            .retain(|loading| loading.list != *list || loading.previous == state);
+        let mut loading = self.lists.loading.iter();
+        let result = if let Some(index) = loading.position(|loading| loading.list == *list) {
+            self.load_issues(index).await
+        } else if !self.lists.is_due(list, &state, is_visible) {
+            return Ok(false);
+        } else if is_new(&state) && !state.is_loading && *list != ListId::Recent {
+            // The window shows this before the first answer arrives.
+            let state = ListState {
+                is_loading: true,
+                ..state
+            };
+            self.changed
+                .extend(self.store.save_list_state(list, &state)?);
+            return Ok(true);
+        } else {
+            self.begin_list(list, &state).await
+        };
+
+        match result {
+            Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
+                self.lists.loading.retain(|loading| loading.list != *list);
+                self.lists.checked.insert(list.clone(), Instant::now());
+                if self.store.list_state(list)? == state {
+                    let state = ListState {
+                        is_loading: false,
+                        error: Some(error.to_string()),
+                        ..state
+                    };
+                    self.changed
+                        .extend(self.store.save_list_state(list, &state)?);
+                }
+                Ok(true)
+            }
+            result => result.map(|()| true),
+        }
+    }
+
+    /// Finds out which issues belong to the list and which of them have to be loaded.
+    async fn begin_list(&mut self, list: &ListId, previous: &ListState) -> Result<(), SyncError> {
+        let checked = Instant::now();
+        let started = Timestamp::now();
+        let since = match (previous.synced, previous.fully_synced) {
+            (Some(synced), Some(full)) if is_recent(synced, full, started) => {
+                Some(updated_since(synced, started))
+            }
+            _ => None,
+        };
+
+        let mut boards = None;
+        let mut board = None;
+        let contents = match list {
+            ListId::Project(id) => {
+                if since.is_none() {
+                    // Without Jira Software there are no boards.
+                    boards = unless_refused(self.jira.boards(id).await)?;
+                }
+                project_contents(&self.jira, id).await?
+            }
+            ListId::Board(id) => match board.insert(self.store.board(id)?) {
+                Some(board) => board_contents(&self.jira, board).await?,
+                None => return Ok(()),
+            },
+            _ => Contents {
+                ids: self.store.list_ids(list)?,
+                ..Default::default()
+            },
+        };
+        let updated: Option<HashSet<String>> = match (&contents.jql, &since) {
+            (Some(jql), Some(since)) => {
+                let updated = self.jira.issue_ids(&format!("({jql}) AND {since}")).await?;
+                Some(updated.into_iter().collect())
+            }
+            _ => None,
+        };
+
+        // The user may have removed the list during the requests.
+        if self.store.list_state(list)? != *previous {
+            return Ok(());
+        }
+        if let (ListId::Project(id), Some(boards)) = (list, boards) {
+            self.save_boards(id, boards)?;
+        }
+        if let Some(board) = board.flatten() {
+            self.changed.extend(self.store.save_board(&board)?);
+        }
+        if *list != ListId::Recent {
+            self.changed
+                .extend(self.store.save_list(list, &contents.ids)?);
+        }
+
+        let saved = match list {
+            ListId::Board(_) => self.store.ids_with_transitions()?,
+            _ => self.store.issue_ids()?,
+        };
+        let (known, mut waiting): (Vec<_>, Vec<_>) =
+            contents.ids.into_iter().partition(|id| saved.contains(id));
+        waiting.extend(known.into_iter().filter(|id| match &updated {
+            Some(updated) => updated.contains(id),
+            None => true,
+        }));
+        self.lists.checked.insert(list.clone(), checked);
+        self.lists.loading.push(Loading {
+            list: list.clone(),
+            previous: previous.clone(),
+            state: ListState {
+                synced: Some(started),
+                is_loading: false,
+                error: None,
+                is_shortened: contents.is_shortened,
+                fully_synced: match since {
+                    Some(_) => previous.fully_synced,
+                    None => Some(started),
+                },
+            },
+            waiting,
+        });
+        Ok(())
+    }
+
+    /// Loads the next issues of a list.
+    async fn load_issues(&mut self, index: usize) -> Result<(), SyncError> {
+        let loading = &self.lists.loading[index];
+        let with_transitions = matches!(loading.list, ListId::Board(_));
+        let count = loading
+            .waiting
+            .len()
+            .min(REQUESTS_AT_ONCE * IDS_PER_REQUEST);
+        let ids = loading.waiting[..count].to_vec();
+        let blocks = ids
+            .chunks(IDS_PER_REQUEST)
+            .map(|block| self.jira.list_issues(block, with_transitions));
+        let issues = try_join_all(blocks).await?.concat();
+
+        let loading = &mut self.lists.loading[index];
+        // The user may have removed the list during the requests.
+        if self.store.list_state(&loading.list)? != loading.previous {
+            self.lists.loading.remove(index);
+            return Ok(());
+        }
+        self.changed.extend(self.store.save_issues(&issues)?);
+        if loading.list == ListId::Recent {
+            // The others know from a search which issues still exist.
+            let found: HashSet<_> = issues.iter().map(|details| &details.issue.id).collect();
+            let missing: Vec<_> = ids.iter().filter(|id| !found.contains(id)).collect();
+            if !missing.is_empty() {
+                self.changed.extend(self.store.forget_opened(&missing)?);
+            }
+        }
+        loading.waiting.drain(..count);
+        if loading.waiting.is_empty() {
+            let Loading { list, state, .. } = self.lists.loading.remove(index);
+            self.changed
+                .extend(self.store.save_list_state(&list, &state)?);
+        }
+        Ok(())
+    }
+
+    fn save_boards(&mut self, project_id: &str, found: Vec<BoardEntry>) -> Result<(), SyncError> {
+        let chosen: HashSet<String> = self
+            .store
+            .projects()?
+            .into_iter()
+            .filter(|choice| choice.is_chosen)
+            .map(|choice| choice.project.id)
+            .collect();
+        let boards: Vec<Board> = found
+            .into_iter()
+            // A board can show several projects. It belongs to its own if the user has chosen it.
+            .filter(|board| {
+                let home = board.project_id.as_ref();
+                home.is_none_or(|home| home == project_id || !chosen.contains(home))
+            })
+            .map(|board| Board {
+                id: board.id,
+                name: board.name,
+                project_id: project_id.to_owned(),
+                kind: board.kind,
+                columns: None,
+                sprints: Vec::new(),
+            })
+            .collect();
+        self.changed
+            .extend(self.store.save_boards(project_id, &boards)?);
+        Ok(())
+    }
+
+    /// Loads what the user can choose from. What Jira refuses or cannot answer stays as it is.
+    async fn load_choices(&mut self) -> Result<(), SyncError> {
+        self.lists.choices_tried = Some(Instant::now());
+        let mut has_failed = false;
+        if let Some(projects) = unless_failed(self.jira.projects().await, &mut has_failed)? {
+            self.changed.extend(self.store.save_projects(&projects)?);
+        }
+        if let Some(priorities) = unless_failed(self.jira.priorities().await, &mut has_failed)? {
+            self.store.save_priorities(&priorities)?;
+        }
+        if let Some(labels) = unless_failed(self.jira.labels().await, &mut has_failed)? {
+            self.store.save_labels(&labels)?;
+        }
+        self.lists.needs_choices = has_failed;
+        Ok(())
+    }
+
+    /// Looks up what the status changes of the user's issues require, so that these work offline.
+    /// Returns `false` when there is nothing to look up.
+    async fn load_forms(&mut self) -> Result<bool, SyncError> {
+        let mut ids = self.store.mine_with_unknown_forms()?;
+        ids.retain(|id| !self.lists.forms_asked.contains(id));
+        ids.truncate(REQUESTS_AT_ONCE);
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        self.lists.forms_asked.extend(ids.iter().cloned());
+        let jira = &self.jira;
+        let requests = ids.iter().map(async |id| {
+            // The next round tries again.
+            unless_failed(jira.issue(id).await, &mut false)
+        });
+        let issues = try_join_all(requests).await?;
+        let issues: Vec<IssueDetails> = issues.into_iter().flatten().collect();
+        self.changed.extend(self.store.save_issues(&issues)?);
+        Ok(true)
+    }
+}
+
+/// Loads the settings of a board and finds its issues.
+async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents, JiraError> {
+    let setup = jira.board_setup(&board.id).await?;
+    let filter = &setup.filter;
+    let scopes: Vec<(Option<ActiveSprint>, String)> = match board.kind {
+        BoardKind::Scrum => {
+            let sprints = jira.active_sprints_of(&board.id).await?.into_iter();
+            sprints
+                .map(|sprint| {
+                    let scope = format!("filter = {filter} AND sprint = {}", sprint.id);
+                    (Some(sprint), scope)
+                })
+                .collect()
+        }
+        BoardKind::Kanban => {
+            let sub_query = setup.sub_query.as_ref();
+            let sub_query = sub_query.map_or(String::new(), |query| format!(" AND ({query})"));
+            let scope = format!(
+                "filter = {filter}{sub_query} \
+                 AND (statusCategory != Done OR statusCategoryChangedDate >= -14d)"
+            );
+            vec![(None, scope)]
+        }
+    };
+
+    let mut contents = Contents::default();
+    let mut jql = Vec::new();
+    board.sprints.clear();
+    for (sprint, scope) in scopes {
+        let rest = MOST_ON_BOARD - contents.ids.len();
+        let found = cards(jira, &setup, &scope, rest).await?;
+        contents.is_shortened |= found.is_shortened;
+        if let Some(ActiveSprint { id, name }) = sprint {
+            board.sprints.push(Sprint {
+                id,
+                name,
+                issue_ids: found.issues.clone(),
+            });
+        }
+        contents.ids.extend(found.issues);
+        jql.push(scope);
+    }
+    // Between two sprints there is nothing to search for.
+    contents.jql = (!jql.is_empty()).then(|| jql.join(" OR "));
+    board.columns = Some(setup.columns);
+    Ok(contents)
+}
+
+async fn project_contents(jira: &JiraClient, id: &str) -> Result<Contents, JiraError> {
+    let jql =
+        format!("project = {id} AND (statusCategory != Done OR statusCategoryChangedDate >= -30d)");
+    let newest_first = format!("{jql} ORDER BY updated DESC");
+    let found = jira
+        .first_issue_ids(&newest_first, Some(MOST_IN_PROJECT))
+        .await?;
+    Ok(Contents {
+        ids: found.issues,
+        is_shortened: found.is_shortened,
+        jql: Some(jql),
+    })
+}
+
+/// The issues of a board from top to bottom. If there are too many, the first column gets
+/// shorter, because it is the one where they pile up.
+async fn cards(
+    jira: &JiraClient,
+    setup: &BoardSetup,
+    scope: &str,
+    limit: usize,
+) -> Result<Found<String>, JiraError> {
+    let mut columns = setup
+        .columns
+        .iter()
+        .map(|column| column.status_ids.join(","))
+        .filter(|statuses| !statuses.is_empty());
+    let nothing = Found {
+        issues: Vec::new(),
+        is_shortened: limit == 0,
+    };
+    let (Some(first), true) = (columns.next(), limit > 0) else {
+        return Ok(nothing);
+    };
+    let others: Vec<String> = columns.collect();
+    let others = others.join(",");
+    let find = |statuses: String, limit: usize| {
+        let jql = format!("({scope}) AND status in ({statuses}) ORDER BY Rank ASC");
+        async move { jira.first_issue_ids(&jql, Some(limit)).await }
+    };
+
+    if others.is_empty() {
+        return find(first, limit).await;
+    }
+    let all = find(format!("{first},{others}"), limit).await?;
+    if !all.is_shortened {
+        return Ok(all);
+    }
+    let mut cards = find(others, limit).await?;
+    let rest = limit - cards.issues.len();
+    if rest > 0 {
+        cards.issues.extend(find(first, rest).await?.issues);
+    }
+    cards.is_shortened = true;
+    Ok(cards)
+}
+
+/// `None` when Jira refuses the request or cannot answer it, which `has_failed` tells apart.
+fn unless_failed<T>(
+    result: Result<T, JiraError>,
+    has_failed: &mut bool,
+) -> Result<Option<T>, JiraError> {
+    match unless_refused(result) {
+        Err(error) if concerns_only_the_request(&error) => {
+            *has_failed = true;
+            Ok(None)
+        }
+        result => result,
+    }
+}
+
+/// Whether other requests may still succeed.
+fn concerns_only_the_request(error: &JiraError) -> bool {
+    !matches!(
+        error,
+        JiraError::LoginRejected | JiraError::RateLimited { .. } | JiraError::Unreachable { .. }
+    )
+}

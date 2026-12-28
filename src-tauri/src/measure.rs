@@ -57,7 +57,7 @@ pub fn change_issues(app: AppHandle) {
         let mut store = Store::open(&database()).expect("the database is open already");
         for round in 1..=10 {
             let changed = store.apply(&update(round)).expect("the update is valid");
-            publish(&app, None, &changed, None);
+            publish(&app, None, changed, None);
             thread::sleep(Duration::from_millis(100));
         }
     });
@@ -106,6 +106,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                     to,
                     needs_input: false,
                     resolutions: Vec::new(),
+                    has_unknown_form: false,
                 })
                 .collect(),
         ),

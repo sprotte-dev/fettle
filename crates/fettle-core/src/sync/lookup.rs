@@ -1,0 +1,88 @@
+//! Requests that the user is waiting for, so they do not queue behind the sync.
+
+use crate::{
+    issue::{Issue, IssueDetails, Search, find_key},
+    jira::{JiraClient, JiraError},
+    store::{Changed, Store, StoreError},
+};
+
+#[derive(Debug, thiserror::Error)]
+pub enum LookupError {
+    #[error(transparent)]
+    Jira(#[from] JiraError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("This is not the key or link of an issue.")]
+    NoKey,
+    #[error("{0} does not exist, or you are not allowed to see it.")]
+    NotFound(String),
+}
+
+/// A login that has worked, with the account it belongs to.
+#[derive(Clone)]
+pub struct Login {
+    pub(super) jira: JiraClient,
+    pub(super) account: String,
+}
+
+/// What a lookup has found. Saving is a step of its own, because the database cannot be shared
+/// with a request that is still running.
+pub struct Loaded {
+    account: String,
+    issue: IssueDetails,
+}
+
+impl Login {
+    /// Loads everything about an issue, by its ID or key.
+    pub async fn issue(&self, id_or_key: &str) -> Result<Loaded, LookupError> {
+        let issue = self.jira.find_issue(id_or_key).await?;
+        Ok(Loaded {
+            account: self.account.clone(),
+            issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
+        })
+    }
+
+    /// Searches all of Jira. An issue whose key was typed comes first, then those with the words
+    /// in their summary.
+    pub async fn find(&self, query: &str) -> Result<Vec<Issue>, JiraError> {
+        let with_key = async {
+            match find_key(query) {
+                Some(key) => self.jira.find_issue(&key).await,
+                None => Ok(None),
+            }
+        };
+        let (with_key, found) = tokio::try_join!(with_key, self.jira.find(query))?;
+        let search = Search::new(query);
+        let (in_summary, elsewhere): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .filter(|found| {
+                with_key
+                    .as_ref()
+                    .is_none_or(|known| known.issue.id != found.issue.id)
+            })
+            .partition(|found| search.finds(&found.issue.key, &found.issue.summary));
+        Ok(with_key
+            .into_iter()
+            .chain(in_summary)
+            .chain(elsewhere)
+            .map(|details| details.issue)
+            .collect())
+    }
+}
+
+impl Loaded {
+    pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
+        store.save_loaded(&self.account, &self.issue)
+    }
+
+    /// Saves the issue as recently opened, which also keeps it. Returns its ID.
+    pub fn save_as_opened(&self, store: &mut Store) -> Result<(String, Changed), StoreError> {
+        let changed = store.save_opened(&self.account, &self.issue)?;
+        Ok((self.issue.issue.id.clone(), changed))
+    }
+}
+
+/// The key in what the user has typed or pasted.
+pub fn key_of(key_or_link: &str) -> Result<String, LookupError> {
+    find_key(key_or_link).ok_or(LookupError::NoKey)
+}

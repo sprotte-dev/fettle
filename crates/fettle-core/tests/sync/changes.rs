@@ -18,7 +18,7 @@ use crate::fake_jira::{ME, SAM, Setup, me, mine, sam, status};
 async fn synced() -> (Setup, Syncer) {
     let setup = Setup::with_issues(vec![mine(1), mine(2)]).await;
     let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
+    crate::sync(&mut syncer).await;
     (setup, syncer)
 }
 
@@ -147,8 +147,9 @@ async fn the_window_learns_what_a_sent_change_affects_even_if_loading_fails() {
 
     assert!(syncer.sync().await.is_err());
 
-    assert_eq!(syncer.changed().issues, BTreeSet::from(["1".to_owned()]));
-    assert_eq!(syncer.changed().lists, BTreeSet::from([ListId::Mine]));
+    let changed = syncer.take_changed();
+    assert_eq!(changed.issues, BTreeSet::from(["1".to_owned()]));
+    assert_eq!(changed.lists, BTreeSet::from([ListId::Mine]));
 }
 
 #[tokio::test]
