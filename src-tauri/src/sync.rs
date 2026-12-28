@@ -26,6 +26,8 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
+use crate::LocalStore;
+
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
 
@@ -148,6 +150,18 @@ impl Background {
             let error = self.status.borrow().error.clone();
             error.unwrap_or_else(|| "Fettle is still connecting to Jira.".to_owned())
         })
+    }
+
+    /// Like `login`, but only while it belongs to the saved issues. Another site can use the same
+    /// IDs.
+    pub fn login_for(&self, store: &LocalStore) -> Result<Login, String> {
+        let login = self.login()?;
+        let saved = store.with(|store| store.sync_state())?;
+        if saved.is_some_and(|state| state.account == login.account()) {
+            Ok(login)
+        } else {
+            Err("Fettle is still switching to your other Jira account.".to_owned())
+        }
     }
 }
 

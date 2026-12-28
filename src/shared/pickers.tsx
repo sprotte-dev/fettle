@@ -387,7 +387,7 @@ export function useChoices<T>(load: () => Promise<Choice<T>[]>) {
 }
 
 /** Takes one choice at a time and then closes the picker, or shows why the choice failed. */
-function useChoosing(onClose: () => void) {
+export function useChoosing(onClose: () => void) {
   const [error, setError] = useState<string>();
   const [isBusy, setBusy] = useState(false);
   const isOpen = useRef(false);

@@ -1,0 +1,46 @@
+.files .thumbnail {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--chrome);
+}
+
+.files .thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.files li {
+  flex-wrap: wrap;
+}
+
+.files progress {
+  flex-shrink: 0;
+  width: 120px;
+  height: 4px;
+}
+
+.files [role="alert"] {
+  flex-basis: 100%;
+  padding: 0 8px 6px 44px;
+}
+
+.drop-cover {
+  position: absolute;
+  inset: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--patina);
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+}

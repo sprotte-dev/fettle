@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
+import { Media } from "./Media";
 import "./RichText.css";
 
 /** A node of the Atlassian Document Format, which Jira uses for all rich text. */
@@ -109,9 +110,19 @@ export function RichText({ node }: { node: AdfNode }) {
           <RichText node={{ ...node, type: "inlineCard" }} />
         </p>
       );
+    case "mediaSingle":
+      return <figure>{children}</figure>;
+    case "mediaGroup":
+      return <div className="media-group">{children}</div>;
+    case "caption":
+      return <figcaption>{children}</figcaption>;
     case "media":
-    case "mediaInline":
-      return <span className="muted">{attr("alt") ?? "Attachment"} (not shown)</span>;
+    case "mediaInline": {
+      const url = attr("url");
+      // An image on another website would tell its owner who reads the issue.
+      if (url) return <ExternalLink url={url}>{attr("alt") || url}</ExternalLink>;
+      return <Media node={node} />;
+    }
     default:
       // Containers such as "doc" and "layoutSection", and anything Jira adds later.
       return children ? <>{children}</> : <Fragment>{attr("text")}</Fragment>;

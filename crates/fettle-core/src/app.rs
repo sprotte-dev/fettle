@@ -18,6 +18,15 @@ pub fn database() -> PathBuf {
         .join("fettle.db")
 }
 
+/// Files that can be downloaded again. macOS may delete this folder when it needs space.
+pub fn files() -> PathBuf {
+    env::home_dir()
+        .expect("every macOS user has a home folder")
+        .join("Library/Caches")
+        .join(ID)
+        .join("files")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

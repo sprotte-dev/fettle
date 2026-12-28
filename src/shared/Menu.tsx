@@ -9,13 +9,18 @@ import "./Menu.css";
 const SIZE = { width: 200, height: 340 };
 
 interface Props {
-  issue: Issue;
   anchor: Anchor;
   onClose: () => void;
 }
 
+interface Item {
+  name: string;
+  key?: string;
+  run: () => void;
+}
+
 /** The right-click menu of an issue, with every action that is allowed for it. */
-export function Menu({ issue, anchor, onClose }: Props) {
+export function Menu({ issue, ...props }: Props & { issue: Issue }) {
   // Pickers open next to the field instead of where the menu was.
   const context = useActions().context(issue);
   const items = ACTION_IDS.map((id) => ACTIONS[id])
@@ -24,18 +29,16 @@ export function Menu({ issue, anchor, onClose }: Props) {
       const run = action.prepare?.(context);
       return run ? [{ name: action.name, key: actionKey(action), run }] : [];
     });
-  return <MenuItems name={issue.key} items={items} anchor={anchor} onClose={onClose} />;
+  return <MenuItems name={issue.key} items={items} {...props} />;
 }
 
-interface ItemsProps {
-  /** What the menu is about. */
-  name: string;
-  items: { name: string; key?: string; run: () => void }[];
-  anchor: Anchor;
-  onClose: () => void;
-}
-
-export function MenuItems({ name, items, anchor, onClose }: ItemsProps) {
+/** The right-click menu of anything else. */
+export function MenuItems({
+  name,
+  items,
+  anchor,
+  onClose,
+}: Props & { name: string; items: Item[] }) {
   const list = useRef<HTMLDivElement>(null);
 
   function onKeyDown(event: KeyboardEvent) {

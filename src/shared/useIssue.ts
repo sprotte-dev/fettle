@@ -10,10 +10,18 @@ export function useIssue(id: string) {
   const { value: details, error } = useSaved({
     key: id,
     read: () => readIssue(id),
-    isAffected: (changed) => changed.issues.includes(id),
+    isAffected: ({ issues }) => issues.includes(id) || issues.some((other) => isShown(other)),
   });
+  /** Whether the page of the issue also shows this one. */
+  function isShown(other: string): boolean {
+    const { links = [], subtasks = [] } = details?.content ?? {};
+    return links.some(({ issue }) => issue.id === other) || subtasks.some(({ id }) => id === other);
+  }
   const isMissing =
-    details && (details.detailsFrom !== details.updated || details.transitions === null);
+    details &&
+    (details.detailsFrom !== details.updated ||
+      details.transitions === null ||
+      details.content === null);
   /** Names what has to be loaded, so that a newer version is loaded again. */
   const missing = isMissing ? `${id} ${details.updated}` : undefined;
   const [tried, setTried] = useState<{ missing: string; error?: string }>();

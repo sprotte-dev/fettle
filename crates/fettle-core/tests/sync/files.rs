@@ -1,0 +1,340 @@
+//! Files, links and comments of an issue from a simulated Jira.
+
+use std::{
+    fs,
+    sync::{Arc, Mutex},
+};
+
+use fettle_core::{
+    files::Size,
+    issue::{Attachment, Content},
+    jira::files::TransferError,
+    sync::{Syncer, lookup::Login},
+};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tempfile::NamedTempFile;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+
+use crate::{
+    fake_jira::{
+        FakeIssue, FakeJira, Setup,
+        files::{attachment, blocks},
+        mine,
+    },
+    sync,
+};
+
+const KETTLE: &str = "00000000-0000-4000-8000-000000000001";
+const STEAM: &str = "00000000-0000-4000-8000-000000000002";
+const OTHER: &str = "00000000-0000-4000-8000-000000000003";
+
+fn with_fields(id: u64, fields: Value) -> FakeIssue {
+    FakeIssue { fields, ..mine(id) }
+}
+
+async fn logged_in(jira: FakeJira) -> (Setup, Syncer, Login) {
+    let setup = Setup::new(jira).await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let login = syncer.login().unwrap();
+    (setup, syncer, login)
+}
+
+fn content(setup: &Setup) -> Content {
+    setup.details("1").content.unwrap()
+}
+
+/// Two pictures with the same name and one with another.
+async fn with_pictures(
+    media: Vec<(&'static str, &'static str)>,
+) -> (Setup, Login, Vec<Attachment>) {
+    let attachments = json!([
+        attachment("1", "steam.png"),
+        attachment("2", "steam.png"),
+        attachment("3", "kettle.png"),
+    ]);
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![with_fields(1, json!({ "attachment": attachments }))],
+        file_server: "https://files.example.com".into(),
+        media,
+        ..Default::default()
+    })
+    .await;
+    let attachments = content(&setup).attachments;
+    (setup, login, attachments)
+}
+
+#[tokio::test]
+async fn finds_the_image_of_a_text_by_its_media_id() {
+    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
+    let (_setup, login, attachments) = with_pictures(media).await;
+
+    let found = login.find_media(&attachments, STEAM, Some("steam.png"));
+    let found = found.await.unwrap();
+    assert_eq!(found.attachment.unwrap().id, "2");
+    assert_eq!(found.learned.len(), 2);
+
+    // A renamed text of an image does not matter.
+    let found = login.find_media(&attachments, OTHER, Some("steam.png"));
+    assert_eq!(found.await.unwrap().attachment.unwrap().id, "3");
+}
+
+#[tokio::test]
+async fn never_shows_an_image_that_only_has_the_right_name() {
+    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
+    let (_setup, login, attachments) = with_pictures(media).await;
+    let gone = "00000000-0000-4000-8000-000000000009";
+
+    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+
+    assert_eq!(found.await.unwrap().attachment, None);
+}
+
+#[tokio::test]
+async fn a_unique_name_is_enough_when_jira_tells_no_media_ids() {
+    let (_setup, login, attachments) =
+        with_pictures(vec![("1", "a"), ("2", "b"), ("3", "c")]).await;
+
+    let found = login.find_media(&attachments, KETTLE, Some("kettle.png"));
+    assert_eq!(found.await.unwrap().attachment.unwrap().id, "3");
+    let found = login.find_media(&attachments, STEAM, Some("steam.png"));
+    assert_eq!(found.await.unwrap().attachment, None);
+}
+
+#[tokio::test]
+async fn remembers_the_media_ids_it_has_learned_before_an_error() {
+    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
+    let (setup, login, attachments) = with_pictures(media).await;
+    let gone = "00000000-0000-4000-8000-000000000009";
+
+    setup.change(|jira| jira.failing = Some(("attachment/content/2", 503)));
+    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    let found = found.await.unwrap();
+    assert_eq!(found.attachment, None);
+    assert_eq!(found.learned.len(), 2);
+
+    setup.change(|jira| jira.failing = Some(("attachment/content/3", 503)));
+    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    assert!(found.await.is_err());
+}
+
+#[tokio::test]
+async fn downloads_from_another_host_without_the_token() {
+    let file_server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(b"tea"))
+        .mount(&file_server)
+        .await;
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![with_fields(
+            1,
+            json!({ "attachment": [attachment("1", "a.png"), attachment("2", "b.png")] }),
+        )],
+        file_server: file_server.uri(),
+        media: vec![("1", KETTLE)],
+        ..Default::default()
+    })
+    .await;
+    let attachments = content(&setup).attachments;
+    let file = NamedTempFile::new().unwrap();
+
+    for size in [Size::Full, Size::Small] {
+        let download = login.download(&attachments[0], size, file.path());
+        download.await.unwrap();
+        assert_eq!(fs::read(file.path()).unwrap(), b"tea");
+    }
+
+    let requests = file_server.received_requests().await.unwrap();
+    let paths: Vec<_> = requests.iter().map(|request| request.url.path()).collect();
+    let path = |what: &str| format!("/file/{KETTLE}/{what}");
+    assert_eq!(paths, [path("content"), path("thumbnail")]);
+    for request in requests {
+        assert!(!request.headers.contains_key("authorization"));
+    }
+
+    let error = login.download(&attachments[1], Size::Full, file.path());
+    let error = error.await.unwrap_err();
+    assert!(error.to_string().contains("The attachment does not exist"));
+}
+
+async fn upload(login: &Login, text: &str) -> (Result<(), TransferError>, Vec<u64>) {
+    let file = NamedTempFile::new().unwrap();
+    fs::write(file.path(), text).unwrap();
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen = progress.clone();
+    let result = login
+        .attach("1", "Menü \"new\".txt", "text/plain", file.path(), {
+            move |sent| seen.lock().unwrap().push(sent)
+        })
+        .await;
+    let progress = progress.lock().unwrap().clone();
+    (result, progress)
+}
+
+#[tokio::test]
+async fn adds_a_file_and_says_how_far_it_is() {
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        upload_limit: 1_000_000,
+        ..Default::default()
+    })
+    .await;
+
+    let (result, progress) = upload(&login, &"tea ".repeat(100_000)).await;
+
+    result.unwrap();
+    assert_eq!(progress, [0, 262_144, 400_000]);
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let [file] = &content(&setup).attachments[..] else {
+        panic!("one file was added");
+    };
+    assert_eq!((file.size, file.is_image), (400_000, false));
+    assert!(file.name.starts_with("Menü"));
+}
+
+#[tokio::test]
+async fn says_why_a_file_was_not_added_and_when_that_is_unclear() {
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        upload_limit: 2_000_000,
+        ..Default::default()
+    })
+    .await;
+
+    let (result, progress) = upload(&login, &"a".repeat(2_000_001)).await;
+    let error = result.unwrap_err().to_string();
+    assert_eq!(error, "This Jira site only accepts files of up to 2 MB.");
+    assert!(progress.is_empty());
+
+    setup.change(|jira| jira.refusal = Some("No permission"));
+    let (result, _) = upload(&login, "tea").await;
+    assert!(matches!(result, Err(TransferError::Jira(_))));
+
+    setup.change(|jira| {
+        jira.refusal = None;
+        jira.loses_responses = true;
+    });
+    let (result, _) = upload(&login, "tea").await;
+    assert!(matches!(result, Err(TransferError::Unclear(_))));
+}
+
+#[tokio::test]
+async fn links_issues_in_the_right_direction() {
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+
+    let types = login.link_types().await.unwrap();
+    assert_eq!(types[0].outward, "blocks");
+    login.add_link(&types[0].id, "1", "2").await.unwrap();
+
+    // The page of the first issue shows the second one as its outward issue: "blocks".
+    assert_eq!(
+        setup.jira().new_links,
+        [json!({
+            "type": { "id": "1" },
+            "inwardIssue": { "id": "1" },
+            "outwardIssue": { "id": "2" },
+        })]
+    );
+}
+
+#[tokio::test]
+async fn removes_a_link_and_notices_when_jira_does_not() {
+    let links = json!({ "issuelinks": [blocks("61", 2), blocks("62", 2)] });
+    let (setup, mut syncer, login) = logged_in(FakeJira {
+        issues: vec![with_fields(1, links), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(content(&setup).links[0].relation, "blocks");
+    // The search still finds the link for a while.
+    setup.change(|jira| {
+        jira.outdated = Some(jira.issues.clone());
+        for issue in jira.outdated.iter_mut().flatten() {
+            issue.changed = true;
+        }
+    });
+
+    login.remove_link("1", "2", "61").await.unwrap();
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    sync(&mut syncer).await;
+    assert_eq!(content(&setup).links.len(), 1);
+    // Someone else was faster.
+    login.remove_link("1", "2", "61").await.unwrap();
+
+    setup.change(|jira| jira.refusal = Some("No permission"));
+    let error = login.remove_link("1", "2", "62").await.unwrap_err();
+    assert!(error.to_string().contains("No permission"));
+}
+
+#[tokio::test]
+async fn loads_all_comments_page_by_page() {
+    let comments = (0..130)
+        .map(|index| json!({ "body": { "type": "doc", "version": index } }))
+        .collect();
+    let (_setup, _, login) = logged_in(FakeJira {
+        issues: vec![FakeIssue {
+            comments,
+            ..mine(1)
+        }],
+        ..Default::default()
+    })
+    .await;
+
+    let comments = login.comments("1").await.unwrap();
+
+    let order: Vec<_> = comments
+        .iter()
+        .map(|c| c.body["version"].as_u64())
+        .collect();
+    assert_eq!(order, (0..130).map(Some).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn misses_no_comment_when_someone_deletes_one_meanwhile() {
+    let comments = (0..130).map(|index| json!({ "id": index.to_string(), "body": index }));
+    let (_setup, _, login) = logged_in(FakeJira {
+        issues: vec![FakeIssue {
+            comments: comments.collect(),
+            ..mine(1)
+        }],
+        loses_comments: true,
+        ..Default::default()
+    })
+    .await;
+
+    let comments = login.comments("1").await.unwrap();
+
+    let order: Vec<_> = comments.iter().map(|c| c.body.as_u64().unwrap()).collect();
+    assert_eq!(order, (0..130).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn issues_of_an_older_version_load_their_content_with_the_next_sync() {
+    let fields = json!({ "attachment": [attachment("1", "a.png")] });
+    let (setup, mut syncer, _) = logged_in(FakeJira {
+        issues: vec![with_fields(1, fields), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|_| {});
+    let db = Connection::open(setup.database()).unwrap();
+    db.execute(
+        "UPDATE issue_details SET content = NULL WHERE issue_id = '1'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(setup.details("1").content, None);
+
+    sync(&mut syncer).await;
+
+    assert_eq!(content(&setup).attachments.len(), 1);
+    // They come with the search that loads details anyway.
+    assert_eq!(setup.jira().full_searches.last().unwrap(), "id in (1)");
+}

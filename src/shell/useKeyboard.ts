@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
 import { isComposing } from "../shared/keys";
+import { isDialogOpen } from "../shared/Popover";
 
 const TEXT_FIELDS = "input, textarea, select";
 /** These use Enter and Space themselves. */
@@ -15,7 +16,7 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
     const id = ACTION_IDS.find((id) => isActionKey(event, id));
     if (!id) return;
     // Dialogs keep the keys to themselves, except that some close with the key that opens them.
-    const isInDialog = document.querySelector("dialog[open]") !== null;
+    const isInDialog = isDialogOpen();
     if (isInDialog && id !== openDialog) return;
 
     const isPlain = !event.metaKey && !event.ctrlKey;

@@ -16,7 +16,7 @@ mod commands;
 mod measure;
 mod sync;
 
-use commands::{board, create, filters, issue, lists, setup};
+use commands::{board, create, files, filters, issue, links, lists, setup};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -107,11 +107,20 @@ pub fn run() {
         .manage(LocalStore::default())
         .manage(setup::LoginCheck::default())
         .manage(sync::Background::default())
+        .manage(files::Files::default())
+        .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(files::show_image(&app, &request.uri().to_string()).await);
+            });
+        })
         .setup(|app| {
+            let cache = app.state::<files::Files>().cache();
+            cache.remove_unfinished();
             #[cfg(debug_assertions)]
             if demo::is_active() {
                 app.state::<sync::Background>().show_demo();
-                return Ok(demo::prepare()?);
+                return demo::prepare(&cache);
             }
             if cfg!(not(feature = "measure")) {
                 sync::start(app.handle().clone());
@@ -147,6 +156,7 @@ pub fn run() {
             create::project_url,
             issue::read_issue,
             issue::load_issue,
+            issue::all_comments,
             issue::keep_issue,
             issue::issue_url,
             issue::assignable_people,
@@ -159,6 +169,15 @@ pub fn run() {
             issue::discard_change,
             issue::read_draft,
             issue::save_draft,
+            files::open_attachment,
+            files::save_attachment,
+            files::begin_upload,
+            files::add_to_upload,
+            files::cancel_upload,
+            files::finish_upload,
+            links::link_types,
+            links::add_link,
+            links::remove_link,
             filters::list_filters,
             filters::find_filters,
             filters::choose_filter,

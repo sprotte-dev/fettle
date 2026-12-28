@@ -10,6 +10,9 @@ import {
 /** What something opens next to: an element, or where the mouse was. */
 export type Anchor = Element | { x: number; y: number };
 
+/** Whether something lies on top of the page. */
+export const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
+
 const GAP = 4;
 const MARGIN = 8;
 

@@ -1,12 +1,12 @@
 //! Runs the store against a temporary database.
 
-use std::thread;
+use std::{collections::HashMap, thread};
 
 use fettle_core::{
     change::{Draft, DraftField, Edit},
     issue::{
-        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
-        StatusCategory,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
+        Person, Priority, Project, Status, StatusCategory,
     },
     list::{Board, BoardKind, ListId, ListState},
     store::{Changed, Store, SyncState, Update},
@@ -34,6 +34,7 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
         transitions: Some(Vec::new()),
         comments: Vec::new(),
         comment_count: 0,
+        content: None,
     }
 }
 
@@ -440,4 +441,75 @@ fn the_sync_and_the_window_can_save_at_the_same_time() {
             });
         }
     });
+}
+
+fn attachment(id: &str) -> Attachment {
+    Attachment {
+        id: id.into(),
+        name: "kettle.png".into(),
+        size: 3,
+        author: None,
+        created: "2026-12-01T10:00:00Z".parse().unwrap(),
+        is_image: true,
+        media_id: None,
+    }
+}
+
+#[test]
+fn keeps_how_texts_refer_to_attachments() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let mut kettle = kettle();
+    kettle.content = Some(Content {
+        attachments: vec![attachment("7"), attachment("8")],
+        ..Default::default()
+    });
+    store.save_issues(&[kettle.clone()]).unwrap();
+
+    let media_ids = HashMap::from([("7".to_owned(), "media-7".to_owned())]);
+    let changed = store.save_media_ids("demo", "1", &media_ids).unwrap();
+    assert!(changed.issues.contains("1"));
+    // Jira never sends them.
+    assert!(store.save_issues(&[kettle]).unwrap().is_empty());
+
+    let (_, attachments) = store.attachments("1").unwrap();
+    let known: Vec<_> = attachments.iter().map(|a| a.media_id.as_deref()).collect();
+    assert_eq!(known, [Some("media-7"), None]);
+    assert!(store.save_media_ids("other", "1", &media_ids).is_err());
+}
+
+#[test]
+fn shows_linked_issues_as_they_are_in_the_lists() {
+    let other = |id: &str| LinkedIssue {
+        id: id.into(),
+        key: format!("OLD-{id}"),
+        summary: "Old summary".into(),
+        status: status("To Do", StatusCategory::ToDo),
+    };
+    let mut kettle = kettle();
+    kettle.content = Some(Content {
+        links: vec![Link {
+            id: "5".into(),
+            relation: "blocks".into(),
+            issue: other("2"),
+        }],
+        subtasks: vec![other("2"), other("3")],
+        ..Default::default()
+    });
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle, tea()])).unwrap();
+    let done = status("Done", StatusCategory::Done);
+    store
+        .change("2", Edit::Status(done.clone().into()))
+        .unwrap();
+
+    let content = store.issue("1").unwrap().unwrap().content.unwrap();
+
+    for shown in [&content.links[0].issue, &content.subtasks[0]] {
+        assert_eq!((shown.key.as_str(), &shown.status), ("DEMO-2", &done));
+        assert_eq!(shown.summary, "Order more tea");
+    }
+    assert_eq!(content.subtasks[1], other("3"));
 }

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
   listFilters,
@@ -14,7 +14,9 @@ import {
 import { BoardPage } from "../board/BoardPage";
 import { Create, type Start } from "../create/Create";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
+import { useDropGuard } from "../issue/incomingFiles";
 import { IssuePanel } from "../issue/IssuePanel";
+import { Uploads, UploadsContext } from "../issue/uploads";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
@@ -31,12 +33,18 @@ import {
   type Field,
 } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
-import { Drafts, DraftsContext, useDraftSaving } from "../shared/drafts";
+import {
+  Drafts,
+  DraftsContext,
+  UnfinishedContext,
+  useDraftSaving,
+  type Unfinished,
+} from "../shared/drafts";
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
 import { Menu } from "../shared/Menu";
 import { FieldPicker } from "../shared/pickers";
-import type { Anchor } from "../shared/Popover";
+import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
   Memory,
@@ -94,16 +102,22 @@ function AccountWindow({ account, session }: { account: string; session: Session
   const [memory] = useState(() => new Memory(account));
   const [drafts] = useState(() => new Drafts(account));
   const [newIssue] = useState(() => new NewIssueStore());
-  const [unsaved] = useState(() => ({
+  const [uploads] = useState(() => new Uploads(account));
+  const [unfinished] = useState<Unfinished>(() => ({
     flush: () => Promise.all([drafts.flush(), newIssue.flush()]),
-    flushAll: () => Promise.all([drafts.flushAll(), newIssue.flushAll()]),
+    flushAll: () => Promise.all([drafts.flushAll(), newIssue.flushAll(), uploads.flushAll()]),
   }));
-  useDraftSaving(unsaved);
+  useDraftSaving(unfinished);
+  useDropGuard();
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
         <NewIssueContext value={newIssue}>
-          <Window memory={memory} unsaved={unsaved} session={session} />
+          <UploadsContext value={uploads}>
+            <UnfinishedContext value={unfinished}>
+              <Window memory={memory} session={session} />
+            </UnfinishedContext>
+          </UploadsContext>
         </NewIssueContext>
       </DraftsContext>
     </MemoryContext>
@@ -112,12 +126,11 @@ function AccountWindow({ account, session }: { account: string; session: Session
 
 interface Props {
   memory: Memory;
-  /** Everything the user has not finished yet. */
-  unsaved: { flushAll: () => Promise<unknown> };
   session: Session;
 }
 
-function Window({ memory, unsaved, session }: Props) {
+function Window({ memory, session }: Props) {
+  const unfinished = use(UnfinishedContext);
   const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
@@ -356,7 +369,7 @@ function Window({ memory, unsaved, session }: Props) {
           text={logOutText((changes?.waiting ?? 0) + (changes?.rejected.length ?? 0))}
           action="Log out"
           onConfirm={async () => {
-            await unsaved.flushAll();
+            await unfinished.flushAll();
             await logOut();
             await announceLocal("session");
           }}
@@ -389,8 +402,6 @@ function Window({ memory, unsaved, session }: Props) {
     </ActionsContext>
   );
 }
-
-const isDialogOpen = () => document.querySelector("dialog[open]") !== null;
 
 /** Opens the settings from the menu of the app, unless something else is open. */
 function useSettingsMenu(actions: Actions) {

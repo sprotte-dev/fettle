@@ -13,7 +13,10 @@ use super::{
 };
 use crate::{
     change::{Change, Edit, document},
-    issue::{Comment, Fields, Issue, IssueDetails, Person, Search, Transition},
+    issue::{
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
+        Transition,
+    },
 };
 
 impl Store {
@@ -160,12 +163,12 @@ impl Store {
         )
     }
 
-    /// The issues whose description and comments belong to the version that is saved.
+    /// The issues whose details are complete and belong to the version that is saved.
     pub(crate) fn ids_with_current_details(&self) -> Result<HashSet<String>, StoreError> {
         read_ids(
             &self.db,
             "SELECT id FROM issues JOIN issue_details ON issue_id = id
-             WHERE details_ms >= updated_ms",
+             WHERE details_ms >= updated_ms AND content IS NOT NULL",
             [],
         )
     }
@@ -212,7 +215,55 @@ impl Store {
                 _ => {}
             }
         }
+        if let Some(content) = &mut details.content {
+            show_saved(&snapshot, &state, content)?;
+        }
         Ok(Some(details))
+    }
+
+    /// The account that is saved, and the files of one of its issues.
+    pub fn attachments(&self, issue_id: &str) -> Result<(String, Vec<Attachment>), StoreError> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let state = sync_state(&snapshot)?.ok_or(StoreError::NoAccount)?;
+        let content = content(&snapshot, issue_id)?.unwrap_or_default();
+        Ok((state.account, content.attachments))
+    }
+
+    /// Remembers how texts refer to attachments, by the ID of the attachment.
+    pub fn save_media_ids(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        media_ids: &HashMap<String, String>,
+    ) -> Result<Changed, StoreError> {
+        self.change_content(account, issue_id, |content| {
+            for attachment in &mut content.attachments {
+                if let Some(media_id) = media_ids.get(&attachment.id) {
+                    attachment.media_id = Some(media_id.clone());
+                }
+            }
+        })
+    }
+
+    pub(crate) fn change_content(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        change: impl FnOnce(&mut Content),
+    ) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        expect_account(&transaction, account)?;
+        let Some(mut content) = content(&transaction, issue_id)? else {
+            return Ok(Changed::default());
+        };
+        change(&mut content);
+        transaction.execute(
+            "UPDATE issue_details SET content = ?2 WHERE issue_id = ?1",
+            [issue_id, &json(&content)],
+        )?;
+        let changed = Changed::issue(&transaction, issue_id)?;
+        transaction.commit()?;
+        Ok(changed)
     }
 
     /// The page of an issue in the browser.
@@ -385,18 +436,23 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         rows += upsert.execute([&issue.id, &json(&transitions)])?;
     }
     if let Some(details_from) = details.details_from {
+        let content = match &details.content {
+            Some(content) => Some(add_known_media(db, &issue.id, content)?),
+            None => None,
+        };
         let mut upsert = db.prepare_cached(
             "INSERT INTO issue_details
-                (issue_id, details_ms, description, comments, comment_count)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+                (issue_id, details_ms, description, comments, comment_count, content)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT DO UPDATE SET
                 details_ms = excluded.details_ms,
                 description = excluded.description,
                 comments = excluded.comments,
-                comment_count = excluded.comment_count
-             WHERE (details_ms, description, comments, comment_count)
+                comment_count = excluded.comment_count,
+                content = excluded.content
+             WHERE (details_ms, description, comments, comment_count, content)
                 IS NOT (excluded.details_ms, excluded.description, excluded.comments,
-                    excluded.comment_count)",
+                    excluded.comment_count, excluded.content)",
         )?;
         rows += upsert.execute(params![
             issue.id,
@@ -404,6 +460,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             details.description,
             json(&details.comments),
             details.comment_count,
+            content.as_ref().map(json),
         ])?;
     }
     Ok(rows > 0)
@@ -437,13 +494,71 @@ fn add_known_forms(
     Ok(transitions)
 }
 
+fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreError> {
+    let content: Option<Option<Content>> = db
+        .prepare_cached("SELECT content FROM issue_details WHERE issue_id = ?1")?
+        .query_row([issue_id], |row| read_json(row, "content"))
+        .optional()?;
+    Ok(content.flatten())
+}
+
+/// Jira does not send how texts refer to attachments, and finding out again takes a request for
+/// each of them.
+fn add_known_media(db: &Connection, issue_id: &str, new: &Content) -> Result<Content, StoreError> {
+    let mut new = new.clone();
+    if new.attachments.is_empty() {
+        return Ok(new);
+    }
+    let known = content(db, issue_id)?.unwrap_or_default().attachments;
+    let mut media_ids: HashMap<String, String> = known
+        .into_iter()
+        .filter_map(|known| Some((known.id, known.media_id?)))
+        .collect();
+    for attachment in &mut new.attachments {
+        attachment.media_id = attachment
+            .media_id
+            .take()
+            .or_else(|| media_ids.remove(&attachment.id));
+    }
+    Ok(new)
+}
+
+/// Shows other issues as they are in the lists. They can change without this issue changing.
+fn show_saved(db: &Connection, state: &SyncState, content: &mut Content) -> Result<(), StoreError> {
+    let links = content.links.iter_mut().map(|link| &mut link.issue);
+    let others: Vec<&mut LinkedIssue> = links.chain(&mut content.subtasks).collect();
+    if others.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = others.iter().map(|other| other.id.as_str()).collect();
+    let saved = read_issues(
+        db,
+        state,
+        "FROM issues WHERE issues.id IN (SELECT value FROM json_each(?1))",
+        [json(&ids)],
+    )?;
+    let saved: HashMap<String, Issue> = saved
+        .into_iter()
+        .map(|issue| (issue.id.clone(), issue))
+        .collect();
+    for other in others {
+        // An issue can be linked in more than one way.
+        if let Some(issue) = saved.get(&other.id) {
+            other.key.clone_from(&issue.key);
+            other.summary.clone_from(&issue.summary);
+            other.status.clone_from(&issue.status);
+        }
+    }
+    Ok(())
+}
+
 /// The issue without the changes that Jira does not have yet.
 pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDetails>, StoreError> {
     let details = db
         .query_row(
             &format!(
                 "SELECT {LIST_COLUMNS}, {IN_SPRINT}, transitions, details_ms, description,
- coalesce(comments, '[]') AS comments, coalesce(comment_count, 0) AS comment_count
+ coalesce(comments, '[]') AS comments, coalesce(comment_count, 0) AS comment_count, content
  FROM issues LEFT JOIN issue_details ON issue_id = issues.id WHERE issues.id = ?1"
             ),
             [id],
@@ -455,6 +570,7 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
                     transitions: read_json(row, "transitions")?,
                     comments: read_json(row, "comments")?,
                     comment_count: row.get("comment_count")?,
+                    content: read_json(row, "content")?,
                 })
             },
         )

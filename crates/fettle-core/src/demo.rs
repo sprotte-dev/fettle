@@ -1,23 +1,27 @@
 //! Made-up data for development, started with `bun run demo`. It needs no login and no network,
 //! and includes the cases that are hard to find in a real Jira.
 
-use std::{env, fs, path::PathBuf};
+use std::{env, error::Error, fs, path::PathBuf};
 
 use jiff::{SignedDuration, Timestamp, civil::date};
 use serde_json::{Value, json};
 
+use self::content::SHOWCASE;
 use crate::{
     app,
     change::{Edit, Rejection, document},
     create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
+    files::Cache,
     issue::{
-        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Resolution,
-        Status, StatusCategory, Transition,
+        Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
+        Resolution, Status, StatusCategory, Transition,
     },
     jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint},
     store::{Changed, Store, StoreError, SyncState, Update, queue::Outcome},
 };
+
+pub mod content;
 
 const SUMMARIES: [&str; 12] = [
     "Kettle does not whistle",
@@ -51,13 +55,15 @@ pub fn database() -> PathBuf {
 }
 
 /// Starts with fresh data.
-pub fn prepare() -> Result<(), StoreError> {
+pub fn prepare(files: &Cache) -> Result<(), Box<dyn Error>> {
     let database = database();
     for ending in ["db", "db-wal", "db-shm"] {
         // The first start has nothing to remove.
         let _ = fs::remove_file(database.with_extension(ending));
     }
-    fill(&mut Store::open(&database)?)
+    fill(&mut Store::open(&database)?)?;
+    content::fill(files)?;
+    Ok(())
 }
 
 fn fill(store: &mut Store) -> Result<(), StoreError> {
@@ -247,13 +253,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
 fn issue(number: usize, now: Timestamp) -> IssueDetails {
-    let statuses = statuses();
-    let [kitchen, tea, ..] = projects();
-    let project = if number.is_multiple_of(2) {
-        tea
-    } else {
-        kitchen
-    };
+    let project = project_of(number);
     let hours = i64::try_from(number * number / 40 + 1).unwrap_or_default();
     let updated = now - SignedDuration::from_hours(hours);
     let is_mine = number % 5 == 2 || number % 7 == 1;
@@ -266,9 +266,9 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
     IssueDetails {
         issue: Issue {
             id: number.to_string(),
-            key: format!("{}-{number}", project.key),
-            summary: SUMMARIES[number * 7 % SUMMARIES.len()].into(),
-            status: statuses[number * 3 / 2 % statuses.len()].clone(),
+            key: key(number),
+            summary: summary(number).into(),
+            status: status(number),
             priority: (!number.is_multiple_of(6)).then(|| priorities()[number % 5].clone()),
             assignee: match number % 4 {
                 _ if is_mine => Some(me()),
@@ -304,13 +304,18 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         // Issues of others are only saved in part.
         details_from: is_mine.then_some(updated),
         description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
-        transitions: is_mine.then(|| transitions(number, statuses.into())),
+        transitions: is_mine.then(|| transitions(number, statuses().into())),
         comments: if is_mine {
             comments(number, updated)
         } else {
             Vec::new()
         },
-        comment_count: if is_mine { 3 } else { 0 },
+        comment_count: match number {
+            SHOWCASE => content::COMMENTS,
+            _ if is_mine => 3,
+            _ => 0,
+        },
+        content: is_mine.then(|| content::content(number, updated)),
     }
 }
 
@@ -343,6 +348,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             is_complete: true,
         },
         details_from: Some(now),
+        content: Some(Content::default()),
         description: new.description,
         transitions: Some(transitions(number, statuses().into())),
         comments: Vec::new(),
@@ -390,6 +396,28 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
     }
 }
 
+fn project_of(number: usize) -> Project {
+    let [kitchen, tea, ..] = projects();
+    if number.is_multiple_of(2) {
+        tea
+    } else {
+        kitchen
+    }
+}
+
+fn key(number: usize) -> String {
+    format!("{}-{number}", project_of(number).key)
+}
+
+fn summary(number: usize) -> &'static str {
+    SUMMARIES[number * 7 % SUMMARIES.len()]
+}
+
+fn status(number: usize) -> Status {
+    let statuses = statuses();
+    statuses[number * 3 / 2 % statuses.len()].clone()
+}
+
 fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
     let transition = |to: Status| Transition {
         has_unknown_form: false,
@@ -417,6 +445,9 @@ fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
 }
 
 fn description(number: usize) -> Value {
+    if number == SHOWCASE {
+        return content::description();
+    }
     let text = |text: &str| json!({ "type": "text", "text": text });
     let paragraph = |words: &str| json!({ "type": "paragraph", "content": [text(words)] });
     let mut content = vec![
@@ -435,6 +466,10 @@ fn description(number: usize) -> Value {
 }
 
 fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
+    if number == SHOWCASE {
+        let all = content::comments(updated);
+        return all[all.len() - 20..].to_vec();
+    }
     let texts = [
         "I can have a look tomorrow.",
         "Thanks! No hurry.",

@@ -1,17 +1,25 @@
-import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { keepIssue, openIssue, readIssue, type Issue, type Parent } from "../backend";
-import { ACTIONS, useActions, useProvide } from "../shared/actions";
+import { use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { keepIssue, openIssue, readIssue, type Issue } from "../backend";
+import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
 import { useUnsent } from "../shared/drafts";
 import { CloseIcon, ExternalIcon, LinkIcon, SubtaskIcon } from "../shared/icons";
+import { FilesContext, type ShownImage } from "../shared/Media";
 import { isPlain } from "../shared/plainText";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
+import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
 import { Comments } from "./Comments";
 import { Description, isCurrent } from "./Description";
 import { Fields } from "./Fields";
+import { ImageViewer } from "./ImageViewer";
+import { useIncomingFiles } from "./incomingFiles";
+import { LinkPicker } from "./LinkPicker";
+import { Links } from "./Links";
 import { Summary } from "./Summary";
+import { UploadsContext } from "./uploads";
+import { useFiles } from "./useFiles";
 import "./IssuePanel.css";
 
 interface Props {
@@ -42,9 +50,10 @@ export function IssuePanel({ id, known, back }: Props) {
     // It stays open without the focus when it contains a new text.
     if (editing?.field === field) textField.current?.focus();
   }
+  const focusPage = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
   function leaveText() {
     setEditing(undefined);
-    scroller.current?.focus();
+    focusPage();
   }
 
   const unsent = useUnsent(id);
@@ -61,22 +70,46 @@ export function IssuePanel({ id, known, back }: Props) {
       : () => actions.run("openInJira", details);
   }
 
-  async function openParent({ key }: Parent) {
-    const parent = await readIssue(await openIssue(key));
+  /** The key of the other issue that the user is waiting for. */
+  const awaited = useRef<string>(undefined);
+  async function openOther({ key }: { key: string }) {
+    awaited.current = key;
+    const other = await readIssue(await openIssue(key));
     // Asking Jira takes a while, and the user may have gone on.
-    if (parent && actions.parts.panel?.issue?.id === id) shell.open(parent, true);
+    const isCurrent = awaited.current === key && actions.parts.panel?.issue?.id === id;
+    if (other && isCurrent) shell.open(other, true);
   }
+
+  /** What lies on top of the page. */
+  const [cover, setCover] = useState<{ id: string; shows: ShownImage | "linkPicker" }>();
+  if (cover && cover.id !== id) setCover(undefined);
+  const closeCover = () => setCover(undefined);
+  const linkButton = useRef<HTMLButtonElement>(null);
+
+  const content = details?.content;
+  const showImage = (image: ShownImage) => setCover({ id, shows: image });
+  const { loading, openFile, saveFile, openInJira } = useFiles(id, showImage);
+  const uploads = use(UploadsContext);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const incoming = useIncomingFiles((files, hasFolder) => {
+    if (issue) uploads.add(issue, files);
+    if (hasFolder) shell.tell(Promise.reject("Jira takes no folders. Compress them first."));
+  });
+  const attach = details ? () => fileInput.current?.click() : undefined;
+  const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
 
   const parent = issue?.parent;
   useProvide("panel", {
     issue,
-    focus: () => scroller.current?.focus(),
+    focus: focusPage,
     coversView: back !== undefined,
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
     continueText: first === "comment" ? comment : first && (() => edit(first)),
-    openParent: parent ? () => shell.tell(openParent(parent)) : undefined,
+    openParent: parent ? () => shell.tell(openOther(parent)) : undefined,
+    attach,
+    link,
   });
 
   const isGone = details === null;
@@ -99,7 +132,7 @@ export function IssuePanel({ id, known, back }: Props) {
   }, [id, memory]);
 
   return (
-    <section className="issue-panel" aria-label="Open issue">
+    <section className="issue-panel" aria-label="Open issue" {...incoming.page}>
       <header className="toolbar" data-tauri-drag-region="deep">
         {back !== undefined && (
           <button type="button" onClick={shell.closeIssue}>
@@ -165,30 +198,96 @@ export function IssuePanel({ id, known, back }: Props) {
               </p>
             )}
             {details && (
-              <Description
-                key={`description ${id}`}
-                details={details}
-                isLoading={isLoading}
-                isEditing={editing?.field === "description"}
-                onEdit={() => edit("description")}
-                onLeave={leaveText}
-                field={textField}
-              />
-            )}
-            {details && (
-              <Comments details={details}>
-                <CommentForm
-                  key={`comment ${id}`}
-                  issueId={id}
-                  count={details.comments.length}
-                  field={commentField}
-                  onLeave={() => scroller.current?.focus()}
+              <FilesContext
+                value={{
+                  issueId: id,
+                  attachments: content?.attachments,
+                  showImage,
+                  openFile,
+                  openInJira,
+                }}
+              >
+                <Description
+                  key={`description ${id}`}
+                  details={details}
+                  isLoading={isLoading}
+                  isEditing={editing?.field === "description"}
+                  onEdit={() => edit("description")}
+                  onLeave={leaveText}
+                  field={textField}
                 />
-              </Comments>
+                <Attachments
+                  key={`attachments ${id}`}
+                  issueId={id}
+                  attachments={content?.attachments ?? []}
+                  loading={loading}
+                  onOpen={openFile}
+                  onSave={saveFile}
+                />
+                {content && (
+                  <Links
+                    key={`links ${id}`}
+                    issueId={id}
+                    content={content}
+                    onOpen={(other) => shell.tell(openOther(other))}
+                    onRemoved={focusPage}
+                  />
+                )}
+                <p className="add-content">
+                  <button type="button" onClick={attach}>
+                    Attach files <kbd>{actionKey(ACTIONS.attach)}</kbd>
+                  </button>
+                  <button ref={linkButton} type="button" onClick={link}>
+                    Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+                  </button>
+                </p>
+                <Comments key={`comments ${id}`} details={details} onLeave={focusPage}>
+                  <CommentForm
+                    key={`comment ${id}`}
+                    issueId={id}
+                    count={details.comments.length}
+                    field={commentField}
+                    onLeave={focusPage}
+                  />
+                </Comments>
+              </FilesContext>
             )}
           </div>
         )}
       </article>
+      {incoming.isOver && (
+        <div className="drop-cover" {...incoming.cover}>
+          Drop to attach to {issue?.key}
+        </div>
+      )}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        aria-label="Files to attach"
+        onChange={({ currentTarget }) => {
+          if (issue) uploads.add(issue, [...(currentTarget.files ?? [])]);
+          // Otherwise, choosing the same file again would do nothing.
+          currentTarget.value = "";
+        }}
+      />
+      {cover && cover.shows !== "linkPicker" && (
+        <ImageViewer
+          image={cover.shows}
+          onSave={saveFile}
+          onOpenInJira={openInJira}
+          onClose={closeCover}
+        />
+      )}
+      {cover?.shows === "linkPicker" && issue && (
+        <LinkPicker
+          issue={issue}
+          links={content?.links ?? []}
+          anchor={linkButton.current ?? undefined}
+          onClose={closeCover}
+        />
+      )}
     </section>
   );
 }

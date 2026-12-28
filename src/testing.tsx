@@ -1,13 +1,16 @@
 // A made-up backend for the tests of the interface, which run the whole window.
+import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
-import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { clearMocks, mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
+  Attachment,
   Board,
   Changes,
   Comment,
+  Content,
   CreateForm,
   CreateType,
   Creation,
@@ -18,6 +21,7 @@ import type {
   Issue,
   IssueDetails,
   ListId,
+  LinkType,
   ListState,
   LoginProblem,
   Priority,
@@ -82,7 +86,7 @@ export const SYNCED: ListState = {
   isShortened: false,
 };
 
-const text = (text: string) => ({
+export const text = (text: string) => ({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
@@ -123,6 +127,15 @@ export const backend = {
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
+  /** Those that only `all_comments` returns, or why it fails. */
+  olderComments: [] as Comment[] | Promise<Comment[]> | Error,
+  /** By issue ID. All others have nothing. */
+  contents: {} as Record<string, Content>,
+  linkTypes: [] as LinkType[],
+  /** Runs before a file or a link is changed, which waits for a promise. */
+  onSend: (): unknown => undefined,
+  /** What was attached: the issue, the name and the content. */
+  attached: [] as [issueId: string, name: string, content: string][],
   /** What an issue has instead of "Description 1". */
   descriptions: {} as Record<string, AdfNode | null>,
   /** By field and issue ID. Those of another account start with its name. */
@@ -191,9 +204,77 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
         : text(`Description ${id}`),
     transitions: isLoaded ? backend.transitions : null,
     comments: [...backend.comments],
-    commentCount: backend.comments.length,
+    commentCount:
+      backend.comments.length +
+      (Array.isArray(backend.olderComments) ? backend.olderComments.length : 1),
+    content: isLoaded ? contentOf(id) : null,
   };
 }
+
+const contentOf = (id: string): Content =>
+  backend.contents[id] ?? { attachments: [], links: [], subtasks: [] };
+
+/** The file that the window is handing over. There is never more than one. */
+let upload = { issueId: "", name: "", content: "" };
+
+/** Everything about files and links. */
+async function answerContent(command: string, payload: Payload) {
+  const { id, issueId, from, to, linkId } = payload;
+  switch (command) {
+    case "all_comments":
+      if (backend.olderComments instanceof Error) throw backend.olderComments.message;
+      return [...(await backend.olderComments), ...backend.comments];
+    case "open_attachment":
+    case "save_attachment": {
+      backend.requests.push([command, id]);
+      await backend.onSend();
+      const { name } = contentOf(issueId).attachments.find((attachment) => attachment.id === id)!;
+      return command === "save_attachment" ? name : !name.endsWith(".command");
+    }
+    case "begin_upload":
+      if (payload.account !== backend.session.account) throw "Another Jira account.";
+      upload = { issueId, name: payload.name, content: "" };
+      return 1;
+    case "cancel_upload":
+      backend.requests.push([command, id]);
+      return;
+    case "add_to_upload":
+      upload.content += new TextDecoder().decode(payload as unknown as ArrayBuffer);
+      return;
+    case "finish_upload": {
+      const { issueId, name, content } = upload;
+      backend.attached.push([issueId, name, content]);
+      payload.onProgress.onmessage(content.length / 2);
+      await backend.onSend();
+      const { attachments, ...others } = contentOf(issueId);
+      const added = attachment(`new ${attachments.length}`, name);
+      backend.contents[issueId] = { ...others, attachments: [...attachments, added] };
+      return;
+    }
+    case "link_types":
+      return backend.linkTypes;
+    case "add_link":
+      backend.requests.push([command, payload.typeId, from, to]);
+      return backend.onSend();
+    case "remove_link": {
+      backend.requests.push([command, issueId, linkId]);
+      await backend.onSend();
+      const { links, ...others } = contentOf(issueId);
+      backend.contents[issueId] = { ...others, links: links.filter(({ id }) => id !== linkId) };
+      return;
+    }
+  }
+}
+
+export const attachment = (id: string, name: string): Attachment => ({
+  id,
+  name,
+  size: 240_000,
+  author: SAM.name,
+  created: "2026-11-30T10:00:00Z",
+  isImage: name.endsWith(".png"),
+  mediaId: null,
+});
 
 /** Saves an edit like the real backend does. */
 async function save(id: string, edit: Edit) {
@@ -238,6 +319,7 @@ type Payload = Record<string, string> & {
   list: ListId;
   draft: Draft | null;
   isChosen: boolean;
+  onProgress: Channel<number>;
   view: FilterView;
 };
 
@@ -437,6 +519,8 @@ async function answer(command: string, payload: Payload) {
       if (query === "broken") throw "The disk is full";
       if (query === "tea tins") return new Promise(() => {});
       return issues.filter((issue) => issue.summary.toLowerCase().includes(query));
+    default:
+      return answerContent(command, payload);
   }
 }
 
@@ -498,6 +582,14 @@ export function useBackend() {
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],
+      olderComments: [],
+      contents: {},
+      linkTypes: [
+        { id: "1", outward: "blocks", inward: "is blocked by" },
+        { id: "2", outward: "relates to", inward: "relates to" },
+      ],
+      onSend: (): unknown => undefined,
+      attached: [],
       descriptions: {},
       drafts: {},
       unfinished: { draft: null, attempt: null },
@@ -521,6 +613,7 @@ export function useBackend() {
       isClosed: false,
     });
     mockWindows("main");
+    mockConvertFileSrc("macos");
     mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), {
       shouldMockEvents: true,
     });

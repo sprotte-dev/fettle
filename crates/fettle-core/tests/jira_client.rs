@@ -5,8 +5,8 @@ use std::{net::TcpListener, time::Duration};
 use fettle_core::{
     credentials::Credentials,
     issue::{
-        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
-        StatusCategory, Transition,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
+        Person, Priority, Project, Status, StatusCategory, Transition,
     },
     jira::{JiraClient, JiraError},
 };
@@ -61,6 +61,23 @@ async fn jira_answering(search: ResponseTemplate) -> MockServer {
     server
 }
 
+fn linked(id: &str, key: &str) -> LinkedIssue {
+    LinkedIssue {
+        id: id.into(),
+        key: key.into(),
+        summary: "Another one".into(),
+        status: status("1", "To Do", StatusCategory::ToDo),
+    }
+}
+
+fn link(id: &str, relation: &str, issue_id: &str, key: &str) -> Link {
+    Link {
+        id: id.into(),
+        relation: relation.into(),
+        issue: linked(issue_id, key),
+    }
+}
+
 async fn accept_login(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path(MYSELF))
@@ -94,7 +111,8 @@ async fn loads_all_pages_of_a_search() {
             .and(query_param(
                 "fields",
                 "summary,status,priority,assignee,updated,issuetype,labels,parent,duedate,\
-                 reporter,created,project,description,comment",
+                 reporter,created,project,description,comment,attachment,\
+                 issuelinks,subtasks",
             ))
     };
     search()
@@ -184,6 +202,22 @@ async fn loads_all_pages_of_a_search() {
                     is_waiting: false,
                 }],
                 comment_count: 21,
+                content: Some(Content {
+                    attachments: vec![Attachment {
+                        id: "501".into(),
+                        name: "kettle.png".into(),
+                        size: 1234,
+                        author: Some("Alex Mug".into()),
+                        created: "2026-12-27T13:00:00Z".parse().unwrap(),
+                        is_image: true,
+                        media_id: None,
+                    }],
+                    links: vec![
+                        link("61", "blocks", "10002", "DEMO-2"),
+                        link("62", "is blocked by", "10003", "DEMO-3"),
+                    ],
+                    subtasks: vec![linked("10004", "DEMO-4")],
+                }),
             },
             IssueDetails {
                 issue: Issue {
@@ -204,6 +238,7 @@ async fn loads_all_pages_of_a_search() {
                 transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
+                content: Some(Content::default()),
             },
             IssueDetails {
                 issue: Issue {
@@ -224,6 +259,7 @@ async fn loads_all_pages_of_a_search() {
                 transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
+                content: Some(Content::default()),
             },
         ]
     );
