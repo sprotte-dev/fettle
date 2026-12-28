@@ -1,0 +1,35 @@
+.toolbar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--chrome);
+}
+
+.toolbar h1 {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.toolbar .space {
+  flex: 1;
+}
+
+.message {
+  align-self: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.message h2 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}

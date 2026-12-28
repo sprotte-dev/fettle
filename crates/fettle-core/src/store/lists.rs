@@ -14,8 +14,8 @@ use crate::{
     list::{Board, IssueList, ListId, ListState, ProjectChoice},
 };
 
-/// How many opened issues Fettle keeps, besides the latest one.
-const MOST_RECENT: u32 = 49;
+/// How many opened issues Fettle keeps.
+const MOST_RECENT: usize = 50;
 
 impl Store {
     /// The issues of a list with the user's changes. A board keeps the order of Jira, and
@@ -81,6 +81,17 @@ impl Store {
             changed.lists.insert(id.clone());
         }
         Ok(changed)
+    }
+
+    /// The state of every list, without its issues.
+    pub fn list_states(&self) -> Result<Vec<(ListId, ListState)>, StoreError> {
+        let mut query = self.db.prepare("SELECT name, state FROM lists")?;
+        let states = query
+            .query_map([], |row| {
+                Ok((read_json(row, "name")?, read_json(row, "state")?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(states)
     }
 
     pub(crate) fn list_state(&self, id: &ListId) -> Result<ListState, StoreError> {
@@ -454,20 +465,25 @@ pub(super) fn set_list(
     Ok(removed + saved > 0)
 }
 
-/// Puts the issue at the top of those that the user has opened.
+/// Puts the issue at the top of those that the user has opened. Reports only a new issue, because
+/// the list must not change its order while the user goes through it.
 pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreError> {
     let mut ids: Vec<String> = read_ids(
         db,
         "SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
-         WHERE name = ?1 AND issue_id != ?2 ORDER BY position LIMIT ?3",
-        params![json(&ListId::Recent), issue_id, MOST_RECENT],
+         WHERE name = ?1 ORDER BY position",
+        [json(&ListId::Recent)],
     )?;
+    let is_new = !ids.iter().any(|id| id == issue_id);
+    ids.retain(|id| id != issue_id);
     ids.insert(0, issue_id.to_owned());
-    if set_list(db, &ListId::Recent, &ids)? {
-        Ok(Changed::list(&ListId::Recent))
+    ids.truncate(MOST_RECENT);
+    set_list(db, &ListId::Recent, &ids)?;
+    Ok(if is_new {
+        Changed::list(&ListId::Recent)
     } else {
-        Ok(Changed::default())
-    }
+        Changed::default()
+    })
 }
 
 /// Removes the issues that no list, change or draft of the user needs any more. Returns their IDs.

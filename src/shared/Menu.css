@@ -1,0 +1,25 @@
+.menu [role="menu"] {
+  padding: 4px;
+}
+
+.menu button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 8px;
+  color: var(--text);
+  text-align: left;
+}
+
+.menu button:hover {
+  background: none;
+}
+
+.menu button:focus {
+  outline: none;
+  background: var(--selected);
+}
+
+.menu kbd {
+  color: var(--muted);
+}

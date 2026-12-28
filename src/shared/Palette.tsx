@@ -1,11 +1,16 @@
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { Popover, type Anchor } from "./Popover";
+
+/** Next to an anchor. */
+const SIZE = { width: 280, height: 360 };
 
 interface Props {
   label: string;
   placeholder: string;
+  anchor?: Anchor;
   query: string;
   onQuery: (query: string) => void;
-  /** The element with the results, and the selected row in it. */
+  /** The elements with the results, and the selected row in one of them. */
   listId: string;
   activeId: string | undefined;
   index: number;
@@ -19,17 +24,9 @@ interface Props {
 /** Lets the text field point screen readers to the selected row. */
 export const rowId = (listId: string, id: string) => `${listId}-${id}`;
 
-/** A dialog with a text field that stays focused while the arrow keys move through the results. */
+/** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {
-  const { label, placeholder, query, onQuery, listId, activeId, index, count } = props;
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  // Closing the dialog gives the focus back to where it was.
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
+  const { label, placeholder, anchor, query, onQuery, listId, activeId, index, count } = props;
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
@@ -49,13 +46,13 @@ export function Palette(props: Props) {
   }
 
   return (
-    <dialog
-      ref={dialog}
+    <Popover
+      label={label}
       className="palette"
-      aria-label={label}
-      onCancel={props.onClose}
+      anchor={anchor}
+      size={SIZE}
       onKeyDown={onKeyDown}
-      onClick={(event) => event.target === dialog.current && props.onClose()}
+      onClose={props.onClose}
     >
       <div className="palette-content">
         <input
@@ -72,6 +69,6 @@ export function Palette(props: Props) {
         />
         {props.children}
       </div>
-    </dialog>
+    </Popover>
   );
 }

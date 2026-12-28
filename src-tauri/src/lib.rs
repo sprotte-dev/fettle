@@ -93,9 +93,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            lists::list_issues,
             lists::search_issues,
             lists::read_list,
+            lists::list_states,
             lists::show_list,
             lists::list_projects,
             lists::choose_project,

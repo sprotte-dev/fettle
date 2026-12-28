@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Edit, RejectedChange } from "./backend";
+import type { Edit, RejectedChange } from "../backend";
 
 interface Props {
   rejected: RejectedChange[];

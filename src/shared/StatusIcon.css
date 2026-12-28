@@ -1,0 +1,18 @@
+.status-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.status-icon.inProgress {
+  color: var(--patina);
+}
+
+.status-icon .check {
+  fill: none;
+  stroke: var(--surface);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

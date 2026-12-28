@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { openInJira, type IssueDetails } from "./backend";
-import { fullDate } from "./dates";
-import { RichText } from "./RichText";
+import { openInJira, type IssueDetails } from "../backend";
+import { ACTIONS, actionKey, isActionKey } from "../shared/actions";
+import { fullDate } from "../shared/dates";
+import { saveEdit } from "../shared/saved";
+import { RichText } from "../shared/RichText";
 
 /** Unsent texts by issue, so that a look at another issue does not lose them. */
 const drafts = new Map<string, string>();
@@ -9,13 +11,11 @@ const drafts = new Map<string, string>();
 interface Props {
   details: IssueDetails;
   field: RefObject<HTMLTextAreaElement | null>;
-  /** Rejects with a message for the user. */
-  onComment: (text: string) => Promise<unknown>;
   /** Called when the user is done with the text field. */
   onLeave: () => void;
 }
 
-export function Comments({ details, field, onComment, onLeave }: Props) {
+export function Comments({ details, field, onLeave }: Props) {
   const { id, comments, commentCount } = details;
   return (
     <section className="comments" aria-label="Comments">
@@ -42,19 +42,18 @@ export function Comments({ details, field, onComment, onLeave }: Props) {
         issueId={id}
         count={comments.length}
         field={field}
-        onComment={onComment}
         onLeave={onLeave}
       />
     </section>
   );
 }
 
-interface FormProps extends Pick<Props, "field" | "onComment" | "onLeave"> {
+interface FormProps extends Pick<Props, "field" | "onLeave"> {
   issueId: string;
   count: number;
 }
 
-function CommentForm({ issueId, count, field, onComment, onLeave }: FormProps) {
+function CommentForm({ issueId, count, field, onLeave }: FormProps) {
   const form = useRef<HTMLFormElement>(null);
   const [text, setText] = useState(drafts.get(issueId) ?? "");
   const [error, setError] = useState<string>();
@@ -75,7 +74,7 @@ function CommentForm({ issueId, count, field, onComment, onLeave }: FormProps) {
     if (!text.trim()) return;
     changeText("");
     try {
-      await onComment(text.trim());
+      await saveEdit(issueId, { field: "comment", value: text.trim() });
       setError(undefined);
     } catch (error) {
       changeText(text);
@@ -85,10 +84,10 @@ function CommentForm({ issueId, count, field, onComment, onLeave }: FormProps) {
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter" && event.metaKey) {
+    if (isActionKey(event, "sendComment")) {
       event.preventDefault();
       send();
-    } else if (event.key === "Escape") {
+    } else if (isActionKey(event, "close")) {
       // Otherwise the window would close the issue.
       event.stopPropagation();
       onLeave();
@@ -114,7 +113,7 @@ function CommentForm({ issueId, count, field, onComment, onLeave }: FormProps) {
       />
       {error !== undefined && <p role="alert">{error}</p>}
       <button disabled={!text.trim()}>
-        Comment <kbd>⌘↵</kbd>
+        Comment <kbd>{actionKey(ACTIONS.sendComment)}</kbd>
       </button>
     </form>
   );

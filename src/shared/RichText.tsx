@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
+import "./RichText.css";
 
 /** A node of the Atlassian Document Format, which Jira uses for all rich text. */
 export interface AdfNode {

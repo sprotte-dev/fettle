@@ -1,0 +1,106 @@
+.list {
+  overflow-y: auto;
+}
+
+/* The selected row already shows where the focus is. */
+.list:focus-visible {
+  outline: none;
+}
+
+.list > div {
+  position: relative;
+}
+
+.row {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 80px 84px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+}
+
+.with-assignee .row {
+  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 128px 80px 84px;
+}
+
+:root[data-mouse] .row[role="option"]:hover {
+  background: var(--chrome);
+}
+
+.row[aria-selected="true"],
+:root[data-mouse] .row[aria-selected="true"]:hover {
+  background: var(--selected);
+}
+
+.row[data-marked] {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+
+/* A click changes the field instead of opening the issue. */
+:root[data-mouse] .row [data-field]:hover {
+  color: var(--text);
+}
+
+.row.group {
+  display: flex;
+  gap: 6px;
+  font-weight: 600;
+  background: var(--chrome);
+}
+
+.row .muted {
+  font-weight: 400;
+}
+
+.row > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row .status {
+  display: grid;
+}
+
+.row .key,
+.row time {
+  font-variant-numeric: tabular-nums;
+}
+
+.row .priority,
+.row time {
+  text-align: right;
+}
+
+.list {
+  container-type: inline-size;
+}
+
+/* The open issue or a small window takes the space. */
+@container (max-width: 560px) {
+  .row {
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 84px;
+  }
+
+  .with-assignee .row {
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 96px 84px;
+  }
+
+  .row .priority {
+    display: none;
+  }
+}
+
+@container (max-width: 460px) {
+  .row,
+  .with-assignee .row {
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr);
+  }
+
+  .row :is(.assignee, time) {
+    display: none;
+  }
+}

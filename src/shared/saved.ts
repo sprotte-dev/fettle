@@ -1,0 +1,112 @@
+// Reads from the database and reads again when something has changed there.
+import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { changeIssue, type Edit, type ListId, type SyncEvent } from "../backend";
+
+/** "all" when nobody knows what exactly. */
+export type Changed = SyncEvent["changed"] | "all";
+
+const listeners = new Set<(changed: Changed) => unknown>();
+
+/** Everything on the screen that shows changed data reads it again. Resolves once it has. */
+export async function announce(changed: Changed) {
+  await Promise.all([...listeners].map((listener) => listener(changed)));
+}
+
+/**
+ * Saves the edit and shows it everywhere. Rejects with a message for the user. `before` is the value
+ * the user has started from, if they needed some time.
+ */
+export async function saveEdit(issueId: string, edit: Edit, before?: Edit) {
+  await changeIssue(issueId, edit, before);
+  await announce("all");
+}
+
+export function useChanged(handle: (changed: Changed) => unknown) {
+  const listener = useEffectEvent(handle);
+  useEffect(() => {
+    const listen = (changed: Changed) => listener(changed);
+    listeners.add(listen);
+    return () => {
+      listeners.delete(listen);
+    };
+  }, []);
+}
+
+interface Cached {
+  value: unknown;
+  isOutdated: boolean;
+}
+
+/** What outlives a page, so that going back to it is instant and finds everything in place. */
+export class Memory {
+  /** Selections, scroll positions and filters. */
+  readonly places = new Map<string, unknown>();
+  /** By `listKey`. */
+  readonly lists = new Map<string, Cached>();
+
+  outdate(changed: Changed) {
+    const keys = changed === "all" ? [...this.lists.keys()] : changed.lists.map(listKey);
+    for (const key of keys) {
+      const cached = this.lists.get(key);
+      if (cached) cached.isOutdated = true;
+    }
+  }
+}
+
+export const MemoryContext = createContext(new Memory());
+
+/** Like `useState`, but the value is still there after leaving the page and coming back. */
+export function useRemembered<T>(key: string, initial: T) {
+  const { places } = use(MemoryContext);
+  const [value, setValue] = useState(() => (places.has(key) ? (places.get(key) as T) : initial));
+  useEffect(() => {
+    places.set(key, value);
+  }, [places, key, value]);
+  return [value, setValue] as const;
+}
+
+export const listKey = (list: ListId) => ("id" in list ? `${list.kind}:${list.id}` : list.kind);
+
+interface Options<T> {
+  /** Names what is read. A new key reads again. */
+  key: string;
+  read: () => Promise<T>;
+  isAffected: (changed: SyncEvent["changed"]) => boolean;
+  /** Shows the last value for the key at once and reads again only when it is outdated. */
+  cache?: Map<string, Cached>;
+}
+
+/** After an error, the last value stays. */
+export function useSaved<T>({ key, read, isAffected, cache }: Options<T>) {
+  const [result, setResult] = useState<{ key: string; value?: T; error?: string }>();
+  const latestRequest = useRef(0);
+  const current =
+    result?.key === key ? result : { key, value: cache?.get(key)?.value as T | undefined };
+
+  const load = useEffectEvent(async () => {
+    const request = ++latestRequest.current;
+    // A slow older answer must not replace a newer one.
+    const isLatest = () => request === latestRequest.current;
+    try {
+      const value = await read();
+      if (!isLatest()) return;
+      cache?.set(key, { value, isOutdated: false });
+      setResult({ key, value });
+    } catch (error) {
+      if (isLatest()) setResult({ key, value: current.value, error: String(error) });
+    }
+  });
+
+  useEffect(() => {
+    if (cache?.get(key)?.isOutdated !== false) load();
+    return () => {
+      latestRequest.current++;
+    };
+  }, [key, cache]);
+
+  useChanged((changed) => {
+    if (changed === "all" || isAffected(changed)) return load();
+  });
+
+  return current;
+}

@@ -102,5 +102,5 @@ function type(text: string) {
 
 const find = (selector: string) => document.querySelector(selector);
 const selectedRow = () => find('[aria-selected="true"]')?.id;
-const selectedStatus = () => find('.list [aria-selected="true"] title')?.textContent;
+const selectedStatus = () => find('.list [aria-selected="true"] .status-icon')?.ariaLabel;
 const issueTitle = () => find(".issue h1")?.textContent;

@@ -1,16 +1,11 @@
 use fettle_core::{
     issue::Issue,
-    list::{IssueList, ListId, ProjectChoice},
+    list::{IssueList, ListId, ListState, ProjectChoice},
     sync::lookup::{self, LookupError},
 };
 use tauri::{AppHandle, State};
 
 use crate::{LocalStore, is_demo, sync};
-
-#[tauri::command(async)]
-pub fn list_issues(store: State<LocalStore>) -> Result<Vec<Issue>, String> {
-    store.with(|store| store.issues())
-}
 
 #[tauri::command(async)]
 pub fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>, String> {
@@ -20,6 +15,11 @@ pub fn search_issues(store: State<LocalStore>, query: &str) -> Result<Vec<Issue>
 #[tauri::command(async)]
 pub fn read_list(store: State<LocalStore>, list: ListId) -> Result<IssueList, String> {
     store.with(|store| store.list(&list))
+}
+
+#[tauri::command(async)]
+pub fn list_states(store: State<LocalStore>) -> Result<Vec<(ListId, ListState)>, String> {
+    store.with(|store| store.list_states())
 }
 
 /// Tells the sync which list the user is looking at.

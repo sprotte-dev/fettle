@@ -1,0 +1,30 @@
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0 10px 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--line);
+}
+
+.filter-bar input {
+  flex: 1;
+  min-width: 80px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  background: none;
+}
+
+.filter-bar button {
+  flex-shrink: 0;
+}
+
+.filter-bar strong {
+  font-weight: 500;
+  color: var(--text);
+}

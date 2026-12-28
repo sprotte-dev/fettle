@@ -6,10 +6,14 @@ const full = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: 
 /** The time for today, otherwise the day, with the year only when it is another one. */
 export function shortDate(iso: string, now = new Date()) {
   const date = new Date(iso);
-  if (date.toDateString() === now.toDateString()) return time.format(date);
-  if (date.getFullYear() === now.getFullYear()) return day.format(date);
-  return dayAndYear.format(date);
+  return date.toDateString() === now.toDateString() ? time.format(date) : dayOf(date, now);
 }
+
+/** The same for a day like "2027-01-31", which has no time and no time zone. */
+export const shortDay = (date: string, now = new Date()) => dayOf(new Date(`${date}T00:00`), now);
+
+const dayOf = (date: Date, now: Date) =>
+  (date.getFullYear() === now.getFullYear() ? day : dayAndYear).format(date);
 
 export function fullDate(iso: string) {
   return full.format(new Date(iso));

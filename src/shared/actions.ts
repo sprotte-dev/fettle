@@ -1,0 +1,198 @@
+// Everything the user can do. The keyboard, the right-click menu, tooltips and Cmd+K all read it
+// from here, so a key is defined only once.
+import { createContext, use, useLayoutEffect } from "react";
+import type { Issue, ListId } from "../backend";
+import type { Anchor } from "./Popover";
+import { keyLabel, matchesKey } from "./keys";
+
+/** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
+export type Field = "status" | "assignee" | "priority";
+
+/** What the window can always do. */
+export interface Shell {
+  showList: (list: ListId) => void;
+  /** Without `takesFocus`, the arrow keys keep moving through the list. */
+  open: (issue: Issue, takesFocus: boolean) => void;
+  closeIssue: () => void;
+  /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
+  pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
+  showMenu: (issue: Issue, anchor: Anchor) => void;
+  toggleSearch: () => void;
+  toggleSidebar: () => void;
+}
+
+export type Move = "next" | "previous" | "first" | "last";
+
+/** What the list or board on the screen offers. */
+export interface View {
+  selected?: Issue;
+  move?: (to: Move) => void;
+  preview?: () => void;
+  filter?: () => void;
+  /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
+  leave?: () => void;
+}
+
+/** What the open issue offers. */
+export interface Panel {
+  issue?: Issue;
+  focus: () => void;
+  /** Whether the view behind it is out of reach, because the window is small. */
+  coversView: boolean;
+  comment?: () => void;
+}
+
+interface Parts {
+  view?: View;
+  panel?: Panel;
+  /** Covers the view until it is closed. */
+  overlay?: { close: () => void };
+}
+
+export interface Context extends Parts {
+  shell: Shell;
+  /** The issue the action is about: the one that was clicked, the open one or the selected one. */
+  issue?: Issue;
+  /** What was clicked. */
+  anchor?: Anchor;
+}
+
+export interface Action {
+  name: string;
+  /** The first one is shown to the user. */
+  keys?: string[];
+  /** Part of the right-click menu of an issue. */
+  isInMenu?: boolean;
+  /** Only useful with its key, so Cmd+K leaves it out. */
+  isKeyOnly?: boolean;
+  /**
+   * Returns what to do, or nothing while the action is not allowed. Left out when the part of the
+   * window that has the focus handles the key itself, see `isActionKey`.
+   */
+  prepare?: (context: Context) => (() => void) | undefined;
+}
+
+/** Also for the projects and boards of the user, which are not known in advance. */
+export const goTo = (name: string, list: ListId, keys?: string[]): Action => ({
+  name: `Go to ${name}`,
+  keys,
+  prepare: ({ shell }) => () => shell.showList(list),
+});
+
+const move = (name: string, to: Move, keys: string[]): Action => ({
+  name,
+  keys,
+  isKeyOnly: true,
+  prepare: ({ view }) => view?.move && (() => view.move?.(to)),
+});
+
+const pick = (name: string, field: Field, key: string): Action => ({
+  name,
+  keys: [key],
+  isInMenu: true,
+  prepare: ({ shell, issue, anchor }) =>
+    // Nobody knows yet what an incomplete issue contains.
+    issue && (field !== "priority" || issue.isComplete)
+      ? () => shell.pick(field, issue, anchor)
+      : undefined,
+});
+
+const ALL = {
+  open: {
+    name: "Open",
+    keys: ["Enter"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) => issue && (() => shell.open(issue, true)),
+  },
+  status: pick("Change status", "status", "s"),
+  assignee: pick("Assign", "assignee", "a"),
+  priority: pick("Change priority", "priority", "p"),
+  comment: {
+    name: "Comment",
+    keys: ["c"],
+    prepare: ({ panel }) => panel?.comment,
+  },
+  sendComment: { name: "Send comment", keys: ["mod+Enter"] },
+  next: move("Next issue", "next", ["j", "ArrowDown"]),
+  previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
+  first: move("First issue", "first", ["Home"]),
+  last: move("Last issue", "last", ["End"]),
+  preview: {
+    name: "Preview",
+    keys: [" "],
+    prepare: ({ view, panel }) => (panel ? undefined : view?.preview),
+  },
+  filter: {
+    name: "Filter",
+    keys: ["f"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
+  },
+  close: {
+    name: "Close",
+    keys: ["Escape"],
+    isKeyOnly: true,
+    prepare: ({ shell, view, panel, overlay }) =>
+      overlay?.close ?? (panel ? shell.closeIssue : view?.leave),
+  },
+  search: {
+    name: "Search",
+    keys: ["mod+k"],
+    isKeyOnly: true,
+    prepare: ({ shell }) => shell.toggleSearch,
+  },
+  mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
+  sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
+  recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  sidebar: {
+    name: "Show or hide the sidebar",
+    keys: ["mod+b"],
+    prepare: ({ shell }) => shell.toggleSidebar,
+  },
+} satisfies Record<string, Action>;
+
+export type ActionId = keyof typeof ALL;
+
+export const ACTIONS: Record<ActionId, Action> = ALL;
+
+export const ACTION_IDS = Object.keys(ACTIONS) as ActionId[];
+
+/** The key to show next to an action. */
+export const actionKey = ({ keys }: Action) => keys && keyLabel(keys[0]);
+
+export const isActionKey = (event: Parameters<typeof matchesKey>[0], id: ActionId) =>
+  ACTIONS[id].keys?.some((key) => matchesKey(event, key)) ?? false;
+
+/** Runs actions on whatever is on the screen. */
+export class Actions {
+  readonly parts: Parts = {};
+  constructor(readonly shell: Shell) {}
+
+  context(issue?: Issue, anchor?: Anchor): Context {
+    const { view, panel } = this.parts;
+    return {
+      shell: this.shell,
+      ...this.parts,
+      issue: issue ?? (panel ? panel.issue : view?.selected),
+      anchor,
+    };
+  }
+
+  run(id: ActionId, issue?: Issue, anchor?: Anchor) {
+    ACTIONS[id].prepare?.(this.context(issue, anchor))?.();
+  }
+}
+
+export const ActionsContext = createContext<Actions | null>(null);
+
+export const useActions = () => use(ActionsContext)!;
+
+/** Tells the actions what a part of the window can do while it is on the screen. */
+export function useProvide<P extends keyof Parts>(part: P, value: Parts[P]) {
+  const { parts } = useActions();
+  useLayoutEffect(() => {
+    parts[part] = value;
+    return () => {
+      parts[part] = undefined;
+    };
+  });
+}
