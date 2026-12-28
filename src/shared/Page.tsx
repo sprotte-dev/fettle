@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ListState } from "../backend";
+import { CreateButton } from "../create/CreateButton";
 import { SearchIcon, SidebarIcon, StateIcon } from "./icons";
 import { ActionButton } from "./Tooltip";
 import "./Page.css";
@@ -27,6 +28,7 @@ export function Page({ title, subtitle, state, buttons, children }: Props) {
         <StateIcon state={state} />
         <span className="space" />
         {buttons}
+        <CreateButton />
         <ActionButton action="search">
           <SearchIcon />
         </ActionButton>

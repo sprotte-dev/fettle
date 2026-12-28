@@ -73,6 +73,8 @@ interface Props {
 export function Popover(props: Props) {
   const { label, className, anchor, size, onKeyDown, isForm, onClose, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
+  /** Selecting text can end outside, which must not close it. */
+  const isPressedOutside = useRef(false);
   const [style] = useState(() => anchor && size && { ...nextTo(anchor, size), width: size.width });
 
   // Closing the dialog gives the focus back to where it was.
@@ -94,7 +96,12 @@ export function Popover(props: Props) {
         onClose();
       }}
       onKeyDown={onKeyDown}
-      onClick={(event) => event.target === dialog.current && !isForm && onClose()}
+      onPointerDown={(event) => {
+        isPressedOutside.current = event.target === dialog.current;
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current && isPressedOutside.current && !isForm) onClose();
+      }}
       onContextMenu={(event) => {
         // The menu of the system can paste a token.
         if (event.target instanceof HTMLInputElement) return;

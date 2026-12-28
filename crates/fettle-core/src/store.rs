@@ -21,6 +21,7 @@ use crate::{
     list::{ListId, ListState},
 };
 
+mod create;
 mod filters;
 mod issues;
 mod lists;
@@ -213,6 +214,10 @@ pub enum StoreError {
     UnknownIssue,
     #[error("This filter does not exist any more.")]
     UnknownView,
+    #[error("This project is no longer in Jira.")]
+    UnknownProject,
+    #[error("Fettle has already sent a new issue and does not know yet whether Jira has it.")]
+    AlreadyCreating,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
 }

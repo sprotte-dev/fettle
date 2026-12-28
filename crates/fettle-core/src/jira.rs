@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -17,6 +18,7 @@ use crate::{
 };
 
 pub(crate) mod board;
+pub(crate) mod create;
 mod edit;
 pub(crate) mod filter;
 mod raw;
@@ -102,8 +104,8 @@ pub struct JiraClient {
     site: Url,
     email: String,
     token: String,
-    /// The issues Fettle has changed lately, latest last.
-    changed: Vec<(String, Instant)>,
+    /// The issues Fettle has changed lately, latest last. Every clone knows the same ones.
+    changed: Arc<Mutex<Vec<(String, Instant)>>>,
 }
 
 impl JiraClient {
@@ -119,7 +121,7 @@ impl JiraClient {
             site: parse_site(&credentials.site)?,
             email: credentials.email.clone(),
             token: credentials.token.clone(),
-            changed: Vec::new(),
+            changed: Arc::default(),
         })
     }
 
@@ -162,6 +164,13 @@ impl JiraClient {
         unless_refused(self.issue(id).await)
     }
 
+    /// Makes every search ask for the latest version of the issue.
+    fn note_change(&self, issue_id: &str) {
+        let mut changed = self.changed.lock().expect("nothing panics with the lock");
+        changed.retain(|(id, _)| id != issue_id);
+        changed.push((issue_id.to_owned(), Instant::now()));
+    }
+
     /// The address of the site, for links to its pages. The login can have just its name.
     pub fn site(&self) -> String {
         self.site.origin().ascii_serialization()
@@ -190,6 +199,10 @@ impl JiraClient {
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
         let response = request.send().await.map_err(|e| self.network_error(e))?;
+        self.check(response).await
+    }
+
+    async fn check(&self, response: Response) -> Result<Response, JiraError> {
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -291,8 +304,8 @@ fn hint(status: StatusCode) -> &'static str {
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct ErrorBody {
-    error_messages: Vec<String>,
+pub(crate) struct ErrorBody {
+    pub error_messages: Vec<String>,
     /// Explanations for single fields.
-    errors: BTreeMap<String, String>,
+    pub errors: BTreeMap<String, String>,
 }

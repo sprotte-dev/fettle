@@ -143,11 +143,13 @@ impl JiraClient {
         // vanish from the list for a moment.
         let reconciled: Vec<_> = self
             .changed
+            .lock()
+            .expect("nothing panics with the lock")
             .iter()
             .rev()
             .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
             .take(MAX_RECONCILED)
-            .map(|(id, _)| ("reconcileIssues", id))
+            .map(|(id, _)| ("reconcileIssues", id.clone()))
             .collect();
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;

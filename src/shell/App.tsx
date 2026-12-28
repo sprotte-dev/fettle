@@ -12,6 +12,8 @@ import {
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
+import { Create, type Start } from "../create/Create";
+import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { IssuePanel } from "../issue/IssuePanel";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
@@ -91,11 +93,18 @@ export function App() {
 function AccountWindow({ account, session }: { account: string; session: Session }) {
   const [memory] = useState(() => new Memory(account));
   const [drafts] = useState(() => new Drafts(account));
-  useDraftSaving(drafts);
+  const [newIssue] = useState(() => new NewIssueStore());
+  const [unsaved] = useState(() => ({
+    flush: () => Promise.all([drafts.flush(), newIssue.flush()]),
+    flushAll: () => Promise.all([drafts.flushAll(), newIssue.flushAll()]),
+  }));
+  useDraftSaving(unsaved);
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
-        <Window memory={memory} drafts={drafts} session={session} />
+        <NewIssueContext value={newIssue}>
+          <Window memory={memory} unsaved={unsaved} session={session} />
+        </NewIssueContext>
       </DraftsContext>
     </MemoryContext>
   );
@@ -103,11 +112,12 @@ function AccountWindow({ account, session }: { account: string; session: Session
 
 interface Props {
   memory: Memory;
-  drafts: Drafts;
+  /** Everything the user has not finished yet. */
+  unsaved: { flushAll: () => Promise<unknown> };
   session: Session;
 }
 
-function Window({ memory, drafts, session }: Props) {
+function Window({ memory, unsaved, session }: Props) {
   const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
@@ -115,6 +125,7 @@ function Window({ memory, drafts, session }: Props) {
   const [filterTask, setFilterTask] = useState<FilterTask>();
   /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
   const [visit, setVisit] = useState(0);
+  const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
@@ -150,6 +161,7 @@ function Window({ memory, drafts, session }: Props) {
       },
       closeIssue: () => setRoute((route) => ({ ...route, issueId: undefined })),
       pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
+      create: (parent) => setCreating({ parent }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done) =>
         work.then(
@@ -344,7 +356,7 @@ function Window({ memory, drafts, session }: Props) {
           text={logOutText((changes?.waiting ?? 0) + (changes?.rejected.length ?? 0))}
           action="Log out"
           onConfirm={async () => {
-            await drafts.flushAll();
+            await unsaved.flushAll();
             await logOut();
             await announceLocal("session");
           }}
@@ -363,6 +375,16 @@ function Window({ memory, drafts, session }: Props) {
           onClose={() => setFilterTask(undefined)}
         />
       )}
+      <Create
+        start={creating}
+        projects={projects}
+        current={projects.find(({ id, boards }) =>
+          list.kind === "project"
+            ? id === list.id
+            : list.kind === "board" && boards.some((board) => board.id === list.id),
+        )}
+        onClose={() => setCreating(undefined)}
+      />
       <Tooltip />
     </ActionsContext>
   );

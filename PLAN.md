@@ -215,9 +215,9 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8A Create** (`src/create`, `jira/create.rs`, `commands/create.rs`)
 
-- [ ] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
-- [ ] Types with other required fields open in Jira.
-- [ ] An unfinished new issue survives closing the dialog and the app (table `settings`).
+- [x] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
+- [x] Types with other required fields open the project in Jira. A link to the filled create page is not documented for Jira Cloud.
+- [x] An unfinished new issue survives closing the dialog and the app (table `settings`).
 
 **8B Content** (`src/issue/{Comments,Attachments,Links}.tsx`, `src/shared/RichText.tsx`, `jira/files.rs`, `commands/files.rs`)
 
@@ -281,6 +281,8 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
+- `/rest/api/3/issue/createmeta/{project}/issuetypes` and `.../{type}` say what a new issue can have. The older request for everything at once is deprecated.
+- New issues from Fettle carry the same property. JQL only finds properties that an app has declared, so after a lost response Fettle asks for the user's latest issues in the project with `properties` and compares the mark itself. Not yet checked against a real Jira.
 - In Jira Service Management projects, comments from Fettle are visible to customers. Internal notes need another API.
 - Webhooks need a public server, so Fettle has to poll.
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.

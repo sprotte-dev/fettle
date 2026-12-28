@@ -408,7 +408,10 @@ pub(super) fn account(db: &Connection) -> Result<String, StoreError> {
     Ok(state.account)
 }
 
-fn find_list(db: &Connection, id: &ListId) -> Result<Option<(i64, ListState)>, StoreError> {
+pub(super) fn find_list(
+    db: &Connection,
+    id: &ListId,
+) -> Result<Option<(i64, ListState)>, StoreError> {
     let list = db
         .query_row(
             "SELECT id, state FROM lists WHERE name = ?1",

@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 use crate::{
     app,
     change::{Edit, Rejection, document},
+    create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
     issue::{
         Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Resolution,
         Status, StatusCategory, Transition,
     },
     jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint},
-    store::{Store, StoreError, SyncState, Update, queue::Outcome},
+    store::{Changed, Store, StoreError, SyncState, Update, queue::Outcome},
 };
 
 const SUMMARIES: [&str; 12] = [
@@ -90,6 +91,15 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     store.save_projects(&[&projects[..], &[project("4", "ATTIC", "Attic")]].concat())?;
     store.save_priorities(&priorities())?;
     store.save_labels(&LABELS.map(str::to_owned))?;
+    for project in &projects {
+        store.save_people(&project.key, &people())?;
+        let types = create_types();
+        store.save_create_types("demo", &project.id, &types)?;
+        for kind in &types {
+            let form = create_form(project, kind);
+            store.save_create_form("demo", &project.id, &kind.kind.id, &form)?;
+        }
+    }
 
     let synced = ListState {
         synced: Some(now),
@@ -301,6 +311,82 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             Vec::new()
         },
         comment_count: if is_mine { 3 } else { 0 },
+    }
+}
+
+/// Creates an issue like Jira would.
+pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), StoreError> {
+    let number = store.issues()?.len() + 1;
+    let now = Timestamp::now();
+    let id = number.to_string();
+    let key = format!("{}-{number}", new.project.key);
+    let details = IssueDetails {
+        issue: Issue {
+            id: id.clone(),
+            key: key.clone(),
+            summary: new.summary,
+            status: statuses()[0].clone(),
+            priority: new.priority.or_else(|| priorities().get(2).cloned()),
+            assignee: new.assignee,
+            updated: now,
+            is_mine: false,
+            in_sprint: false,
+            fields: Fields {
+                kind: Some(new.kind),
+                labels: new.labels,
+                parent: new.parent,
+                due: None,
+                reporter: Some(me()),
+                created: Some(now),
+                project: Some(new.project),
+            },
+            is_complete: true,
+        },
+        details_from: Some(now),
+        description: new.description,
+        transitions: Some(transitions(number, statuses().into())),
+        comments: Vec::new(),
+        comment_count: 0,
+    };
+    let changed = store.save_created("demo", Some(&details))?;
+    Ok((Creation::Created { key, id: Some(id) }, changed))
+}
+
+fn create_types() -> Vec<CreateType> {
+    [
+        ("Epic", 1),
+        ("Story", 0),
+        ("Task", 0),
+        ("Bug", 0),
+        ("Subtask", -1),
+    ]
+    .map(|(name, level)| CreateType {
+        kind: Kind {
+            id: name.into(),
+            name: name.into(),
+            is_subtask: level < 0,
+        },
+        level: Some(level),
+    })
+    .into()
+}
+
+fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
+    use CreateField::{Assignee, Description, Labels, Parent, Priority, Summary};
+    let name = kind.kind.name.as_str();
+    CreateForm {
+        fields: match name {
+            "Epic" => vec![Summary, Description, Assignee],
+            _ => vec![Summary, Description, Assignee, Priority, Labels, Parent],
+        },
+        required: vec![Summary],
+        priorities: priorities(),
+        // Fettle cannot create these.
+        unsupported: match (name, project.key.as_str()) {
+            ("Bug", "TEA") => vec!["Severity".into()],
+            _ => Vec::new(),
+        },
+        needs_reporter: false,
     }
 }
 

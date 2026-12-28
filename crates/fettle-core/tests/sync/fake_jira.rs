@@ -1,6 +1,7 @@
 //! A simulated Jira whose issues change between the syncs, and a temporary database.
 
 mod board;
+mod create;
 mod filter;
 mod issue;
 mod search;
@@ -93,6 +94,10 @@ pub struct FakeJira {
     pub forbidden_status: Option<&'static str>,
     /// Why Jira refuses every change.
     pub refusal: Option<&'static str>,
+    /// The mark of every issue that was created with one, by ID.
+    pub marks: Vec<(u64, Value)>,
+    /// The JSON Jira received for every new issue.
+    pub created: Vec<Value>,
     /// What the search still answers with, except for issues that have to be up to date.
     pub outdated: Option<Vec<FakeIssue>>,
     /// The JQL of every search that loaded full issues.
@@ -107,20 +112,26 @@ impl FakeJira {
         if self.rejects_login {
             return ResponseTemplate::new(401);
         }
+        if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
+            return ResponseTemplate::new(status);
+        }
         if path == "myself" {
             return ok(user(self.user.unwrap_or(ME)));
         }
         if self.fails_after_login {
             return ResponseTemplate::new(503);
         }
-        if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
-            return ResponseTemplate::new(status);
-        }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);
         }
         if let Some(path) = path.strip_prefix("filter/") {
             return self.answer_filter(path, request);
+        }
+        if path == "issue" {
+            return self.create(request);
+        }
+        if let Some(path) = path.strip_prefix("issue/createmeta/") {
+            return self.answer_createmeta(path, request);
         }
         if let Some(path) = path.strip_prefix("issue/")
             && path != "bulkfetch"

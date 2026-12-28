@@ -142,9 +142,11 @@ export class Drafts {
 export const DraftsContext = createContext(new Drafts());
 
 /** Saves the latest text before the window closes or the user turns to another app. */
-export function useDraftSaving(drafts: Drafts) {
+export function useDraftSaving(drafts: { flush: () => Promise<unknown> }) {
   useEffect(() => {
-    const flush = () => drafts.flush();
+    const flush = async () => {
+      await drafts.flush();
+    };
     // Cmd+Q ends the app without a word, but Cmd comes first.
     const onKeyDown = ({ key }: KeyboardEvent) => key === "Meta" && flush();
     window.addEventListener("blur", flush);

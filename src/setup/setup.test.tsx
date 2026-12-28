@@ -215,6 +215,23 @@ test("does not switch when the dialog was closed before Jira answered", async ()
   expect(backend.session).toBe(SESSION);
 });
 
+test("stays with the account while a new issue could not be saved", async () => {
+  const user = await renderApp();
+  await user.keyboard("n");
+  const summary = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Summary" });
+  await waitFor(() => expect(summary.readOnly).toBe(false));
+  await user.type(summary, "Kettle leaks");
+  backend.draftError = "The disk is full";
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+  await within(dialog).findByText("The unfinished issue could not be saved: The disk is full");
+  expect(backend.session).toBe(SESSION);
+});
+
 test("stays with the account while a text could not be saved", async () => {
   const user = await renderApp();
   await user.keyboard("{Enter}c");
