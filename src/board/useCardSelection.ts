@@ -1,0 +1,58 @@
+import { useState } from "react";
+import type { Issue } from "../backend";
+import { useRemembered } from "../shared/saved";
+import { findCard, nextFilled, type FilledColumn, type Position } from "./columns";
+
+/**
+ * The selected card of a board. It stays when others appear above it or when it moves to another
+ * column. When it disappears, the one that takes its place is next. An issue that the user opens is
+ * selected as well.
+ */
+export function useCardSelection(
+  key: string,
+  columns: FilledColumn[],
+  openId: string | undefined,
+) {
+  const [place, setPlace] = useRemembered<Position & { id?: string }>(`selection:${key}`, {
+    column: 0,
+    index: 0,
+  });
+  const [followedId, setFollowedId] = useState<string>();
+
+  let position = findCard(columns, place.id);
+  if (openId !== followedId) {
+    setFollowedId(openId);
+    position = findCard(columns, openId) ?? position;
+  }
+  position ??= closestCard(columns, place);
+  const selected: Issue | undefined =
+    position && columns[position.column].issues[position.index];
+  if (
+    position &&
+    selected &&
+    (selected.id !== place.id || position.column !== place.column || position.index !== place.index)
+  ) {
+    setPlace({ ...position, id: selected.id });
+  }
+
+  return {
+    selected,
+    position,
+    /** Returns the selected issue. */
+    select({ column, index }: Position): Issue {
+      const { issues } = columns[column];
+      const target = Math.min(Math.max(index, 0), issues.length - 1);
+      setPlace({ column, index: target, id: issues[target].id });
+      return issues[target];
+    },
+    /** Unless the selected card stays on the board, the first one of its column is next. */
+    resetIndex: () => setPlace((place) => ({ ...place, index: 0 })),
+  };
+}
+
+function closestCard(columns: FilledColumn[], { column, index }: Position): Position | undefined {
+  const count = columns[column]?.issues.length ?? 0;
+  if (count > 0) return { column, index: Math.min(index, count - 1) };
+  const other = nextFilled(columns, column, "right") ?? nextFilled(columns, column, "left");
+  return other === undefined ? undefined : { column: other, index: 0 };
+}

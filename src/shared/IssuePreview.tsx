@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
 import type { Issue } from "../backend";
 import { RichText } from "./RichText";
 import { shortDay } from "./dates";
-import { nextTo } from "./Popover";
+import { beside, nextTo } from "./Popover";
 import { StatusIcon } from "./StatusIcon";
 import { useIssue } from "./useIssue";
 import "./IssuePreview.css";
@@ -14,17 +14,19 @@ interface Props {
   issue: Issue;
   /** Finds what the card belongs to. Called again whenever that may have moved. */
   findAnchor: () => Element | null;
+  /** Leaves what is above and below the anchor in sight. */
+  isBeside?: boolean;
 }
 
 /** What a row or card has no space for. It never takes the focus. */
-export function IssuePreview({ issue, findAnchor }: Props) {
+export function IssuePreview({ issue, findAnchor, isBeside }: Props) {
   const { details, isLoading } = useIssue(issue.id);
   const [style, setStyle] = useState<CSSProperties>();
 
   const place = useEffectEvent(() => {
     const anchor = findAnchor();
     if (!anchor) return;
-    const next = nextTo(anchor, SIZE);
+    const next = (isBeside ? beside : nextTo)(anchor, SIZE);
     setStyle((style) => (JSON.stringify(style) === JSON.stringify(next) ? style : next));
   });
   // Also when the page around it has changed.

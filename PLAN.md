@@ -191,11 +191,11 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **7C Board** (`src/board`)
 
-- [ ] Columns and cards, only visible cards rendered, with the shared filter bar and preview
-- [ ] Move with the arrows, move the card with Shift+arrows, or drag it. Dragging uses pointer events, because Tauri intercepts HTML5 drag and drop, and the card may leave the rendered area.
-- [ ] While dragging, columns that Jira does not allow are dimmed, several possible statuses open a choice, and updates wait. The card moves at once.
-- [ ] Scrum boards: choice between several active sprints, and a message when there is none
-- [ ] Only the column counts. Jira decides the position until ranking exists.
+- [x] Columns and cards, only visible cards rendered, with the shared filter bar and preview
+- [x] Move with the arrows, move the card with Shift+arrows, or drag it. Dragging uses pointer events, because Tauri intercepts HTML5 drag and drop, and the card may leave the rendered area.
+- [x] While dragging, columns that Jira does not allow are dimmed, several possible statuses open a choice, and updates wait. The card moves at once.
+- [x] Scrum boards: choice between several active sprints, and a message when there is none
+- [x] Only the column counts. Jira decides the position until ranking exists.
 
 **7D Issue page** (`src/issue`, `change.rs`, `store/queue.rs`, `sync/send.rs`, `jira/edit.rs`, `commands/issue.rs`)
 

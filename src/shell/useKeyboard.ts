@@ -5,7 +5,7 @@ const TEXT_FIELDS = "input, textarea, select";
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
-const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End", " "];
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", " "];
 
 /** Runs the action whose key is pressed, unless the focused element needs the key itself. */
 export function useKeyboard(actions: Actions, isSearchOpen: boolean) {
@@ -18,7 +18,7 @@ export function useKeyboard(actions: Actions, isSearchOpen: boolean) {
     if (isInDialog && !(isSearchOpen && id === "search")) return;
 
     const isPlain = !event.metaKey && !event.ctrlKey;
-    if (isPlain && event.target instanceof Element && needsKey(event.target, event.key)) return;
+    if (isPlain && event.target instanceof Element && needsKey(event.target, event)) return;
 
     const run = ACTIONS[id].prepare?.(actions.context());
     if (!run) return;
@@ -33,8 +33,10 @@ export function useKeyboard(actions: Actions, isSearchOpen: boolean) {
   }, []);
 }
 
-function needsKey(target: Element, key: string) {
+function needsKey(target: Element, { key, shiftKey }: KeyboardEvent) {
   if (target.closest(TEXT_FIELDS)) return true;
   if ((key === "Enter" || key === " ") && target.closest(CONTROLS)) return true;
-  return target.closest(".issue") !== null && SCROLL_KEYS.includes(key);
+  if (!target.closest(".issue") || !SCROLL_KEYS.includes(key)) return false;
+  // With Shift, the arrow keys extend selected text.
+  return !shiftKey || !getSelection()?.isCollapsed;
 }

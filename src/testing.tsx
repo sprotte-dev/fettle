@@ -5,6 +5,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
+  Board,
   Changes,
   Comment,
   Edit,
@@ -78,6 +79,7 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  boards: [] as Board[],
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
@@ -159,6 +161,8 @@ function answer(command: string, payload: Payload) {
       });
     case "list_projects":
       return backend.projects;
+    case "read_board":
+      return backend.boards.find((board) => board.id === id) ?? null;
     case "read_issue":
       return readIssue(id, issues);
     case "load_issue":
@@ -232,6 +236,7 @@ export function useBackend() {
       lists: {},
       states: {},
       projects: [],
+      boards: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },
       comments: [],

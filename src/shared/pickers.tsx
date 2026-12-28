@@ -32,15 +32,20 @@ export function FieldPicker({ field, ...props }: Props & { field: Field }) {
   }
 }
 
+interface StatusProps extends Props {
+  /** Leaves out all other statuses. */
+  statusIds?: string[];
+}
+
 /** Asks for the resolution as well when Jira requires one. */
-export function StatusPicker(props: Props) {
-  const { issue, anchor, onClose } = props;
+export function StatusPicker(props: StatusProps) {
+  const { issue, anchor, onClose, statusIds } = props;
   const [chosen, setChosen] = useState<Transition>();
   const { error, isBusy, run } = useChoosing(onClose);
   const loaded = useChoices(async () => {
-    const transitions = (await readTransitions(issue.id)) ?? (await loadTransitions(issue.id));
+    const transitions = await allowedTransitions(issue.id);
     return transitions
-      .filter(({ to }) => to.id !== issue.status.id)
+      .filter(({ to }) => to.id !== issue.status.id && (statusIds?.includes(to.id) ?? true))
       .map((transition) => ({
         id: transition.to.id,
         label: transition.to.name,
@@ -51,18 +56,10 @@ export function StatusPicker(props: Props) {
   });
 
   async function choose(transition: Transition, isOpen: () => boolean) {
-    if (transition.hasUnknownForm) {
-      const transitions = await loadTransitions(issue.id);
-      if (!isOpen()) return;
-      const known = transitions.find(({ to }) => to.id === transition.to.id);
-      if (!known) throw "Jira does not allow this status any more.";
-      transition = known;
-    }
-    if (transition.needsInput) await openInJira(issue.id);
-    else if (transition.resolutions.length > 0) {
-      setChosen(transition);
-      return "stay";
-    } else await saveEdit(issue.id, { field: "status", value: transition.to });
+    const unanswered = await applyTransition(issue, transition, isOpen);
+    if (!unanswered) return;
+    setChosen(unanswered);
+    return "stay";
   }
 
   if (chosen) return <ResolutionPicker {...props} transition={chosen} />;
@@ -78,6 +75,28 @@ export function StatusPicker(props: Props) {
       onClose={onClose}
     />
   );
+}
+
+/**
+ * Changes the status, or opens Jira when it needs to know more. When Jira requires a resolution, it
+ * only returns the transition to ask for it, see `ResolutionPicker`. Does nothing if the user has
+ * cancelled while Jira was asked, which `isWanted` tells.
+ */
+export async function applyTransition(
+  issue: Issue,
+  transition: Transition,
+  isWanted: () => boolean,
+): Promise<Transition | undefined> {
+  if (transition.hasUnknownForm) {
+    const transitions = await loadTransitions(issue.id);
+    if (!isWanted()) return;
+    const known = transitions.find(({ to }) => to.id === transition.to.id);
+    if (!known) throw "Jira does not allow this status any more.";
+    transition = known;
+  }
+  if (transition.needsInput) await openInJira(issue.id);
+  else if (transition.resolutions.length > 0) return transition;
+  else await saveEdit(issue.id, { field: "status", value: transition.to });
 }
 
 /** Changes the status together with the resolution that Jira requires for it. */
@@ -152,6 +171,10 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
     />
   );
 }
+
+/** The status changes Jira allows. Loads them when they are missing. */
+export const allowedTransitions = async (id: string) =>
+  (await readTransitions(id)) ?? (await loadTransitions(id));
 
 /** `null` when Fettle has not loaded them. */
 const readTransitions = async (id: string) => (await readIssue(id))?.transitions ?? null;

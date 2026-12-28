@@ -23,10 +23,17 @@ export interface Shell {
 
 export type Move = "next" | "previous" | "first" | "last";
 
+/** Between the columns of a board. */
+export type Side = "left" | "right";
+
 /** What the list or board on the screen offers. */
 export interface View {
   selected?: Issue;
   move?: (to: Move) => void;
+  moveAcross?: (to: Side) => void;
+  /** Returns nothing when the issue has no card or there is no column on that side. */
+  moveCard?: (issue: Issue, to: Side) => (() => void) | undefined;
+  chooseSprint?: () => void;
   preview?: () => void;
   filter?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
@@ -86,6 +93,20 @@ const move = (name: string, to: Move, keys: string[]): Action => ({
   prepare: ({ view }) => view?.move && (() => view.move?.(to)),
 });
 
+const moveAcross = (name: string, to: Side, key: string): Action => ({
+  name,
+  keys: [key],
+  isKeyOnly: true,
+  prepare: ({ view }) => view?.moveAcross && (() => view.moveAcross?.(to)),
+});
+
+const moveCard = (name: string, to: Side, key: string): Action => ({
+  name,
+  keys: [key],
+  prepare: ({ view, panel, issue }) =>
+    issue && !panel?.coversView ? view?.moveCard?.(issue, to) : undefined,
+});
+
 const pick = (name: string, field: Field, key: string): Action => ({
   name,
   keys: [key],
@@ -117,6 +138,14 @@ const ALL = {
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
   first: move("First issue", "first", ["Home"]),
   last: move("Last issue", "last", ["End"]),
+  columnLeft: moveAcross("Previous column", "left", "ArrowLeft"),
+  columnRight: moveAcross("Next column", "right", "ArrowRight"),
+  cardLeft: moveCard("Move card left", "left", "shift+ArrowLeft"),
+  cardRight: moveCard("Move card right", "right", "shift+ArrowRight"),
+  chooseSprint: {
+    name: "Choose sprint",
+    prepare: ({ view }) => view?.chooseSprint,
+  },
   preview: {
     name: "Preview",
     keys: [" "],
