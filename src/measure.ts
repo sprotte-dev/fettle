@@ -3,8 +3,14 @@
 import { invoke } from "@tauri-apps/api/core";
 
 const RUNS = 30;
+/** Nothing takes this long unless the script waits for something that never comes. */
+const LONGEST_WAIT = 5000;
 
 export async function measure() {
+  await invoke("report", { results: await run().catch(String) });
+}
+
+async function run() {
   await shown(() => find('[aria-selected="true"]') !== null);
 
   const move: number[] = [];
@@ -34,7 +40,8 @@ export async function measure() {
     openSearch.push(
       await time(() => press("k", { metaKey: true }), () => find(".palette .row") !== null),
     );
-    const key = `DEMO-${1000 + run * 100}`;
+    // DEMO-1000 would also find DEMO-10000.
+    const key = `DEMO-${1100 + run * 100}`;
     search.push(await time(() => type(key), () => find(".palette .key")?.textContent === key));
     press("k", { metaKey: true });
     await shown(() => find(".palette") === null);
@@ -95,7 +102,7 @@ export async function measure() {
     const slowest = times[times.length - 1].toFixed(0);
     return `${action.padEnd(13)} median ${median} ms, slowest ${slowest} ms`;
   });
-  await invoke("report", { results: lines.join("\n") });
+  return lines.join("\n");
 }
 
 /** The time between two frames while the list scrolls and syncs change every issue 10 times. */
@@ -125,8 +132,10 @@ async function time(act: () => void, isDone: () => boolean) {
 
 /** Resolves once the condition holds and the browser has painted that state. */
 async function shown(isDone: () => boolean) {
+  const start = performance.now();
   do {
     await frame();
+    if (performance.now() - start > LONGEST_WAIT) throw `This never happened: ${isDone}`;
   } while (!isDone());
   await new Promise((resolve) => setTimeout(resolve));
 }
