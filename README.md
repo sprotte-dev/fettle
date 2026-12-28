@@ -4,23 +4,32 @@ A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and Re
 
 Fettle is in early development. It keeps your assigned issues and the current sprint up to date and searchable. You can change the status, assign issues and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
-## Development
+## Install
 
 Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command Line Tools.
 
 ```sh
+bun run install-app    # builds Fettle, puts it into /Applications and installs fettle-cli
+fettle-cli login       # once, see below
+```
+
+Then open Fettle. macOS asks whether it may use the saved login: choose "Always Allow". It asks again after every update. To update, quit Fettle and run `bun run install-app` again.
+
+## Development
+
+```sh
 bun install
-bun run tauri dev          # desktop app
+bun run app                # desktop app
 cargo run -p fettle-cli    # command-line program, see below
 bun run test               # interface tests
 cargo test                 # Rust tests
 ```
 
+Versions in development never touch the data of the installed app. They have their own database and login, and every Git worktree has its own again. `bun run app` also picks a free port, so several versions can run at once.
+
 GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`.
 
 ### Desktop app
-
-Log in once with `cargo run -p fettle-cli login` (see below), then start the app. macOS asks whether Fettle may use the saved login: choose "Always Allow".
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline. After you log in with a different account, restart the app.
 
@@ -62,11 +71,13 @@ Measured on 2026-12-27 on an Apple M5 Pro.
 ### Command-line program
 
 ```sh
-cargo run -p fettle-cli login         # check your Jira login and save it
-cargo run -p fettle-cli fetch         # sync once, without the app
-cargo run -p fettle-cli list          # list them, also offline
-cargo run -p fettle-cli search kettle # search by key and summary, also offline
+fettle-cli login         # check your Jira login and save it
+fettle-cli fetch         # sync once, without the app
+fettle-cli list          # list them, also offline
+fettle-cli search kettle # search by key and summary, also offline
 ```
+
+In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares its data with `bun run app` in the main checkout, not in worktrees.
 
 `login` asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and saves them in the macOS Keychain. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
 
