@@ -1,0 +1,337 @@
+//! New issues on their way to a simulated Jira.
+
+use fettle_core::{
+    create::{Attempt, CreateField, Creation, NewIssue},
+    issue::{Kind, Priority, Project},
+    list::ListId,
+    store::StoreError,
+    sync::{Syncer, create::Answer, lookup::Login},
+};
+use serde_json::json;
+
+use crate::fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam};
+
+const TEXT: &str = "Kettle leaks";
+
+/// A login that has worked, with the project of all issues chosen.
+async fn connected(jira: FakeJira) -> (Setup, Syncer, Login) {
+    let setup = Setup::new(jira).await;
+    let mut syncer = setup.syncer();
+    round(&mut syncer, None).await;
+    setup
+        .store()
+        .choose_project(&PROJECT.to_string(), true)
+        .unwrap();
+    round(&mut syncer, None).await;
+    let login = syncer.login().unwrap();
+    (setup, syncer, login)
+}
+
+async fn round(syncer: &mut Syncer, visible: Option<&ListId>) {
+    crate::sync(syncer).await;
+    while syncer.load_next(visible).await.unwrap() {}
+}
+
+fn new_issue() -> NewIssue {
+    NewIssue {
+        project: Project {
+            id: PROJECT.to_string(),
+            key: "DEMO".into(),
+            name: "Demo".into(),
+        },
+        kind: Kind {
+            id: "1".into(),
+            name: "Bug".into(),
+            is_subtask: false,
+        },
+        summary: TEXT.into(),
+        description: None,
+        assignee: Some(me()),
+        priority: None,
+        labels: Vec::new(),
+        parent: None,
+        needs_reporter: false,
+    }
+}
+
+fn begin(setup: &Setup, login: &Login) -> Attempt {
+    let project = PROJECT.to_string();
+    let attempt = setup.store().begin_creation(login.account(), &project);
+    attempt.unwrap()
+}
+
+async fn create(setup: &Setup, login: &Login, new: &NewIssue) -> Creation {
+    let answer = login.create(new, &begin(setup, login)).await.unwrap();
+    save(setup, answer)
+}
+
+fn save(setup: &Setup, answer: Answer) -> Creation {
+    answer.save(&mut setup.store()).unwrap();
+    answer.into_creation()
+}
+
+fn attempt(setup: &Setup) -> Option<Attempt> {
+    setup.store().unfinished_issue().unwrap().attempt
+}
+
+fn ids(setup: &Setup, list: &ListId) -> Vec<String> {
+    let mut issues = setup.store().list(list).unwrap().issues;
+    issues.sort_by(|a, b| a.id.cmp(&b.id));
+    issues.into_iter().map(|issue| issue.id).collect()
+}
+
+fn project_list() -> ListId {
+    ListId::Project(PROJECT.to_string())
+}
+
+fn created(id: &str) -> Creation {
+    Creation::Created {
+        key: format!("DEMO-{id}"),
+        id: Some(id.into()),
+    }
+}
+
+#[tokio::test]
+async fn finds_out_what_jira_asks_for() {
+    let (_setup, _, login) = connected(FakeJira::default()).await;
+
+    let types = login.create_types("10").await.unwrap();
+    let types: Vec<_> = types
+        .iter()
+        .map(|found| (&*found.kind.name, found.kind.is_subtask, found.level))
+        .collect();
+    assert_eq!(
+        types,
+        [("Bug", false, Some(0)), ("Sub-task", true, Some(-1))]
+    );
+
+    let form = login.create_form("10", "1").await.unwrap();
+    use CreateField::{Description, Labels, Priority as PriorityField, Summary};
+    assert_eq!(form.fields, [Summary, Labels, Description, PriorityField]);
+    assert_eq!(form.required, [Summary, Description]);
+    assert_eq!(form.unsupported, ["Name of customfield_2"]);
+    assert_eq!(form.priorities[0].name, "High");
+    assert!(form.needs_reporter);
+}
+
+#[tokio::test]
+async fn remembers_types_and_forms_until_the_account_changes() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    let mut store = setup.store();
+    assert_eq!(store.create_types("10").unwrap(), None);
+    let types = login.create_types("10").await.unwrap();
+    let form = login.create_form("10", "1").await.unwrap();
+
+    store
+        .save_create_types(login.account(), "10", &types)
+        .unwrap();
+    store
+        .save_create_form(login.account(), "10", "1", &form)
+        .unwrap();
+
+    assert_eq!(setup.store().create_types("10").unwrap(), Some(types));
+    assert_eq!(setup.store().create_form("10", "1").unwrap(), Some(form));
+    assert_eq!(setup.store().create_form("10", "2").unwrap(), None);
+
+    setup.change(|jira| jira.user = Some("sam"));
+    crate::sync(&mut setup.syncer()).await;
+    assert_eq!(store.create_types("10").unwrap(), None);
+    let late = store.save_create_types(login.account(), "10", &[]);
+    assert!(matches!(late, Err(StoreError::NoAccount)));
+}
+
+#[tokio::test]
+async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
+    let (setup, mut syncer, login) = connected(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+    let draft = json!({ "summary": TEXT });
+    setup.store().save_new_issue(Some(&draft)).unwrap();
+    assert_eq!(setup.store().unfinished_issue().unwrap().draft, Some(draft));
+
+    let body = json!({ "type": "doc", "version": 1, "content": [] });
+    let new = NewIssue {
+        description: Some(body.clone()),
+        priority: Some(Priority {
+            id: "2".into(),
+            name: "High".into(),
+        }),
+        labels: vec!["tea".into()],
+        needs_reporter: true,
+        ..new_issue()
+    };
+    assert_eq!(create(&setup, &login, &new).await, created("2"));
+
+    let saved = setup.details("2");
+    assert_eq!(saved.issue.summary, TEXT);
+    assert!(saved.issue.is_mine);
+    assert_eq!(saved.description, Some(body.clone()));
+    for list in [ListId::Mine, project_list()] {
+        assert_eq!(ids(&setup, &list), ["1", "2"]);
+    }
+    assert_eq!(ids(&setup, &ListId::Recent), ["2"]);
+    assert_eq!(
+        setup.store().unfinished_issue().unwrap(),
+        Default::default()
+    );
+    {
+        let jira = setup.jira();
+        assert_eq!(
+            jira.created[0]["fields"],
+            json!({
+                "project": { "id": "10" },
+                "issuetype": { "id": "1" },
+                "summary": TEXT,
+                "description": body,
+                "assignee": { "id": "me" },
+                "priority": { "id": "2" },
+                "labels": ["tea"],
+                "reporter": { "id": "me" },
+            })
+        );
+    }
+
+    // The search does not know the new issue yet, except when it is asked for by its ID.
+    setup.change(|jira| jira.outdated = Some(vec![mine(1)]));
+    round(&mut syncer, Some(&project_list())).await;
+    for list in [ListId::Mine, project_list()] {
+        assert_eq!(ids(&setup, &list), ["1", "2"]);
+    }
+}
+
+#[tokio::test]
+async fn an_issue_for_someone_else_is_not_mine() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    let new = NewIssue {
+        assignee: Some(sam()),
+        ..new_issue()
+    };
+
+    create(&setup, &login, &new).await;
+
+    assert!(ids(&setup, &ListId::Mine).is_empty());
+    assert_eq!(ids(&setup, &project_list()), ["1"]);
+}
+
+#[tokio::test]
+async fn an_issue_of_another_project_gets_no_list_of_its_own() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    let lists = setup.store().list_states().unwrap().len();
+    let mut new = new_issue();
+    new.project.id = "11".into();
+
+    create(&setup, &login, &new).await;
+
+    assert_eq!(ids(&setup, &ListId::Mine), ["1"]);
+    assert_eq!(setup.store().list_states().unwrap().len(), lists);
+}
+
+#[tokio::test]
+async fn a_refused_issue_can_be_sent_again() {
+    let (setup, _, login) = connected(FakeJira {
+        refusal: Some("Too short."),
+        ..Default::default()
+    })
+    .await;
+
+    let refused = create(&setup, &login, &new_issue()).await;
+    assert_eq!(
+        refused,
+        Creation::Refused {
+            reason: "Not today.".into(),
+            fields: [("summary".into(), "Too short.".into())].into(),
+        }
+    );
+    assert_eq!(attempt(&setup), None);
+
+    setup.change(|jira| jira.refusal = None);
+    assert_eq!(create(&setup, &login, &new_issue()).await, created("1"));
+}
+
+#[tokio::test]
+async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
+    let (setup, _, login) = connected(FakeJira {
+        issues: vec![mine(1)],
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+
+    let creation = create(&setup, &login, &new_issue()).await;
+    assert!(matches!(creation, Creation::Unknown { .. }), "{creation:?}");
+
+    // Every call opens the database again, like a restart.
+    let again = setup.store().begin_creation(login.account(), "10");
+    assert!(matches!(again, Err(StoreError::AlreadyCreating)));
+
+    // The search needs a moment to know the issue.
+    let attempt = attempt(&setup).unwrap();
+    setup.change(|jira| jira.outdated = Some(Vec::new()));
+    assert!(login.find_created(&attempt).await.unwrap().is_none());
+
+    setup.change(|jira| jira.outdated = None);
+    let found = login.find_created(&attempt).await.unwrap().unwrap();
+    assert_eq!(save(&setup, found), created("2"));
+    assert_eq!(ids(&setup, &ListId::Mine), ["1", "2"]);
+    assert_eq!(setup.jira().created.len(), 1);
+    begin(&setup, &login);
+}
+
+#[tokio::test]
+async fn sends_nothing_without_a_connection() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    setup.change(|jira| jira.failing = Some(("myself", 503)));
+
+    let result = login.create(&new_issue(), &begin(&setup, &login)).await;
+
+    assert!(result.is_err());
+    assert!(setup.jira().created.is_empty());
+}
+
+#[tokio::test]
+async fn an_issue_that_cannot_be_loaded_still_counts_as_created() {
+    let (setup, _, login) = connected(FakeJira {
+        breaks_after_change: true,
+        ..Default::default()
+    })
+    .await;
+
+    let creation = create(&setup, &login, &new_issue()).await;
+
+    let key = "DEMO-1".into();
+    assert_eq!(creation, Creation::Created { key, id: None });
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
+async fn offers_parents_of_the_project_with_those_that_fit_first() {
+    let of_type = |id: u64, kind: &str, is_subtask: bool| {
+        let mut issue = mine(id);
+        issue.fields = json!({
+            "issuetype": { "id": kind, "name": kind, "subtask": is_subtask },
+            "project": { "id": "10", "key": "DEMO", "name": "Demo" },
+        });
+        issue.version = id as u32;
+        issue
+    };
+    let (setup, ..) = connected(FakeJira {
+        issues: vec![
+            of_type(1, "epic", false),
+            of_type(2, "bug", false),
+            of_type(3, "subtask", true),
+        ],
+        ..Default::default()
+    })
+    .await;
+    let parents = |project: &str, preferred: &str| -> Vec<String> {
+        let store = setup.store();
+        let found = store.parents_in_project(project, &[preferred.into()], "");
+        found.unwrap().into_iter().map(|issue| issue.id).collect()
+    };
+
+    assert_eq!(parents("10", "epic"), ["1", "2"]);
+    assert_eq!(parents("10", "bug"), ["2", "1"]);
+    assert!(parents("11", "bug").is_empty());
+}

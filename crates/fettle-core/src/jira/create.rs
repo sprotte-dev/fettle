@@ -1,0 +1,269 @@
+//! Creating issues, and what Jira asks for.
+
+use jiff::Timestamp;
+use reqwest::{Method, RequestBuilder, StatusCode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{ErrorBody, JiraClient, JiraError, hint, raw::RawKind};
+use crate::{
+    create::{Attempt, CreateField, CreateForm, CreateType, NewIssue},
+    issue::Priority,
+};
+
+/// Jira does not accept more.
+const PAGE_SIZE: usize = 200;
+/// The property that marks issues from Fettle.
+const ISSUE_MARK: &str = "dev.sprotte.fettle";
+/// More than one user creates while Fettle does not know about the first one.
+const MOST_CREATED: usize = 100;
+/// The clocks of Jira's servers can differ a little.
+const OVERLAP_MINUTES: i64 = 5;
+
+/// How Jira has answered.
+pub(crate) enum Sent {
+    Created { id: String, key: String },
+    Refused(ErrorBody),
+    Unknown(JiraError),
+}
+
+impl JiraClient {
+    /// The types of issues the user can create in this project.
+    pub(crate) async fn create_types(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<CreateType>, JiraError> {
+        let path = format!("/rest/api/3/issue/createmeta/{project_id}/issuetypes");
+        let mut types = Vec::new();
+        loop {
+            let page: TypePage = self.send(self.meta_page(&path, types.len())).await?;
+            let is_empty = page.issue_types.is_empty();
+            types.extend(page.issue_types.into_iter().map(|raw| CreateType {
+                level: raw.hierarchy_level,
+                kind: raw.kind.into(),
+            }));
+            if is_empty || types.len() >= page.total {
+                return Ok(types);
+            }
+        }
+    }
+
+    pub(crate) async fn create_form(
+        &self,
+        project_id: &str,
+        type_id: &str,
+    ) -> Result<CreateForm, JiraError> {
+        let path = format!("/rest/api/3/issue/createmeta/{project_id}/issuetypes/{type_id}");
+        let mut fields = Vec::new();
+        loop {
+            let page: FieldPage = self.send(self.meta_page(&path, fields.len())).await?;
+            let is_empty = page.fields.is_empty();
+            fields.extend(page.fields);
+            if is_empty || fields.len() >= page.total {
+                return Ok(form(fields));
+            }
+        }
+    }
+
+    fn meta_page(&self, path: &str, start: usize) -> RequestBuilder {
+        self.get(path)
+            .query(&[("startAt", start), ("maxResults", PAGE_SIZE)])
+    }
+
+    /// An error means that Jira does not have the issue. `Sent::Unknown` means that it may.
+    pub(crate) async fn create(
+        &self,
+        new: &NewIssue,
+        attempt: &Attempt,
+        user_id: &str,
+    ) -> Result<Sent, JiraError> {
+        let request = self
+            .request(Method::POST, "/rest/api/3/issue")
+            // Still an experiment of Jira. Without it, more reasons are about the whole issue.
+            .query(&[("preferFieldAssociatedErrors", true)])
+            .json(&json!({
+                "fields": fields(new, user_id),
+                "properties": [{ "key": ISSUE_MARK, "value": { "id": attempt.mark } }],
+            }));
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(error) if error.is_connect() => return Err(self.network_error(error)),
+            Err(error) => return Ok(Sent::Unknown(self.network_error(error))),
+        };
+
+        let status = response.status();
+        if status.is_success() {
+            return Ok(match self.read::<RawCreated>(response).await {
+                Ok(RawCreated { id, key }) => {
+                    self.note_change(&id);
+                    Sent::Created { id, key }
+                }
+                Err(error) => Sent::Unknown(error),
+            });
+        }
+        let error = |result: Result<_, _>| result.expect_err("the status is not a success");
+        match status {
+            StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS => {
+                return Err(error(self.check(response).await));
+            }
+            // Something between here and Jira can answer these although Jira has the request.
+            _ if status.is_server_error() || status == StatusCode::REQUEST_TIMEOUT => {
+                return Ok(Sent::Unknown(error(self.check(response).await)));
+            }
+            _ => {}
+        }
+        let body = response.text().await.unwrap_or_default();
+        let mut refusal: ErrorBody = serde_json::from_str(&body).unwrap_or_default();
+        if refusal.error_messages.is_empty() && refusal.errors.is_empty() {
+            refusal.error_messages.push(hint(status).to_owned());
+        }
+        Ok(Sent::Refused(refusal))
+    }
+
+    /// Looks for an issue after a lost response, by its mark. Returns its ID. The search needs a
+    /// moment to know a new issue, so `None` does not mean that there is none.
+    pub(crate) async fn find_created(
+        &self,
+        attempt: &Attempt,
+    ) -> Result<Option<String>, JiraError> {
+        let minutes = Timestamp::now().duration_since(attempt.started).as_mins();
+        let jql = format!(
+            "project = {} AND creator = currentUser() AND created >= -{}m ORDER BY created ASC",
+            attempt.project_id,
+            minutes.max(0) + OVERLAP_MINUTES,
+        );
+        let request = self.get("/rest/api/3/search/jql").query(&[
+            ("jql", jql.as_str()),
+            ("fields", "summary"),
+            ("properties", ISSUE_MARK),
+            ("maxResults", &MOST_CREATED.to_string()),
+        ]);
+        let found: MarkedIssues = self.send(request).await?;
+        let mut issues = found.issues.into_iter();
+        let issue = issues.find(|issue| issue.properties[ISSUE_MARK]["id"] == attempt.mark);
+        Ok(issue.map(|issue| {
+            self.note_change(&issue.id);
+            issue.id
+        }))
+    }
+}
+
+fn fields(new: &NewIssue, user_id: &str) -> Value {
+    let mut fields = json!({
+        "project": { "id": new.project.id },
+        "issuetype": { "id": new.kind.id },
+        "summary": new.summary,
+    });
+    if let Some(description) = &new.description {
+        fields["description"] = description.clone();
+    }
+    if let Some(assignee) = &new.assignee {
+        fields["assignee"] = json!({ "id": assignee.id });
+    }
+    if let Some(priority) = &new.priority {
+        fields["priority"] = json!({ "id": priority.id });
+    }
+    if !new.labels.is_empty() {
+        fields["labels"] = json!(new.labels);
+    }
+    if let Some(parent) = &new.parent {
+        fields["parent"] = json!({ "id": parent.id });
+    }
+    if new.needs_reporter {
+        fields["reporter"] = json!({ "id": user_id });
+    }
+    fields
+}
+
+fn form(raw: Vec<RawField>) -> CreateForm {
+    let mut form = CreateForm::default();
+    for field in raw {
+        let is_required = field.required && !field.has_default_value;
+        // Everything Fettle does not know is only a problem when Jira insists on it.
+        let known = match field.field_id.as_str() {
+            "summary" => CreateField::Summary,
+            "description" => CreateField::Description,
+            "assignee" => CreateField::Assignee,
+            "priority" => CreateField::Priority,
+            "labels" => CreateField::Labels,
+            "parent" => CreateField::Parent,
+            // These are always sent.
+            "project" | "issuetype" => continue,
+            "reporter" => {
+                form.needs_reporter = is_required;
+                continue;
+            }
+            _ => {
+                if is_required {
+                    form.unsupported.push(field.name);
+                }
+                continue;
+            }
+        };
+        if known == CreateField::Priority {
+            let values = field.allowed_values.into_iter();
+            form.priorities = values
+                .filter_map(|value| serde_json::from_value(value).ok())
+                .collect::<Vec<Priority>>();
+        }
+        form.fields.push(known);
+        if is_required {
+            form.required.push(known);
+        }
+    }
+    form
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TypePage {
+    issue_types: Vec<RawCreateType>,
+    #[serde(default)]
+    total: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCreateType {
+    #[serde(flatten)]
+    kind: RawKind,
+    hierarchy_level: Option<i32>,
+}
+
+#[derive(Deserialize)]
+struct FieldPage {
+    fields: Vec<RawField>,
+    #[serde(default)]
+    total: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawField {
+    field_id: String,
+    name: String,
+    required: bool,
+    #[serde(default)]
+    has_default_value: bool,
+    #[serde(default)]
+    allowed_values: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+struct RawCreated {
+    id: String,
+    key: String,
+}
+
+#[derive(Deserialize)]
+struct MarkedIssues {
+    issues: Vec<MarkedIssue>,
+}
+
+#[derive(Deserialize)]
+struct MarkedIssue {
+    id: String,
+    /// Issues from elsewhere may have none.
+    #[serde(default)]
+    properties: Value,
+}

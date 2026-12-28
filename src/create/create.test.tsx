@@ -1,0 +1,544 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { beforeEach, expect, test } from "vitest";
+import type { CreateForm, CreateType, Creation, Issue, ProjectChoice } from "../backend";
+import {
+  backend,
+  finishSync,
+  issue,
+  ISSUES,
+  renderApp,
+  SAM,
+  selected,
+  useBackend,
+} from "../testing";
+
+useBackend();
+
+const type = (id: string, level: number): CreateType => ({
+  id,
+  name: id,
+  isSubtask: level < 0,
+  level,
+});
+const TYPES = [type("Epic", 1), type("Task", 0), type("Bug", 0), type("Subtask", -1)];
+const FORM: CreateForm = {
+  fields: ["summary", "description", "assignee", "priority", "labels", "parent"],
+  required: ["summary"],
+  priorities: [{ id: "2", name: "High" }],
+  unsupported: [],
+  needsReporter: false,
+};
+const forms = (changes: Record<string, Partial<CreateForm>> = {}) =>
+  Object.fromEntries(TYPES.map(({ id }) => [id, { ...FORM, ...changes[id] }]));
+const project = (id: string, name: string, isChosen = true): ProjectChoice => ({
+  id,
+  key: name.toUpperCase(),
+  name,
+  isChosen,
+  boards: [],
+});
+const TEA = { id: "2", key: "TEA", name: "Tea" };
+const LOST: Creation = { result: "unknown", reason: "Jira took too long." };
+
+beforeEach(() => {
+  backend.projects = [project("1", "Kitchen"), project("2", "Tea"), project("3", "Attic", false)];
+  backend.offered = { types: TYPES, forms: forms() };
+});
+
+const dialog = () => screen.getByRole("dialog", { name: "New issue" });
+const summary = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Summary" });
+const description = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+const button = (name: string | RegExp) => within(dialog()).getByRole("button", { name });
+const press = (user: UserEvent) => user.keyboard("{Meta>}{Enter}{/Meta}");
+/** The Esc key, which jsdom does not turn into this event. */
+const escape = (element: HTMLElement) => fireEvent(element, new Event("cancel"));
+
+async function isReady() {
+  await waitFor(() => expect(button(/^Create/).getAttribute("aria-disabled")).toBe("false"));
+}
+
+/** Opens the dialog and waits for what Jira asks for. */
+async function openDialog(keys = "n") {
+  const user = await renderApp();
+  await screen.findByRole("button", { name: "Kitchen" });
+  await user.keyboard(keys);
+  await isReady();
+  return user;
+}
+
+/** Answers of Jira that wait for the test. */
+function hold<T>() {
+  let release!: (value: T) => void;
+  const answer = new Promise<T>((resolve) => {
+    release = resolve;
+  });
+  return { answer, release };
+}
+
+test("creates an issue by keyboard alone and opens it", async () => {
+  const user = await openDialog();
+  expect(document.activeElement).toBe(summary());
+
+  await user.keyboard("Kettle leaks{Enter}All over the place{Tab}{Enter}");
+  await user.keyboard("sam{Enter}");
+  await user.tab();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("option", { name: "High" });
+  await user.keyboard("{Enter}");
+  await user.tab();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("option", { name: "kitchen" });
+  await user.keyboard("{Enter}Very wet{Enter}");
+  escape(screen.getByRole("dialog", { name: "Labels" }));
+  await press(user);
+
+  await screen.findByRole("article", { name: "DEMO-9" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toEqual([
+    {
+      project: { id: "1", key: "KITCHEN", name: "Kitchen" },
+      kind: { id: "Task", name: "Task", isSubtask: false },
+      summary: "Kettle leaks",
+      description: {
+        type: "doc",
+        version: 1,
+        content: [{ type: "paragraph", content: [{ type: "text", text: "All over the place" }] }],
+      },
+      assignee: SAM,
+      priority: { id: "2", name: "High" },
+      labels: ["kitchen", "Very-wet"],
+      parent: null,
+      needsReporter: false,
+    },
+  ]);
+  expect(selected()).toContain("DEMO-9");
+  expect(backend.unfinished).toEqual({ draft: null, attempt: null });
+});
+
+test("creates an issue by mouse alone, apart from its text", async () => {
+  const user = await renderApp();
+  await screen.findByRole("button", { name: "Kitchen" });
+  await user.click(screen.getByRole("button", { name: "Create issue" }));
+  await isReady();
+  await user.keyboard("Tea is out");
+
+  await user.click(button("Kitchen"));
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(
+    expect.arrayContaining(["KitchenKITCHEN", "TeaTEA"]),
+  );
+  expect(screen.queryByRole("option", { name: /Attic/ })).toBeNull();
+  await user.click(screen.getByRole("option", { name: /Tea TEA|TeaTEA/ }));
+  await user.click(await within(dialog()).findByRole("button", { name: "Task" }));
+  // A subtask needs a parent.
+  expect(screen.queryByRole("option", { name: "Subtask" })).toBeNull();
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await isReady();
+  await user.click(button("Create ⌘↵"));
+
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ project: TEA, kind: { id: "Bug" } }]);
+});
+
+test("begins with the project on the screen, then with the last one used", async () => {
+  localStorage.setItem("create", JSON.stringify({ projectId: "2", type: "Bug" }));
+  const user = await openDialog();
+  button("Tea");
+  button("Bug");
+  escape(dialog());
+
+  await user.click(screen.getByRole("button", { name: "Kitchen" }));
+  await screen.findByRole("heading", { name: "Kitchen" });
+  await user.click(screen.getByRole("button", { name: "Create issue" }));
+  await waitFor(() => button("Kitchen"));
+});
+
+test("creates a subtask of the selected issue", async () => {
+  const parent: Issue = {
+    ...issue(2, "Kettle does not whistle", "inProgress"),
+    project: { id: "3", key: "ATTIC", name: "Attic" },
+    kind: { id: "Task", name: "Task", isSubtask: false },
+  };
+  backend.issues = [parent];
+  const user = await openDialog("{Shift>}n{/Shift}");
+
+  button("Attic");
+  button("Subtask");
+  button("Parent: DEMO-2 Kettle does not whistle");
+  await user.keyboard("Fill it");
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([
+    {
+      project: { id: "3" },
+      kind: { id: "Subtask" },
+      parent: { id: "2", key: "DEMO-2", summary: "Kettle does not whistle" },
+    },
+  ]);
+});
+
+test("a subtask cannot have subtasks", async () => {
+  const kind = { id: "Subtask", name: "Subtask", isSubtask: true };
+  backend.issues = [{ ...ISSUES[1], project: TEA, kind }];
+  const user = await renderApp();
+
+  await user.keyboard("{Shift>}n{/Shift}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("article");
+  expect(screen.queryByRole("button", { name: "Create subtask" })).toBeNull();
+});
+
+test("says when the project has no subtasks", async () => {
+  const kind = { id: "Task", name: "Task", isSubtask: false };
+  backend.issues = [{ ...ISSUES[1], project: TEA, kind }];
+  backend.offered = { types: [type("Task", 0)], forms: forms() };
+  const user = await renderApp();
+  await user.keyboard("{Shift>}n{/Shift}");
+
+  await screen.findByText("Tea has no type of issue that can belong to DEMO-2.");
+  expect(screen.queryByText("Asking Jira what it needs")).toBeNull();
+});
+
+test("the parent decides which types fit", async () => {
+  const kind = (id: string) => ({ id, name: id, isSubtask: false });
+  backend.issues = [
+    { ...issue(1, "Open the tea room", "toDo"), kind: kind("Epic") },
+    { ...issue(2, "Kettle does not whistle", "toDo"), kind: kind("Bug") },
+  ];
+  const user = await openDialog();
+
+  await user.click(button("Parent: not set"));
+  await user.click(await screen.findByRole("option", { name: /DEMO-2 Kettle/ }));
+  await waitFor(() => button("Subtask"));
+  await user.click(button(/^Parent/));
+  await user.click(await screen.findByRole("option", { name: /DEMO-1 Open the tea room/ }));
+  await waitFor(() => button("Task"));
+  await user.click(button(/^Parent/));
+  await user.click(await screen.findByRole("option", { name: "No parent" }));
+  await user.click(button("Task"));
+  screen.getByRole("option", { name: "Epic" });
+});
+
+test("shows and sends only what is on the form", async () => {
+  backend.offered = {
+    types: TYPES,
+    forms: forms({ Bug: { fields: ["summary", "priority"], needsReporter: true } }),
+  };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks{Enter}A lot");
+  await user.click(button("Labels: not set"));
+  await user.click(await screen.findByRole("option", { name: "kitchen" }));
+  escape(screen.getByRole("dialog", { name: "Labels" }));
+
+  await user.click(description());
+  // In WebKit, a click on a button leaves the focus where it was.
+  fireEvent.click(button("Task"));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await screen.findByText("Bug has no description in Jira, so yours will not be sent.");
+  expect(document.activeElement).toBe(summary());
+  expect(within(dialog()).queryByRole("button", { name: /^Labels/ })).toBeNull();
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ description: null, labels: [], needsReporter: true }]);
+});
+
+test("says when a type needs more than Fettle can fill in", async () => {
+  backend.offered = { types: TYPES, forms: forms({ Bug: { unsupported: ["Severity"] } }) };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await user.click(button("Task"));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+
+  await screen.findByText(/Bug also needs Severity/);
+  await press(user);
+  expect(backend.requests).toEqual([]);
+  await user.click(button("Open Kitchen in Jira"));
+  await waitFor(() => expect(backend.opened).toEqual(["https://example.atlassian.net/browse/1"]));
+  expect(summary().value).toBe("Kettle leaks");
+});
+
+test("says what is missing next to its field", async () => {
+  backend.offered = {
+    types: TYPES,
+    forms: forms({ Task: { required: ["summary", "description", "assignee"] } }),
+  };
+  const user = await openDialog();
+
+  await press(user);
+  screen.getByText("The summary cannot be empty.");
+  screen.getByText("Jira requires this.");
+  screen.getByText("Assignee: Jira requires this.");
+  await user.click(summary());
+  await user.paste("x".repeat(256));
+  expect(screen.queryByText("The summary cannot be empty.")).toBeNull();
+  await press(user);
+  screen.getByText("Jira allows 255 characters, this has 256.");
+  expect(backend.requests).toEqual([]);
+});
+
+test("shows the reasons of Jira and sends the corrected issue", async () => {
+  backend.onCreate = () => ({
+    result: "refused",
+    reason: "Not today.",
+    fields: { summary: "Too short.", priority: "Too high.", customfield_1: "Say more." },
+  });
+  const user = await openDialog();
+  await user.keyboard("Tea");
+  await press(user);
+
+  await screen.findByText("Too short.");
+  screen.getByText("Priority: Too high.");
+  screen.getByText("Say more.");
+  screen.getByText("Not today.");
+
+  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.keyboard(" is out");
+  expect(screen.queryByText("Too short.")).toBeNull();
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ summary: "Tea" }, { summary: "Tea is out" }]);
+});
+
+test("sends an issue only once, also after closing and reopening the dialog", async () => {
+  const { answer, release } = hold<Creation>();
+  backend.onCreate = () => answer;
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+
+  await press(user);
+  await press(user);
+  await user.keyboard("!");
+  escape(dialog());
+  await user.keyboard("n");
+  await screen.findByRole("button", { name: /^Creating/ });
+  await press(user);
+  expect(summary().value).toBe("Kettle leaks");
+  expect(within(dialog()).queryByRole("button", { name: "Discard" })).toBeNull();
+  release({ result: "created", key: "DEMO-9", id: "9" });
+
+  await screen.findByRole("article", { name: "DEMO-9" });
+  expect(backend.requests).toHaveLength(1);
+});
+
+test("a late answer does not take the user away from something else", async () => {
+  const { answer, release } = hold<Creation>();
+  backend.onCreate = () => answer;
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  escape(dialog());
+  await user.keyboard("{Enter}");
+  await screen.findByRole("article", { name: "DEMO-2" });
+
+  release({ result: "created", key: "DEMO-9", id: "9" });
+
+  await screen.findByText("Created DEMO-9");
+  screen.getByRole("article", { name: "DEMO-2" });
+});
+
+test("a late failure tells the user where to look", async () => {
+  const { answer, release } = hold<Creation>();
+  backend.onCreate = () => answer;
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  escape(dialog());
+
+  release(LOST);
+
+  await screen.findByText("The new issue needs your attention. Press N to see why.");
+  await user.keyboard("n");
+  await screen.findByText(/does not know whether Jira has created this issue/);
+});
+
+test("looks for an issue after a lost response instead of sending it again", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+
+  await screen.findByText(/does not know whether Jira has created this issue/);
+  screen.getByText("Jira took too long.");
+  await press(user);
+  expect(within(dialog()).queryByRole("button", { name: "Create again" })).toBeNull();
+
+  await user.click(button("Look for it"));
+  await screen.findByText(/Jira does not show the issue/);
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(button("Look again"));
+
+  await screen.findByRole("article", { name: "DEMO-9" });
+  expect(backend.requests).toHaveLength(1);
+});
+
+test("creates an issue again only when the user says so", async () => {
+  // What a crash or a restart leaves behind.
+  backend.unfinished = {
+    draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" },
+    attempt: {},
+  };
+  const user = await renderApp();
+  await user.keyboard("n");
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
+  const again = await screen.findByRole("button", { name: "Create again" });
+  await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+
+  await user.click(again);
+
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ summary: "Kettle leaks", project: TEA }]);
+});
+
+const EMPTY = {
+  project: null,
+  kind: null,
+  summary: "",
+  description: "",
+  assignee: null,
+  priority: null,
+  labels: [],
+  parent: null,
+};
+
+test("an unfinished issue survives Esc and a restart", async () => {
+  let user = await openDialog();
+  await user.keyboard("Kettle leaks{Enter}A lot");
+  escape(dialog());
+  await waitFor(() => expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle leaks" }));
+  screen.getByRole("img", { name: "Unfinished" });
+
+  cleanup();
+  user = await openDialog();
+  expect(summary().value).toBe("Kettle leaks");
+  expect(description().value).toBe("A lot");
+
+  await user.click(button("Discard"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(backend.unfinished.draft).toBeNull());
+  expect(screen.queryByRole("img", { name: "Unfinished" })).toBeNull();
+  await user.keyboard("n");
+  await waitFor(() => expect(summary().value).toBe(""));
+});
+
+test("saves the unfinished issue before the window closes and before Cmd+Q", async () => {
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await user.keyboard("{Meta>}");
+  expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle leaks" });
+
+  await user.keyboard("{/Meta}!");
+  const { emit } = await import("@tauri-apps/api/event");
+  await emit("tauri://close-requested");
+  await waitFor(() => expect(backend.isClosed).toBe(true));
+  expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle leaks!" });
+});
+
+test("a subtask does not replace an unfinished issue without asking", async () => {
+  const kind = { id: "Task", name: "Task", isSubtask: false };
+  backend.issues = [{ ...ISSUES[1], project: TEA, kind }];
+  backend.unfinished.draft = { ...EMPTY, project: TEA, summary: "Kettle leaks" };
+  const user = await openDialog("{Shift>}n{/Shift}");
+  expect(summary().value).toBe("Kettle leaks");
+
+  await user.click(button("Discard it and create a subtask of DEMO-2"));
+
+  await waitFor(() => button("Parent: DEMO-2 Kettle does not whistle"));
+  expect(summary().value).toBe("");
+  expect(document.activeElement).toBe(summary());
+});
+
+test("without a connection it says so, keeps everything and goes on later", async () => {
+  backend.offered = new Error("Could not reach Jira.");
+  const user = await renderApp();
+  await screen.findByRole("button", { name: "Kitchen" });
+  await user.keyboard("n");
+  await screen.findByText("Could not reach Jira. What you type is kept.");
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  expect(backend.requests).toEqual([]);
+
+  backend.offered = { types: TYPES, forms: forms() };
+  await finishSync({});
+  await isReady();
+  expect(summary().value).toBe("Kettle leaks");
+
+  backend.onCreate = () => {
+    backend.unfinished.attempt = null;
+    throw "Could not reach example.atlassian.net.";
+  };
+  await press(user);
+  await screen.findByText("Could not reach example.atlassian.net.");
+  expect(summary().value).toBe("Kettle leaks");
+  expect(summary().readOnly).toBe(false);
+});
+
+test("opens at once with the remembered types and then shows those Jira has now", async () => {
+  backend.remembered = { types: [type("Story", 0)], forms: { Story: FORM } };
+  const { answer, release } = hold<CreateType[]>();
+  const forms = { Story: FORM, Task: FORM };
+  backend.offered = { types: answer as unknown as CreateType[], forms };
+  await openDialog();
+  button("Story");
+
+  release([type("Task", 0)]);
+
+  await waitFor(() => button("Task"));
+});
+
+test("a slow answer for another project changes nothing", async () => {
+  const { answer, release } = hold<CreateType[]>();
+  backend.offered = { types: answer as unknown as CreateType[], forms: forms() };
+  const user = await renderApp();
+  await screen.findByRole("button", { name: "Kitchen" });
+  await user.keyboard("n");
+  await waitFor(() => button("Kitchen"));
+  backend.offered = { types: [type("Bug", 0)], forms: forms() };
+  await user.click(button("Kitchen"));
+  await user.click(screen.getByRole("option", { name: /Tea/ }));
+  await waitFor(() => button("Bug"));
+
+  release([type("Task", 0)]);
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  button("Bug");
+});
+
+test("offers to choose projects when there are none", async () => {
+  backend.projects = [project("3", "Attic", false)];
+  const user = await renderApp();
+  await user.keyboard("n");
+
+  await user.click(await within(dialog()).findByRole("button", { name: "Choose projects" }));
+
+  screen.getByRole("dialog", { name: "Choose projects" });
+});
+
+test("does not overwrite an unfinished issue that cannot be read", async () => {
+  backend.unfinished.draft = { ...EMPTY, project: TEA, summary: "Kettle leaks" };
+  backend.draftError = "The disk is busy";
+  const user = await renderApp();
+  await user.keyboard("n");
+  await screen.findByText("Fettle cannot check for an unfinished issue: The disk is busy");
+  expect(summary().readOnly).toBe(true);
+  escape(dialog());
+
+  backend.draftError = undefined;
+  await user.keyboard("n");
+  await waitFor(() => expect(summary().value).toBe("Kettle leaks"));
+});
+
+test("an issue that could not be loaded still counts as created", async () => {
+  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: null });
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+
+  await screen.findByText("Created DEMO-9. Fettle could not load it yet.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

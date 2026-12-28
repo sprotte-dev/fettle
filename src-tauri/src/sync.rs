@@ -40,6 +40,7 @@ pub struct Background {
     status: watch::Sender<SyncStatus>,
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
+    creations: watch::Sender<()>,
     /// The list on screen.
     visible: watch::Sender<Option<ListId>>,
     login: watch::Sender<Option<Login>>,
@@ -54,6 +55,12 @@ impl Background {
     /// Sends the change right away.
     pub fn issue_changed(&self) {
         self.edits.send_replace(());
+    }
+
+    /// Compares the visible list with Jira right away, because only Jira knows whether the new issue
+    /// is on the board.
+    pub fn issue_created(&self) {
+        self.creations.send_replace(());
     }
 
     /// Loads this list before all others.
@@ -91,6 +98,7 @@ pub fn start(app: AppHandle) {
         let mut signals = Signals {
             focus: background.focus.subscribe(),
             edits: background.edits.subscribe(),
+            creations: background.creations.subscribe(),
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
@@ -143,6 +151,7 @@ async fn connect(
 struct Signals {
     focus: watch::Receiver<()>,
     edits: watch::Receiver<()>,
+    creations: watch::Receiver<()>,
     visible: watch::Receiver<Option<ListId>>,
 }
 
@@ -156,6 +165,7 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut 
         if Instant::now() >= next_round {
             // The round that starts now covers everything that happened before.
             signals.focus.mark_unchanged();
+            signals.creations.mark_unchanged();
             syncer.begin_round();
             next_round = Instant::now() + SYNC_INTERVAL;
             needs_sync = true;
@@ -201,6 +211,7 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut 
             () = sleep_until(next_round.into()) => {}
             _ = next_focus => next_round = Instant::now(),
             _ = signals.edits.changed() => {}
+            _ = signals.creations.changed() => next_round = Instant::now(),
             _ = signals.visible.changed() => needs_sync = failures > 0,
         }
     }

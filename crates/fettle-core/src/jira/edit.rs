@@ -1,7 +1,5 @@
 //! Everything that changes issues.
 
-use std::time::Instant;
-
 use reqwest::{Method, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -117,8 +115,7 @@ impl JiraClient {
         body: &Value,
     ) -> Result<Response, JiraError> {
         // Even a failed request may have changed the issue.
-        self.changed.retain(|(id, _)| id != issue_id);
-        self.changed.push((issue_id.to_owned(), Instant::now()));
+        self.note_change(issue_id);
         let request = self
             .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
             .json(body);

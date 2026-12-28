@@ -1,0 +1,102 @@
+//! A new issue, from what Jira asks for until Jira has it.
+
+use std::collections::BTreeMap;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::issue::{Kind, Parent, Person, Priority, Project};
+
+/// A type of issue that the user can create in a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateType {
+    #[serde(flatten)]
+    pub kind: Kind,
+    /// An issue belongs below one of the next higher level: subtasks have -1, stories and tasks 0,
+    /// epics 1. `None` when Jira does not tell.
+    pub level: Option<i32>,
+}
+
+/// The fields that Fettle can fill in. Jira gives them the same names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CreateField {
+    Summary,
+    Description,
+    Assignee,
+    Priority,
+    Labels,
+    Parent,
+}
+
+/// What Jira asks for when the user creates an issue of a certain type in a project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateForm {
+    pub fields: Vec<CreateField>,
+    /// Those of `fields` that Jira requires and does not fill in itself.
+    pub required: Vec<CreateField>,
+    /// The priorities of this project. Empty when Jira does not list them.
+    pub priorities: Vec<Priority>,
+    /// The names of required fields that Fettle cannot fill in.
+    pub unsupported: Vec<String>,
+    /// Jira wants to be told that the user is the reporter.
+    pub needs_reporter: bool,
+}
+
+/// What the user has filled in. Fields that are not on the form are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewIssue {
+    pub project: Project,
+    pub kind: Kind,
+    pub summary: String,
+    /// Rich text in the Atlassian Document Format.
+    pub description: Option<Value>,
+    pub assignee: Option<Person>,
+    pub priority: Option<Priority>,
+    pub labels: Vec<String>,
+    pub parent: Option<Parent>,
+    /// See `CreateForm`.
+    pub needs_reporter: bool,
+}
+
+/// A new issue on its way to Jira. It stays saved until Fettle knows what became of it, so the same
+/// issue is never sent again, not even after a restart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attempt {
+    /// Marks the issue in Jira, so that Fettle recognizes it after a lost response.
+    pub mark: String,
+    pub project_id: String,
+    pub started: Timestamp,
+}
+
+/// What Fettle keeps about a new issue.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Unfinished {
+    /// What the window has saved. Only the window knows what is in it.
+    pub draft: Option<Value>,
+    pub attempt: Option<Attempt>,
+}
+
+/// What became of a new issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum Creation {
+    Created {
+        key: String,
+        /// `None` when Fettle could not load the issue yet.
+        id: Option<String>,
+    },
+    Refused {
+        /// Everything that is not about a single field. Can be empty.
+        reason: String,
+        /// By the name of the field in Jira.
+        fields: BTreeMap<String, String>,
+    },
+    /// The response got lost, so Jira may have the issue.
+    Unknown { reason: String },
+}

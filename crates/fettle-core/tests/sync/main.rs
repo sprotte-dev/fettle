@@ -1,6 +1,7 @@
 //! Syncs with a simulated Jira whose issues change between the syncs.
 
 mod changes;
+mod create;
 mod fake_jira;
 mod lists;
 

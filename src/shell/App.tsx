@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { listProjects, listStates, type Issue, type ListId } from "../backend";
 import { BoardPage } from "../board/BoardPage";
+import { Create, type Start } from "../create/Create";
+import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { IssuePanel } from "../issue/IssuePanel";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
@@ -49,11 +51,17 @@ const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 export function App() {
   const [memory] = useState(() => new Memory());
   const [drafts] = useState(() => new Drafts());
-  useDraftSaving(drafts);
+  const [newIssue] = useState(() => new NewIssueStore());
+  const [unsaved] = useState(() => ({
+    flush: () => Promise.all([drafts.flush(), newIssue.flush()]),
+  }));
+  useDraftSaving(unsaved);
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
-        <Window memory={memory} />
+        <NewIssueContext value={newIssue}>
+          <Window memory={memory} />
+        </NewIssueContext>
       </DraftsContext>
     </MemoryContext>
   );
@@ -64,6 +72,7 @@ function Window({ memory }: { memory: Memory }) {
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
   const [dialog, setDialog] = useState<"search" | "projects">();
+  const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
@@ -91,6 +100,7 @@ function Window({ memory }: { memory: Memory }) {
       },
       closeIssue: () => setRoute(({ list }) => ({ list })),
       pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
+      create: (parent) => setCreating({ parent }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done) =>
         work.then(
@@ -224,6 +234,16 @@ function Window({ memory }: { memory: Memory }) {
       {dialog === "projects" && (
         <ProjectPicker projects={allProjects} sync={sync} onClose={() => setDialog(undefined)} />
       )}
+      <Create
+        start={creating}
+        projects={projects}
+        current={projects.find(({ id, boards }) =>
+          list.kind === "project"
+            ? id === list.id
+            : list.kind === "board" && boards.some((board) => board.id === list.id),
+        )}
+        onClose={() => setCreating(undefined)}
+      />
       <Tooltip />
     </ActionsContext>
   );

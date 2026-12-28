@@ -16,6 +16,9 @@ impl FakeJira {
         };
         let (jql, fields) = (&query("jql")[0], &query("fields")[0]);
         let reconciled = query("reconcileIssues");
+        if jql.contains("creator = ") {
+            return self.search_created(jql);
+        }
         assert!(self.has_sprint_field || !jql.contains("sprint"), "{jql}");
         let is_active =
             |sprint: Option<u64>| sprint.is_some_and(|id| self.active_sprints.contains(&id));

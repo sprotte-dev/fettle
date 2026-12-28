@@ -50,6 +50,8 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type or label |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
+| N | Create an issue. Cmd+Enter sends it. |
+| Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
 | A | Assign to someone |
 | P | Change the priority |
@@ -69,6 +71,8 @@ The mouse works as well: click a value, the summary or the description to change
 Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
+
+A new issue shows the fields that Jira offers for its project and type. If a type requires something Fettle cannot fill in, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, choose the resolution that Jira asks for, or dismiss the message.
 
@@ -114,6 +118,6 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 | `crates/fettle-core` | Jira client, storage, sync, unsent changes and demo data |
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
-| `src` | React UI: `shell` (window, sidebar, search), `lists`, `board`, `issue` and what they share |
+| `src` | React UI: `shell` (window, sidebar, search), `lists`, `board`, `issue`, `create` and what they share |
 
 Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.

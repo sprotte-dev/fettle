@@ -40,7 +40,7 @@ struct RawFields {
 }
 
 #[derive(Deserialize)]
-struct RawKind {
+pub(super) struct RawKind {
     id: String,
     name: String,
     #[serde(default)]
@@ -129,6 +129,16 @@ impl From<RawUser> for Person {
         Self {
             id: raw.account_id,
             name: raw.display_name,
+        }
+    }
+}
+
+impl From<RawKind> for Kind {
+    fn from(raw: RawKind) -> Self {
+        Self {
+            id: raw.id,
+            name: raw.name,
+            is_subtask: raw.subtask,
         }
     }
 }
@@ -227,11 +237,7 @@ impl From<RawIssue> for IssueDetails {
                 is_mine: false,
                 in_sprint: false,
                 fields: Fields {
-                    kind: fields.issuetype.map(|kind| Kind {
-                        id: kind.id,
-                        name: kind.name,
-                        is_subtask: kind.subtask,
-                    }),
+                    kind: fields.issuetype.map(Kind::from),
                     labels: fields.labels,
                     parent: fields.parent.map(|parent| Parent {
                         id: parent.id,
