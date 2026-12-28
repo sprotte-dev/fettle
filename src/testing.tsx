@@ -12,6 +12,7 @@ import type {
   IssueDetails,
   ListId,
   ListState,
+  Priority,
   ProjectChoice,
   Status,
   SyncEvent,
@@ -26,6 +27,11 @@ export const STATUSES: Status[] = [
   { id: "2", name: "In Progress", category: "inProgress" },
   { id: "3", name: "Done", category: "done" },
 ];
+
+const PRIORITIES = ["Highest", "High", "Low"].map((name, index) => ({
+  id: String(index + 1),
+  name,
+}));
 
 export const ME = { id: "me", name: "Demo Person" };
 export const SAM = { id: "sam", name: "Sam Potter" };
@@ -78,8 +84,10 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   projects: [] as ProjectChoice[],
+  /** From the highest to the lowest. */
+  priorities: [] as Priority[],
   /** What only Jira has, or why it cannot be reached. */
-  jira: [] as Issue[] | Error,
+  jira: [] as Issue[] | Promise<Issue[]> | Error,
   status: {} as SyncStatus,
   changes: {} as Changes,
   comments: [] as Comment[],
@@ -145,7 +153,7 @@ function save(id: string, edit: Edit) {
 
 type Payload = Record<string, string> & { edit: Edit; list: ListId; isChosen: boolean };
 
-function answer(command: string, payload: Payload) {
+async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
   const { issues } = backend;
@@ -179,7 +187,7 @@ function answer(command: string, payload: Payload) {
       const known = issues.find(({ key }) => key === payload.keyOrLink);
       if (known) return known.id;
       if (backend.jira instanceof Error) throw backend.jira.message;
-      const loaded = backend.jira.find(({ key }) => key === payload.keyOrLink);
+      const loaded = (await backend.jira).find(({ key }) => key === payload.keyOrLink);
       if (!loaded) throw `${payload.keyOrLink} does not exist, or you are not allowed to see it.`;
       backend.issues = [...issues, loaded];
       return loaded.id;
@@ -207,7 +215,7 @@ function answer(command: string, payload: Payload) {
     case "assignable_people":
       return [ME, SAM];
     case "list_priorities":
-      return ["Highest", "High", "Low"].map((name, index) => ({ id: String(index + 1), name }));
+      return backend.priorities;
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
@@ -258,6 +266,7 @@ export function useBackend() {
       lists: {},
       states: {},
       projects: [],
+      priorities: PRIORITIES,
       jira: [],
       status: { lastSync: "2026-12-01T10:00:00Z", error: null },
       changes: { waiting: 0, rejected: [] },

@@ -34,6 +34,7 @@ export interface View {
   arrange?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
+  focus?: () => void;
 }
 
 /** What the open issue offers. */

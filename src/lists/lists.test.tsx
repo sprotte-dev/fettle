@@ -342,6 +342,52 @@ test("previews the issue under the mouse until something else happens", async ()
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
+test("closes the preview when a sync removes the issue from under the mouse", async () => {
+  const lines = Array.from({ length: 100 }, (_, index) => issue(100 + index, "New", "inProgress"));
+  await renderApp();
+  fireEvent.pointerMove(screen.getByText("Descale the kettle"), { screenX: 5, screenY: 5 });
+  await screen.findByRole("complementary", { name: "Preview of DEMO-3" });
+
+  // It is still in the list, but too far down to be on the screen.
+  backend.issues = [...lines, ...ISSUES];
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  expect(screen.queryByText("Descale the kettle")).toBeNull();
+  expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("comes back to a list sorted by priority where it was left", async () => {
+  // The order of the site is not the order of the IDs.
+  backend.priorities = [
+    { id: "9", name: "Urgent" },
+    { id: "1", name: "Normal" },
+  ];
+  localStorage.setItem("arrangement:mine", JSON.stringify({ sort: "priority", group: "none" }));
+  backend.issues = Array.from({ length: 100 }, (_, index) => ({
+    ...issue(100 + index, "Row", "toDo"),
+    priority: backend.priorities[index < 50 ? 1 : 0],
+  }));
+  const user = await renderApp();
+  expect(selected()).toContain("DEMO-150");
+  await user.keyboard("jj");
+  const list = screen.getByRole("listbox");
+  list.scrollTop = 1600;
+  fireEvent.scroll(list);
+
+  await user.keyboard("{Meta>}3{/Meta}");
+  await screen.findByText("Nothing opened yet");
+  await user.keyboard("{Meta>}1{/Meta}");
+  await screen.findAllByRole("option");
+  expect(screen.getByRole("listbox").scrollTop).toBe(1600);
+});
+
+test("keeps the selection when the current order is chosen again", async () => {
+  const user = await renderApp();
+  await user.keyboard("jv");
+  await user.keyboard("last update{Enter}");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(selected()).toContain("DEMO-4");
+});
+
 test("says when a list is shortened", async () => {
   backend.states = { mine: { ...SYNCED, isShortened: true } };
   await renderApp();

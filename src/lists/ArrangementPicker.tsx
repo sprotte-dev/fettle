@@ -49,7 +49,11 @@ export function ArrangementPicker({ list, anchor, arrangement, onChange, onClose
       anchor={anchor}
       choices={choices}
       empty=""
-      onChoose={(change) => onChange({ ...arrangement, ...change })}
+      onChoose={(change) => {
+        const next = { ...arrangement, ...change };
+        // A new order starts with its first issue, and this one is not new.
+        if (next.sort !== arrangement.sort || next.group !== arrangement.group) onChange(next);
+      }}
       onClose={onClose}
     />
   );

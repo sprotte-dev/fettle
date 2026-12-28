@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { ProjectChoice } from "../backend";
+import type { Issue, ProjectChoice } from "../backend";
 import {
   backend,
   finishSync,
@@ -311,6 +311,9 @@ test("chooses several projects with Cmd+P and leaves one that is no longer chose
   await user.click(within(sidebar).getByRole("button", { name: "Choose projects" }));
   await user.keyboard("attic{Enter}");
   await screen.findByRole("heading", { name: "My issues" });
+
+  await user.keyboard("{Meta>}p{/Meta}");
+  await waitFor(() => expect(document.activeElement?.role).toBe("listbox"));
 });
 
 test("shows that a chosen project is loading, or why it cannot", async () => {
@@ -360,6 +363,22 @@ test("keeps the chosen result when a sync puts another one above it", async () =
 
   await dialog.findByText("Fill the kettle");
   expect(dialog.getByRole("option", { selected: true }).textContent).toContain("DEMO-2");
+});
+
+test("selects the first result of Jira, also when a sync comes before it", async () => {
+  let answer = () => {};
+  backend.jira = new Promise<Issue[]>((resolve) => {
+    answer = () => resolve([issue(70, "Return the mug", "toDo"), issue(71, "Wash the mug", "toDo")]);
+  });
+  const user = await renderApp();
+  const dialog = await search(user, "mug");
+  await dialog.findByText("No saved issue matches");
+  backend.issues = [...ISSUES];
+  await finishSync({ changed: { issues: ["1"] } });
+
+  await act(async () => answer());
+  await dialog.findByText("Return the mug");
+  expect(dialog.getByRole("option", { selected: true }).textContent).toContain("DEMO-70");
 });
 
 test("opens a pasted link that only Jira knows", async () => {

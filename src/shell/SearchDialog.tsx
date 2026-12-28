@@ -93,7 +93,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   if (found && found !== shown) {
     setShown(found);
     // The same search again must not put another issue under the user's finger.
-    if (found.query === shown?.query) setSelection({ index, id: idAt(index) });
+    if (found.query === shown?.query && count > 0) setSelection({ index, id: idAt(index) });
   }
 
   function changeQuery(query: string) {

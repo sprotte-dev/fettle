@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 const last = { x: NaN, y: NaN, time: NaN, isReal: false };
 
@@ -33,7 +33,7 @@ export function useMouseMark() {
 
 /**
  * The element matching the selector that the mouse rests on for `delay` ms. A click, a key or
- * scrolling ends it until the mouse moves on to another element.
+ * scrolling ends it until the mouse moves on to another element. So does removing the element.
  */
 export function useHover(selector: string, delay: number) {
   const [hovered, setHovered] = useState<Element>();
@@ -71,6 +71,11 @@ export function useHover(selector: string, delay: number) {
       document.documentElement.removeEventListener("pointerleave", onLeave);
     };
   }, [selector, delay]);
+
+  // A sync can remove it, and then nothing could be placed next to it.
+  useLayoutEffect(() => {
+    if (hovered && !hovered.isConnected) setHovered(undefined);
+  });
 
   return hovered;
 }

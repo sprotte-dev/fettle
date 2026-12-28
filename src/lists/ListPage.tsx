@@ -10,12 +10,12 @@ import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { listKey, MemoryContext, useRemembered } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
-import { arrange, placeOf } from "./arrange";
+import { arrange, placeOf, type Rank } from "./arrange";
 import { ArrangementPicker } from "./ArrangementPicker";
 import { HoverPreview } from "./HoverPreview";
 import { IssueList } from "./IssueList";
 import { shownState } from "./shownState";
-import { useArrangement, useRank } from "./useArrangement";
+import { useArrangement } from "./useArrangement";
 import { useList } from "./useList";
 import { useSelection } from "./useSelection";
 
@@ -34,6 +34,7 @@ interface Props {
   /** Another list needs another instance. */
   list: ListId;
   title: string;
+  rank: Rank;
   /** Can also be an issue that is not in the list. */
   openId: string | undefined;
   /** The issue whose menu is open. */
@@ -41,7 +42,7 @@ interface Props {
   sync: SyncStatus | undefined;
 }
 
-export function ListPage({ list, title, openId, marked, sync }: Props) {
+export function ListPage({ list, title, rank, openId, marked, sync }: Props) {
   const id = listKey(list);
   const actions = useActions();
   const { places } = use(MemoryContext);
@@ -50,7 +51,6 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
   const [filter, setFilter] = useRemembered<Filter | undefined>(`filter:${id}`, undefined);
   const [arrangement, setArrangement] = useArrangement(list);
   const [isArranging, setArranging] = useState(false);
-  const rank = useRank();
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
@@ -101,6 +101,7 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
     },
     arrange: () => setArranging(true),
     leave: isPreviewing || filter ? leave : undefined,
+    focus: () => scroller.current?.focus(),
   });
 
   return (

@@ -4,6 +4,7 @@ import { listProjects, listStates, type Issue, type ListId } from "../backend";
 import { BoardPage } from "../board/BoardPage";
 import { IssuePanel } from "../issue/IssuePanel";
 import { ListPage } from "../lists/ListPage";
+import { useRank } from "../lists/useArrangement";
 import {
   ACTION_IDS,
   ACTIONS,
@@ -105,6 +106,7 @@ function Window({ memory }: { memory: Memory }) {
     read: listStates,
     isAffected: (changed) => changed.lists.length > 0,
   });
+  const rank = useRank();
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
     [allProjects],
@@ -126,7 +128,12 @@ function Window({ memory }: { memory: Memory }) {
   // A narrow window starts without the sidebar every time.
   useEffect(() => setSidebar((current) => ({ ...current, isShownNarrow: false })), [isNarrow]);
 
-  if (!isListening) return null;
+  // What had the focus before the dialog can be gone, like the page of a removed project.
+  useEffect(() => {
+    if (!dialog && document.activeElement === document.body) actions.parts.view?.focus?.();
+  }, [dialog, actions]);
+
+  if (!isListening || !rank) return null;
 
   const { list, issueId } = route;
   const title = titleOf(list, projects);
@@ -153,6 +160,7 @@ function Window({ memory }: { memory: Memory }) {
               key={listKey(list)}
               list={list}
               title={title}
+              rank={rank}
               openId={issueId}
               marked={menu?.issue}
               sync={sync}
