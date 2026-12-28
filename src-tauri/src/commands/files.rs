@@ -40,6 +40,7 @@ pub const SCHEME: &str = "fettle-file";
 const MOST_DOWNLOADS: usize = 4;
 /// Says which upload a part of a file belongs to.
 const UPLOAD_HEADER: &str = "fettle-upload";
+const OTHER_ACCOUNT: &str = "This issue belongs to another Jira account.";
 
 pub struct Files {
     cache: Cache,
@@ -241,15 +242,20 @@ pub async fn save_attachment(
 }
 
 /// Prepares to receive a file from the window, which only knows its content and not where it is.
+/// `account` is the one whose issues the window shows.
 #[tauri::command(async)]
 pub fn begin_upload(
     store: State<LocalStore>,
     files: State<Files>,
+    account: String,
     issue_id: String,
     name: String,
     mime_type: String,
 ) -> Result<u32, String> {
-    let (account, _) = store.with(|store| store.attachments(&issue_id))?;
+    let (current, _) = store.with(|store| store.attachments(&issue_id))?;
+    if current != account {
+        return Err(OTHER_ACCOUNT.into());
+    }
     let path = files.cache.unfinished().map_err(text)?;
     fs::File::create(&path).map_err(|error| text(FileError(error)))?;
     let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
@@ -283,6 +289,16 @@ pub fn add_to_upload(files: State<Files>, request: Request) -> Result<(), String
     let file = OpenOptions::new().append(true).open(path);
     file.and_then(|mut file| file.write_all(part))
         .map_err(|error| text(FileError(error)))
+}
+
+/// Forgets a file that the window cannot hand over completely.
+#[tauri::command(async)]
+pub fn cancel_upload(files: State<Files>, id: u32) {
+    let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
+    if let Some(upload) = uploads.waiting.remove(&id) {
+        // The next start of the app removes what is left.
+        let _ = fs::remove_file(upload.path);
+    }
 }
 
 /// Sends a complete file to Jira, only once. `on_progress` receives how many bytes are on their way.
@@ -329,7 +345,7 @@ async fn send(
     }
     let login = background.login_for(store)?;
     if login.account() != upload.account {
-        return Err("This issue belongs to another Jira account.".into());
+        return Err(OTHER_ACCOUNT.into());
     }
     // The window may be gone, and the upload goes on without it.
     let on_progress = move |sent| drop(on_progress.send(sent));

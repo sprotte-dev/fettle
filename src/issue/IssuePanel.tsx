@@ -92,7 +92,7 @@ export function IssuePanel({ id, known, back }: Props) {
   const uploads = use(UploadsContext);
   const fileInput = useRef<HTMLInputElement>(null);
   const incoming = useIncomingFiles((files, hasFolder) => {
-    uploads.add(id, files);
+    if (issue) uploads.add(issue, files);
     if (hasFolder) shell.tell(Promise.reject("Jira takes no folders. Compress them first."));
   });
   const attach = details ? () => fileInput.current?.click() : undefined;
@@ -267,7 +267,7 @@ export function IssuePanel({ id, known, back }: Props) {
         hidden
         aria-label="Files to attach"
         onChange={({ currentTarget }) => {
-          uploads.add(id, [...(currentTarget.files ?? [])]);
+          if (issue) uploads.add(issue, [...(currentTarget.files ?? [])]);
           // Otherwise, choosing the same file again would do nothing.
           currentTarget.value = "";
         }}

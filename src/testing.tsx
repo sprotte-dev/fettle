@@ -232,8 +232,12 @@ async function answerContent(command: string, payload: Payload) {
       return command === "save_attachment" ? name : !name.endsWith(".command");
     }
     case "begin_upload":
+      if (payload.account !== backend.session.account) throw "Another Jira account.";
       upload = { issueId, name: payload.name, content: "" };
       return 1;
+    case "cancel_upload":
+      backend.requests.push([command, id]);
+      return;
     case "add_to_upload":
       upload.content += new TextDecoder().decode(payload as unknown as ArrayBuffer);
       return;

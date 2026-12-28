@@ -452,21 +452,40 @@ export const saveAttachment = (issueId: string, id: string) =>
 /** Large files go to Rust in parts, so that they never have to fit into memory. */
 const UPLOAD_PART = 4 * 1024 * 1024;
 
-/** Attaches a file. `onProgress` receives how much of it is sent, from 0 to 1. */
+/**
+ * Attaches a file to an issue of this account. `onProgress` receives how much of it is sent, from 0
+ * to 1.
+ */
 export async function uploadFile(
+  account: string,
   issueId: string,
   file: File,
   name: string,
   onProgress: (share: number) => void,
 ) {
-  const id = await invoke<number>("begin_upload", { issueId, name, mimeType: file.type });
-  for (let start = 0; start < file.size; start += UPLOAD_PART) {
-    const part = await file.slice(start, start + UPLOAD_PART).arrayBuffer();
-    await invoke("add_to_upload", part, { headers: { "fettle-upload": String(id) } });
+  const id = await invoke<number>("begin_upload", {
+    account,
+    issueId,
+    name,
+    mimeType: file.type,
+  });
+  try {
+    for (let start = 0; start < file.size; start += UPLOAD_PART) {
+      const part = await readPart(file.slice(start, start + UPLOAD_PART));
+      await invoke("add_to_upload", part, { headers: { "fettle-upload": String(id) } });
+    }
+  } catch (error) {
+    await invoke("cancel_upload", { id });
+    throw error;
   }
   const progress = new Channel<number>((sent) => onProgress(sent / (file.size || 1)));
   await invoke("finish_upload", { id, onProgress: progress });
 }
+
+const readPart = (part: Blob) =>
+  part.arrayBuffer().catch(() => {
+    throw "Fettle cannot read the file. It may have been moved or changed.";
+  });
 
 /** Every way to link two issues on this site. Needs a connection. */
 export const linkTypes = () => invoke<LinkType[]>("link_types");

@@ -94,6 +94,8 @@ pub struct FakeJira {
     pub filter_searches: Vec<String>,
     /// A board that the user may not see.
     pub forbidden_board: Option<u64>,
+    /// Someone deletes the oldest comments of an issue whenever Fettle loads a page of them.
+    pub loses_comments: bool,
     /// A status that no issue can get.
     pub forbidden_status: Option<&'static str>,
     /// Why Jira refuses every change.

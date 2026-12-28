@@ -38,7 +38,15 @@ impl JiraClient {
         Ok(())
     }
 
-    pub(crate) async fn remove_link(&self, link_id: &str) -> Result<(), JiraError> {
+    /// `issue_ids` are the two issues that it links.
+    pub(crate) async fn remove_link(
+        &self,
+        link_id: &str,
+        issue_ids: [&str; 2],
+    ) -> Result<(), JiraError> {
+        for id in issue_ids {
+            self.note_change(id);
+        }
         let path = format!("/rest/api/3/issueLink/{link_id}");
         self.respond(self.request(Method::DELETE, &path)).await?;
         Ok(())

@@ -141,8 +141,21 @@ export class Drafts {
 
 export const DraftsContext = createContext(new Drafts());
 
+/** Everything of the account that the user or Fettle has not finished yet. */
+export interface Unfinished {
+  /** Saves what still waits for a pause. */
+  flush: () => Promise<unknown>;
+  /** Rejects when leaving the account now would lose something. */
+  flushAll: () => Promise<unknown>;
+}
+
+export const UnfinishedContext = createContext<Unfinished>({
+  flush: async () => {},
+  flushAll: async () => {},
+});
+
 /** Saves the latest text before the window closes or the user turns to another app. */
-export function useDraftSaving(drafts: { flush: () => Promise<unknown> }) {
+export function useDraftSaving(drafts: Unfinished) {
   useEffect(() => {
     const flush = async () => {
       await drafts.flush();

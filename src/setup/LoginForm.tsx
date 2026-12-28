@@ -7,8 +7,7 @@ import {
   type LoginProblem,
   type Session,
 } from "../backend";
-import { NewIssueContext } from "../create/newIssue";
-import { DraftsContext } from "../shared/drafts";
+import { UnfinishedContext } from "../shared/drafts";
 import { ExternalIcon } from "../shared/icons";
 import { Popover } from "../shared/Popover";
 import { announceLocal } from "../shared/saved";
@@ -42,8 +41,7 @@ export function LoginDialog(props: { session: Session; onClose: () => void }) {
 }
 
 function LoginForm({ session, onClose }: { session: Session; onClose?: () => void }) {
-  const drafts = use(DraftsContext);
-  const newIssue = use(NewIssueContext);
+  const unfinished = use(UnfinishedContext);
   const form = useRef<HTMLFormElement>(null);
   const isOpen = useRef(false);
   const [isBusy, setBusy] = useState(false);
@@ -103,7 +101,7 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
 
   async function finish() {
     // Texts that are only in this window would end up nowhere.
-    await Promise.all([drafts.flushAll(), newIssue.flushAll()]);
+    await unfinished.flushAll();
     if (!isOpen.current) return;
     await logIn();
     await announceLocal("session");

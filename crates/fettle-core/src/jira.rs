@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -41,6 +41,8 @@ const LIST_FIELDS: [&str; 12] = [
     "created",
     "project",
 ];
+/// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
+const COMMENT_OVERLAP: usize = 10;
 /// What only the page of an issue shows.
 const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -173,17 +175,23 @@ impl JiraClient {
     /// All comments of an issue, oldest first.
     pub(crate) async fn comments(&self, issue_id: &str) -> Result<Vec<Comment>, JiraError> {
         let mut comments = Vec::new();
+        let mut known = HashSet::new();
+        let mut start = 0;
         loop {
             let request = self
                 .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
                 .query(&[("orderBy", "created"), ("maxResults", "100")])
-                .query(&[("startAt", comments.len())]);
+                .query(&[("startAt", start)]);
             let page: RawComments = self.send(request).await?;
-            let is_last = page.comments.is_empty();
-            comments.extend(page.comments.into_iter().map(Comment::from));
-            if is_last || comments.len() >= page.total as usize {
+            let end = start + page.comments.len();
+            let is_last = page.comments.is_empty() || end >= page.total as usize;
+            let new = page.comments.into_iter().map(Comment::from);
+            comments.extend(new.filter(|comment| known.insert(comment.id.clone())));
+            if is_last {
                 return Ok(comments);
             }
+            // When someone deletes a comment meanwhile, the next ones move up.
+            start = end.saturating_sub(COMMENT_OVERLAP).max(start + 1);
         }
     }
 

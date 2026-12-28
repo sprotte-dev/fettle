@@ -103,6 +103,23 @@ async fn a_unique_name_is_enough_when_jira_tells_no_media_ids() {
 }
 
 #[tokio::test]
+async fn remembers_the_media_ids_it_has_learned_before_an_error() {
+    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
+    let (setup, login, attachments) = with_pictures(media).await;
+    let gone = "00000000-0000-4000-8000-000000000009";
+
+    setup.change(|jira| jira.failing = Some(("attachment/content/2", 503)));
+    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    let found = found.await.unwrap();
+    assert_eq!(found.attachment, None);
+    assert_eq!(found.learned.len(), 2);
+
+    setup.change(|jira| jira.failing = Some(("attachment/content/3", 503)));
+    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    assert!(found.await.is_err());
+}
+
+#[tokio::test]
 async fn downloads_from_another_host_without_the_token() {
     let file_server = MockServer::start().await;
     Mock::given(any())
@@ -229,19 +246,30 @@ async fn links_issues_in_the_right_direction() {
 #[tokio::test]
 async fn removes_a_link_and_notices_when_jira_does_not() {
     let links = json!({ "issuelinks": [blocks("61", 2), blocks("62", 2)] });
-    let (setup, _, login) = logged_in(FakeJira {
+    let (setup, mut syncer, login) = logged_in(FakeJira {
         issues: vec![with_fields(1, links), mine(2)],
         ..Default::default()
     })
     .await;
     assert_eq!(content(&setup).links[0].relation, "blocks");
+    // The search still finds the link for a while.
+    setup.change(|jira| {
+        jira.outdated = Some(jira.issues.clone());
+        for issue in jira.outdated.iter_mut().flatten() {
+            issue.changed = true;
+        }
+    });
 
-    login.remove_link("1", "61").await.unwrap();
+    login.remove_link("1", "2", "61").await.unwrap();
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    sync(&mut syncer).await;
+    assert_eq!(content(&setup).links.len(), 1);
     // Someone else was faster.
-    login.remove_link("1", "61").await.unwrap();
+    login.remove_link("1", "2", "61").await.unwrap();
 
     setup.change(|jira| jira.refusal = Some("No permission"));
-    let error = login.remove_link("1", "62").await.unwrap_err();
+    let error = login.remove_link("1", "2", "62").await.unwrap_err();
     assert!(error.to_string().contains("No permission"));
 }
 
@@ -266,6 +294,25 @@ async fn loads_all_comments_page_by_page() {
         .map(|c| c.body["version"].as_u64())
         .collect();
     assert_eq!(order, (0..130).map(Some).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn misses_no_comment_when_someone_deletes_one_meanwhile() {
+    let comments = (0..130).map(|index| json!({ "id": index.to_string(), "body": index }));
+    let (_setup, _, login) = logged_in(FakeJira {
+        issues: vec![FakeIssue {
+            comments: comments.collect(),
+            ..mine(1)
+        }],
+        loses_comments: true,
+        ..Default::default()
+    })
+    .await;
+
+    let comments = login.comments("1").await.unwrap();
+
+    let order: Vec<_> = comments.iter().map(|c| c.body.as_u64().unwrap()).collect();
+    assert_eq!(order, (0..130).collect::<Vec<_>>());
 }
 
 #[tokio::test]

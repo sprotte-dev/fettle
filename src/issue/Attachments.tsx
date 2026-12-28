@@ -113,7 +113,7 @@ function Thumbnail({ url }: { url: string }) {
 }
 
 function UploadRow({ upload, uploads }: { upload: Upload; uploads: Uploads }) {
-  const { id, name, share, error } = upload;
+  const { id, file, name, share, error } = upload;
   const hasFailed = error !== undefined;
   return (
     <li>
@@ -128,9 +128,11 @@ function UploadRow({ upload, uploads }: { upload: Upload; uploads: Uploads }) {
       </div>
       {hasFailed && (
         <>
-          <button type="button" onClick={() => uploads.retry(id)}>
-            Try again
-          </button>
+          {file && (
+            <button type="button" onClick={() => uploads.retry(id)}>
+              Try again
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

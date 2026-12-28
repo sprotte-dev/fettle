@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Comment, Content, LinkedIssue } from "../backend";
 import type { AdfNode } from "../shared/RichText";
@@ -61,8 +61,9 @@ const files = () => within(screen.getByRole("region", { name: "Attachments" }));
 const newFile = (name: string, content = "tea") => new File([content], name);
 
 /** What the browser reports for files that are dragged or pasted. */
-const transfer = (files: File[], types = ["Files"]) => ({
-  types,
+const transfer = (files: File[], text = "") => ({
+  types: text ? ["text/plain", "Files"] : ["Files"],
+  getData: () => text,
   items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
 });
 
@@ -289,12 +290,72 @@ test("attaches a pasted image, but leaves pasted text to the text field", async 
   await open();
   const field = screen.getByRole("textbox", { name: "Add a comment" });
 
-  const clipboardData = transfer([newFile("image.png")], ["text/plain", "Files"]);
+  const clipboardData = transfer([newFile("image.png")], "42");
   expect(fireEvent.paste(field, { clipboardData })).toBe(true);
+  // Nobody wants a picture of the text on the issue either.
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  expect(fireEvent.paste(page, { clipboardData })).toBe(true);
 
   expect(fireEvent.paste(field, { clipboardData: transfer([newFile("image.png")]) })).toBe(false);
   await waitFor(() => expect(backend.attached).toHaveLength(1));
-  expect(backend.attached[0][1]).toMatch(/^image-\d{8}-\d{6}\.png$/);
+  expect(backend.attached[0][1]).toMatch(/^image-\d{8}-\d{6}-1\.png$/);
+
+  // The Finder also copies the names.
+  const copied = transfer([newFile("menu.txt")], "menu.txt");
+  expect(fireEvent.paste(page, { clipboardData: copied })).toBe(false);
+  await waitFor(() => expect(backend.attached[1]).toEqual(["2", "menu.txt", "tea"]));
+});
+
+test("attaches nothing that is dropped on a dialog", async () => {
+  const user = await open({ attachments: [attachment("7", "kettle.png")] });
+  await user.click(files().getByRole("button", { name: /^kettle/ }));
+  const dataTransfer = transfer([newFile("menu.txt")]);
+
+  fireEvent.dragOver(screen.getByRole("dialog"), { dataTransfer });
+  expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull();
+  fireEvent.drop(screen.getByRole("dialog"), { dataTransfer });
+  expect(backend.attached).toEqual([]);
+});
+
+test("says when a file cannot be read and keeps no part of it", async () => {
+  const user = await open();
+  const file = newFile("menu.txt");
+  file.slice = () => ({ arrayBuffer: () => Promise.reject(new Error("gone")) }) as unknown as Blob;
+  await user.upload(screen.getByLabelText("Files to attach"), file);
+
+  await screen.findByText(
+    "Not attached: Fettle cannot read the file. It may have been moved or changed.",
+  );
+  expect(backend.requests).toEqual([["cancel_upload", 1]]);
+});
+
+test("names the files that were on their way when Fettle was closed", async () => {
+  let user = await open();
+  backend.onSend = () => new Promise(() => {});
+  const input = () => screen.getByLabelText("Files to attach");
+  await user.upload(input(), [newFile("menu.txt"), newFile("prices.txt")]);
+  await waitFor(() => expect(backend.attached).toHaveLength(1));
+
+  cleanup();
+  user = await renderApp();
+  const lost = within(await screen.findByRole("alert"));
+  lost.getByText("DEMO-2: menu.txt not attached.");
+  lost.getByText(/Fettle was closed before Jira had confirmed this file/);
+  lost.getByText("1 of 2");
+  await user.click(lost.getByRole("button", { name: "Open issue" }));
+  await screen.findByRole("region", { name: "Attachments" });
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+  await user.click(lost.getByRole("button", { name: "Dismiss" }));
+  await screen.findByText("DEMO-2: prices.txt not attached.");
+  await user.click(screen.getByRole("button", { name: "Dismiss prices.txt" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  // Nothing was sent again.
+  expect(backend.attached).toHaveLength(1);
+
+  cleanup();
+  await renderApp();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("groups linked issues, counts finished subtasks and opens them", async () => {

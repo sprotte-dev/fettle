@@ -31,7 +31,8 @@ impl Login {
     /// service, so this asks Jira for the ID of one attachment after the other. Most texts also
     /// contain the name of the file, which decides where to begin.
     ///
-    /// If Jira stops telling these IDs, a name that only one attachment has is enough.
+    /// If Jira stops telling these IDs, a name that only one attachment has is enough. After an
+    /// error it is not, but what Jira has told until then is not lost.
     pub async fn find_media(
         &self,
         attachments: &[Attachment],
@@ -50,8 +51,11 @@ impl Login {
             .collect();
         unknown.sort_by_key(|attachment| !has_name(attachment));
         for attachment in unknown {
-            let Some(id) = self.jira.media_id(&attachment.id).await? else {
-                continue;
+            let id = match self.jira.media_id(&attachment.id).await {
+                Ok(Some(id)) => id,
+                Ok(None) => continue,
+                Err(error) if found.learned.is_empty() => return Err(error),
+                Err(_) => return Ok(found),
             };
             let is_it = id.eq_ignore_ascii_case(media_id);
             found.learned.insert(attachment.id.clone(), id);
@@ -111,8 +115,14 @@ impl Login {
     }
 
     /// Also succeeds when someone else has removed it already.
-    pub async fn remove_link(&self, issue_id: &str, link_id: &str) -> Result<(), JiraError> {
-        let refusal = match self.jira.remove_link(link_id).await {
+    pub async fn remove_link(
+        &self,
+        issue_id: &str,
+        other_id: &str,
+        link_id: &str,
+    ) -> Result<(), JiraError> {
+        let removed = self.jira.remove_link(link_id, [issue_id, other_id]).await;
+        let refusal = match removed {
             // Jira gives the same answer when the user is not allowed to remove it.
             Err(error @ JiraError::RequestFailed { status: 404, .. }) => error,
             result => return result,

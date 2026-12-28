@@ -113,7 +113,7 @@ impl Cache {
         fs::create_dir_all(&place)?;
         let path = place.join(safe_name(name));
         fs::rename(unfinished, &path)?;
-        self.make_space(most_bytes, &path)?;
+        self.make_space(most_bytes, &path);
         Ok(path)
     }
 
@@ -131,18 +131,19 @@ impl Cache {
         self.folder.join(folder_name(account)).join(name)
     }
 
-    /// Removes the files that were not needed for the longest time.
-    fn make_space(&self, most_bytes: u64, newest: &Path) -> io::Result<()> {
+    /// Removes the files that were not needed for the longest time. Other downloads can do the same
+    /// right now, so everything it looks at may be gone. What it cannot remove stays until the next
+    /// download.
+    fn make_space(&self, most_bytes: u64, newest: &Path) {
+        let mut accounts = folders(&self.folder);
+        accounts.retain(|account| !account.ends_with(UNFINISHED));
         let mut files = Vec::new();
-        for account in folders(&self.folder)? {
-            if account.ends_with(UNFINISHED) {
-                continue;
-            }
-            for place in folders(&account)? {
-                if let Some(path) = first_file(&place) {
-                    let about = fs::metadata(&path)?;
-                    files.push((about.modified()?, about.len(), place));
-                }
+        for place in accounts.iter().flat_map(|account| folders(account)) {
+            if let Some(path) = first_file(&place)
+                && let Ok(about) = fs::metadata(path)
+                && let Ok(needed) = about.modified()
+            {
+                files.push((needed, about.len(), place));
             }
         }
         let mut bytes: u64 = files.iter().map(|(_, size, _)| size).sum();
@@ -151,24 +152,24 @@ impl Cache {
             if bytes <= most_bytes {
                 break;
             }
-            if !newest.starts_with(&place) {
-                fs::remove_dir_all(place)?;
-                bytes -= size;
+            if newest.starts_with(&place) {
+                continue;
+            }
+            match fs::remove_dir_all(place) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {}
+                _ => bytes -= size,
             }
         }
-        Ok(())
     }
 }
 
-fn folders(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut folders = Vec::new();
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            folders.push(entry.path());
-        }
-    }
-    Ok(folders)
+/// Empty when there is no such folder.
+fn folders(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect()
 }
 
 /// Without the hidden files that the Finder adds.
@@ -419,6 +420,25 @@ mod tests {
         cache.find("me", "1", Size::Full).unwrap();
         keep("4");
         assert!(is_there("1") && !is_there("3") && is_there("4"));
+    }
+
+    #[test]
+    fn downloads_at_the_same_time_do_not_disturb_each_other() {
+        let (_folder, cache) = cache();
+        std::thread::scope(|threads| {
+            for thread in 0..4 {
+                let cache = &cache;
+                threads.spawn(move || {
+                    for number in 0..15 {
+                        let file = unfinished(cache, "12345");
+                        let id = format!("{thread}-{number}");
+                        cache
+                            .keep_within(10, &file, "me", &id, Size::Full, "a.txt")
+                            .unwrap();
+                    }
+                });
+            }
+        });
     }
 
     #[test]

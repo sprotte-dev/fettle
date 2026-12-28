@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { isDialogOpen } from "../shared/Popover";
+import { PASTED_IMAGE } from "./uploads";
 
 const TEXT_FIELDS = "input, textarea, [contenteditable]";
 
@@ -22,12 +24,14 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
 
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
     const { clipboardData, target, defaultPrevented } = event;
-    if (!clipboardData || defaultPrevented || document.querySelector("dialog[open]")) return;
-    // Copied text can bring a picture of itself along.
-    const isText = clipboardData.types.includes("text/plain");
-    if (isText && target instanceof Element && target.closest(TEXT_FIELDS)) return;
+    if (!clipboardData || defaultPrevented || isDialogOpen()) return;
+    const text = clipboardData.getData("text/plain");
+    if (text && target instanceof Element && target.closest(TEXT_FIELDS)) return;
     const { files, hasFolder } = filesIn(clipboardData);
     if (files.length === 0 && !hasFolder) return;
+    // Copied text can bring a picture of itself along. The Finder brings the name of the file.
+    const isPicture = files.every(({ name }) => name === PASTED_IMAGE) && !hasFolder;
+    if (text && text !== PASTED_IMAGE && isPicture) return;
     event.preventDefault();
     onFiles(files, hasFolder);
   });
@@ -39,14 +43,14 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
 
   const page = {
     onDragOver(event: DragEvent) {
-      if (!hasFiles(event.dataTransfer)) return;
+      if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setOver(true);
     },
     onDrop(event: DragEvent) {
       setOver(false);
-      if (!hasFiles(event.dataTransfer)) return;
+      if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       const { files, hasFolder } = filesIn(event.dataTransfer);
       onFiles(files, hasFolder);

@@ -58,7 +58,7 @@ async function openSettings(user: UserEvent) {
 
 test("asks for the login, checks it and shows the issues without a restart", async () => {
   const user = await renderLogin();
-  expect(document.activeElement).toBe(screen.getByLabelText("Jira site"));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Jira site")));
   expect(screen.queryByRole("navigation")).toBeNull();
 
   await fillIn(user);
@@ -229,6 +229,21 @@ test("stays with the account while a new issue could not be saved", async () => 
   await user.click(within(dialog).getByRole("button", { name: "Log out" }));
 
   await within(dialog).findByText("The unfinished issue could not be saved: The disk is full");
+  expect(backend.session).toBe(SESSION);
+});
+
+test("stays with the account while a file is on its way", async () => {
+  backend.onSend = () => new Promise(() => {});
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("region", { name: "Comments" });
+  await user.upload(screen.getByLabelText("Files to attach"), new File(["tea"], "menu.txt"));
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+  await within(dialog).findByText(/^menu.txt is still on its way to DEMO-2/);
   expect(backend.session).toBe(SESSION);
 });
 

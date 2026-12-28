@@ -173,6 +173,7 @@ pub fn run() {
             files::save_attachment,
             files::begin_upload,
             files::add_to_upload,
+            files::cancel_upload,
             files::finish_upload,
             links::link_types,
             links::add_link,

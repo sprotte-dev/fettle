@@ -1,6 +1,7 @@
 import type { Changes, SyncStatus } from "../backend";
 import { ACTIONS, actionKey, type ActionId } from "../shared/actions";
 import { shortDate } from "../shared/dates";
+import { LostUploads } from "./LostUploads";
 import { RejectedChanges } from "./RejectedChanges";
 
 interface Props {
@@ -26,6 +27,7 @@ export function Footer({ notice, hints, sync, changes, onLogin }: Props) {
   return (
     <div className="bottom">
       <RejectedChanges rejected={changes?.rejected ?? []} />
+      <LostUploads />
       <footer className="footer">
         {notice === undefined ? (
           hints.map((id) => (

@@ -24,7 +24,11 @@ impl FakeJira {
         }
         if method == "GET" {
             let mut body = if what == "comment" {
-                one_page(comments(issue), start)
+                let page = one_page(comments(issue), start);
+                if self.loses_comments {
+                    issue.comments.drain(..5);
+                }
+                page
             } else {
                 full(issue, self.asks_for_resolution)
             };
@@ -143,8 +147,9 @@ fn comments(issue: &FakeIssue) -> Value {
         .iter()
         .enumerate()
         .map(|(index, comment)| {
+            let id = comment.get("id").cloned();
             json!({
-                "id": format!("c{index}"),
+                "id": id.unwrap_or_else(|| format!("c{index}").into()),
                 "author": user(ME),
                 "created": TIME,
                 "body": comment["body"],

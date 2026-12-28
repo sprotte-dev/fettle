@@ -67,7 +67,7 @@ pub async fn remove_link(
         return Ok(());
     }
     let login = background.login_for(&store)?;
-    let removed = login.remove_link(&issue_id, &link_id).await;
+    let removed = login.remove_link(&issue_id, &other_id, &link_id).await;
     removed.map_err(|error| error.to_string())?;
     load_both(&app, &store, &login, [&issue_id, &other_id]).await;
     Ok(())
