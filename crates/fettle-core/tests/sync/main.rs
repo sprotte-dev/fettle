@@ -2,6 +2,7 @@
 
 mod changes;
 mod fake_jira;
+mod files;
 mod lists;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};

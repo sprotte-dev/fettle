@@ -9,20 +9,38 @@ import "./Menu.css";
 const SIZE = { width: 200, height: 310 };
 
 interface Props {
-  issue: Issue;
   anchor: Anchor;
   onClose: () => void;
 }
 
+interface Item {
+  name: string;
+  key?: string;
+  run: () => void;
+}
+
 /** The right-click menu of an issue, with every action that is allowed for it. */
-export function Menu({ issue, anchor, onClose }: Props) {
-  const list = useRef<HTMLDivElement>(null);
+export function Menu({ issue, ...props }: Props & { issue: Issue }) {
   const actions = useActions();
   // Pickers open next to the field instead of where the menu was.
   const context = actions.context(issue);
   const items = ACTION_IDS.map((id) => ACTIONS[id])
     .filter(({ isInMenu }) => isInMenu)
-    .map((action) => ({ action, run: action.prepare?.(context) }));
+    .flatMap((action) => {
+      const run = action.prepare?.(context);
+      return run ? [{ name: action.name, key: actionKey(action), run }] : [];
+    });
+  return <ItemMenu name={issue.key} items={items} {...props} />;
+}
+
+/** The right-click menu of anything else. */
+export function ItemMenu({
+  name,
+  items,
+  anchor,
+  onClose,
+}: Props & { name: string; items: Item[] }) {
+  const list = useRef<HTMLDivElement>(null);
 
   function onKeyDown(event: KeyboardEvent) {
     const buttons = [...list.current!.querySelectorAll("button")];
@@ -47,30 +65,27 @@ export function Menu({ issue, anchor, onClose }: Props) {
 
   return (
     <Popover
-      label={`Actions for ${issue.key}`}
+      label={`Actions for ${name}`}
       className="menu"
       anchor={anchor}
       size={SIZE}
       onKeyDown={onKeyDown}
       onClose={onClose}
     >
-      <div ref={list} role="menu" aria-label={issue.key} onPointerMove={onPointerMove}>
-        {items.map(
-          ({ action, run }) =>
-            run && (
-              <button
-                key={action.name}
-                role="menuitem"
-                onClick={() => {
-                  // The action may move the focus, which needs the menu to be gone.
-                  flushSync(onClose);
-                  run();
-                }}
-              >
-                {action.name} <kbd>{actionKey(action)}</kbd>
-              </button>
-            ),
-        )}
+      <div ref={list} role="menu" aria-label={name} onPointerMove={onPointerMove}>
+        {items.map((item) => (
+          <button
+            key={item.name}
+            role="menuitem"
+            onClick={() => {
+              // The action may move the focus, which needs the menu to be gone.
+              flushSync(onClose);
+              item.run();
+            }}
+          >
+            {item.name} <kbd>{item.key}</kbd>
+          </button>
+        ))}
       </div>
     </Popover>
   );

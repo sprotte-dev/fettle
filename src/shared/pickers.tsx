@@ -317,7 +317,7 @@ async function loadTransitions(id: string) {
 }
 
 /** Loads the choices once, when the picker opens. */
-function useChoices<T>(load: () => Promise<Choice<T>[]>) {
+export function useChoices<T>(load: () => Promise<Choice<T>[]>) {
   const [choices, setChoices] = useState<Choice<T>[]>();
   const [error, setError] = useState<string>();
   const start = useEffectEvent(() => {
@@ -328,7 +328,7 @@ function useChoices<T>(load: () => Promise<Choice<T>[]>) {
 }
 
 /** Takes one choice at a time and then closes the picker, or shows why the choice failed. */
-function useChoosing(onClose: () => void) {
+export function useChoosing(onClose: () => void) {
   const [error, setError] = useState<string>();
   const [isBusy, setBusy] = useState(false);
   const isOpen = useRef(false);

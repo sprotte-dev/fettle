@@ -4,5 +4,7 @@
 //! database, and the sync fills it.
 
 pub mod board;
+pub mod files;
 pub mod issue;
+pub mod links;
 pub mod lists;

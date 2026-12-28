@@ -2,7 +2,7 @@
 
 A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
 
-Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline, and see, open and add its attachments and links. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
 
 ## Install
 
@@ -60,6 +60,8 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 | E | Edit the summary of the open issue. Enter saves it. |
 | Shift+E | Edit the description, Cmd+Enter saves it. One with formatting opens in Jira. |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
+| Shift+A | Attach files to the open issue |
+| Shift+L | Link the open issue: choose how, then find the other one |
 | Y | Copy the key |
 | Shift+Y | Copy the link |
 | O | Open in Jira |
@@ -67,6 +69,8 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
 
 Boards show the columns of Jira. Drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside a column comes from Jira.
+
+The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
 
@@ -108,7 +112,7 @@ fettle-cli search kettle # search by key and summary, also offline
 
 In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares its data with `bun run app` in the main checkout, not in worktrees.
 
-`login` asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and saves them in the macOS Keychain. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
+`login` asks for your Jira site, email and [API token](https://id.atlassian.com/manage-profile/security/api-tokens) and saves them in the macOS Keychain. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments in `~/Library/Caches/dev.sprotte.fettle/files`.
 
 For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
 

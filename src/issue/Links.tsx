@@ -1,0 +1,174 @@
+import { useState, type ReactNode } from "react";
+import { removeLink, type Content, type Link, type LinkedIssue } from "../backend";
+import { useActions } from "../shared/actions";
+import { copy } from "../shared/clipboard";
+import { CloseIcon } from "../shared/icons";
+import { ItemMenu } from "../shared/Menu";
+import { useChoosing } from "../shared/pickers";
+import { Popover, type Anchor } from "../shared/Popover";
+import { announce } from "../shared/saved";
+import { StatusIcon } from "../shared/StatusIcon";
+import { tip } from "../shared/Tooltip";
+import "./Links.css";
+
+interface Props {
+  issueId: string;
+  content: Content;
+  onOpen: (issue: LinkedIssue) => void;
+  /** Gives the focus back to the page when the row that had it is gone. */
+  onRemoved: () => void;
+}
+
+/** The subtasks and every issue that is linked to this one. */
+export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved }: Props) {
+  const { shell } = useActions();
+  const [menu, setMenu] = useState<{ issue: LinkedIssue; linkId?: string; anchor: Anchor }>();
+  const [removing, setRemoving] = useState<{ linkId: string; anchor: Anchor }>();
+  // A sync can remove any of them while something about it is open.
+  const linkOf = (id: string | undefined) => links.find((link) => link.id === id);
+  const removed = linkOf(removing?.linkId);
+  const marked = linkOf(menu?.linkId);
+  const isMenuCurrent =
+    menu && (menu.linkId ? marked : subtasks.some(({ id }) => id === menu.issue.id));
+
+  const row = (issue: LinkedIssue, link?: Link) => (
+    <li key={link?.id ?? issue.id}>
+      <button
+        type="button"
+        className="content-row"
+        onClick={() => onOpen(issue)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const anchor = { x: event.clientX, y: event.clientY };
+          setMenu({ issue, linkId: link?.id, anchor });
+        }}
+      >
+        <span className="status" {...tip(issue.status.name)}>
+          <StatusIcon category={issue.status.category} name={issue.status.name} />
+        </span>{" "}
+        <span className="muted">{issue.key}</span>{" "}
+        <span className="name">{issue.summary}</span>
+      </button>
+      {link && (
+        <button
+          type="button"
+          className="icon-button quiet"
+          aria-label={`Remove link to ${issue.key}`}
+          {...tip("Remove link")}
+          onClick={(event) => setRemoving({ linkId: link.id, anchor: event.currentTarget })}
+        >
+          <CloseIcon />
+        </button>
+      )}
+    </li>
+  );
+
+  const done = subtasks.filter(({ status }) => status.category === "done").length;
+  return (
+    <>
+      {subtasks.length > 0 && (
+        <Section title="Subtasks" note={`${done} of ${subtasks.length} done`}>
+          <ul>{subtasks.map((issue) => row(issue))}</ul>
+        </Section>
+      )}
+      {links.length > 0 && (
+        <Section title="Linked issues">
+          {[...new Set(links.map(({ relation }) => relation))].map((relation) => (
+            <div key={relation} role="group" aria-label={relation}>
+              <h3>{relation}</h3>
+              <ul>
+                {links.map((link) => link.relation === relation && row(link.issue, link))}
+              </ul>
+            </div>
+          ))}
+        </Section>
+      )}
+      {menu && isMenuCurrent && (
+        <ItemMenu
+          name={menu.issue.key}
+          anchor={menu.anchor}
+          items={[
+            { name: "Open", run: () => onOpen(menu.issue) },
+            {
+              name: "Copy key",
+              run: () => shell.tell(copy(menu.issue.key), `Copied ${menu.issue.key}`),
+            },
+            ...(marked
+              ? [
+                  {
+                    name: "Remove link",
+                    run: () => setRemoving({ linkId: marked.id, anchor: menu.anchor }),
+                  },
+                ]
+              : []),
+          ]}
+          onClose={() => setMenu(undefined)}
+        />
+      )}
+      {removing && removed && (
+        <RemoveLink
+          key={removed.id}
+          issueId={issueId}
+          link={removed}
+          anchor={removing.anchor}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={onRemoved}
+        />
+      )}
+    </>
+  );
+}
+
+function Section(props: { title: string; note?: string; children: ReactNode }) {
+  const { title, note, children } = props;
+  return (
+    <section className="content-section links" aria-label={title}>
+      <h2>
+        {title} <span className="muted">{note}</span>
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+interface RemoveProps {
+  issueId: string;
+  link: Link;
+  anchor: Anchor;
+  onClose: () => void;
+  onRemoved: () => void;
+}
+
+function RemoveLink({ issueId, link, anchor, onClose, onRemoved }: RemoveProps) {
+  const { error, isBusy, run } = useChoosing(onClose);
+
+  async function remove(isOpen: () => boolean) {
+    await removeLink(issueId, link);
+    // The row disappears with this, and it cannot take the focus back.
+    const wasOpen = isOpen();
+    await announce({ issues: [issueId, link.issue.id], lists: [], projects: false });
+    if (wasOpen) onRemoved();
+  }
+
+  return (
+    <Popover
+      label="Remove link"
+      className="confirm"
+      anchor={anchor}
+      size={{ width: 280, height: 160 }}
+      onKeyDown={() => {}}
+      onClose={onClose}
+    >
+      <p>
+        {link.relation} <strong>{link.issue.key}</strong>
+      </p>
+      {error !== undefined && <p role="alert">{error}</p>}
+      <button type="button" aria-busy={isBusy} onClick={() => run(remove)}>
+        {isBusy ? "Removing" : "Remove link"}
+      </button>
+      <button type="button" onClick={onClose}>
+        Cancel
+      </button>
+    </Popover>
+  );
+}

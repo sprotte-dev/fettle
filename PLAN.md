@@ -221,10 +221,10 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8B Content** (`src/issue/{Comments,Attachments,Links}.tsx`, `src/shared/RichText.tsx`, `jira/files.rs`, `commands/files.rs`)
 
-- [ ] Images in descriptions and comments
-- [ ] Attachments: see, open and add
-- [ ] Linked issues and subtasks (column `issue_details.content`)
-- [ ] All comments instead of the latest 20
+- [x] Images in descriptions and comments
+- [x] Attachments: see, open and add
+- [x] Linked issues and subtasks (column `issue_details.content`)
+- [x] All comments instead of the latest 20
 
 **8C Writing** (`src/editor`, `src/issue/{CommentForm,Description,useText}.tsx`, `change.rs`, `sync/send.rs`)
 
@@ -289,6 +289,10 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
+- Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Not yet checked with the real Jira.
+- Attachments are on another server, so Fettle follows their redirect without the token.
+- On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Not yet checked with the real Jira.
+- Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
 
 ## Working rules
 
@@ -329,3 +333,6 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Only `bun run install-app` builds a version that can use the real data | Unfinished versions ran on the real database during step 5 |
 | 2026-12-28 | Mouse support belongs to every track instead of being its own | It touches the same files as the list, the board and the issue page |
 | 2026-12-28 | Lists load their issues through Jira's bulk request instead of the search | It is never outdated, leaves out deleted issues, and 5,000 issues take about 12 seconds |
+| 2026-12-28 | An image is only shown when its media ID matches an attachment. A name that only one attachment has is enough only if Jira tells no IDs at all. | A wrong image is worse than none |
+| 2026-12-28 | Only file types on a short list are opened, all others are shown in the Finder | New kinds of programs and scripts appear with every version of macOS |
+| 2026-12-28 | Images reach the window through an address of their own (`fettle-file`) | The token stays in Rust, and the window can load nothing else |

@@ -1,5 +1,5 @@
 // The only file that talks to Rust. See `src-tauri/src/commands.rs` for the other side.
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -85,8 +85,48 @@ export interface IssueDetails extends Issue {
   transitions: Transition[] | null;
   /** The latest comments, oldest first. */
   comments: Comment[];
-  /** The number of all comments, including those that are not in `comments`. */
+  /** The number of all comments, including those that are not in `comments`. See `allComments`. */
   commentCount: number;
+  /** `null` when it is not loaded, which is not the same as empty. `loadIssue` loads it. */
+  content: Content | null;
+}
+
+/** Everything on the page of an issue that is not text. */
+export interface Content {
+  attachments: Attachment[];
+  links: Link[];
+  subtasks: LinkedIssue[];
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  /** In bytes. */
+  size: number;
+  author: string | null;
+  created: string;
+  /** Whether the window can show it, see `imageUrl`. */
+  isImage: boolean;
+  /** How texts refer to it. `null` until Fettle has found out. */
+  mediaId: string | null;
+}
+
+export interface Link {
+  id: string;
+  /** What this issue does to the other one, such as "is blocked by". */
+  relation: string;
+  issue: LinkedIssue;
+}
+
+export type LinkedIssue = Pick<Issue, "id" | "key" | "summary" | "status">;
+
+/** A way to link two issues. */
+export interface LinkType {
+  id: string;
+  /** What the first issue does to the second one, such as "blocks". */
+  outward: string;
+  /** The other way round, such as "is blocked by". */
+  inward: string;
 }
 
 export interface Transition {
@@ -258,6 +298,59 @@ export const readIssue = (id: string) =>
 
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
+
+/** All comments, oldest first. Needs a connection. */
+export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });
+
+/** An image of the issue: an attachment, or a file in a text. */
+export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };
+
+/**
+ * The address of an image, which only works in an `img`. It fails when the image is not there or
+ * when it is not certain which one is meant.
+ */
+export const imageUrl = (issueId: string, image: ImageSource) =>
+  `${convertFileSrc("", "fettle-file")}?${new URLSearchParams({ issue: issueId, ...image })}`;
+
+/**
+ * Opens a file with its default app. Resolves to `false` when it could be a program, which is only
+ * shown in the Finder.
+ */
+export const openAttachment = (issueId: string, id: string) =>
+  invoke<boolean>("open_attachment", { issueId, id });
+
+/** Saves a file in the Downloads folder. */
+export const saveAttachment = (issueId: string, id: string) =>
+  invoke<string>("save_attachment", { issueId, id });
+
+/** Large files go to Rust in parts, so that they never have to fit into memory. */
+const UPLOAD_PART = 4 * 1024 * 1024;
+
+/** Attaches a file. `onProgress` receives how much of it is sent, from 0 to 1. */
+export async function uploadFile(
+  issueId: string,
+  file: File,
+  name: string,
+  onProgress: (share: number) => void,
+) {
+  const id = await invoke<number>("begin_upload", { issueId, name, mimeType: file.type });
+  for (let start = 0; start < file.size; start += UPLOAD_PART) {
+    const part = await file.slice(start, start + UPLOAD_PART).arrayBuffer();
+    await invoke("add_to_upload", part, { headers: { "fettle-upload": String(id) } });
+  }
+  const progress = new Channel<number>((sent) => onProgress(sent / (file.size || 1)));
+  await invoke("finish_upload", { id, onProgress: progress });
+}
+
+/** Every way to link two issues on this site. Needs a connection. */
+export const linkTypes = () => invoke<LinkType[]>("link_types");
+
+/** `from` does to `to` what the type calls `outward`. Needs a connection. */
+export const addLink = (typeId: string, from: string, to: string) =>
+  invoke<void>("add_link", { typeId, from, to });
+
+export const removeLink = (issueId: string, { id, issue }: Link) =>
+  invoke<void>("remove_link", { issueId, otherId: issue.id, linkId: id });
 
 /**
  * Notes that the user has opened the issue. It stays saved then, even when it leaves every list,

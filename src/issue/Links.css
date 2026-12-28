@@ -1,0 +1,23 @@
+.links h3 {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.links .status {
+  display: flex;
+}
+
+.confirm {
+  padding: 12px;
+}
+
+.confirm p {
+  margin-bottom: 8px;
+}
+
+.confirm button:first-of-type {
+  color: var(--text);
+  background: var(--selected);
+}

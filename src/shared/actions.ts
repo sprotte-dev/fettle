@@ -63,6 +63,9 @@ export interface Panel {
   /** Goes back to a text that is not sent yet. */
   continueText?: () => void;
   openParent?: () => void;
+  /** Asks for files. */
+  attach?: () => void;
+  link?: () => void;
 }
 
 interface Parts {
@@ -134,7 +137,7 @@ const pick = (name: string, field: Field, key: string): Action => ({
 /** Only for the open issue. */
 const onPage = (
   name: string,
-  act: "editSummary" | "editDescription" | "comment" | "continueText" | "openParent",
+  act: Exclude<keyof Panel, "issue" | "focus" | "coversView">,
   key?: string,
 ): Action => ({
   name,
@@ -171,6 +174,8 @@ const ALL = {
   summary: onPage("Edit summary", "editSummary", "e"),
   description: onPage("Edit description", "editDescription", "shift+e"),
   comment: onPage("Comment", "comment", "c"),
+  attach: onPage("Attach files", "attach", "shift+a"),
+  link: onPage("Link an issue", "link", "shift+l"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },
   copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),

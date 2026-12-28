@@ -87,6 +87,60 @@ pub struct IssueDetails {
     pub comments: Vec<Comment>,
     /// The number of all comments, including those that are not in `comments`.
     pub comment_count: u32,
+    /// `None` when it is not loaded, which is not the same as empty.
+    pub content: Option<Content>,
+}
+
+/// Everything on the page of an issue that is not text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Content {
+    pub attachments: Vec<Attachment>,
+    pub links: Vec<Link>,
+    pub subtasks: Vec<LinkedIssue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    /// As someone has typed it. Never use it as a path, see `files::safe_name`.
+    pub name: String,
+    pub size: u64,
+    pub author: Option<String>,
+    pub created: Timestamp,
+    /// Whether the window can show it.
+    pub is_image: bool,
+    /// How texts refer to it. `None` until Fettle has found out, see `Login::find_media`.
+    #[serde(default)]
+    pub media_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    pub id: String,
+    /// What this issue does to the other one, such as "is blocked by".
+    pub relation: String,
+    pub issue: LinkedIssue,
+}
+
+/// Another issue, as far as the page of this one shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedIssue {
+    pub id: String,
+    pub key: String,
+    pub summary: String,
+    pub status: Status,
+}
+
+/// A way to link two issues.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkType {
+    pub id: String,
+    /// What the first issue does to the second one, such as "blocks".
+    pub outward: String,
+    /// The other way round, such as "is blocked by".
+    pub inward: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,10 +1,14 @@
 //! A simulated Jira whose issues change between the syncs, and a temporary database.
 
 mod board;
+pub mod files;
 mod issue;
 mod search;
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use fettle_core::{
     credentials::Credentials,
@@ -79,6 +83,14 @@ pub struct FakeJira {
     pub refusal: Option<&'static str>,
     /// What the search still answers with, except for issues that have to be up to date.
     pub outdated: Option<Vec<FakeIssue>>,
+    /// Where the files of attachments are, which is not where Jira is.
+    pub file_server: String,
+    /// The IDs of attachments with their media ID, which the address of the file contains.
+    pub media: Vec<(&'static str, &'static str)>,
+    /// The largest file that Jira accepts.
+    pub upload_limit: u64,
+    /// The ends of every link, as Fettle has sent them.
+    pub new_links: Vec<Value>,
     /// The JQL of every search that loaded full issues.
     pub full_searches: Vec<String>,
     /// The IDs of all issues that were loaded for a list.
@@ -100,13 +112,28 @@ impl FakeJira {
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);
         }
+        if let Some(path) = path.strip_prefix("attachment/") {
+            return self.answer_file(path);
+        }
+        if let Some(path) = path.strip_prefix("issueLink") {
+            return self.answer_link(path, request);
+        }
+        if let Some(id) = path
+            .strip_prefix("issue/")
+            .and_then(|path| path.strip_suffix("/attachments"))
+        {
+            return self.receive_file(id, request);
+        }
         if let Some(path) = path.strip_prefix("issue/")
             && path != "bulkfetch"
         {
             let (id, what) = path.split_once('/').unwrap_or((path, ""));
             let method = request.method.as_str();
             let body = serde_json::from_slice(&request.body).unwrap_or_default();
-            return self.answer_issue(id, method, what, body);
+            let mut query = request.url.query_pairs();
+            let start = query.find(|(name, _)| name == "startAt");
+            let start = start.map_or(0, |(_, start)| start.parse().unwrap());
+            return self.answer_issue(id, method, what, start, body);
         }
         match path {
             "field" if self.has_sprint_field => ok(json!([
@@ -186,8 +213,12 @@ impl Setup {
         .await
     }
 
+    pub fn database(&self) -> PathBuf {
+        self.folder.path().join("fettle.db")
+    }
+
     pub fn store(&self) -> Store {
-        Store::open(&self.folder.path().join("fettle.db")).unwrap()
+        Store::open(&self.database()).unwrap()
     }
 
     pub fn syncer(&self) -> Syncer {

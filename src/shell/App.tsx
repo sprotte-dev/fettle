@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { listProjects, listStates, type Issue, type ListId } from "../backend";
 import { BoardPage } from "../board/BoardPage";
+import { useDropGuard } from "../issue/incomingFiles";
 import { IssuePanel } from "../issue/IssuePanel";
+import { Uploads, UploadsContext } from "../issue/uploads";
 import { ListPage } from "../lists/ListPage";
 import { useRank } from "../lists/useArrangement";
 import {
@@ -49,11 +51,15 @@ const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 export function App() {
   const [memory] = useState(() => new Memory());
   const [drafts] = useState(() => new Drafts());
+  const [uploads] = useState(() => new Uploads());
   useDraftSaving(drafts);
+  useDropGuard();
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
-        <Window memory={memory} />
+        <UploadsContext value={uploads}>
+          <Window memory={memory} />
+        </UploadsContext>
       </DraftsContext>
     </MemoryContext>
   );

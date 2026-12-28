@@ -1,0 +1,500 @@
+// @vitest-environment jsdom
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import type { Comment, Content, LinkedIssue } from "../backend";
+import type { AdfNode } from "../shared/RichText";
+import {
+  attachment,
+  backend,
+  finishSync,
+  issue,
+  ISSUES,
+  renderApp,
+  SAM,
+  STATUSES,
+  text,
+  useBackend,
+} from "../testing";
+
+useBackend();
+
+const EMPTY: Content = { attachments: [], links: [], subtasks: [] };
+
+const linked = (id: number, summary: string, status = STATUSES[0]): LinkedIssue => ({
+  id: String(id),
+  key: `DEMO-${id}`,
+  summary,
+  status,
+});
+
+const blockedBy = (id: number, summary: string) => ({
+  id: `link ${id}`,
+  relation: "is blocked by",
+  issue: linked(id, summary),
+});
+
+/** Opens DEMO-2 with this content. */
+async function open(content: Partial<Content> = {}) {
+  backend.contents["2"] = { ...EMPTY, ...content };
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("region", { name: "Comments" });
+  return user;
+}
+
+const image = (attrs: AdfNode["attrs"]): AdfNode => ({
+  type: "doc",
+  content: [{ type: "mediaSingle", content: [{ type: "media", attrs }] }],
+});
+
+const KETTLE = { id: "uuid", type: "file", alt: "kettle.png", width: 800, height: 400 };
+
+const sourceOf = (element: Element) =>
+  new URL(element.querySelector("img")!.src).searchParams.toString();
+
+/** The row of a linked issue, which the list can show as well. */
+const linkedRow = (id: number) =>
+  screen.getByRole("button", { name: new RegExp(`^(To Do|Done) DEMO-${id} `) });
+
+const files = () => within(screen.getByRole("region", { name: "Attachments" }));
+
+const newFile = (name: string, content = "tea") => new File([content], name);
+
+/** What the browser reports for files that are dragged or pasted. */
+const transfer = (files: File[], types = ["Files"]) => ({
+  types,
+  items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
+});
+
+const cancel = () =>
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+
+/** A promise that the test decides about. */
+function pause() {
+  let resume = () => {};
+  const promise = new Promise<void>((resolve) => (resume = resolve));
+  return { promise, resume: () => act(async () => resume()) };
+}
+
+test("shows an image at its place with its space reserved, and large after a click", async () => {
+  backend.descriptions["2"] = image(KETTLE);
+  const user = await open({ attachments: [{ ...attachment("7", "kettle.png"), mediaId: "uuid" }] });
+
+  const picture = screen.getByRole("button", { name: "Show kettle.png" });
+  expect(picture.style.aspectRatio).toBe("800 / 400");
+  expect(picture.style.width).toBe("800px");
+  expect(sourceOf(picture)).toBe("issue=2&media=uuid&name=kettle.png");
+
+  await user.click(picture);
+  const viewer = within(screen.getByRole("dialog", { name: "kettle.png" }));
+  await user.click(viewer.getByRole("button", { name: "Save in Downloads" }));
+  await screen.findByText("Saved kettle.png in Downloads");
+
+  cancel();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(picture);
+  await user.click(screen.getByRole("img", { name: "kettle.png" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // The page behind it stayed where it was.
+  screen.getByRole("article", { name: "DEMO-2" });
+});
+
+test("opens Jira for an image it cannot show and tries again when the files change", async () => {
+  backend.descriptions["2"] = image(KETTLE);
+  const user = await open();
+
+  fireEvent.error(screen.getByRole("button", { name: "Show kettle.png" }).querySelector("img")!);
+  const missing = screen.getByRole("button", { name: "kettle.png, open in Jira" });
+  expect(missing.textContent).toContain("kettle.png");
+  expect(missing.style.aspectRatio).toBe("800 / 400");
+  expect(missing.querySelector("img")).toBeNull();
+  await user.click(missing);
+  expect(backend.opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]);
+
+  backend.contents["2"] = { ...EMPTY, attachments: [attachment("7", "kettle.png")] };
+  await finishSync({ changed: { issues: ["2"] } });
+  await waitFor(() => expect(missing.querySelector("img")).toBeTruthy());
+  fireEvent.load(missing.querySelector("img")!);
+  screen.getByRole("button", { name: "Show kettle.png" });
+});
+
+test("never loads an image from another website", async () => {
+  backend.descriptions["2"] = image({
+    type: "external",
+    url: "https://tracker.example/pixel.png",
+    alt: "A pixel",
+  });
+  await open();
+
+  await screen.findByRole("link", { name: "A pixel" });
+  expect(document.querySelector("img")).toBeNull();
+});
+
+test("opens a file in a text, but Jira when two files have its name", async () => {
+  const menu = { id: "uuid", type: "file", alt: "menu.pdf" };
+  backend.descriptions["2"] = {
+    type: "doc",
+    content: [{ type: "mediaGroup", content: [{ type: "media", attrs: menu }] }],
+  };
+  const user = await open({ attachments: [attachment("7", "menu.pdf")] });
+  const inText = () => document.querySelector<HTMLElement>(".file-button")!;
+
+  await user.click(inText());
+  expect(backend.requests).toEqual([["open_attachment", "7"]]);
+
+  const attachments = [attachment("7", "menu.pdf"), attachment("8", "menu.pdf")];
+  backend.contents["2"] = { ...EMPTY, attachments };
+  await finishSync({ changed: { issues: ["2"] } });
+  await waitFor(() => expect(files().getAllByRole("listitem")).toHaveLength(2));
+  await user.click(inText());
+  expect(backend.requests).toHaveLength(1);
+  expect(backend.opened).toHaveLength(1);
+});
+
+test("lists the newest files first and opens them", async () => {
+  const names = ["1.png", "2.pdf", "3.txt", "4.txt", "5.txt", "6.txt", "7.txt"];
+  const attachments = names.map((name, index) => ({
+    ...attachment(String(index), name),
+    created: `2026-11-0${index + 1}T10:00:00Z`,
+  }));
+  const user = await open({ attachments });
+
+  expect(files().getAllByRole("listitem")).toHaveLength(6);
+  expect(files().getAllByRole("listitem")[0].textContent).toBe("7.txt 240 kB · Sam Potter · 7 Nov");
+  await user.click(files().getByRole("button", { name: "Show all 7 attachments" }));
+  expect(files().getAllByRole("listitem")).toHaveLength(7);
+
+  const picture = files().getByRole("button", { name: /^1\.png/ });
+  expect(sourceOf(picture)).toBe("issue=2&attachment=0&small=");
+  await user.click(picture);
+  expect(sourceOf(screen.getByRole("dialog", { name: "1.png" }))).toBe("issue=2&attachment=0");
+  cancel();
+
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const pdf = files().getByRole("button", { name: /^2\.pdf/ });
+  await user.dblClick(pdf);
+  expect(pdf.getAttribute("aria-busy")).toBe("true");
+  await resume();
+  expect(backend.requests).toEqual([["open_attachment", "1"]]);
+});
+
+test("says that it does not open programs, and saves with the right-click menu", async () => {
+  const user = await open({ attachments: [attachment("7", "descale.command")] });
+  const row = files().getByRole("button", { name: /^descale/ });
+
+  await user.click(row);
+  await screen.findByText(/descale.command could be a program/);
+
+  await user.pointer({ keys: "[MouseRight]", target: row });
+  await user.click(screen.getByRole("menuitem", { name: "Save in Downloads" }));
+  await screen.findByText("Saved descale.command in Downloads");
+});
+
+test("attaches the files that the user chooses, one after the other", async () => {
+  const user = await open();
+  const input = screen.getByLabelText<HTMLInputElement>("Files to attach");
+  const asked = vi.spyOn(input, "click");
+  await user.keyboard("{Shift>}A{/Shift}");
+  expect(asked).toHaveBeenCalledOnce();
+
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  await user.upload(input, [newFile("menu.txt", "Green tea"), newFile("prices.txt")]);
+
+  const progress = await screen.findByRole("progressbar", { name: "Attaching menu.txt" });
+  await waitFor(() => expect(progress.textContent).toBe("50 %"));
+  screen.getByRole("progressbar", { name: "Attaching prices.txt" });
+  expect(backend.attached).toEqual([["2", "menu.txt", "Green tea"]]);
+
+  // They go on while the user looks at something else, and to the right issue.
+  await user.keyboard("j");
+  await screen.findByText("Description 4");
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  await resume();
+  await waitFor(() => expect(backend.attached).toHaveLength(2));
+  expect(backend.attached[1]).toEqual(["2", "prices.txt", "tea"]);
+  await user.keyboard("k");
+  await waitFor(() => expect(files().getAllByRole("listitem")).toHaveLength(2));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+test("tries a failed upload again only when the user wants it", async () => {
+  const user = await open();
+  backend.onSend = () => {
+    throw "Could not reach Jira.";
+  };
+  await user.upload(screen.getByLabelText("Files to attach"), newFile("menu.txt"));
+
+  await screen.findByText("Not attached: Could not reach Jira.");
+  await finishSync({ changed: { issues: ["2"] } });
+  expect(backend.attached).toHaveLength(1);
+
+  backend.onSend = () => undefined;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await files().findByRole("button", { name: /^menu\.txt/ });
+  expect(backend.attached).toHaveLength(2);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("forgets a failed upload", async () => {
+  const user = await open();
+  backend.onSend = () => {
+    throw "The file is too big.";
+  };
+  await user.upload(screen.getByLabelText("Files to attach"), newFile("menu.txt"));
+
+  await user.click(await screen.findByRole("button", { name: "Dismiss menu.txt" }));
+  expect(screen.queryByRole("region", { name: "Attachments" })).toBeNull();
+});
+
+test("attaches files that are dropped on the page, but not on the list", async () => {
+  await open();
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  const dataTransfer = transfer([newFile("menu.txt")]);
+
+  fireEvent.dragOver(page, { dataTransfer });
+  const cover = screen.getByText("Drop to attach to DEMO-2");
+  fireEvent.dragLeave(cover);
+  expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull();
+
+  fireEvent.dragOver(page, { dataTransfer });
+  fireEvent.drop(page, { dataTransfer });
+  expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull();
+  await waitFor(() => expect(backend.attached).toEqual([["2", "menu.txt", "tea"]]));
+
+  // The window would show the file instead of Fettle.
+  const elsewhere = createEvent.drop(screen.getByRole("main"), { dataTransfer });
+  fireEvent(screen.getByRole("main"), elsewhere);
+  expect(elsewhere.defaultPrevented).toBe(true);
+  expect(backend.attached).toHaveLength(1);
+});
+
+test("takes no folders", async () => {
+  await open();
+  const folder = {
+    ...transfer([newFile("tea")]).items[0],
+    webkitGetAsEntry: () => ({ isDirectory: true }),
+  };
+
+  fireEvent.drop(screen.getByRole("article", { name: "DEMO-2" }), {
+    dataTransfer: { types: ["Files"], items: [folder] },
+  });
+
+  await screen.findByText("Jira takes no folders. Compress them first.");
+  expect(backend.attached).toEqual([]);
+});
+
+test("attaches a pasted image, but leaves pasted text to the text field", async () => {
+  await open();
+  const field = screen.getByRole("textbox", { name: "Add a comment" });
+
+  const clipboardData = transfer([newFile("image.png")], ["text/plain", "Files"]);
+  expect(fireEvent.paste(field, { clipboardData })).toBe(true);
+
+  expect(fireEvent.paste(field, { clipboardData: transfer([newFile("image.png")]) })).toBe(false);
+  await waitFor(() => expect(backend.attached).toHaveLength(1));
+  expect(backend.attached[0][1]).toMatch(/^image-\d{8}-\d{6}\.png$/);
+});
+
+test("groups linked issues, counts finished subtasks and opens them", async () => {
+  const user = await open({
+    links: [
+      blockedBy(3, "Descale the kettle"),
+      { id: "x", relation: "blocks", issue: linked(9, "Serve breakfast") },
+      blockedBy(1, "Order more tea"),
+    ],
+    subtasks: [linked(4, "Label the tea tins", STATUSES[2]), linked(5, "Buy a label printer")],
+  });
+
+  within(screen.getByRole("region", { name: "Subtasks" })).getByText("1 of 2 done");
+  const group = within(screen.getByRole("group", { name: "is blocked by" }));
+  expect(group.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
+    " DEMO-3 Descale the kettle",
+    " DEMO-1 Order more tea",
+  ]);
+
+  // Only Jira has this one.
+  const { promise, resume } = pause();
+  backend.jira = promise.then(() => [{ ...issue(9, "Serve breakfast", "toDo"), isMine: false }]);
+  await user.click(linkedRow(9));
+  screen.getByRole("article", { name: "DEMO-2" });
+  await resume();
+  await screen.findByRole("article", { name: "DEMO-9" });
+});
+
+test("does not open a linked issue when the user has gone on", async () => {
+  const user = await open({ links: [blockedBy(9, "Serve breakfast")] });
+  const { promise, resume } = pause();
+  backend.jira = promise.then(() => [issue(9, "Serve breakfast", "toDo")]);
+  await user.click(linkedRow(9));
+
+  await user.keyboard("j");
+  await screen.findByText("Description 4");
+  await resume();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  screen.getByRole("article", { name: "DEMO-4" });
+});
+
+test("shows a new status of a linked issue", async () => {
+  await open({ subtasks: [linked(3, "Descale the kettle")] });
+
+  backend.contents["2"] = {
+    ...EMPTY,
+    subtasks: [linked(3, "Descale the kettle", STATUSES[2])],
+  };
+  await finishSync({ changed: { issues: ["3"] } });
+
+  await screen.findByText("1 of 1 done");
+});
+
+test("links another issue in both directions", async () => {
+  const user = await open({ links: [blockedBy(3, "Descale the kettle")] });
+
+  await user.keyboard("{Shift>}L{/Shift}");
+  await user.click(await screen.findByText("blocks"));
+  await user.type(screen.getByRole("combobox", { name: "DEMO-2 blocks" }), "label");
+  await user.click(await screen.findByRole("option", { name: "DEMO-4 Label the tea tins" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  await user.click(screen.getByRole("button", { name: /^Link an issue/ }));
+  await user.click(await screen.findByText("is blocked by", { selector: ".choice span" }));
+  await user.type(screen.getByRole("combobox"), "the");
+  const found = await screen.findByRole("option", { name: "DEMO-4 Label the tea tins" });
+  // Neither the issue itself nor what is linked like this already.
+  expect(screen.queryByRole("option", { name: /DEMO-[23] / })).toBeNull();
+  await user.click(found);
+
+  await waitFor(() =>
+    expect(backend.requests).toEqual([
+      ["add_link", "1", "2", "4"],
+      ["add_link", "1", "4", "2"],
+    ]),
+  );
+});
+
+test("links an issue that only Jira has by its key", async () => {
+  backend.jira = [issue(9, "Serve breakfast", "toDo")];
+  const user = await open();
+
+  await user.keyboard("{Shift>}L{/Shift}");
+  // A relation that is the same in both directions is there only once.
+  await user.click(await screen.findByText("relates to"));
+  await user.type(screen.getByRole("combobox"), "demo-9");
+  await user.keyboard("{Enter}");
+
+  await waitFor(() => expect(backend.requests).toEqual([["add_link", "2", "2", "9"]]));
+});
+
+test("removes a link after asking and gives the focus back to the page", async () => {
+  const user = await open({ links: [blockedBy(3, "Descale the kettle")] });
+  const remove = screen.getByRole("button", { name: "Remove link to DEMO-3" });
+
+  await user.click(remove);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(backend.requests).toEqual([]);
+
+  await user.click(remove);
+  await user.click(screen.getByRole("button", { name: "Remove link" }));
+  await waitFor(() => expect(screen.queryByText("Linked issues")).toBeNull());
+  expect(backend.requests).toEqual([["remove_link", "2", "link 3"]]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
+test("says why a link was not removed", async () => {
+  backend.onSend = () => {
+    throw "Could not reach Jira.";
+  };
+  const user = await open({ links: [blockedBy(3, "Descale the kettle")] });
+
+  await user.pointer({ keys: "[MouseRight]", target: linkedRow(3) });
+  await user.click(screen.getByRole("menuitem", { name: "Remove link" }));
+  await user.click(screen.getByRole("button", { name: "Remove link" }));
+
+  await screen.findByText("Could not reach Jira.");
+  linkedRow(3);
+});
+
+test("closes the menu of a link that a sync has removed", async () => {
+  const user = await open({ links: [blockedBy(3, "Descale the kettle")] });
+  await user.pointer({ keys: "[MouseRight]", target: linkedRow(3) });
+  screen.getByRole("menu");
+
+  backend.contents["2"] = EMPTY;
+  await finishSync({ changed: { issues: ["2"] } });
+
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});
+
+const comment = (day: number, content: string): Comment => ({
+  id: String(day),
+  author: SAM.name,
+  created: `2026-11-0${day}T10:00:00Z`,
+  body: text(content),
+  isWaiting: false,
+});
+
+const shownComments = () =>
+  within(screen.getByRole("region", { name: "Comments" }))
+    .getAllByRole("article")
+    .map((article) => article.querySelector(".rich-text")!.textContent);
+
+test("adds the older comments above without moving what the user reads", async () => {
+  backend.comments = [comment(3, "Third")];
+  backend.olderComments = [comment(1, "First"), comment(2, "Second")];
+  const user = await open();
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  // Every comment is 100 pixels high, and jsdom has no layout.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const comments = [...document.querySelectorAll(".comments article")];
+    return { top: comments.indexOf(this) * 100 } as DOMRect;
+  });
+  page.scrollTop = 50;
+
+  await user.click(screen.getByRole("button", { name: "Show 2 older comments" }));
+
+  await waitFor(() => expect(shownComments()).toEqual(["First", "Second", "Third"]));
+  expect(page.scrollTop).toBe(250);
+  expect(screen.queryByRole("button", { name: /older/ })).toBeNull();
+  expect(document.activeElement).toBe(page);
+  vi.restoreAllMocks();
+});
+
+test("keeps all comments when a new one replaces the first of the latest", async () => {
+  backend.comments = [comment(2, "Second")];
+  backend.olderComments = [comment(1, "First")];
+  const user = await open();
+  await user.click(screen.getByRole("button", { name: "Show 1 older comment" }));
+  await screen.findByText("First");
+
+  backend.comments = [comment(3, "Third")];
+  backend.olderComments = [comment(1, "First"), comment(2, "Second")];
+  backend.issues = ISSUES.map((issue) => ({ ...issue, updated: "2026-12-02T10:00:00Z" }));
+  await finishSync({ changed: { issues: ["2"] } });
+
+  await waitFor(() => expect(shownComments()).toEqual(["First", "Second", "Third"]));
+});
+
+test("says why the older comments are missing", async () => {
+  backend.comments = [comment(2, "Second")];
+  backend.olderComments = new Error("Could not reach Jira.");
+  const user = await open();
+
+  await user.click(screen.getByRole("button", { name: "Show 1 older comment" }));
+
+  await screen.findByText(/Could not reach Jira/);
+  screen.getByRole("button", { name: "Show 1 older comment" });
+});
+
+test("does not show the older comments of an issue that the user has left", async () => {
+  const { promise, resume } = pause();
+  backend.olderComments = promise.then(() => [comment(1, "First")]);
+  const user = await open();
+  await user.click(screen.getByRole("button", { name: "Show 1 older comment" }));
+
+  await user.keyboard("j");
+  await screen.findByText("Description 4");
+  await resume();
+  expect(screen.queryByText("First")).toBeNull();
+});

@@ -1,5 +1,6 @@
 use std::{
     collections::BTreeMap,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -10,14 +11,16 @@ use reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
-use self::raw::{RawIssue, RawUser};
+use self::raw::{RawComments, RawIssue, RawUser};
 use crate::{
     credentials::Credentials,
-    issue::{IssueDetails, Person},
+    issue::{Comment, IssueDetails, Person},
 };
 
 pub(crate) mod board;
 mod edit;
+pub mod files;
+mod links;
 mod raw;
 pub(crate) mod search;
 
@@ -37,7 +40,7 @@ const LIST_FIELDS: [&str; 12] = [
     "project",
 ];
 /// What only the page of an issue shows.
-const DETAIL_FIELDS: &str = "description,comment";
+const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Everything that can go wrong when talking to Jira. The messages are written for the user.
@@ -64,6 +67,10 @@ pub enum JiraError {
     TimedOut(#[source] reqwest::Error),
     #[error("Jira did not send the complete list of issues. Try again in a moment.")]
     IncompleteResults,
+    #[error("Attachments are turned off on this Jira site.")]
+    AttachmentsOff,
+    #[error("This Jira site only accepts files of up to {} MB.", limit / 1_000_000)]
+    FileTooBig { limit: u64 },
     #[error("Jira sent a response Fettle does not understand: {0}")]
     UnexpectedResponse(#[from] serde_json::Error),
 }
@@ -97,8 +104,9 @@ pub struct JiraClient {
     site: Url,
     email: String,
     token: String,
-    /// The issues Fettle has changed lately, latest last.
-    changed: Vec<(String, Instant)>,
+    /// The issues Fettle has changed lately, latest last. Shared, because uploads and links do not
+    /// go through the sync.
+    changed: Arc<Mutex<Vec<(String, Instant)>>>,
 }
 
 impl JiraClient {
@@ -114,7 +122,7 @@ impl JiraClient {
             site: parse_site(&credentials.site)?,
             email: credentials.email.clone(),
             token: credentials.token.clone(),
-            changed: Vec::new(),
+            changed: Arc::default(),
         })
     }
 
@@ -157,9 +165,33 @@ impl JiraClient {
         unless_refused(self.issue(id).await)
     }
 
+    /// All comments of an issue, oldest first.
+    pub(crate) async fn comments(&self, issue_id: &str) -> Result<Vec<Comment>, JiraError> {
+        let mut comments = Vec::new();
+        loop {
+            let request = self
+                .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
+                .query(&[("orderBy", "created"), ("maxResults", "100")])
+                .query(&[("startAt", comments.len())]);
+            let page: RawComments = self.send(request).await?;
+            let is_last = page.comments.is_empty();
+            comments.extend(page.comments.into_iter().map(Comment::from));
+            if is_last || comments.len() >= page.total as usize {
+                return Ok(comments);
+            }
+        }
+    }
+
     /// The address of the site, for links to its pages.
     pub(crate) fn site(&self) -> String {
         self.site.origin().ascii_serialization()
+    }
+
+    /// The search can lag behind. It has to be up to date about these issues.
+    fn note_change(&self, issue_id: &str) {
+        let mut changed = self.changed.lock().expect("no earlier note panicked");
+        changed.retain(|(id, _)| id != issue_id);
+        changed.push((issue_id.to_owned(), Instant::now()));
     }
 
     fn get(&self, path: &str) -> RequestBuilder {
@@ -185,6 +217,10 @@ impl JiraClient {
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
         let response = request.send().await.map_err(|e| self.network_error(e))?;
+        self.check(response).await
+    }
+
+    async fn check(&self, response: Response) -> Result<Response, JiraError> {
         let status = response.status();
         if status.is_success() {
             return Ok(response);

@@ -1,0 +1,350 @@
+//! Files of attachments. The window never gets the token, so everything it shows or sends goes
+//! through here.
+
+use std::{
+    collections::HashMap,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::PathBuf,
+    sync::Mutex,
+};
+
+#[cfg(debug_assertions)]
+use fettle_core::demo;
+use fettle_core::{
+    app,
+    files::{self, Cache, FileError, Size},
+    issue::Attachment,
+    jira::files::TransferError,
+    sync::files::known_media,
+};
+use tauri::{
+    AppHandle, Manager, State, Url,
+    http::{Response, StatusCode, header},
+    ipc::{Channel, InvokeBody, Request},
+};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore};
+
+#[cfg(debug_assertions)]
+use crate::is_demo;
+use crate::{
+    LocalStore,
+    commands::issue::load,
+    sync::{self, Background},
+};
+
+/// Addresses with this scheme show images in the window. The content security policy allows it for
+/// nothing else.
+pub const SCHEME: &str = "fettle-file";
+/// More at once would get in the way of the sync.
+const MOST_DOWNLOADS: usize = 4;
+/// Says which upload a part of a file belongs to.
+const UPLOAD_HEADER: &str = "fettle-upload";
+
+pub struct Files {
+    cache: Cache,
+    downloads: Semaphore,
+    /// Several images of one text must not ask Jira for the same IDs at the same time.
+    finding_media: AsyncMutex<()>,
+    uploads: Mutex<Uploads>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Self {
+            cache: Cache::new(app::files()),
+            downloads: Semaphore::new(MOST_DOWNLOADS),
+            finding_media: AsyncMutex::default(),
+            uploads: Mutex::default(),
+        }
+    }
+}
+
+impl Files {
+    pub fn cache(&self) -> Cache {
+        self.cache.clone()
+    }
+}
+
+/// Files that the window is handing over.
+#[derive(Default)]
+struct Uploads {
+    waiting: HashMap<u32, Upload>,
+    latest_id: u32,
+}
+
+#[derive(Clone)]
+struct Upload {
+    /// Whose issue it is.
+    account: String,
+    issue_id: String,
+    name: String,
+    mime_type: String,
+    path: PathBuf,
+}
+
+/// Answers a request for an image: `issue` and either `attachment` or `media` with a `name`. With
+/// `small`, it is only as large as a list needs. Everything that is not an image of this account
+/// does not exist.
+pub async fn show_image(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
+    let image = find_image(app, url).await;
+    let response = Response::builder()
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        // Another account can use the same IDs.
+        .header(header::CACHE_CONTROL, "no-store");
+    match image {
+        Some((kind, bytes)) => response.header(header::CONTENT_TYPE, kind).body(bytes),
+        None => response.status(StatusCode::NOT_FOUND).body(Vec::new()),
+    }
+    .expect("the headers are valid")
+}
+
+async fn find_image(app: &AppHandle, url: &str) -> Option<(&'static str, Vec<u8>)> {
+    let url: Url = url.parse().ok()?;
+    let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+    let issue_id = query.get("issue")?;
+    let (account, attachments) = saved_attachments(app, issue_id).ok()?;
+    let attachment = match (query.get("attachment"), query.get("media")) {
+        (Some(id), _) => attachments.into_iter().find(|known| known.id == *id)?,
+        (None, media_id) => {
+            let name = query.get("name").map(String::as_str);
+            find_media(app, issue_id, media_id?, name).await?
+        }
+    };
+    if !attachment.is_image {
+        return None;
+    }
+    let size = if query.contains_key("small") {
+        Size::Small
+    } else {
+        Size::Full
+    };
+    let path = fetch(app, &account, &attachment, size).await.ok()?;
+    let bytes = fs::read(path).ok()?;
+    Some((files::image_type(&bytes)?, bytes))
+}
+
+fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Attachment>), String> {
+    app.state::<LocalStore>()
+        .with(|store| store.attachments(issue_id))
+}
+
+/// `None` unless the attachment is certain.
+async fn find_media(
+    app: &AppHandle,
+    issue_id: &str,
+    media_id: &str,
+    name: Option<&str>,
+) -> Option<Attachment> {
+    let files = app.state::<Files>();
+    let _turn = files.finding_media.lock().await;
+    // The one before may have found out.
+    let (account, attachments) = saved_attachments(app, issue_id).ok()?;
+    if let Some(attachment) = known_media(&attachments, media_id) {
+        return Some(attachment.clone());
+    }
+    if attachments.iter().all(|known| known.media_id.is_some()) {
+        return None;
+    }
+    let store = app.state::<LocalStore>();
+    let login = app.state::<Background>().login_for(&store).ok()?;
+    let found = login.find_media(&attachments, media_id, name).await.ok()?;
+    if !found.learned.is_empty()
+        && let Ok(changed) =
+            store.with(|store| store.save_media_ids(&account, issue_id, &found.learned))
+    {
+        sync::notify(app, changed);
+    }
+    found.attachment
+}
+
+/// The file on this Mac, which is downloaded first if necessary.
+async fn fetch(
+    app: &AppHandle,
+    account: &str,
+    attachment: &Attachment,
+    size: Size,
+) -> Result<PathBuf, String> {
+    let files = app.state::<Files>();
+    let known = || files.cache.find(account, &attachment.id, size);
+    if let Some(path) = known() {
+        return Ok(path);
+    }
+    let _turn = files.downloads.acquire().await;
+    if let Some(path) = known() {
+        return Ok(path);
+    }
+    let login = app
+        .state::<Background>()
+        .login_for(&app.state::<LocalStore>())?;
+    let unfinished = files.cache.unfinished().map_err(text)?;
+    let path = match login.download(attachment, size, &unfinished).await {
+        // The account of the login, because it could have changed while this was waiting.
+        Ok(()) => files
+            .cache
+            .keep(
+                &unfinished,
+                login.account(),
+                &attachment.id,
+                size,
+                &attachment.name,
+            )
+            .map_err(text),
+        Err(error) => Err(text(error)),
+    };
+    if path.is_err() {
+        // There may be nothing.
+        let _ = fs::remove_file(unfinished);
+    }
+    path
+}
+
+fn text(error: impl ToString) -> String {
+    error.to_string()
+}
+
+async fn find_and_fetch(
+    app: &AppHandle,
+    issue_id: &str,
+    id: &str,
+) -> Result<(Attachment, PathBuf), String> {
+    let (account, attachments) = saved_attachments(app, issue_id)?;
+    let attachment = attachments.into_iter().find(|known| known.id == id);
+    let attachment = attachment.ok_or("This file is not attached any more.")?;
+    let path = fetch(app, &account, &attachment, Size::Full).await?;
+    Ok((attachment, path))
+}
+
+/// Opens a file with its default app. What could be a program is only shown in the Finder, which
+/// returns `false`.
+#[tauri::command]
+pub async fn open_attachment(app: AppHandle, issue_id: String, id: String) -> Result<bool, String> {
+    let (_, path) = find_and_fetch(&app, &issue_id, &id).await?;
+    if files::is_harmless(&path) {
+        tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)?;
+        return Ok(true);
+    }
+    tauri_plugin_opener::reveal_item_in_dir(path).map_err(text)?;
+    Ok(false)
+}
+
+/// Saves a file in the Downloads folder and returns its name there.
+#[tauri::command]
+pub async fn save_attachment(
+    app: AppHandle,
+    issue_id: String,
+    id: String,
+) -> Result<String, String> {
+    let (attachment, path) = find_and_fetch(&app, &issue_id, &id).await?;
+    let downloads = app.path().download_dir().map_err(text)?;
+    files::save_copy(&path, &downloads, &attachment.name).map_err(text)
+}
+
+/// Prepares to receive a file from the window, which only knows its content and not where it is.
+#[tauri::command(async)]
+pub fn begin_upload(
+    store: State<LocalStore>,
+    files: State<Files>,
+    issue_id: String,
+    name: String,
+    mime_type: String,
+) -> Result<u32, String> {
+    let (account, _) = store.with(|store| store.attachments(&issue_id))?;
+    let path = files.cache.unfinished().map_err(text)?;
+    fs::File::create(&path).map_err(|error| text(FileError(error)))?;
+    let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
+    uploads.latest_id += 1;
+    let id = uploads.latest_id;
+    uploads.waiting.insert(
+        id,
+        Upload {
+            account,
+            issue_id,
+            name,
+            mime_type,
+            path,
+        },
+    );
+    Ok(id)
+}
+
+/// Receives the next part of a file.
+#[tauri::command(async)]
+pub fn add_to_upload(files: State<Files>, request: Request) -> Result<(), String> {
+    let id = request.headers().get(UPLOAD_HEADER);
+    let id: Option<u32> = id.and_then(|id| id.to_str().ok()?.parse().ok());
+    let InvokeBody::Raw(part) = request.body() else {
+        return Err("The file arrived in an unknown format.".into());
+    };
+    let uploads = files.uploads.lock().expect("no earlier upload panicked");
+    let upload = id.and_then(|id| uploads.waiting.get(&id)).cloned();
+    drop(uploads);
+    let path = upload.ok_or("This upload is over.")?.path;
+    let file = OpenOptions::new().append(true).open(path);
+    file.and_then(|mut file| file.write_all(part))
+        .map_err(|error| text(FileError(error)))
+}
+
+/// Sends a complete file to Jira, only once. `on_progress` receives how many bytes are on their way.
+#[tauri::command]
+pub async fn finish_upload(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    files: State<'_, Files>,
+    id: u32,
+    on_progress: Channel<u64>,
+) -> Result<(), String> {
+    let upload = {
+        let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
+        uploads.waiting.remove(&id)
+    };
+    let upload = upload.ok_or("This upload is over.")?;
+    let result = send(&app, &store, &background, &upload, on_progress).await;
+    // The window still has the file, in case the user tries again.
+    let _ = fs::remove_file(&upload.path);
+    result
+}
+
+async fn send(
+    app: &AppHandle,
+    store: &LocalStore,
+    background: &Background,
+    upload: &Upload,
+    on_progress: Channel<u64>,
+) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if is_demo() {
+        let size = fs::metadata(&upload.path).map_err(text)?.len();
+        for step in 0..10 {
+            let _ = on_progress.send(size * step / 10);
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let cache = app.state::<Files>().cache();
+        let changed = store.with(|store| {
+            demo::content::attach(store, &cache, &upload.issue_id, &upload.name, &upload.path)
+        })?;
+        sync::notify(app, changed);
+        return Ok(());
+    }
+    let login = background.login_for(store)?;
+    if login.account() != upload.account {
+        return Err("This issue belongs to another Jira account.".into());
+    }
+    // The window may be gone, and the upload goes on without it.
+    let on_progress = move |sent| drop(on_progress.send(sent));
+    let result = login
+        .attach(
+            &upload.issue_id,
+            &upload.name,
+            &upload.mime_type,
+            &upload.path,
+            on_progress,
+        )
+        .await;
+    if matches!(result, Ok(()) | Err(TransferError::Unclear(_))) {
+        // If this fails, the next sync brings the file.
+        let _ = load(app, store, &login, &upload.issue_id).await;
+    }
+    result.map_err(text)
+}

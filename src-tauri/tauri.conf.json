@@ -19,11 +19,12 @@
         "minHeight": 360,
         "titleBarStyle": "Overlay",
         "trafficLightPosition": { "x": 16, "y": 20 },
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' fettle-file:; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

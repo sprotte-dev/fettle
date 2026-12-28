@@ -11,6 +11,7 @@ impl FakeJira {
         id: &str,
         method: &str,
         what: &str,
+        start: usize,
         body: Value,
     ) -> ResponseTemplate {
         let id = id.trim_start_matches("DEMO-");
@@ -23,7 +24,7 @@ impl FakeJira {
         }
         if method == "GET" {
             let mut body = if what == "comment" {
-                comments(issue)
+                one_page(comments(issue), start)
             } else {
                 full(issue, self.asks_for_resolution)
             };
@@ -127,6 +128,13 @@ pub(super) fn full(issue: &FakeIssue, asks_for_resolution: bool) -> Value {
         "fields": fields,
         "transitions": transitions,
     })
+}
+
+fn one_page(mut all: Value, start: usize) -> Value {
+    let comments = all["comments"].as_array_mut().unwrap();
+    comments.drain(..start);
+    comments.truncate(100);
+    all
 }
 
 fn comments(issue: &FakeIssue) -> Value {

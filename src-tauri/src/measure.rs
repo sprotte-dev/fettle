@@ -4,8 +4,8 @@ use std::{env, path::PathBuf, thread, time::Duration};
 
 use fettle_core::{
     issue::{
-        Comment, Fields, Issue, IssueDetails, Person, Priority, Project, Status, StatusCategory,
-        Transition,
+        Comment, Content, Fields, Issue, IssueDetails, Person, Priority, Project, Status,
+        StatusCategory, Transition,
     },
     list::{Board, BoardKind, Column, ListId, ListState},
     store::{Store, StoreError, SyncState, Update},
@@ -171,6 +171,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             })
             .collect(),
         comment_count: 20,
+        content: Some(Content::default()),
     }
 }
 

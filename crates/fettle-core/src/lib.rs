@@ -5,6 +5,7 @@ pub mod change;
 pub mod credentials;
 #[cfg(debug_assertions)]
 pub mod demo;
+pub mod files;
 pub mod issue;
 pub mod jira;
 pub mod list;

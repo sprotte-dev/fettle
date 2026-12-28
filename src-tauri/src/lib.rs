@@ -10,7 +10,7 @@ mod commands;
 mod measure;
 mod sync;
 
-use commands::{board, issue, lists};
+use commands::{board, files, issue, links, lists};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -77,10 +77,19 @@ pub fn run() {
         .plugin(stay_in_app())
         .manage(LocalStore::default())
         .manage(sync::Background::default())
+        .manage(files::Files::default())
+        .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(files::show_image(&app, &request.uri().to_string()).await);
+            });
+        })
         .setup(|app| {
+            let cache = app.state::<files::Files>().cache();
+            cache.remove_unfinished();
             #[cfg(debug_assertions)]
             if demo::is_active() {
-                return Ok(demo::prepare()?);
+                return demo::prepare(&cache);
             }
             if cfg!(not(feature = "measure")) {
                 sync::start(app.handle().clone());
@@ -104,6 +113,7 @@ pub fn run() {
             board::read_board,
             issue::read_issue,
             issue::load_issue,
+            issue::all_comments,
             issue::keep_issue,
             issue::issue_url,
             issue::assignable_people,
@@ -116,6 +126,14 @@ pub fn run() {
             issue::discard_change,
             issue::read_draft,
             issue::save_draft,
+            files::open_attachment,
+            files::save_attachment,
+            files::begin_upload,
+            files::add_to_upload,
+            files::finish_upload,
+            links::link_types,
+            links::add_link,
+            links::remove_link,
             sync::sync_status,
             #[cfg(feature = "measure")]
             measure::report,
