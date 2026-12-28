@@ -7,6 +7,7 @@ use std::{
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
+use super::pictures::save_pictures;
 use super::{
     Changed, Store, StoreError, SyncState, json, lists::keep, queue, read_ids, read_json,
     read_optional_time, read_time, sync_state,
@@ -132,7 +133,8 @@ impl Store {
     }
 
     /// Shows issues from a search in Jira like saved ones, with the user's changes.
-    pub fn show_found(&self, mut found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
+    pub fn show_found(&mut self, mut found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
+        self.save_pictures(found.iter().flat_map(Issue::people))?;
         let state = self.sync_state()?.ok_or(StoreError::NoAccount)?;
         let unsent = queue::unsent(&self.db, &state.account)?;
         for issue in &mut found {
@@ -206,7 +208,7 @@ impl Store {
                     details.comment_count += 1;
                     details.comments.push(Comment {
                         id: format!("waiting-{}", change.id),
-                        author: Some(state.user.name.clone()),
+                        author: Some(state.user.clone()),
                         created: change.created,
                         body: comment.body.clone(),
                         is_waiting: true,
@@ -331,11 +333,14 @@ impl Store {
         )
     }
 
-    pub fn save_people(&self, project: &str, people: &[Person]) -> Result<(), StoreError> {
-        self.db.execute(
+    pub fn save_people(&mut self, project: &str, people: &[Person]) -> Result<(), StoreError> {
+        let transaction = self.write()?;
+        save_pictures(&transaction, people)?;
+        transaction.execute(
             "INSERT OR REPLACE INTO people (project, people) VALUES (?1, ?2)",
             [project, &json(&people)],
         )?;
+        transaction.commit()?;
         Ok(())
     }
 }
@@ -391,6 +396,8 @@ pub(super) fn save_all(
 /// answer can be on its way while a change of the user arrives.
 pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool, StoreError> {
     let issue = &details.issue;
+    let authors = details.comments.iter().flat_map(|comment| &comment.author);
+    save_pictures(db, issue.people().chain(authors))?;
     let mut newer = db.prepare_cached("SELECT 1 FROM issues WHERE id = ?1 AND updated_ms > ?2")?;
     if newer.exists(params![issue.id, issue.updated.as_millisecond()])? {
         return Ok(false);

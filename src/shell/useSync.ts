@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listChanges, onSync, syncStatus, type SyncStatus } from "../backend";
+import { retryPictures } from "../shared/Avatar";
 import { announce, useSaved } from "../shared/saved";
 
 /** Tells everything on the screen when the database changes. */
@@ -18,6 +19,7 @@ export function useSync() {
     const listening = onSync(async ({ status, changed }) => {
       await announce(changed);
       setSync(status);
+      if (!status.error) retryPictures();
     });
     listening.then(async () => {
       // What was read before may have changed unnoticed.

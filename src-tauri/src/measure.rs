@@ -164,7 +164,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
         comments: (0..20)
             .map(|index| Comment {
                 id: index.to_string(),
-                author: Some("Sam Potter".into()),
+                author: Some(demo_person()),
                 created: Timestamp::now(),
                 body: json!({ "type": "doc", "content": [paragraph] }),
                 is_waiting: false,
@@ -180,6 +180,7 @@ fn demo_person() -> Person {
     Person {
         id: "demo".into(),
         name: "Demo Person".into(),
+        picture: None,
     }
 }
 

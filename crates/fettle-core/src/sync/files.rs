@@ -86,6 +86,10 @@ impl Login {
             .await
     }
 
+    pub async fn download_picture(&self, address: &str, path: &Path) -> Result<(), TransferError> {
+        self.jira.download_picture(address, path).await
+    }
+
     /// See `JiraClient::attach`.
     pub async fn attach(
         &self,

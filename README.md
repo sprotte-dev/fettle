@@ -108,6 +108,8 @@ Boards show the columns of Jira. Drag a card to another column to change its sta
 
 A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
+People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
+
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
@@ -152,7 +154,7 @@ fettle-cli search kettle # search by key and summary, also offline
 
 In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares its data with `bun run app` in the main checkout, not in worktrees.
 
-`login` does the same as logging in inside the app. If Fettle is open, restart it afterwards. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments in `~/Library/Caches/dev.sprotte.fettle/files`.
+`login` does the same as logging in inside the app. If Fettle is open, restart it afterwards. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments and pictures of people in `~/Library/Caches/dev.sprotte.fettle/files`. Logging out and switching the account remove both.
 
 For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
 

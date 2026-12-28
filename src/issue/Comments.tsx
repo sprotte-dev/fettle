@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { allComments, type Comment, type IssueDetails } from "../backend";
+import { PersonName } from "../shared/Avatar";
 import { fullDate } from "../shared/dates";
 import { RichText } from "../shared/RichText";
 
@@ -31,7 +32,9 @@ export function Comments({ details, onLeave, children }: Props) {
       {comments.map((comment) => (
         <article key={comment.id}>
           <p>
-            <strong>{comment.author ?? "Unknown"}</strong>{" "}
+            <strong>
+              <PersonName person={comment.author} none="Unknown" />
+            </strong>{" "}
             <span className="muted">
               {comment.isWaiting ? "Not sent yet" : fullDate(comment.created)}
             </span>

@@ -5,7 +5,7 @@ use std::{
     collections::HashMap,
     fs::{self, OpenOptions},
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 
@@ -45,6 +45,8 @@ const OTHER_ACCOUNT: &str = "This issue belongs to another Jira account.";
 pub struct Files {
     cache: Cache,
     downloads: Semaphore,
+    /// A list of many people must not hold up an attachment.
+    picture_downloads: Semaphore,
     /// Several images of one text must not ask Jira for the same IDs at the same time.
     finding_media: AsyncMutex<()>,
     uploads: Mutex<Uploads>,
@@ -55,6 +57,7 @@ impl Default for Files {
         Self {
             cache: Cache::new(app::files()),
             downloads: Semaphore::new(MOST_DOWNLOADS),
+            picture_downloads: Semaphore::new(MOST_DOWNLOADS),
             finding_media: AsyncMutex::default(),
             uploads: Mutex::default(),
         }
@@ -84,25 +87,47 @@ struct Upload {
     path: PathBuf,
 }
 
-/// Answers a request for an image: `issue` and either `attachment` or `media` with a `name`. With
-/// `small`, it is only as large as a list needs. Everything that is not an image of this account
-/// does not exist.
+/// Answers a request for an image. That is the picture of a `person`, or something in an `issue`:
+/// either `attachment` or `media` with a `name`. With `small`, it is only as large as a list needs.
+/// Everything that is not an image of this account does not exist.
 pub async fn show_image(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
-    let image = find_image(app, url).await;
-    let response = Response::builder()
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
-        // Another account can use the same IDs.
-        .header(header::CACHE_CONTROL, "no-store");
-    match image {
-        Some((kind, bytes)) => response.header(header::CONTENT_TYPE, kind).body(bytes),
-        None => response.status(StatusCode::NOT_FOUND).body(Vec::new()),
-    }
-    .expect("the headers are valid")
+    let url: Option<Url> = url.parse().ok();
+    let query = url.map(|url| url.query_pairs().into_owned().collect());
+    let query: HashMap<String, String> = query.unwrap_or_default();
+    let (image, caching) = match query.get("person") {
+        // Lists show the same people again and again, and their IDs are the same everywhere.
+        Some(id) => (find_picture(app, id).await, "max-age=3600"),
+        // Issues of another account can have the same IDs.
+        None => (find_image(app, &query).await, "no-store"),
+    };
+    let response = Response::builder().header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    let response = match image {
+        Some((kind, bytes)) => response
+            .header(header::CONTENT_TYPE, kind)
+            .header(header::CACHE_CONTROL, caching)
+            .body(bytes),
+        None => response
+            .status(StatusCode::NOT_FOUND)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Vec::new()),
+    };
+    response.expect("the headers are valid")
 }
 
-async fn find_image(app: &AppHandle, url: &str) -> Option<(&'static str, Vec<u8>)> {
-    let url: Url = url.parse().ok()?;
-    let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+type Image = (&'static str, Vec<u8>);
+
+async fn find_picture(app: &AppHandle, person_id: &str) -> Option<Image> {
+    let store = app.state::<LocalStore>();
+    let (account, address) = store.with(|store| store.picture(person_id)).ok()??;
+    read_image(&fetch(app, &account, Wanted::Picture(&address)).await.ok()?)
+}
+
+fn read_image(path: &Path) -> Option<Image> {
+    let bytes = fs::read(path).ok()?;
+    Some((files::image_type(&bytes)?, bytes))
+}
+
+async fn find_image(app: &AppHandle, query: &HashMap<String, String>) -> Option<Image> {
     let issue_id = query.get("issue")?;
     let (account, attachments) = saved_attachments(app, issue_id).ok()?;
     let attachment = match (query.get("attachment"), query.get("media")) {
@@ -120,9 +145,8 @@ async fn find_image(app: &AppHandle, url: &str) -> Option<(&'static str, Vec<u8>
     } else {
         Size::Full
     };
-    let path = fetch(app, &account, &attachment, size).await.ok()?;
-    let bytes = fs::read(path).ok()?;
-    Some((files::image_type(&bytes)?, bytes))
+    let wanted = Wanted::Attachment(&attachment, size);
+    read_image(&fetch(app, &account, wanted).await.ok()?)
 }
 
 fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Attachment>), String> {
@@ -159,19 +183,36 @@ async fn find_media(
     found.attachment
 }
 
+/// What `fetch` can download.
+#[derive(Clone, Copy)]
+enum Wanted<'a> {
+    Attachment(&'a Attachment, Size),
+    /// The address of the picture of a person.
+    Picture(&'a str),
+}
+
 /// The file on this Mac, which is downloaded first if necessary.
-async fn fetch(
-    app: &AppHandle,
-    account: &str,
-    attachment: &Attachment,
-    size: Size,
-) -> Result<PathBuf, String> {
+async fn fetch(app: &AppHandle, account: &str, wanted: Wanted<'_>) -> Result<PathBuf, String> {
     let files = app.state::<Files>();
-    let known = || files.cache.find(account, &attachment.id, size);
+    let (id, size, name, downloads) = match wanted {
+        Wanted::Attachment(attachment, size) => (
+            attachment.id.clone(),
+            size,
+            &*attachment.name,
+            &files.downloads,
+        ),
+        Wanted::Picture(address) => (
+            files::picture_id(address),
+            Size::Small,
+            "picture",
+            &files.picture_downloads,
+        ),
+    };
+    let known = || files.cache.find(account, &id, size);
     if let Some(path) = known() {
         return Ok(path);
     }
-    let _turn = files.downloads.acquire().await;
+    let _turn = downloads.acquire().await;
     if let Some(path) = known() {
         return Ok(path);
     }
@@ -179,20 +220,17 @@ async fn fetch(
         .state::<Background>()
         .login_for(&app.state::<LocalStore>())?;
     let unfinished = files.cache.unfinished().map_err(text)?;
-    let path = match login.download(attachment, size, &unfinished).await {
-        // The account of the login, because it could have changed while this was waiting.
-        Ok(()) => files
-            .cache
-            .keep(
-                &unfinished,
-                login.account(),
-                &attachment.id,
-                size,
-                &attachment.name,
-            )
-            .map_err(text),
-        Err(error) => Err(text(error)),
+    let downloaded = match wanted {
+        Wanted::Attachment(attachment, size) => login.download(attachment, size, &unfinished).await,
+        Wanted::Picture(address) => login.download_picture(address, &unfinished).await,
     };
+    let path = downloaded.map_err(text).and_then(|()| {
+        // The account of the login, because it could have changed while this was waiting.
+        let kept = files
+            .cache
+            .keep(&unfinished, login.account(), &id, size, name);
+        kept.map_err(text)
+    });
     if path.is_err() {
         // There may be nothing.
         let _ = fs::remove_file(unfinished);
@@ -212,7 +250,7 @@ async fn find_and_fetch(
     let (account, attachments) = saved_attachments(app, issue_id)?;
     let attachment = attachments.into_iter().find(|known| known.id == id);
     let attachment = attachment.ok_or("This file is not attached any more.")?;
-    let path = fetch(app, &account, &attachment, Size::Full).await?;
+    let path = fetch(app, &account, Wanted::Attachment(&attachment, Size::Full)).await?;
     Ok((attachment, path))
 }
 

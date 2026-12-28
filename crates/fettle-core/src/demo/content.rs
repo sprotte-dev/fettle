@@ -5,10 +5,10 @@ use std::{fs, path::Path};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::{key, me, people, status, summary};
+use super::{PICTURED, key, me, people, picture, status, summary};
 use crate::{
     change::document,
-    files::{Cache, FileError, Size, is_image},
+    files::{Cache, FileError, Size, is_image, picture_id},
     issue::{Attachment, Comment, Content, Link, LinkType, LinkedIssue},
     store::{Changed, Store, StoreError},
 };
@@ -141,7 +141,7 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
             }
             Comment {
                 id: format!("{SHOWCASE}-{index}"),
-                author: Some(people()[index % 3].name.clone()),
+                author: Some(people()[index % 3].clone()),
                 created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
                 body,
                 is_waiting: false,
@@ -246,6 +246,12 @@ pub(super) fn fill(files: &Cache) -> Result<(), FileError> {
             fs::write(&path, file(id, name, picture))?;
             files.keep(&path, ACCOUNT, id, size, name)?;
         }
+    }
+    for (person, variant) in PICTURED.iter().zip(1..) {
+        let path = files.unfinished()?;
+        fs::write(&path, png((96, 96), variant))?;
+        let id = picture_id(&picture(person));
+        files.keep(&path, ACCOUNT, &id, Size::Small, "picture")?;
     }
     Ok(())
 }

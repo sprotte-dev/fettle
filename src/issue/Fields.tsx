@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Issue } from "../backend";
 import { isLoaded, useActions, type Field } from "../shared/actions";
+import { PersonName } from "../shared/Avatar";
 import { fullDate, longDay } from "../shared/dates";
 import { EditIcon } from "../shared/icons";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -18,7 +19,7 @@ export function Fields({ issue }: { issue: Issue }) {
         {priority?.name ?? "None"}
       </FieldRow>
       <FieldRow name="Assignee" field="assignee" issue={issue}>
-        {assignee?.name ?? "Unassigned"}
+        <PersonName person={assignee} none="Unassigned" />
       </FieldRow>
       <FieldRow name="Labels" field="labels" issue={issue}>
         {labels.length === 0
@@ -41,7 +42,11 @@ export function Fields({ issue }: { issue: Issue }) {
       )}
       {kind && <Fact name="Type">{kind.name}</Fact>}
       {project && <Fact name="Project">{project.name}</Fact>}
-      {issue.isComplete && <Fact name="Reporter">{reporter?.name ?? "None"}</Fact>}
+      {issue.isComplete && (
+        <Fact name="Reporter">
+          <PersonName person={reporter} none="None" />
+        </Fact>
+      )}
       {issue.created && <Fact name="Created">{fullDate(issue.created)}</Fact>}
       <Fact name="Updated">{fullDate(issue.updated)}</Fact>
     </dl>

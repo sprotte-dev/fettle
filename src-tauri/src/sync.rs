@@ -26,7 +26,7 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::LocalStore;
+use crate::{LocalStore, commands::files::Files};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -221,12 +221,19 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
             ..Default::default()
         },
     };
+    let files = app.state::<Files>().cache();
     // Other Fettle processes and the Keychain can take their time.
     let switched = tauri::async_runtime::spawn_blocking(move || {
         let mut store = crate::open_store()?;
+        let left = store.sync_state()?.map(|state| state.account);
         match login {
             Some(login) => login.log_in(&mut store, &Keychain)?,
             None => log_out(&mut store, &Keychain)?,
+        }
+        // Files belong to the issues, which are gone now.
+        let current = store.sync_state()?.map(|state| state.account);
+        if let Some(account) = left.filter(|left| current.as_ref() != Some(left)) {
+            files.forget(&account);
         }
         Ok::<_, SyncError>(store.last_sync()?)
     });

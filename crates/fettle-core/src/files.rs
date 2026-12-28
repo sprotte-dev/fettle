@@ -3,6 +3,7 @@
 
 use std::{
     fs::{self, File, Permissions},
+    hash::{DefaultHasher, Hash, Hasher},
     io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -177,6 +178,13 @@ fn first_file(folder: &Path) -> Option<PathBuf> {
     let mut entries = fs::read_dir(folder).ok()?.flatten();
     let entry = entries.find(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))?;
     Some(entry.path())
+}
+
+/// Stands for the picture of a person in the cache. Another picture has another address.
+pub fn picture_id(address: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    address.hash(&mut hasher);
+    format!("picture-{:x}", hasher.finish())
 }
 
 /// Also keeps an ID from pointing to another folder.

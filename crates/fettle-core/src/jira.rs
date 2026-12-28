@@ -79,6 +79,8 @@ pub enum JiraError {
     AttachmentsOff,
     #[error("This Jira site only accepts files of up to {} MB.", limit / 1_000_000)]
     FileTooBig { limit: u64 },
+    #[error("Jira sent no safe address for this file.")]
+    NoSafeAddress,
     #[error("Jira sent a response Fettle does not understand: {0}")]
     UnexpectedResponse(#[from] serde_json::Error),
 }

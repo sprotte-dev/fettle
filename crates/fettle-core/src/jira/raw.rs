@@ -144,7 +144,7 @@ pub(super) struct RawComments {
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawComment {
     id: String,
-    author: Option<Named>,
+    author: Option<RawUser>,
     created: Timestamp,
     body: Value,
     /// Also `true` outside of service projects.
@@ -167,12 +167,23 @@ struct RawStatusCategory {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawUser {
+    /// Missing for some authors of comments.
+    #[serde(default)]
     account_id: String,
     display_name: String,
+    #[serde(default)]
+    avatar_urls: RawPictures,
     #[serde(default)]
     pub(super) active: bool,
     #[serde(default)]
     pub(super) account_type: String,
+}
+
+/// Jira has every picture in several sizes. This one is sharp enough for all places.
+#[derive(Default, Deserialize)]
+struct RawPictures {
+    #[serde(rename = "48x48")]
+    largest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -186,6 +197,7 @@ impl From<RawUser> for Person {
         Self {
             id: raw.account_id,
             name: raw.display_name,
+            picture: raw.avatar_urls.largest,
         }
     }
 }
@@ -237,7 +249,7 @@ impl From<RawComment> for Comment {
     fn from(raw: RawComment) -> Self {
         Self {
             id: raw.id,
-            author: raw.author.map(|author| author.name),
+            author: raw.author.map(Person::from),
             created: raw.created,
             body: raw.body,
             is_waiting: false,
