@@ -1,38 +1,86 @@
 //! Changes the user makes in Fettle, from the key press until Jira has them.
 
-use jiff::Timestamp;
+use std::{mem::discriminant, ops::Deref};
+
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::issue::{Issue, Person, Status};
+use crate::issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status};
 
 /// What the user wants an issue to look like.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", content = "value", rename_all = "camelCase")]
 pub enum Edit {
-    Status(Status),
+    Status(NewStatus),
     /// `None` removes the assignee.
     Assignee(Option<Person>),
     /// A new comment in plain text.
     Comment(String),
+    Summary(String),
+    /// Rich text in the Atlassian Document Format.
+    Description(Option<Value>),
+    Priority(Option<Priority>),
+    Labels(LabelChange),
+    Due(Option<Date>),
+    Parent(Option<Parent>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewStatus {
+    #[serde(flatten)]
+    pub status: Status,
+    /// Needed when the transition lists resolutions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<Resolution>,
+}
+
+impl From<Status> for NewStatus {
+    fn from(status: Status) -> Self {
+        Self {
+            status,
+            resolution: None,
+        }
+    }
+}
+
+impl Deref for NewStatus {
+    type Target = Status;
+
+    fn deref(&self) -> &Status {
+        &self.status
+    }
+}
+
+/// Only what the user has changed, so that labels added by others stay.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelChange {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
 }
 
 impl Edit {
-    /// What the issue has now in the field this edit is about. `None` for a comment, which
-    /// replaces nothing.
-    pub(crate) fn current(&self, issue: &Issue) -> Option<Self> {
-        match self {
-            Self::Status(_) => Some(Self::Status(issue.status.clone())),
-            Self::Assignee(_) => Some(Self::Assignee(issue.assignee.clone())),
-            Self::Comment(_) => None,
-        }
+    /// What the issue has now in the field this edit is about. `None` for comments and labels,
+    /// which replace nothing.
+    pub(crate) fn current(&self, details: &IssueDetails) -> Option<Self> {
+        let issue = &details.issue;
+        Some(match self {
+            Self::Status(_) => Self::Status(issue.status.clone().into()),
+            Self::Assignee(_) => Self::Assignee(issue.assignee.clone()),
+            Self::Summary(_) => Self::Summary(issue.summary.clone()),
+            Self::Description(_) => Self::Description(details.description.clone()),
+            Self::Priority(_) => Self::Priority(issue.priority.clone()),
+            Self::Due(_) => Self::Due(issue.fields.due),
+            Self::Parent(_) => Self::Parent(issue.fields.parent.clone()),
+            Self::Comment(_) | Self::Labels(_) => return None,
+        })
     }
 
     fn is_same_field(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Status(_), Self::Status(_)) | (Self::Assignee(_), Self::Assignee(_)) => true,
-            // Every comment stands for itself.
-            _ => false,
+        match self {
+            // Every one of them stands for itself.
+            Self::Comment(_) | Self::Labels(_) => false,
+            _ => discriminant(self) == discriminant(other),
         }
     }
 
@@ -43,16 +91,62 @@ impl Edit {
             (Self::Assignee(a), Some(Self::Assignee(b))) => {
                 a.as_ref().map(|person| &person.id) == b.as_ref().map(|person| &person.id)
             }
+            (Self::Priority(a), Some(Self::Priority(b))) => {
+                a.as_ref().map(|priority| &priority.id) == b.as_ref().map(|priority| &priority.id)
+            }
+            (Self::Parent(a), Some(Self::Parent(b))) => {
+                a.as_ref().map(|parent| &parent.id) == b.as_ref().map(|parent| &parent.id)
+            }
+            (Self::Summary(a), Some(Self::Summary(b))) => a == b,
+            (Self::Description(a), Some(Self::Description(b))) => a == b,
+            (Self::Due(a), Some(Self::Due(b))) => a == b,
             _ => false,
         }
     }
 
-    /// Shows the edit on the issue. Comments are not part of it.
+    /// Whether Jira has the edit already.
+    pub(crate) fn is_in(&self, details: &IssueDetails) -> bool {
+        match self {
+            Self::Labels(LabelChange { added, removed }) => {
+                let labels = &details.issue.fields.labels;
+                added.iter().all(|label| labels.contains(label))
+                    && !removed.iter().any(|label| labels.contains(label))
+            }
+            _ => self.is_same_value(self.current(details).as_ref()),
+        }
+    }
+
+    /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
+    pub(crate) fn is_text(&self) -> bool {
+        matches!(
+            self,
+            Self::Summary(_) | Self::Description(_) | Self::Comment(_)
+        )
+    }
+
+    /// Shows the edit on the issue. The description and comments are not part of it.
     pub(crate) fn apply_to(&self, issue: &mut Issue) {
         match self {
-            Self::Status(status) => issue.status = status.clone(),
+            Self::Status(new) => issue.status = new.status.clone(),
             Self::Assignee(assignee) => issue.assignee = assignee.clone(),
-            Self::Comment(_) => {}
+            Self::Summary(summary) => issue.summary = summary.clone(),
+            Self::Priority(priority) => issue.priority = priority.clone(),
+            Self::Due(due) => issue.fields.due = *due,
+            Self::Parent(parent) => issue.fields.parent = parent.clone(),
+            Self::Labels(LabelChange { added, removed }) => {
+                let labels = &mut issue.fields.labels;
+                labels.retain(|label| !removed.contains(label) && !added.contains(label));
+                labels.extend(added.iter().cloned());
+            }
+            Self::Comment(_) | Self::Description(_) => {}
+        }
+    }
+
+    /// Like `apply_to`, with the description. Comments need more than the edit.
+    pub(crate) fn apply_to_details(&self, details: &mut IssueDetails) {
+        self.apply_to(&mut details.issue);
+        if let Self::Description(description) = self {
+            details.description = description.clone();
         }
     }
 }
@@ -69,6 +163,8 @@ pub struct Change {
     /// What the field contained when the user changed it. If Jira has something else by now,
     /// someone else was faster.
     pub before: Option<Edit>,
+    /// Counts how often the user has replaced the edit.
+    pub revision: i64,
     /// How often sending it failed. Unless this is 0, Jira may have it already.
     pub attempts: u32,
     pub created: Timestamp,
@@ -99,10 +195,28 @@ pub struct Rejection {
 #[serde(rename_all = "camelCase")]
 pub struct RejectedChange {
     pub id: i64,
+    pub issue_id: String,
     pub issue_key: String,
     pub edit: Edit,
     #[serde(flatten)]
     pub rejection: Rejection,
+}
+
+/// The fields that take a while to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DraftField {
+    Summary,
+    Description,
+    Comment,
+}
+
+/// A text the user has not finished yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Draft {
+    pub text: String,
+    /// What the field contained when the user began to write. `None` for a comment.
+    pub before: Option<Edit>,
 }
 
 /// Everything about unsent changes that the UI shows outside of the issues.

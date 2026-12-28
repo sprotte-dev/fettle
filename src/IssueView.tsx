@@ -49,7 +49,7 @@ export function IssueView({ issue, commentField, onComment }: Props) {
           {issue.priority && (
             <>
               <dt>Priority</dt>
-              <dd>{issue.priority}</dd>
+              <dd>{issue.priority.name}</dd>
             </>
           )}
           <dt>Assignee</dt>

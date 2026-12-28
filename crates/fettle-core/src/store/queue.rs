@@ -8,6 +8,7 @@ use super::{Store, StoreError, SyncState, issue_in_jira, json, read_json, read_t
 use crate::{
     change::{Change, Changes, Edit, RejectedChange, Rejection},
     issue::{Comment, IssueDetails},
+    list::ListId,
 };
 
 /// How sending a change ended.
@@ -26,8 +27,19 @@ pub(crate) enum Outcome {
 impl Store {
     /// Saves an edit, to be shown at once and sent to Jira later.
     pub fn change(&mut self, issue_id: &str, edit: Edit) -> Result<(), StoreError> {
+        self.change_from(issue_id, edit, None)
+    }
+
+    /// Like `change`, with what the field contained when the user began to edit it. A sync may
+    /// have brought in the change of someone else since then, which must not go unnoticed.
+    pub fn change_from(
+        &mut self,
+        issue_id: &str,
+        edit: Edit,
+        before: Option<Edit>,
+    ) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        add(&transaction, issue_id, edit)?;
+        add(&transaction, issue_id, edit, before)?;
         Ok(transaction.commit()?)
     }
 
@@ -36,7 +48,8 @@ impl Store {
         let transaction = self.write()?;
         let change = transaction
             .query_row(
-                "SELECT * FROM changes WHERE id = ?1 AND rejection IS NOT NULL",
+                "SELECT changes.* FROM changes JOIN sync USING (account)
+                 WHERE changes.id = ?1 AND rejection IS NOT NULL",
                 [id],
                 read_change,
             )
@@ -49,7 +62,10 @@ impl Store {
                     [id],
                 )?;
             }
-            Some(change) => add(&transaction, &change.issue_id, change.edit)?,
+            Some(change) => {
+                transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
+                add(&transaction, &change.issue_id, change.edit, None)?;
+            }
             None => {}
         }
         Ok(transaction.commit()?)
@@ -82,6 +98,7 @@ impl Store {
                 let change = read_change(row)?;
                 Ok(RejectedChange {
                     id: change.id,
+                    issue_id: change.issue_id,
                     issue_key: change.issue_key,
                     edit: change.edit,
                     rejection: read_json(row, "rejection")?,
@@ -113,8 +130,8 @@ impl Store {
     /// withdrawn it in the meantime.
     pub(crate) fn begin_attempt(&mut self, change: &Change) -> Result<bool, StoreError> {
         let rows = self.db.execute(
-            "UPDATE changes SET attempts = max(attempts, 1) WHERE id = ?1 AND edit = ?2",
-            params![change.id, json(&change.edit)],
+            "UPDATE changes SET attempts = max(attempts, 1) WHERE id = ?1 AND revision = ?2",
+            [change.id, change.revision],
         )?;
         Ok(rows > 0)
     }
@@ -134,8 +151,9 @@ impl Store {
         let transaction = self.write()?;
         // After a switch to another account, the saved issues are still those of the old one, and
         // their IDs can be the same.
-        let is_saved_account =
-            sync_state(&transaction)?.is_some_and(|state| state.account == change.account);
+        let state = sync_state(&transaction)?.filter(|state| state.account == change.account);
+        let is_saved_account = state.is_some();
+        let user = state.map(|state| state.user.id);
         if let Outcome::Rejected { rejection, current } = outcome {
             if let Some(current) = current.filter(|_| is_saved_account) {
                 super::save_issue(&transaction, &current)?;
@@ -145,29 +163,32 @@ impl Store {
             let later = unsent(&transaction, &change.account)?
                 .into_iter()
                 .find(|later| later.id > change.id && later.is_about_the_same(change));
+            let is_text = change.edit.is_text();
             if let Some(later) = later {
                 transaction.execute(
                     "UPDATE changes SET before = ?2 WHERE id = ?1",
                     params![later.id, change.before.as_ref().map(json)],
                 )?;
-                transaction.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
-                return Ok(transaction.commit()?);
+                if !is_text {
+                    transaction.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
+                    return Ok(transaction.commit()?);
+                }
             }
             // An edit the user has replaced in the meantime gets its own attempt.
             transaction.execute(
-                "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND edit = ?2",
-                params![change.id, json(&change.edit), json(&rejection)],
+                "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND revision = ?2",
+                params![change.id, change.revision, json(&rejection)],
             )?;
             return Ok(transaction.commit()?);
         }
 
         let rows = transaction.execute(
-            "DELETE FROM changes WHERE id = ?1 AND edit = ?2",
-            params![change.id, json(&change.edit)],
+            "DELETE FROM changes WHERE id = ?1 AND revision = ?2",
+            [change.id, change.revision],
         )?;
         let saved = issue_in_jira(&transaction, &change.issue_id)?;
         if let Some(mut details) = saved.filter(|_| rows > 0 && is_saved_account) {
-            change.edit.apply_to(&mut details.issue);
+            change.edit.apply_to_details(&mut details);
             if let Outcome::Commented(comment) = outcome
                 && !details.comments.iter().any(|known| known.id == comment.id)
             {
@@ -175,6 +196,10 @@ impl Store {
                 details.comment_count += 1;
             }
             super::save_issue(&transaction, &details)?;
+            // It stays in the user's list, even if the next sync fails.
+            if details.issue.assignee.map(|person| person.id) == user {
+                super::lists::add_to_list(&transaction, &ListId::Mine, &change.issue_id)?;
+            }
         }
         Ok(transaction.commit()?)
     }
@@ -190,31 +215,38 @@ pub(super) fn unsent(db: &Connection, account: &str) -> Result<Vec<Change>, Stor
     Ok(changes)
 }
 
-fn add(db: &Connection, issue_id: &str, edit: Edit) -> Result<(), StoreError> {
-    let (Some(SyncState { account, .. }), Some(IssueDetails { issue, .. })) =
+fn add(
+    db: &Connection,
+    issue_id: &str,
+    edit: Edit,
+    before: Option<Edit>,
+) -> Result<(), StoreError> {
+    let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
     else {
         return Err(StoreError::UnknownIssue);
     };
     let new = Change {
         id: 0,
-        before: edit.current(&issue),
+        before: before.or_else(|| edit.current(&details)),
         account,
-        issue_id: issue.id,
-        issue_key: issue.key,
+        issue_id: details.issue.id,
+        issue_key: details.issue.key,
         edit,
+        revision: 0,
         attempts: 0,
         created: Timestamp::now(),
     };
 
-    // A new decision replaces an earlier one that did not work out.
+    // A new decision replaces an earlier one that did not work out, but never a text.
     let mut query = db.prepare(
         "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
     )?;
     let rejected: Vec<Change> = query
         .query_map([&new.account, &new.issue_id], read_change)?
         .collect::<Result<_, _>>()?;
-    for change in rejected.iter().filter(|c| c.is_about_the_same(&new)) {
+    let is_replaced = |change: &&Change| change.is_about_the_same(&new) && !change.edit.is_text();
+    for change in rejected.iter().filter(is_replaced) {
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
@@ -228,7 +260,7 @@ fn add(db: &Connection, issue_id: &str, edit: Edit) -> Result<(), StoreError> {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
                 db.execute(
-                    "UPDATE changes SET edit = ?2 WHERE id = ?1",
+                    "UPDATE changes SET edit = ?2, revision = revision + 1 WHERE id = ?1",
                     params![earlier.id, json(&new.edit)],
                 )?;
             }
@@ -263,6 +295,7 @@ fn read_change(row: &Row) -> rusqlite::Result<Change> {
         issue_key: row.get("issue_key")?,
         edit: read_json(row, "edit")?,
         before: read_json(row, "before")?,
+        revision: row.get("revision")?,
         attempts: row.get("attempts")?,
         created: read_time(row, "created_ms")?,
     })

@@ -3,7 +3,9 @@
 use std::{env, path::PathBuf, thread, time::Duration};
 
 use fettle_core::{
-    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
+    issue::{
+        Comment, Fields, Issue, IssueDetails, Person, Priority, Status, StatusCategory, Transition,
+    },
     store::{Store, StoreError, SyncState, Update},
 };
 use jiff::Timestamp;
@@ -81,23 +83,32 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             key: format!("DEMO-{number}"),
             summary: format!("Kettle number {number} did not whistle {round} times"),
             status: statuses[number % 3].clone(),
-            priority: Some("Medium".into()),
+            priority: Some(Priority {
+                id: "3".into(),
+                name: "Medium".into(),
+            }),
             assignee: Some(demo_person()),
             updated: format!("2026-12-01T{:02}:{:02}:00Z", number / 60 % 24, number % 60)
                 .parse()
                 .expect("the time is valid"),
             is_mine: true,
             in_sprint: false,
+            fields: Fields::default(),
+            is_complete: true,
         },
+        details_from: Some(Timestamp::UNIX_EPOCH),
         description: Some(json!({ "type": "doc", "content": vec![&paragraph; 10] })),
-        transitions: statuses
-            .into_iter()
-            .map(|to| Transition {
-                id: to.id.clone(),
-                to,
-                needs_input: false,
-            })
-            .collect(),
+        transitions: Some(
+            statuses
+                .into_iter()
+                .map(|to| Transition {
+                    id: to.id.clone(),
+                    to,
+                    needs_input: false,
+                    resolutions: Vec::new(),
+                })
+                .collect(),
+        ),
         comments: (0..20)
             .map(|index| Comment {
                 id: index.to_string(),

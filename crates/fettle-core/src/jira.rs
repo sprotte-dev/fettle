@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use reqwest::{
     Client, Method, RequestBuilder, Response, StatusCode, Url,
     header::{HeaderMap, RETRY_AFTER},
@@ -13,12 +13,16 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use crate::{
-    change::document,
+    change::{Edit, LabelChange, document},
     credentials::Credentials,
-    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory, Transition},
+    issue::{
+        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Status,
+        StatusCategory, Transition,
+    },
 };
 
-const FIELDS: &str = "summary,status,priority,assignee,updated,description,comment";
+const FIELDS: &str = "summary,status,priority,assignee,updated,description,comment,\
+    issuetype,labels,parent,duedate,reporter,created,project";
 const PAGE_SIZE: &str = "100";
 const ID_PAGE_SIZE: &str = "5000";
 const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
@@ -198,7 +202,7 @@ impl JiraClient {
         transition_id: &str,
     ) -> Result<(), JiraError> {
         let body = json!({ "transition": { "id": transition_id } });
-        self.change(Method::POST, issue_id, "transitions", &body)
+        self.change(Method::POST, issue_id, "/transitions", &body)
             .await?;
         Ok(())
     }
@@ -209,8 +213,32 @@ impl JiraClient {
         assignee: Option<&Person>,
     ) -> Result<(), JiraError> {
         let body = json!({ "accountId": assignee.map(|person| &person.id) });
-        self.change(Method::PUT, issue_id, "assignee", &body)
+        self.change(Method::PUT, issue_id, "/assignee", &body)
             .await?;
+        Ok(())
+    }
+
+    /// Changes one of the fields that Jira edits directly. The status, the assignee and comments
+    /// have requests of their own.
+    pub(crate) async fn edit(&mut self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
+        let body = match edit {
+            Edit::Summary(summary) => json!({ "fields": { "summary": summary } }),
+            Edit::Description(text) => json!({ "fields": { "description": text } }),
+            Edit::Priority(priority) => {
+                json!({ "fields": { "priority": by_id(priority, |p| &p.id) } })
+            }
+            Edit::Due(due) => json!({ "fields": { "duedate": due } }),
+            Edit::Parent(parent) => json!({ "fields": { "parent": by_id(parent, |p| &p.id) } }),
+            Edit::Labels(LabelChange { added, removed }) => {
+                let add = added.iter().map(|label| json!({ "add": label }));
+                let remove = removed.iter().map(|label| json!({ "remove": label }));
+                json!({ "update": { "labels": add.chain(remove).collect::<Vec<_>>() } })
+            }
+            Edit::Status(_) | Edit::Assignee(_) | Edit::Comment(_) => {
+                unreachable!("these have requests of their own")
+            }
+        };
+        self.change(Method::PUT, issue_id, "", &body).await?;
         Ok(())
     }
 
@@ -226,7 +254,7 @@ impl JiraClient {
             "properties": [{ "key": COMMENT_MARK, "value": { "id": mark } }],
         });
         let response = self
-            .change(Method::POST, issue_id, "comment", &body)
+            .change(Method::POST, issue_id, "/comment", &body)
             .await?;
         let comment: RawComment = self.read(response).await?;
         Ok(comment.into())
@@ -273,7 +301,7 @@ impl JiraClient {
         self.changed.retain(|(id, _)| id != issue_id);
         self.changed.push((issue_id.to_owned(), Instant::now()));
         let request = self
-            .request(method, &format!("/rest/api/3/issue/{issue_id}/{what}"))
+            .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
             .json(body);
         self.respond(request).await
     }
@@ -358,6 +386,13 @@ fn parse_site(input: &str) -> Result<Url, JiraError> {
     Ok(url)
 }
 
+/// How Jira expects a value that is picked from a list.
+fn by_id<T>(value: &Option<T>, id: impl Fn(&T) -> &String) -> Value {
+    value
+        .as_ref()
+        .map_or(Value::Null, |value| json!({ "id": id(value) }))
+}
+
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?.parse().ok()?;
     Some(Duration::from_secs(seconds))
@@ -422,12 +457,40 @@ struct RawIssue {
 struct RawFields {
     summary: String,
     status: RawStatus,
-    priority: Option<Named>,
+    priority: Option<Priority>,
     assignee: Option<RawUser>,
     updated: Timestamp,
+    issuetype: Option<RawKind>,
+    #[serde(default)]
+    labels: Vec<String>,
+    parent: Option<RawParent>,
+    duedate: Option<Date>,
+    reporter: Option<RawUser>,
+    created: Option<Timestamp>,
+    project: Option<Project>,
     description: Option<Value>,
     #[serde(default)]
     comment: RawComments,
+}
+
+#[derive(Deserialize)]
+struct RawKind {
+    id: String,
+    name: String,
+    #[serde(default)]
+    subtask: bool,
+}
+
+#[derive(Deserialize)]
+struct RawParent {
+    id: String,
+    key: String,
+    fields: RawParentFields,
+}
+
+#[derive(Deserialize)]
+struct RawParentFields {
+    summary: String,
 }
 
 #[derive(Deserialize)]
@@ -570,6 +633,7 @@ fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
             id: raw.id,
             to: raw.to.into(),
             needs_input: raw.has_screen,
+            resolutions: Vec::new(),
         };
         match transitions
             .iter_mut()
@@ -593,14 +657,33 @@ impl From<RawIssue> for IssueDetails {
                 key: raw.key,
                 summary: fields.summary,
                 status: fields.status.into(),
-                priority: fields.priority.map(|priority| priority.name),
+                priority: fields.priority,
                 assignee: fields.assignee.map(Person::from),
                 updated: fields.updated,
                 is_mine: false,
                 in_sprint: false,
+                fields: Fields {
+                    kind: fields.issuetype.map(|kind| Kind {
+                        id: kind.id,
+                        name: kind.name,
+                        is_subtask: kind.subtask,
+                    }),
+                    labels: fields.labels,
+                    parent: fields.parent.map(|parent| Parent {
+                        id: parent.id,
+                        key: parent.key,
+                        summary: parent.fields.summary,
+                    }),
+                    due: fields.duedate,
+                    reporter: fields.reporter.map(Person::from),
+                    created: fields.created,
+                    project: fields.project,
+                },
+                is_complete: true,
             },
+            details_from: Some(fields.updated),
             description: fields.description,
-            transitions: transitions(raw.transitions),
+            transitions: Some(transitions(raw.transitions)),
             comment_count: fields.comment.total,
             comments: fields
                 .comment

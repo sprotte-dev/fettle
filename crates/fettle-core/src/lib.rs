@@ -3,7 +3,10 @@
 pub mod app;
 pub mod change;
 pub mod credentials;
+#[cfg(debug_assertions)]
+pub mod demo;
 pub mod issue;
 pub mod jira;
+pub mod list;
 pub mod store;
 pub mod sync;

@@ -137,21 +137,21 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 
 **6B Contract** (short, by the coordinating agent)
 
-- [ ] Migration 5, tested with a filled version 4 database including waiting and rejected changes. It only adds, keeps the `sync` row, fills the lists "My issues" and "Current sprint" from the saved issues, and makes the next sync a full one.
-- [ ] New for issues: type, labels, parent, due date, reporter, created, project, priority ID. New tables: lists and their issues, projects, boards, priorities, labels, drafts.
-- [ ] A status change can carry a resolution, because the work Jira requires one to finish an issue. A transition says which fields it requires and which resolutions are possible.
-- [ ] All types, commands and events of steps 6 and 7 in `backend.ts` and Rust. They always read the database, so later tracks only fill it. The old commands stay until 6D is merged.
-- [ ] Demo mode: a development version whose database is filled with made-up data, without login or network. It includes the hard cases: details not loaded, a list that is loading or has failed, board columns with several statuses or none, a rejected change.
+- [x] Migration 5, tested with a filled version 4 database including waiting and rejected changes. It only adds, keeps the `sync` row, fills the lists "My issues" and "Current sprint" from the saved issues, and makes the next sync a full one.
+- [x] New for issues: type, labels, parent, due date, reporter, created, project, priority ID. New tables: lists and their issues, projects, boards, priorities, labels, drafts.
+- [x] A status change can carry a resolution, because the work Jira requires one to finish an issue. A transition says which fields it requires and which resolutions are possible.
+- [x] All types, commands and events of steps 6 and 7 in `backend.ts` and Rust. They always read the database, so later tracks only fill it. The old commands stay until 6D is merged.
+- [x] Demo mode: a development version whose database is filled with made-up data, without login or network. It includes the hard cases: details not loaded, a list that is loading or has failed, board columns with several statuses or none, a rejected change.
 
 **6C Data** (Rust)
 
-- [ ] The sync loads the new fields
+- [x] The sync loads the new fields
 - [ ] Every issue records which version its details belong to. "Not loaded" is never the same as "empty", and loading a list never erases details. A field can be edited once its own value is loaded: a card can move without the description. After an offline upgrade, saved issues stay readable and only the new fields wait for the first sync.
-- [ ] An issue stays saved while a list, a waiting or rejected change, a draft or an open view needs it. The list "Recently opened" keeps the last 50 issues found by search, key or link.
-- [ ] After a switch to another Jira account, everything loaded from Jira is cleared, because two sites can use the same issue IDs. Changes, drafts and chosen projects are kept per account and work again after switching back.
-- [ ] `Edit` also covers summary, description, priority, labels, due date and parent, everywhere: queue, overlay and conflict check. The stored format of the first three stays.
+- [x] An issue stays saved while a list, a waiting or rejected change, a draft or an open view needs it. The list "Recently opened" keeps the last 50 issues found by search, key or link.
+- [x] After a switch to another Jira account, everything loaded from Jira is cleared, because two sites can use the same issue IDs. Changes, drafts and chosen projects are kept per account and work again after switching back.
+- [x] `Edit` also covers summary, description, priority, labels, due date and parent, everywhere: queue, overlay and conflict check. The stored format of the first three stays.
 - [ ] The value from the moment editing began decides whether there is a conflict, also for drafts after a restart. Labels are kept as additions and removals, and several label edits add up. A rejected text is never thrown away.
-- [ ] Queue rows are matched by a revision number. Matching them by their JSON text would repeat a row forever once the format changes.
+- [x] Queue rows are matched by a revision number. Matching them by their JSON text would repeat a row forever once the format changes.
 - [ ] An answer that Jira sent before a change can never undo that change
 - [ ] Commands read one list instead of all issues, and the sync event names what changed
 - [ ] Split by feature: `jira/`, `sync/{load,send}.rs`, `store/{issues,lists,queue}.rs`, `commands/{lists,board,issue}.rs` and the simulated Jira of the tests

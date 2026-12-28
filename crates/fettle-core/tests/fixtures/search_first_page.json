@@ -10,6 +10,13 @@
         "priority": { "id": "2", "name": "High" },
         "assignee": { "accountId": "demo", "displayName": "Sam Potter" },
         "updated": "2026-12-27T14:29:36.885-0500",
+        "issuetype": { "id": "10004", "name": "Bug", "subtask": false },
+        "labels": ["kitchen"],
+        "parent": { "id": "10009", "key": "DEMO-9", "fields": { "summary": "Open the tea room" } },
+        "duedate": "2027-01-31",
+        "reporter": { "accountId": "alex", "displayName": "Alex Mug" },
+        "created": "2026-12-20T08:00:00.000-0500",
+        "project": { "id": "1", "key": "DEMO", "name": "Demo", "simplified": false },
         "description": { "type": "doc", "version": 1, "content": [] },
         "comment": {
           "total": 21,

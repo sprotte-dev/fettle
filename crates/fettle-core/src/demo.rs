@@ -1,0 +1,423 @@
+//! Made-up data for development, started with `bun run demo`. It needs no login and no network,
+//! and includes the cases that are hard to find in a real Jira.
+
+use std::{env, fs, path::PathBuf};
+
+use jiff::{SignedDuration, Timestamp, civil::date};
+use serde_json::{Value, json};
+
+use crate::{
+    app,
+    change::{Edit, Rejection, document},
+    issue::{
+        Comment, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project, Resolution,
+        Status, StatusCategory, Transition,
+    },
+    list::{Board, BoardKind, Column, ListId, ListState, Sprint},
+    store::{Store, StoreError, SyncState, Update, queue::Outcome},
+};
+
+const SUMMARIES: [&str; 12] = [
+    "Kettle does not whistle",
+    "Order more tea",
+    "Descale the kettle",
+    "Label the tea tins",
+    "Mug rack wobbles",
+    "Timer rings too early",
+    "Add oat milk to the shopping list",
+    "Biscuits are too close to the sink",
+    "Fridge light stays on after the door is closed, but only when nobody is looking",
+    "Write down how the coffee machine works",
+    "Spoons disappear on Fridays",
+    "Try the new teapot",
+];
+const LABELS: [&str; 4] = [
+    "kitchen",
+    "urgent",
+    "good-first-task",
+    "waiting-for-supplier",
+];
+/// What a list or board of a large project can look like.
+const ISSUE_COUNT: usize = 400;
+
+pub fn is_active() -> bool {
+    env::var_os("FETTLE_DEMO").is_some()
+}
+
+pub fn database() -> PathBuf {
+    app::database().with_file_name("demo.db")
+}
+
+/// Starts with fresh data.
+pub fn prepare() -> Result<(), StoreError> {
+    let database = database();
+    for ending in ["db", "db-wal", "db-shm"] {
+        // The first start has nothing to remove.
+        let _ = fs::remove_file(database.with_extension(ending));
+    }
+    fill(&mut Store::open(&database)?)
+}
+
+fn fill(store: &mut Store) -> Result<(), StoreError> {
+    let now = Timestamp::now();
+    let issues: Vec<_> = (1..=ISSUE_COUNT).map(|number| issue(number, now)).collect();
+    let ids = |keep: &dyn Fn(&IssueDetails) -> bool| -> Vec<String> {
+        let kept = issues.iter().filter(|details| keep(details));
+        kept.map(|details| details.issue.id.clone()).collect()
+    };
+    let is_in = |details: &IssueDetails, key: &str| details.issue.key.starts_with(key);
+    let number = |details: &IssueDetails| details.issue.id.parse::<usize>().unwrap_or_default();
+
+    store.apply(&Update {
+        mine: ids(&|details| details.issue.is_mine),
+        in_sprint: ids(&|details| is_in(details, "TEA") && number(details) < 60),
+        issues: Vec::new(),
+        state: SyncState {
+            account: "demo".into(),
+            site: "https://example.atlassian.net".into(),
+            user: me(),
+            synced: now,
+            fully_synced: now,
+        },
+    })?;
+
+    let projects = projects();
+    store.save_projects(&projects)?;
+    for project in &projects {
+        store.choose_project(&project.id, true)?;
+    }
+    store.save_projects(&[&projects[..], &[project("4", "ATTIC", "Attic")]].concat())?;
+    store.save_priorities(&priorities())?;
+    store.save_labels(&LABELS.map(str::to_owned))?;
+
+    let synced = ListState {
+        synced: Some(now),
+        ..Default::default()
+    };
+    let list = |id: &str| ListId::Project(id.into());
+    let board = |id: &str| ListId::Board(id.into());
+    store.save_list(&list("1"), &ids(&|details| is_in(details, "KITCHEN")))?;
+    store.save_list_state(
+        &list("1"),
+        &ListState {
+            is_shortened: true,
+            ..synced.clone()
+        },
+    )?;
+    store.save_list(&list("2"), &ids(&|details| is_in(details, "TEA")))?;
+    store.save_list_state(&list("2"), &synced)?;
+    // Loads forever.
+    store.save_list_state(
+        &list("3"),
+        &ListState {
+            is_loading: true,
+            ..Default::default()
+        },
+    )?;
+
+    let column = |name: &str, status_ids: &[&str]| Column {
+        name: name.into(),
+        status_ids: status_ids.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    store.save_board(&Board {
+        id: "1".into(),
+        name: "Kitchen board".into(),
+        project_id: "1".into(),
+        kind: BoardKind::Kanban,
+        columns: Some(vec![
+            // Jira sends this column for every Kanban board.
+            column("Backlog", &[]),
+            column("To do", &["1"]),
+            column("In progress", &["2", "3"]),
+            column("Done", &["4", "5"]),
+        ]),
+        sprints: Vec::new(),
+    })?;
+    store.save_list(&board("1"), &ids(&|details| is_in(details, "KITCHEN")))?;
+    store.save_list_state(&board("1"), &synced)?;
+
+    let sprint = |id: &str, name: &str, rest: usize| Sprint {
+        id: id.into(),
+        name: name.into(),
+        issue_ids: ids(&|details| {
+            is_in(details, "TEA") && number(details) < 120 && number(details) / 2 % 2 == rest
+        }),
+    };
+    let sprints = vec![sprint("1", "Earl Grey", 0), sprint("2", "Darjeeling", 1)];
+    store.save_list(
+        &board("2"),
+        &sprints
+            .iter()
+            .flat_map(|sprint| sprint.issue_ids.clone())
+            .collect::<Vec<_>>(),
+    )?;
+    store.save_list_state(&board("2"), &synced)?;
+    store.save_board(&Board {
+        id: "2".into(),
+        name: "Tea shop sprint".into(),
+        project_id: "2".into(),
+        kind: BoardKind::Scrum,
+        columns: Some(vec![
+            column("To do", &["1"]),
+            column("In progress", &["2"]),
+            column("Review", &["3"]),
+            column("Done", &["4", "5"]),
+        ]),
+        sprints,
+    })?;
+    store.save_board(&Board {
+        id: "3".into(),
+        name: "Private board".into(),
+        project_id: "2".into(),
+        kind: BoardKind::Kanban,
+        columns: None,
+        sprints: Vec::new(),
+    })?;
+    store.save_list_state(
+        &board("3"),
+        &ListState {
+            error: Some("You are not allowed to see the filter of this board.".into()),
+            ..Default::default()
+        },
+    )?;
+
+    store.save_issues(&issues)?;
+
+    store.change("2", Edit::Status(statuses()[1].clone().into()))?;
+    let change = store.next_change("demo")?.expect("it was just made");
+    let rejection = Rejection {
+        reason: "Someone else changed the status to In review.".into(),
+        is_conflict: true,
+    };
+    let current = None;
+    store.settle(&change, Outcome::Rejected { rejection, current })?;
+    store.change("2", Edit::Comment("The green one is empty.".into()))?;
+    store.change("4", Edit::Summary("Label all tea tins".into()))?;
+    Ok(())
+}
+
+/// Even numbers belong to the tea shop, odd ones to the kitchen.
+fn issue(number: usize, now: Timestamp) -> IssueDetails {
+    let statuses = statuses();
+    let [kitchen, tea, ..] = projects();
+    let project = if number.is_multiple_of(2) {
+        tea
+    } else {
+        kitchen
+    };
+    let hours = i64::try_from(number * number / 40 + 1).unwrap_or_default();
+    let updated = now - SignedDuration::from_hours(hours);
+    let is_mine = number % 5 == 2 || number % 7 == 1;
+    let kind = [
+        ("Bug", false),
+        ("Task", false),
+        ("Story", false),
+        ("Subtask", true),
+    ][number / 2 % 4];
+    IssueDetails {
+        issue: Issue {
+            id: number.to_string(),
+            key: format!("{}-{number}", project.key),
+            summary: SUMMARIES[number * 7 % SUMMARIES.len()].into(),
+            status: statuses[number * 3 / 2 % statuses.len()].clone(),
+            priority: (!number.is_multiple_of(6)).then(|| priorities()[number % 5].clone()),
+            assignee: match number % 4 {
+                _ if is_mine => Some(me()),
+                0 => None,
+                rest => Some(people()[rest - 1].clone()),
+            },
+            updated,
+            is_mine,
+            in_sprint: false,
+            fields: Fields {
+                kind: Some(Kind {
+                    id: kind.0.into(),
+                    name: kind.0.into(),
+                    is_subtask: kind.1,
+                }),
+                labels: LABELS[..number % 9 % 4]
+                    .iter()
+                    .map(|label| (*label).to_owned())
+                    .collect(),
+                parent: (number > 8 && number.is_multiple_of(3)).then(|| Parent {
+                    id: (number % 2 + 2).to_string(),
+                    key: format!("{}-{}", project.key, number % 2 + 2),
+                    summary: "Open the tea room".into(),
+                }),
+                due: (number.is_multiple_of(5))
+                    .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
+                reporter: Some(people()[number % 3].clone()),
+                created: Some(updated - SignedDuration::from_hours(48)),
+                project: Some(project),
+            },
+            is_complete: true,
+        },
+        // Issues of others are only saved in part.
+        details_from: is_mine.then_some(updated),
+        description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
+        transitions: is_mine.then(|| transitions(number, statuses.into())),
+        comments: if is_mine {
+            comments(number, updated)
+        } else {
+            Vec::new()
+        },
+        comment_count: if is_mine { 3 } else { 0 },
+    }
+}
+
+fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
+    let transition = |to: Status| Transition {
+        id: format!("to-{}", to.id),
+        // Reviews need a form that only Jira has.
+        needs_input: to.id == "3" && number.is_multiple_of(3),
+        resolutions: match to.category {
+            StatusCategory::Done => ["Done", "Won't do", "Duplicate"]
+                .map(|name| Resolution {
+                    id: name.into(),
+                    name: name.into(),
+                })
+                .into(),
+            _ => Vec::new(),
+        },
+        to,
+    };
+    // Some issues cannot be finished right away.
+    let is_allowed = |status: &Status| status.id != "4" || !number.is_multiple_of(4);
+    statuses
+        .into_iter()
+        .filter(is_allowed)
+        .map(transition)
+        .collect()
+}
+
+fn description(number: usize) -> Value {
+    let text = |text: &str| json!({ "type": "text", "text": text });
+    let paragraph = |words: &str| json!({ "type": "paragraph", "content": [text(words)] });
+    let mut content = vec![
+        paragraph("It happens every morning, right when the first visitors arrive."),
+        paragraph("The spare one is in the cupboard next to the window."),
+    ];
+    // Too much for plain text.
+    if number.is_multiple_of(3) {
+        let item = |words: &str| json!({ "type": "listItem", "content": [paragraph(words)] });
+        content.push(
+            json!({ "type": "bulletList", "content": [item("Fill it"), item("Switch it on")] }),
+        );
+        content.push(json!({ "type": "panel", "attrs": { "panelType": "info" }, "content": [paragraph("Mind the steam.")] }));
+    }
+    json!({ "type": "doc", "version": 1, "content": content })
+}
+
+fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
+    let texts = [
+        "I can have a look tomorrow.",
+        "Thanks! No hurry.",
+        "It works again.",
+    ];
+    texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| Comment {
+            id: format!("{number}-{index}"),
+            author: Some(people()[(number + index) % 3].name.clone()),
+            created: updated - SignedDuration::from_hours(3 - index as i64),
+            body: document(text),
+            is_waiting: false,
+        })
+        .collect()
+}
+
+fn statuses() -> [Status; 5] {
+    [
+        ("1", "To do", StatusCategory::ToDo),
+        ("2", "In progress", StatusCategory::InProgress),
+        ("3", "In review", StatusCategory::InProgress),
+        ("4", "Done", StatusCategory::Done),
+        ("5", "Cancelled", StatusCategory::Done),
+    ]
+    .map(|(id, name, category)| Status {
+        id: id.into(),
+        name: name.into(),
+        category,
+    })
+}
+
+fn priorities() -> Vec<Priority> {
+    ["Highest", "High", "Medium", "Low", "Lowest"]
+        .iter()
+        .zip(1..)
+        .map(|(name, id)| Priority {
+            id: id.to_string(),
+            name: (*name).into(),
+        })
+        .collect()
+}
+
+fn projects() -> [Project; 3] {
+    [
+        project("1", "KITCHEN", "Kitchen"),
+        project("2", "TEA", "Tea shop"),
+        project("3", "GARDEN", "Garden"),
+    ]
+}
+
+fn project(id: &str, key: &str, name: &str) -> Project {
+    Project {
+        id: id.into(),
+        key: key.into(),
+        name: name.into(),
+    }
+}
+
+fn person(id: &str, name: &str) -> Person {
+    Person {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+fn me() -> Person {
+    person("demo", "Demo Person")
+}
+
+fn people() -> [Person; 3] {
+    [
+        person("sam", "Sam Potter"),
+        person("alex", "Alex Mug"),
+        person("kim", "Kim Kettle"),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_demo_covers_the_hard_cases() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let mut store = Store::open(&folder.path().join("fettle.db")).unwrap();
+        fill(&mut store).unwrap();
+
+        assert!(!store.list(&ListId::Sprint).unwrap().issues.is_empty());
+        assert!(store.issue("8").unwrap().unwrap().issue.in_sprint);
+        let board = |id: &str| store.board(id).unwrap().unwrap();
+        let state = |id| store.list(&id).unwrap().state;
+        assert!(board("1").columns.unwrap()[0].status_ids.is_empty());
+        assert_eq!(board("2").sprints.len(), 2);
+        assert!(board("3").columns.is_none());
+        assert!(state(ListId::Board("3".into())).error.is_some());
+        assert!(state(ListId::Project("3".into())).is_loading);
+        assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
+        let changes = store.changes().unwrap();
+        assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));
+        assert_eq!(
+            store
+                .projects()
+                .unwrap()
+                .iter()
+                .filter(|choice| choice.is_chosen)
+                .count(),
+            3
+        );
+    }
+}

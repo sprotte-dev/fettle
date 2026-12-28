@@ -22,11 +22,19 @@ function issue(id: number, summary: string, category: Status["category"]): Issue
     key: `DEMO-${id}`,
     summary,
     status: STATUSES.find((status) => status.category === category)!,
-    priority: "High",
+    priority: { id: "2", name: "High" },
     assignee: ME,
     updated: "2026-12-01T10:00:00Z",
     isMine: true,
     inSprint: false,
+    kind: null,
+    labels: [],
+    parent: null,
+    due: null,
+    reporter: null,
+    created: null,
+    project: null,
+    isComplete: true,
   };
 }
 
@@ -478,6 +486,7 @@ test("explains rejected changes one after another", async () => {
     rejected: [
       {
         id: 7,
+        issueId: "2",
         issueKey: "DEMO-2",
         edit: { field: "status", value: STATUSES[2] },
         reason: "Someone else changed the status to To Do.",
@@ -485,6 +494,7 @@ test("explains rejected changes one after another", async () => {
       },
       {
         id: 8,
+        issueId: "3",
         issueKey: "DEMO-3",
         edit: { field: "comment", value: "Hello" },
         reason: "Jira says no.",

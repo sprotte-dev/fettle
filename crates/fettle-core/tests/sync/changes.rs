@@ -1,12 +1,16 @@
 //! Changes made in Fettle on their way to a simulated Jira.
 
 use fettle_core::{
-    change::{Changes, Edit},
-    issue::Issue,
+    change::{Changes, Draft, DraftField, Edit, LabelChange},
+    issue::{Issue, Parent, Priority},
+    list::ListId,
     sync::Syncer,
 };
 
-use crate::fake_jira::{ME, SAM, Setup, mine, sam, status};
+use jiff::civil::date;
+use serde_json::json;
+
+use crate::fake_jira::{ME, SAM, Setup, me, mine, sam, status};
 
 /// Two saved issues of the user.
 async fn synced() -> (Setup, Syncer) {
@@ -50,7 +54,7 @@ async fn an_offline_change_shows_at_once_survives_a_restart_and_reaches_jira_lat
     let (setup, mut syncer) = synced().await;
     setup.change(|jira| jira.fails_after_login = true);
 
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
     change(&setup, Edit::Assignee(Some(sam())));
     change(&setup, comment("Please take over.\nThanks"));
 
@@ -84,7 +88,7 @@ async fn a_sent_change_stays_visible_while_the_search_lags_behind() {
         }
     });
 
-    change(&setup, Edit::Status(status("2")));
+    change(&setup, Edit::Status(status("2").into()));
     change(&setup, comment("On it"));
     syncer.sync().await.unwrap();
 
@@ -102,7 +106,7 @@ async fn a_lost_response_does_not_repeat_the_change() {
     syncer.sync().await.unwrap();
     for edit in [
         comment("Only once"),
-        Edit::Status(status("2")),
+        Edit::Status(status("2").into()),
         Edit::Assignee(None),
     ] {
         change(&setup, edit);
@@ -125,7 +129,7 @@ async fn a_refused_change_is_undone_and_explained() {
     let (setup, mut syncer) = synced().await;
     setup.change(|jira| jira.refusal = Some("Close the subtasks first."));
 
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
     syncer.sync().await.unwrap();
 
     assert_eq!(first(&setup).status, status("1"));
@@ -144,7 +148,7 @@ async fn a_refused_change_is_undone_and_explained() {
 #[tokio::test]
 async fn someone_elses_change_of_the_same_field_wins() {
     let (setup, mut syncer) = synced().await;
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
     change(&setup, Edit::Assignee(None));
     setup.change(|jira| jira.issues[0].status = "2".into());
 
@@ -168,7 +172,7 @@ async fn someone_elses_change_of_the_same_field_wins() {
 #[tokio::test]
 async fn the_same_change_by_someone_else_is_no_conflict() {
     let (setup, mut syncer) = synced().await;
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
     setup.change(|jira| jira.issues[0].status = "3".into());
 
     syncer.sync().await.unwrap();
@@ -180,8 +184,8 @@ async fn the_same_change_by_someone_else_is_no_conflict() {
 #[tokio::test]
 async fn only_the_latest_of_several_unsent_changes_counts() {
     let (setup, mut syncer) = synced().await;
-    change(&setup, Edit::Status(status("2")));
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("2").into()));
+    change(&setup, Edit::Status(status("3").into()));
     assert_eq!(changes(&setup).waiting, 1);
 
     // Going back to what Jira has leaves nothing to send.
@@ -189,16 +193,17 @@ async fn only_the_latest_of_several_unsent_changes_counts() {
     assert!(
         way_back
             .iter()
+            .flatten()
             .any(|transition| transition.to == status("1"))
     );
-    change(&setup, Edit::Status(status("1")));
+    change(&setup, Edit::Status(status("1").into()));
     assert_eq!(changes(&setup), Changes::default());
 
     // After a lost response, the first change may be in Jira already.
-    change(&setup, Edit::Status(status("2")));
+    change(&setup, Edit::Status(status("2").into()));
     setup.change(|jira| jira.loses_responses = true);
     assert!(syncer.sync().await.is_err());
-    change(&setup, Edit::Status(status("1")));
+    change(&setup, Edit::Status(status("1").into()));
     setup.change(|jira| jira.loses_responses = false);
     syncer.sync().await.unwrap();
     assert_eq!(setup.jira().issues[0].status, "1");
@@ -276,10 +281,10 @@ async fn trying_a_comment_again_does_not_repeat_it() {
 async fn a_change_that_always_fails_does_not_block_the_others_forever() {
     let (setup, mut syncer) = synced().await;
     setup.change(|jira| jira.breaks_at = Some(1));
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
     setup
         .store()
-        .change("2", Edit::Status(status("3")))
+        .change("2", Edit::Status(status("3").into()))
         .unwrap();
 
     let mut failures = 0;
@@ -296,9 +301,9 @@ async fn a_change_that_always_fails_does_not_block_the_others_forever() {
 async fn a_newer_choice_survives_the_rejection_of_an_older_one() {
     let (setup, mut syncer) = synced().await;
     setup.change(|jira| jira.breaks_at = Some(1));
-    change(&setup, Edit::Status(status("2")));
+    change(&setup, Edit::Status(status("2").into()));
     assert!(syncer.sync().await.is_err());
-    change(&setup, Edit::Status(status("3")));
+    change(&setup, Edit::Status(status("3").into()));
 
     setup.change(|jira| {
         jira.breaks_at = None;
@@ -308,4 +313,183 @@ async fn a_newer_choice_survives_the_rejection_of_an_older_one() {
 
     assert_eq!(setup.jira().issues[0].status, "3");
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn every_field_reaches_jira_and_shows_at_once() {
+    let (setup, mut syncer) = synced().await;
+    let text = json!({ "type": "doc", "version": 1, "content": [] });
+    let priority = Priority {
+        id: "2".into(),
+        name: "High".into(),
+    };
+    let parent = Parent {
+        id: "2".into(),
+        key: "DEMO-2".into(),
+        summary: "Kettle does not whistle".into(),
+    };
+    for edit in [
+        Edit::Summary("Kettle is silent".into()),
+        Edit::Description(Some(text.clone())),
+        Edit::Priority(Some(priority.clone())),
+        Edit::Due(Some(date(2027, 1, 31))),
+        Edit::Parent(Some(parent.clone())),
+    ] {
+        change(&setup, edit);
+    }
+
+    let details = setup.details("1");
+    assert_eq!(details.issue.summary, "Kettle is silent");
+    assert_eq!(details.description, Some(text.clone()));
+    assert_eq!(details.issue.priority, Some(priority));
+    assert_eq!(details.issue.fields.due, Some(date(2027, 1, 31)));
+    assert_eq!(details.issue.fields.parent, Some(parent));
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    assert_eq!(setup.details("1"), details);
+    let jira = setup.jira();
+    assert_eq!(jira.issues[0].fields["duedate"], "2027-01-31");
+    assert_eq!(jira.issues[0].fields["description"], text);
+}
+
+#[tokio::test]
+async fn labels_add_up_and_keep_those_of_others() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| {
+        jira.issues[0].fields = json!({ "labels": ["old", "kitchen"] });
+        jira.issues[0].changed = true;
+    });
+    syncer.sync().await.unwrap();
+    let labels = |added: &[&str], removed: &[&str]| {
+        let list = |labels: &[&str]| labels.iter().map(|label| (*label).to_owned()).collect();
+        Edit::Labels(LabelChange {
+            added: list(added),
+            removed: list(removed),
+        })
+    };
+
+    change(&setup, labels(&["tea"], &[]));
+    change(&setup, labels(&["urgent"], &["old"]));
+    assert_eq!(first(&setup).fields.labels, ["kitchen", "tea", "urgent"]);
+
+    setup.change(|jira| {
+        jira.issues[0].fields = json!({ "labels": ["old", "kitchen", "from-sam"] });
+    });
+    syncer.sync().await.unwrap();
+
+    let expected = ["kitchen", "from-sam", "tea", "urgent"];
+    assert_eq!(setup.jira().issues[0].fields["labels"], json!(expected));
+    assert_eq!(first(&setup).fields.labels, expected);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn notices_a_change_that_arrived_while_the_user_was_typing() {
+    let (setup, mut syncer) = synced().await;
+    let before = Edit::Summary(first(&setup).summary);
+    setup.change(|jira| {
+        jira.issues[0].summary = "Kettle leaks";
+        jira.issues[0].changed = true;
+    });
+    syncer.sync().await.unwrap();
+
+    let edit = Edit::Summary("Kettle is silent".into());
+    setup.store().change_from("1", edit, Some(before)).unwrap();
+    syncer.sync().await.unwrap();
+
+    let reason = "Someone else changed the summary to \"Kettle leaks\".";
+    assert_eq!(rejection(&setup), (reason.to_owned(), true));
+    assert_eq!(first(&setup).summary, "Kettle leaks");
+}
+
+#[tokio::test]
+async fn labels_that_have_arrived_are_not_sent_again() {
+    let (setup, mut syncer) = synced().await;
+    let edit = Edit::Labels(LabelChange {
+        added: vec!["tea".into()],
+        removed: Vec::new(),
+    });
+    change(&setup, edit);
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+    setup.change(|jira| {
+        jira.loses_responses = false;
+        jira.refusal = Some("This would be the second time");
+    });
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn a_rejected_text_stays_until_the_user_decides() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.refusal = Some("Too long"));
+    change(&setup, Edit::Summary("First try".into()));
+    syncer.sync().await.unwrap();
+
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, Edit::Summary("Second try".into()));
+    syncer.sync().await.unwrap();
+
+    assert_eq!(first(&setup).summary, "Second try");
+    assert_eq!(rejection(&setup).0, "Too long");
+    let id = changes(&setup).rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(first(&setup).summary, "First try");
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn an_issue_with_a_draft_or_rejection_returns_with_its_account() {
+    let (setup, mut syncer) = synced().await;
+    let draft = Draft {
+        text: "Not finished".into(),
+        before: None,
+    };
+    let field = DraftField::Comment;
+    setup.store().save_draft("2", field, Some(&draft)).unwrap();
+    setup.change(|jira| {
+        jira.refusal = Some("Too long");
+        jira.issues[1].assignee = None;
+    });
+    change(&setup, Edit::Summary("First try".into()));
+    syncer.sync().await.unwrap();
+    let id = changes(&setup).rejected[0].id;
+
+    setup.change(|jira| {
+        jira.refusal = None;
+        jira.user = Some(SAM);
+        jira.issues[0].assignee = None;
+    });
+    setup.syncer().sync().await.unwrap();
+    assert!(setup.saved().is_empty());
+    // The notice may still be open in the window.
+    setup.store().retry_change(id).unwrap();
+
+    setup.change(|jira| jira.user = None);
+    setup.syncer().sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["1", "2"]);
+    assert_eq!(setup.store().draft("2", field).unwrap(), Some(draft));
+    assert_eq!(rejection(&setup).0, "Too long");
+}
+
+#[tokio::test]
+async fn an_issue_taken_over_stays_in_the_list_when_the_next_load_fails() {
+    let (setup, _) = synced().await;
+    let mut store = setup.store();
+    store.keep_issue("1").unwrap();
+    store.change("1", Edit::Assignee(None)).unwrap();
+    setup.syncer().sync().await.unwrap();
+    store.change("1", Edit::Assignee(Some(me()))).unwrap();
+    setup.change(|jira| jira.fails_to_search = true);
+
+    assert!(setup.syncer().sync().await.is_err());
+
+    assert_eq!(changes(&setup), Changes::default());
+    assert_eq!(store.list(&ListId::Mine).unwrap().issues.len(), 2);
 }

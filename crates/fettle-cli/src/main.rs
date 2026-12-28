@@ -2,12 +2,7 @@ use std::{error::Error, io, process::ExitCode};
 
 use clap::{Parser, Subcommand};
 use fettle_core::{
-    app,
-    credentials::Credentials,
-    issue::{Issue, search},
-    jira::JiraClient,
-    store::Store,
-    sync::Syncer,
+    app, credentials::Credentials, issue::Issue, jira::JiraClient, store::Store, sync::Syncer,
 };
 
 /// Your Jira issues in the terminal, also without a connection.
@@ -54,9 +49,8 @@ async fn run(command: Command) -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         Command::Search { words } => {
-            let saved = saved_issues()?;
-            let nothing_saved = saved.is_empty();
-            let found = search(saved, &words.join(" "));
+            let nothing_saved = saved_issues()?.is_empty();
+            let found = open_store()?.search(&words.join(" "))?;
             if found.is_empty() && !nothing_saved {
                 eprintln!("No saved issue matches.");
             }

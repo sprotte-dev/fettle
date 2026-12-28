@@ -1,4 +1,4 @@
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -13,13 +13,60 @@ pub struct Issue {
     pub summary: String,
     pub status: Status,
     /// `None` when Jira sends `null` or leaves the field out.
-    pub priority: Option<String>,
+    pub priority: Option<Priority>,
     pub assignee: Option<Person>,
     pub updated: Timestamp,
     /// Assigned to the user.
     pub is_mine: bool,
     /// Part of a running sprint that also contains an issue of the user.
     pub in_sprint: bool,
+    #[serde(flatten)]
+    pub fields: Fields,
+    /// Whether `fields` and the ID of the priority are known. Issues saved by an older version of
+    /// Fettle get them with the next sync. Until then, these fields cannot be edited.
+    pub is_complete: bool,
+}
+
+/// The fields that Fettle has saved since version 5 of the database.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Fields {
+    pub kind: Option<Kind>,
+    pub labels: Vec<String>,
+    pub parent: Option<Parent>,
+    pub due: Option<Date>,
+    pub reporter: Option<Person>,
+    pub created: Option<Timestamp>,
+    pub project: Option<Project>,
+}
+
+/// The type of an issue, such as bug or story.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kind {
+    pub id: String,
+    pub name: String,
+    pub is_subtask: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Priority {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Parent {
+    pub id: String,
+    pub key: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub id: String,
+    pub key: String,
+    pub name: String,
 }
 
 /// An issue with everything its own page shows.
@@ -28,10 +75,14 @@ pub struct Issue {
 pub struct IssueDetails {
     #[serde(flatten)]
     pub issue: Issue,
+    /// The `updated` time of the version that the description and comments belong to. `None` when
+    /// they are not loaded, which is not the same as empty. When it differs from the time of the
+    /// issue, they are outdated and must not be edited.
+    pub details_from: Option<Timestamp>,
     /// Rich text in the Atlassian Document Format.
     pub description: Option<Value>,
-    /// The status changes Jira allows.
-    pub transitions: Vec<Transition>,
+    /// The status changes Jira allows. `None` when they are not loaded.
+    pub transitions: Option<Vec<Transition>>,
     /// The latest comments, oldest first. Jira's search sends at most 20.
     pub comments: Vec<Comment>,
     /// The number of all comments, including those that are not in `comments`.
@@ -58,8 +109,18 @@ pub struct Person {
 pub struct Transition {
     pub id: String,
     pub to: Status,
-    /// Jira asks for more information first, which only works in the browser.
+    /// Jira requires more than a resolution, which only works in the browser.
     pub needs_input: bool,
+    /// Jira requires one of these to be sent along. Empty when it does not ask for a resolution.
+    #[serde(default)]
+    pub resolutions: Vec<Resolution>,
+}
+
+/// Why an issue is finished, such as "Fixed" or "Won't do".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Resolution {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,58 +156,63 @@ impl StatusCategory {
     }
 }
 
-impl Issue {
-    /// Whether every word of `query` appears in the key or summary, ignoring case.
-    fn matches(&self, query: &str) -> bool {
-        let text = format!("{} {}", self.key, self.summary).to_lowercase();
-        query
-            .to_lowercase()
-            .split_whitespace()
-            .all(|word| text.contains(word))
+/// Finds issues that contain every word in their key or summary, ignoring case. This runs in Rust
+/// because SQLite only ignores case for ASCII letters, so "prüfung" would not find "PRÜFUNG".
+pub(crate) struct Search {
+    words: Vec<String>,
+}
+
+impl Search {
+    pub(crate) fn new(query: &str) -> Self {
+        let query = query.to_lowercase();
+        Self {
+            words: query.split_whitespace().map(str::to_owned).collect(),
+        }
+    }
+
+    pub(crate) fn finds(&self, key: &str, summary: &str) -> bool {
+        let text = format!("{key} {summary}").to_lowercase();
+        self.words.iter().all(|word| text.contains(word))
     }
 }
 
-/// Keeps the issues that match `query`. This runs in Rust because SQLite only ignores case for
-/// ASCII letters, so "prüfung" would not find "PRÜFUNG".
-pub fn search(mut issues: Vec<Issue>, query: &str) -> Vec<Issue> {
-    issues.retain(|issue| issue.matches(query));
-    issues
+/// Finds the key of an issue in a text, such as a link to its page.
+pub fn find_key(text: &str) -> Option<String> {
+    let is_key = |word: &&str| {
+        word.split_once('-').is_some_and(|(project, number)| {
+            project.starts_with(|first: char| first.is_ascii_alphabetic())
+                && project.len() > 1
+                && !number.is_empty()
+                && number.bytes().all(|digit| digit.is_ascii_digit())
+        })
+    };
+    // The name of the site can look like a key.
+    let path = text
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split_once('/'));
+    let text = path.map_or(text, |(_, path)| path);
+    text.split(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter))
+        .find(is_key)
+        .map(str::to_ascii_uppercase)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn issue(key: &str, summary: &str) -> Issue {
-        Issue {
-            id: key.into(),
-            key: key.into(),
-            summary: summary.into(),
-            status: Status {
-                id: "1".into(),
-                name: "To Do".into(),
-                category: StatusCategory::ToDo,
-            },
-            priority: None,
-            assignee: None,
-            updated: Timestamp::UNIX_EPOCH,
-            is_mine: true,
-            in_sprint: false,
-        }
-    }
-
     #[test]
     fn finds_issues_by_every_word_in_key_and_summary() {
-        let found = |query: &str| -> Vec<String> {
-            let issues = vec![
-                issue("DEMO-1", "Kettle does not whistle"),
-                issue("DEMO-2", "Order more tea"),
-                issue("SHOP-12", "PRÜFUNG der Rechnung"),
-            ];
-            search(issues, query)
-                .into_iter()
-                .map(|issue| issue.key)
-                .collect()
+        let found = |query: &str| -> Vec<&str> {
+            let search = Search::new(query);
+            [
+                ("DEMO-1", "Kettle does not whistle"),
+                ("DEMO-2", "Order more tea"),
+                ("SHOP-12", "PRÜFUNG der Rechnung"),
+            ]
+            .into_iter()
+            .filter(|(key, summary)| search.finds(key, summary))
+            .map(|(key, _)| key)
+            .collect()
         };
 
         assert_eq!(found("demo-2"), ["DEMO-2"]);
@@ -154,5 +220,24 @@ mod tests {
         assert_eq!(found("demo tea"), ["DEMO-2"]);
         assert_eq!(found("prüfung"), ["SHOP-12"]);
         assert!(found("kettle tea").is_empty());
+    }
+
+    #[test]
+    fn finds_the_key_in_a_link() {
+        let key = |text| find_key(text);
+        let link = "https://my-site.atlassian.net/jira/software/projects/TEA/boards/3?selectedIssue=TEA-12";
+
+        assert_eq!(key("tea-12"), Some("TEA-12".into()));
+        assert_eq!(
+            key("https://a.atlassian.net/browse/A_1B-7#top"),
+            Some("A_1B-7".into())
+        );
+        assert_eq!(key(link), Some("TEA-12".into()));
+        assert_eq!(
+            key("https://team-2.atlassian.net/browse/TEA-12"),
+            Some("TEA-12".into())
+        );
+        assert_eq!(key("order tea"), None);
+        assert_eq!(key("well-known 12-3"), None);
     }
 }

@@ -114,7 +114,7 @@ export function IssueList(props: Props) {
               {showsAssignee && (
                 <span className="assignee muted">{row.assignee?.name ?? "Unassigned"}</span>
               )}
-              <span className="priority muted">{row.priority}</span>
+              <span className="priority muted">{row.priority?.name}</span>
               <time className="muted" dateTime={row.updated}>
                 {shortDate(row.updated)}
               </time>

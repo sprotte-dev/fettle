@@ -52,5 +52,17 @@ function describe(edit: Edit) {
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
     case "comment":
       return `Comment not added: "${edit.value}".`;
+    case "summary":
+      return `Summary not changed to "${edit.value}".`;
+    case "description":
+      return "Description not changed.";
+    case "priority":
+      return edit.value ? `Priority not changed to ${edit.value.name}.` : "Priority not removed.";
+    case "labels":
+      return "Labels not changed.";
+    case "due":
+      return edit.value ? `Due date not changed to ${edit.value}.` : "Due date not removed.";
+    case "parent":
+      return edit.value ? `Not moved to ${edit.value.key}.` : "Parent not removed.";
   }
 }

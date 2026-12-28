@@ -1,7 +1,11 @@
 //! Runs the store against a temporary database.
 
 use fettle_core::{
-    issue::{Comment, Issue, IssueDetails, Person, Status, StatusCategory},
+    change::{Draft, DraftField, Edit},
+    issue::{
+        Comment, Fields, Issue, IssueDetails, Person, Priority, Project, Status, StatusCategory,
+    },
+    list::{Board, BoardKind, ListId},
     store::{Store, SyncState, Update},
 };
 use serde_json::json;
@@ -15,13 +19,16 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
             summary: summary.into(),
             status: status("To Do", StatusCategory::ToDo),
             priority: None,
+            fields: Fields::default(),
+            is_complete: true,
             assignee: Some(me()),
             updated: updated.parse().unwrap(),
             is_mine: true,
             in_sprint: false,
         },
+        details_from: Some(updated.parse().unwrap()),
         description: None,
-        transitions: Vec::new(),
+        transitions: Some(Vec::new()),
         comments: Vec::new(),
         comment_count: 0,
     }
@@ -82,7 +89,10 @@ fn update(issues: &[IssueDetails]) -> Update {
 fn keeps_everything_after_closing_and_sorts_issues_by_last_update() {
     let folder = TempDir::new().unwrap();
     let mut kettle = kettle();
-    kettle.issue.priority = Some("High".into());
+    kettle.issue.priority = Some(Priority {
+        id: "2".into(),
+        name: "High".into(),
+    });
     kettle.issue.assignee = None;
     kettle.issue.is_mine = false;
     kettle.issue.status.category = StatusCategory::InProgress;
@@ -142,4 +152,179 @@ fn reports_only_visible_changes() {
     assert!(store.apply(&update(&[description_changed, tea()])).unwrap());
 
     assert!(store.apply(&update(&[tea()])).unwrap());
+}
+
+fn ids(store: &Store, list: ListId) -> Vec<String> {
+    let issues = store.list(&list).unwrap().issues;
+    issues.into_iter().map(|issue| issue.id).collect()
+}
+
+fn strings(ids: &[&str]) -> Vec<String> {
+    ids.iter().map(|id| (*id).to_owned()).collect()
+}
+
+fn someone_elses(mut details: IssueDetails) -> IssueDetails {
+    details.issue.assignee = None;
+    details
+}
+
+#[test]
+fn an_issue_stays_as_long_as_something_needs_it() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    store.save_issues(&[someone_elses(tea())]).unwrap();
+    let (project, board) = (ListId::Project("1".into()), ListId::Board("1".into()));
+    store.save_list(&project, &strings(&["1", "2"])).unwrap();
+    store.save_list(&board, &strings(&["1", "2"])).unwrap();
+
+    // The order of a board is that of Jira, the others sort by time.
+    assert_eq!(ids(&store, project.clone()), ["2", "1"]);
+    assert_eq!(ids(&store, board.clone()), ["1", "2"]);
+    assert_eq!(ids(&store, ListId::Mine), ["1"]);
+
+    // A sync of the user's issues leaves the other lists alone.
+    store.apply(&update(&[])).unwrap();
+    assert_eq!(ids(&store, ListId::Mine), Vec::<String>::new());
+    assert_eq!(ids(&store, project.clone()), ["2", "1"]);
+
+    store.save_list(&project, &[]).unwrap();
+    assert!(store.issue("2").unwrap().is_some());
+    let draft = Draft {
+        text: "Green or".into(),
+        before: None,
+    };
+    store
+        .save_draft("2", DraftField::Comment, Some(&draft))
+        .unwrap();
+    store.save_list(&board, &[]).unwrap();
+    assert!(store.issue("1").unwrap().is_none());
+    assert_eq!(store.draft("2", DraftField::Comment).unwrap(), Some(draft));
+
+    store.save_draft("2", DraftField::Comment, None).unwrap();
+    store.save_list(&board, &[]).unwrap();
+    assert!(store.issue("2").unwrap().is_none());
+}
+
+#[test]
+fn an_issue_assigned_offline_joins_the_users_list() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    store.save_issues(&[someone_elses(tea())]).unwrap();
+
+    store.change("2", Edit::Assignee(Some(me()))).unwrap();
+    store.change("1", Edit::Assignee(None)).unwrap();
+
+    assert_eq!(ids(&store, ListId::Mine), ["2"]);
+}
+
+#[test]
+fn an_issue_without_details_keeps_the_saved_ones() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut full = kettle();
+    full.description = Some(json!({ "type": "doc", "content": [] }));
+    full.comment_count = 21;
+    store.apply(&update(&[full.clone()])).unwrap();
+
+    let mut light = kettle();
+    light.issue.summary = "Kettle leaks".into();
+    light.issue.updated = "2026-12-05T10:00:00Z".parse().unwrap();
+    light.details_from = None;
+    light.transitions = None;
+    store.save_issues(&[light.clone()]).unwrap();
+
+    // The time still belongs to the old version, so the details count as outdated.
+    let expected = IssueDetails {
+        issue: light.issue,
+        ..full
+    };
+    assert_eq!(store.issue("1").unwrap(), Some(expected));
+}
+
+#[test]
+fn another_account_starts_empty_but_keeps_what_the_user_made() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let project = Project {
+        id: "1".into(),
+        key: "DEMO".into(),
+        name: "Demo".into(),
+    };
+    store.save_projects(std::slice::from_ref(&project)).unwrap();
+    store.choose_project("1", true).unwrap();
+    let board = Board {
+        id: "1".into(),
+        name: "Demo board".into(),
+        project_id: "1".into(),
+        kind: BoardKind::Kanban,
+        columns: None,
+        sprints: Vec::new(),
+    };
+    store.save_board(&board).unwrap();
+    store
+        .change("1", Edit::Summary("Kettle leaks".into()))
+        .unwrap();
+
+    // The other site has a different issue with the same ID.
+    let mut other = update(&[issue(
+        "1",
+        "WORK-1",
+        "Something else",
+        "2026-12-03T10:00:00Z",
+    )]);
+    other.state.account = "work".into();
+    store.apply(&other).unwrap();
+    let issues = store.list(&ListId::Mine).unwrap().issues;
+    assert_eq!(issues[0].summary, "Something else");
+    assert!(store.projects().unwrap().is_empty());
+    assert_eq!(store.board("1").unwrap(), None);
+
+    store.apply(&update(&[kettle()])).unwrap();
+    let issues = store.list(&ListId::Mine).unwrap().issues;
+    assert_eq!(issues[0].summary, "Kettle leaks");
+    let projects = store.projects().unwrap();
+    assert_eq!(
+        (&projects[0].project, projects[0].is_chosen),
+        (&project, true)
+    );
+}
+
+#[test]
+fn an_opened_issue_stays_until_fifty_others_were_opened() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle(), tea()])).unwrap();
+    store.keep_issue("1").unwrap();
+    store.keep_issue("2").unwrap();
+    store.keep_issue("1").unwrap();
+    store.apply(&update(&[])).unwrap();
+    assert_eq!(ids(&store, ListId::Recent), ["1", "2"]);
+
+    for id in 100..149 {
+        store.keep_issue(&id.to_string()).unwrap();
+    }
+    store.apply(&update(&[])).unwrap();
+    assert_eq!(ids(&store, ListId::Recent), ["1"]);
+}
+
+#[test]
+fn the_search_knows_unsent_summaries() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle(), tea()])).unwrap();
+    store
+        .change("1", Edit::Summary("Order a new kettle".into()))
+        .unwrap();
+    let found = |query: &str| -> Vec<String> {
+        let issues = store.search(query).unwrap();
+        issues.into_iter().map(|issue| issue.key).collect()
+    };
+
+    assert_eq!(found("order"), ["DEMO-2", "DEMO-1"]);
+    assert_eq!(found("demo-1 kettle"), ["DEMO-1"]);
+    assert!(found("whistle").is_empty());
+    assert_eq!(store.id_of_key("DEMO-2").unwrap(), Some("2".into()));
 }

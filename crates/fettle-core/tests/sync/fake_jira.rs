@@ -31,6 +31,8 @@ pub struct FakeIssue {
     pub status: String,
     pub assignee: Option<String>,
     pub sprint: Option<u64>,
+    /// Every other field, as Jira sends it.
+    pub fields: Value,
     /// The JSON Jira received for every comment.
     pub comments: Vec<Value>,
     /// Whether a search for recent changes finds it.
@@ -45,6 +47,7 @@ pub struct FakeJira {
     pub active_sprints: Vec<u64>,
     pub has_sprint_field: bool,
     pub fails_after_login: bool,
+    pub fails_to_search: bool,
     /// Changes arrive, but Fettle does not learn about it.
     pub loses_responses: bool,
     /// An issue that Jira cannot show or change because of an error of its own.
@@ -83,6 +86,7 @@ impl FakeJira {
             "user/assignable/search" => ok(json!([user(SAM), user(ME), {
                 "accountId": "bot", "displayName": "Bot", "active": true, "accountType": "app",
             }])),
+            _ if self.fails_to_search => ResponseTemplate::new(503),
             _ => ok(self.search(request)),
         }
     }
@@ -132,6 +136,24 @@ impl FakeJira {
                     .last()
                     .cloned();
                 answer = ResponseTemplate::new(201).set_body_json(comment);
+            }
+            "" => {
+                let fields = issue.fields.as_object_mut().unwrap();
+                fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
+                // Fettle sends only the ID, Jira answers with the rest.
+                if let Some(priority) = fields.get_mut("priority") {
+                    priority["name"] = "High".into();
+                }
+                if let Some(parent) = fields.get_mut("parent") {
+                    parent["key"] = format!("DEMO-{}", parent["id"].as_str().unwrap()).into();
+                    parent["fields"] = json!({ "summary": "Kettle does not whistle" });
+                }
+                for change in body["update"]["labels"].as_array().into_iter().flatten() {
+                    let labels = fields.entry("labels").or_insert(json!([]));
+                    let labels = labels.as_array_mut().unwrap();
+                    labels.retain(|label| *label != change["remove"]);
+                    labels.extend(change.get("add").cloned());
+                }
             }
             _ => panic!("unexpected change of {what}"),
         }
@@ -218,16 +240,19 @@ fn full(issue: &FakeIssue) -> Value {
         .iter()
         .map(|(id, ..)| json!({ "id": format!("t{id}"), "to": status_json(id) }))
         .collect();
+    let mut fields = json!({
+        "summary": issue.summary,
+        "status": status_json(&issue.status),
+        "assignee": issue.assignee.as_deref().map(user),
+        "updated": TIME,
+        "comment": comments(issue),
+    });
+    let others = issue.fields.as_object().unwrap().clone();
+    fields.as_object_mut().unwrap().extend(others);
     json!({
         "id": issue.id.to_string(),
         "key": format!("DEMO-{}", issue.id),
-        "fields": {
-            "summary": issue.summary,
-            "status": status_json(&issue.status),
-            "assignee": issue.assignee.as_deref().map(user),
-            "updated": TIME,
-            "comment": comments(issue),
-        },
+        "fields": fields,
         "transitions": transitions,
     })
 }
@@ -329,6 +354,7 @@ pub fn mine(id: u64) -> FakeIssue {
         status: "1".into(),
         assignee: Some(ME.into()),
         sprint: None,
+        fields: json!({}),
         comments: Vec::new(),
         changed: false,
     }
@@ -344,6 +370,13 @@ pub fn status(id: &str) -> Status {
             "done" => StatusCategory::Done,
             _ => StatusCategory::InProgress,
         },
+    }
+}
+
+pub fn me() -> Person {
+    Person {
+        id: ME.into(),
+        name: "Demo Person".into(),
     }
 }
 
