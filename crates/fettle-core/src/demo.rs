@@ -220,7 +220,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             key: format!("{}-{number}", project.key),
             summary: SUMMARIES[number * 7 % SUMMARIES.len()].into(),
             status: statuses[number * 3 / 2 % statuses.len()].clone(),
-            priority: (number % 6 != 0).then(|| priorities()[number % 5].clone()),
+            priority: (!number.is_multiple_of(6)).then(|| priorities()[number % 5].clone()),
             assignee: match number % 4 {
                 _ if is_mine => Some(me()),
                 0 => None,
@@ -239,12 +239,12 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                     .iter()
                     .map(|label| (*label).to_owned())
                     .collect(),
-                parent: (number > 8 && number % 3 == 0).then(|| Parent {
+                parent: (number > 8 && number.is_multiple_of(3)).then(|| Parent {
                     id: (number % 2 + 2).to_string(),
                     key: format!("{}-{}", project.key, number % 2 + 2),
                     summary: "Open the tea room".into(),
                 }),
-                due: (number % 5 == 0)
+                due: (number.is_multiple_of(5))
                     .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
                 reporter: Some(people()[number % 3].clone()),
                 created: Some(updated - SignedDuration::from_hours(48)),
@@ -254,7 +254,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         },
         // Issues of others are only saved in part.
         details_from: is_mine.then_some(updated),
-        description: (is_mine && number % 5 != 0).then(|| description(number)),
+        description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
         transitions: is_mine.then(|| transitions(number, statuses.into())),
         comments: if is_mine {
             comments(number, updated)
@@ -269,7 +269,7 @@ fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
     let transition = |to: Status| Transition {
         id: format!("to-{}", to.id),
         // Reviews need a form that only Jira has.
-        needs_input: to.id == "3" && number % 3 == 0,
+        needs_input: to.id == "3" && number.is_multiple_of(3),
         resolutions: match to.category {
             StatusCategory::Done => ["Done", "Won't do", "Duplicate"]
                 .map(|name| Resolution {
@@ -282,7 +282,7 @@ fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
         to,
     };
     // Some issues cannot be finished right away.
-    let is_allowed = |status: &Status| status.id != "4" || number % 4 != 0;
+    let is_allowed = |status: &Status| status.id != "4" || !number.is_multiple_of(4);
     statuses
         .into_iter()
         .filter(is_allowed)
@@ -298,7 +298,7 @@ fn description(number: usize) -> Value {
         paragraph("The spare one is in the cupboard next to the window."),
     ];
     // Too much for plain text.
-    if number % 3 == 0 {
+    if number.is_multiple_of(3) {
         let item = |words: &str| json!({ "type": "listItem", "content": [paragraph(words)] });
         content.push(
             json!({ "type": "bulletList", "content": [item("Fill it"), item("Switch it on")] }),
