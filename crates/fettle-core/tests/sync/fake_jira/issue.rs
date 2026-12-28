@@ -56,6 +56,10 @@ impl FakeJira {
                 json!({ "errorMessages": [], "errors": { "field": refusal } })
             });
         }
+        if what == "internal comment" && self.has_no_requests {
+            return ResponseTemplate::new(404)
+                .set_body_json(json!({ "errorMessage": "No such request" }));
+        }
         let mut answer = ResponseTemplate::new(204);
         match what {
             // The transitions have the ID of their status with a "t" in front.

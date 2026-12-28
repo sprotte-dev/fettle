@@ -123,6 +123,8 @@ pub struct FakeJira {
     pub has_customers: bool,
     /// The type of `PROJECT` when asked for it directly.
     pub project_type: Option<&'static str>,
+    /// Issues of a service project that nobody has requested in its portal.
+    pub has_no_requests: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
 }

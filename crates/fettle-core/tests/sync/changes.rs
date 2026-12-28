@@ -673,6 +673,20 @@ async fn says_what_has_arrived_of_an_internal_comment() {
 }
 
 #[tokio::test]
+async fn an_internal_comment_also_works_without_a_request() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.has_no_requests = true);
+    change(&setup, for_audience("Only for us", Audience::Team));
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    let details = setup.details("1");
+    assert_eq!(details.comments.len(), 1);
+    assert!(details.comments[0].is_internal);
+}
+
+#[tokio::test]
 async fn says_what_has_arrived_when_jira_keeps_failing() {
     let (setup, mut syncer) = synced().await;
     change(&setup, for_audience("Only for us", Audience::Team));

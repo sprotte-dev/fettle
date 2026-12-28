@@ -91,6 +91,13 @@ impl Syncer {
         }
         match self.jira.add_internal_comment(id, body, &mark).await {
             Ok(sent) => self.format_comment(change, &sent, body).await.map(Some),
+            Err(JiraError::RequestFailed { status: 404, .. }) => {
+                let sent = self
+                    .jira
+                    .add_internal_comment_without_request(id, body, &mark)
+                    .await?;
+                Ok(Some(Outcome::Applied(Some(sent))))
+            }
             Err(error) if error.is_refusal() => Ok(Some(rejected(format!(
                 "Jira did not accept this as an internal comment, so it was not sent. {error}"
             )))),

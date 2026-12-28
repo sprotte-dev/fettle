@@ -115,15 +115,26 @@ impl JiraClient {
         body: &Value,
         mark: &str,
     ) -> Result<Comment, JiraError> {
-        let body = json!({
-            "body": body,
-            "properties": [
-                marked(mark),
-                { "key": VISIBILITY, "value": { "internal": true } },
-            ],
-        });
         let what = format!("/comment/{comment_id}");
+        let body = internal(body, mark);
         let response = self.change(Method::PUT, issue_id, &what, &body).await?;
+        let comment: RawComment = self.read(response).await?;
+        Ok(comment.into())
+    }
+
+    /// For an issue of a service project that is no request, so that customers never see it. Jira
+    /// refuses `add_internal_comment` there. The comment is still internal, in case the issue
+    /// becomes a request later.
+    pub(crate) async fn add_internal_comment_without_request(
+        &self,
+        issue_id: &str,
+        body: &Value,
+        mark: &str,
+    ) -> Result<Comment, JiraError> {
+        let body = internal(body, mark);
+        let response = self
+            .change(Method::POST, issue_id, "/comment", &body)
+            .await?;
         let comment: RawComment = self.read(response).await?;
         Ok(comment.into())
     }
@@ -180,6 +191,13 @@ impl JiraClient {
             .json(body);
         self.respond(request).await
     }
+}
+
+fn internal(body: &Value, mark: &str) -> Value {
+    json!({
+        "body": body,
+        "properties": [marked(mark), { "key": VISIBILITY, "value": { "internal": true } }],
+    })
 }
 
 fn marked(mark: &str) -> Value {
