@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef } from "react";
-import type { ListId, ListState, ProjectChoice } from "../backend";
+import type { ListId, ListState, ProjectChoice, SyncStatus } from "../backend";
+import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId } from "../shared/actions";
-import { StateIcon } from "../shared/icons";
+import { PlusIcon, StateIcon } from "../shared/icons";
 import { listKey } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import "./Sidebar.css";
@@ -24,19 +25,34 @@ export function titleOf(list: ListId, projects: ProjectChoice[]) {
   }
 }
 
+/** Whether the user can still go there. */
+export function isKnown(list: ListId, projects: ProjectChoice[]) {
+  switch (list.kind) {
+    case "project":
+      return projects.some(({ id }) => id === list.id);
+    case "board":
+      return projects.some(({ boards }) => boards.some(({ id }) => id === list.id));
+    default:
+      return true;
+  }
+}
+
 interface Props {
   current: ListId;
   /** Those the user has chosen. */
   projects: ProjectChoice[];
-  states: [ListId, ListState][];
+  /** Missing while they are read. */
+  states: [ListId, ListState][] | undefined;
+  sync: SyncStatus | undefined;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
 }
 
-export function Sidebar({ current, projects, states, isOverlay }: Props) {
-  const { shell } = useActions();
+export function Sidebar({ current, projects, states, sync, isOverlay }: Props) {
+  const actions = useActions();
+  const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
-  const stateByKey = new Map(states.map(([list, state]) => [listKey(list), state]));
+  const stateByKey = new Map(states?.map(([list, state]) => [listKey(list), state]));
 
   useProvide("overlay", isOverlay ? { close: shell.toggleSidebar } : undefined);
   useEffect(() => {
@@ -55,7 +71,7 @@ export function Sidebar({ current, projects, states, isOverlay }: Props) {
       onClick={() => shell.showList(list)}
     >
       <span className="name">{name}</span>
-      <StateIcon state={stateByKey.get(listKey(list))} />
+      {states && <StateIcon state={shownState(list, stateByKey.get(listKey(list)), sync)} />}
     </button>
   );
 
@@ -79,6 +95,14 @@ export function Sidebar({ current, projects, states, isOverlay }: Props) {
             </section>
           ))}
         </div>
+        <button
+          type="button"
+          className="choose-projects"
+          {...tip(ACTIONS.projects.name, "projects")}
+          onClick={() => actions.run("projects")}
+        >
+          <PlusIcon /> {ACTIONS.projects.name}
+        </button>
       </nav>
     </>
   );

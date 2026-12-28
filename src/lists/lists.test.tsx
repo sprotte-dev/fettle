@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { App } from "../shell/App";
 import {
@@ -27,7 +27,7 @@ test("groups issues by status with work in progress first", async () => {
     "DEMO-3",
     "DEMO-1",
   ]);
-  expect(screen.getByText("In progress").textContent).toBe("In progress 2");
+  expect(screen.getByText("In Progress").textContent).toBe("In Progress 2");
 });
 
 test("moves through the list by keyboard and stops at both ends", async () => {
@@ -187,7 +187,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
   await user.keyboard("{ArrowDown}{Enter}");
 
   await screen.findByRole("dialog", { name: "Change status of DEMO-3" });
-  await user.click(await screen.findByText("In Progress"));
+  await user.click(await screen.findByRole("option", { name: "In Progress" }));
   await waitFor(() =>
     expect(backend.requests).toEqual([["3", { field: "status", value: STATUSES[1] }]]),
   );
@@ -264,4 +264,104 @@ test("keeps the selected issue in sight when the filter changes", async () => {
   if (screen.queryByRole("search")) await user.keyboard("{Escape}");
 
   await waitFor(() => expect(selected()).toContain("DEMO-150"));
+});
+
+/** The visible issues, by the number in their key. */
+const shownIssues = () =>
+  screen.getAllByRole("option").map((row) => row.textContent?.match(/DEMO-(\d+)/)?.[1]);
+
+test("sorts and groups by keyboard and remembers it for each list", async () => {
+  backend.issues = [
+    { ...ISSUES[0], due: "2027-01-20", priority: { id: "3", name: "Low" } },
+    { ...ISSUES[1], due: null, priority: null },
+    { ...ISSUES[2], due: "2027-01-05", priority: { id: "1", name: "Highest" } },
+  ];
+  const user = await renderApp();
+
+  await user.keyboard("v");
+  await user.keyboard("due{Enter}");
+  const input = screen.getByRole("combobox");
+  await user.clear(input);
+  await user.keyboard("no groups{Enter}");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(shownIssues()).toEqual(["3", "1", "2"]);
+  expect(selected()).toContain("DEMO-3");
+  expect(selected()).toContain("5 Jan");
+  expect(screen.queryByText("To Do")).toBeNull();
+
+  // Another list keeps its own order, also after a restart.
+  await user.keyboard("{Meta>}3{/Meta}");
+  await screen.findByText("Nothing opened yet");
+  await user.keyboard("v");
+  expect(screen.getByRole("option", { name: /last opened/ }).ariaChecked).toBe("true");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  cleanup();
+  await renderApp();
+  expect(shownIssues()).toEqual(["3", "1", "2"]);
+});
+
+test("groups by priority with the mouse, the highest first", async () => {
+  backend.issues = [
+    { ...ISSUES[0], priority: { id: "3", name: "Low" } },
+    { ...ISSUES[1], priority: null },
+    { ...ISSUES[2], priority: { id: "1", name: "Highest" } },
+  ];
+  const user = await renderApp();
+
+  await user.click(screen.getByRole("button", { name: "Sort and group" }));
+  await user.click(screen.getByRole("option", { name: "Group by priority" }));
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+
+  expect(shownIssues()).toEqual(["3", "1", "2"]);
+  screen.getByText("No priority");
+});
+
+test("previews the issue under the mouse until something else happens", async () => {
+  const user = await renderApp();
+  const row = (text: string) => within(screen.getByRole("listbox")).getByText(text);
+  const hover = (text: string, screenX: number) =>
+    fireEvent.pointerMove(row(text), { screenX, screenY: 1 });
+  const preview = (key: string) =>
+    screen.findByRole("complementary", { name: `Preview of ${key}` });
+
+  hover("Descale the kettle", 1);
+  await preview("DEMO-3");
+  expect(selected()).toContain("DEMO-2");
+  await user.keyboard("j");
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(selected()).toContain("DEMO-4");
+
+  // The list has moved under a mouse that rests.
+  hover("Order more tea", 1);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+  expect(screen.queryByRole("complementary")).toBeNull();
+
+  hover("Order more tea", 2);
+  await preview("DEMO-1");
+  await user.pointer({ target: row("Order more tea"), keys: "[MouseRight]" });
+  expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("says when a list is shortened", async () => {
+  backend.states = { mine: { ...SYNCED, isShortened: true } };
+  await renderApp();
+
+  screen.getByText("Only the 4 newest issues");
+});
+
+test("still names a chosen person who has no issue any more", async () => {
+  backend.issues = [{ ...ISSUES[1], assignee: SAM }, ISSUES[2]];
+  const user = await renderApp();
+  await user.keyboard("f");
+  await user.click(screen.getByRole("button", { name: "Assignee" }));
+  await user.keyboard("sam{Enter}");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+
+  backend.issues = [ISSUES[1], ISSUES[2]];
+  await finishSync({ changed: { issues: ["2"], lists: [{ kind: "mine" }] } });
+
+  await screen.findByText("No issue matches the filter");
+  await user.click(screen.getByRole("button", { name: "Assignee Sam Potter" }));
+  await user.keyboard("sam{Enter}");
+  screen.getByRole("button", { name: "Assignee" });
 });

@@ -20,8 +20,9 @@ import type { Anchor } from "../shared/Popover";
 import { listKey, Memory, MemoryContext, useChanged, useSaved } from "../shared/saved";
 import { Tooltip } from "../shared/Tooltip";
 import { Footer } from "./Footer";
+import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
-import { Sidebar, titleOf } from "./Sidebar";
+import { isKnown, Sidebar, titleOf } from "./Sidebar";
 import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
 import "./App.css";
@@ -53,7 +54,7 @@ function Window({ memory }: { memory: Memory }) {
   const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
-  const [isSearchOpen, setSearchOpen] = useState(false);
+  const [dialog, setDialog] = useState<"search" | "projects">();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
@@ -81,7 +82,8 @@ function Window({ memory }: { memory: Memory }) {
       closeIssue: () => setRoute(({ list }) => ({ list })),
       pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
-      toggleSearch: () => setSearchOpen((isOpen) => !isOpen),
+      toggleSearch: () => setDialog((open) => (open === "search" ? undefined : "search")),
+      toggleProjects: () => setDialog((open) => (open === "projects" ? undefined : "projects")),
       toggleSidebar: () =>
         setSidebar(({ isShown, isShownNarrow }) =>
           narrow().matches
@@ -91,14 +93,14 @@ function Window({ memory }: { memory: Memory }) {
     });
     return actions;
   });
-  useKeyboard(actions, isSearchOpen);
+  useKeyboard(actions, dialog);
 
   const { value: allProjects } = useSaved({
     key: "projects",
     read: listProjects,
     isAffected: (changed) => changed.projects ?? false,
   });
-  const { value: states = [] } = useSaved({
+  const { value: states } = useSaved({
     key: "states",
     read: listStates,
     isAffected: (changed) => changed.lists.length > 0,
@@ -118,6 +120,9 @@ function Window({ memory }: { memory: Memory }) {
     [projects],
   );
 
+  // The user or Jira can remove the project on the screen.
+  if (allProjects && !isKnown(route.list, projects)) setRoute({ list: { kind: "mine" } });
+
   // A narrow window starts without the sidebar every time.
   useEffect(() => setSidebar((current) => ({ ...current, isShownNarrow: false })), [isNarrow]);
 
@@ -131,7 +136,13 @@ function Window({ memory }: { memory: Memory }) {
     <ActionsContext value={actions}>
       <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
         {isSidebarShown && (
-          <Sidebar current={list} projects={projects} states={states} isOverlay={isNarrow} />
+          <Sidebar
+            current={list}
+            projects={projects}
+            states={states}
+            sync={sync}
+            isOverlay={isNarrow}
+          />
         )}
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
@@ -166,7 +177,16 @@ function Window({ memory }: { memory: Memory }) {
         />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
-      {isSearchOpen && <SearchDialog actions={searchable} onClose={() => setSearchOpen(false)} />}
+      {dialog === "search" && (
+        <SearchDialog
+          actions={searchable}
+          projects={allProjects}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog === "projects" && (
+        <ProjectPicker projects={allProjects} sync={sync} onClose={() => setDialog(undefined)} />
+      )}
       <Tooltip />
     </ActionsContext>
   );

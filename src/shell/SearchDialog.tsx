@@ -1,35 +1,49 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { searchIssues, type Issue } from "../backend";
-import { IssueList } from "../lists/IssueList";
+import { openIssue, readIssue, searchIssues, type Issue, type ProjectChoice } from "../backend";
+import { IssueList, type IssueGroup } from "../lists/IssueList";
 import { actionKey, useActions, type Action } from "../shared/actions";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
+import { findKey, SHORTEST_QUERY, useJira } from "./jira";
 
 /** More would push the issues out of sight. */
 const MOST_ACTIONS = 5;
+const NO_ISSUES: Issue[] = [];
 
 interface Props {
   /** Everything the user can do, whether it is allowed right now or not. */
   actions: Action[];
+  /** Every project of the site. */
+  projects: ProjectChoice[] | undefined;
   onClose: () => void;
 }
 
-/** Finds issues and, once something is typed, actions. */
-export function SearchDialog({ actions, onClose }: Props) {
+/**
+ * Finds issues and, once something is typed, actions. What is saved comes first. The answer of Jira
+ * takes longer and goes below it, so that nothing moves.
+ */
+export function SearchDialog({ actions, projects = [], onClose }: Props) {
   const listId = useId();
   const window = useActions();
   const [context] = useState(() => window.context());
   const [query, setQuery] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  /** Without an ID, whatever comes first is selected. */
+  const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
+  const { opening, openFromJira, cancelOpening } = useOpening((issue) =>
+    run(() => window.shell.open(issue, true)),
+  );
+
+  const key = findKey(query, projects);
+  // Nothing contains a whole link.
+  const text = key && query.includes("://") ? key : query.trim();
   const { value: found, error } = useSaved({
     key: query,
-    read: async () => ({ query, issues: await searchIssues(query) }),
+    read: async () => ({ query, issues: await searchIssues(text) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
-  // The last results stay until the next ones are there, so that the list does not flicker.
-  if (found && found !== shown) setShown(found);
+  const jira = useJira(text);
 
   const matches = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -42,23 +56,50 @@ export function SearchDialog({ actions, onClose }: Props) {
     return actions
       .filter(({ name, isKeyOnly }) => !isKeyOnly && isFound(name))
       .flatMap((action) => {
-        const run = action.prepare?.(context);
-        return run ? [{ name: action.name, key: actionKey(action), run }] : [];
+        const act = action.prepare?.(context);
+        return act ? [{ name: action.name, key: actionKey(action), choose: () => run(act) }] : [];
       })
       .slice(0, MOST_ACTIONS);
   }, [actions, context, query]);
-  const groups = useMemo(() => [{ issues: shown?.issues ?? [] }], [shown]);
+  const choices = key
+    ? [{ name: `Open ${key}`, key: undefined, choose: () => openFromJira(key) }, ...matches]
+    : matches;
 
-  const count = matches.length + (shown?.issues.length ?? 0);
-  // The results can shrink when the issues change.
-  const index = Math.min(selectedIndex, count - 1);
-  const action = matches[index];
-  const issue = action ? undefined : shown?.issues[index - matches.length];
-  const actionsId = `${listId}-actions`;
+  const saved = shown?.issues ?? NO_ISSUES;
+  const more = useMemo(() => {
+    const known = new Set(saved.map(({ id }) => id));
+    return jira?.issues?.filter(({ id }) => !known.has(id)) ?? NO_ISSUES;
+  }, [saved, jira]);
+  const groups = useMemo(() => {
+    const groups: IssueGroup[] = [{ key: "saved", issues: saved }];
+    if (more.length > 0) groups.push({ key: "jira", title: "More from Jira", issues: more });
+    return groups;
+  }, [saved, more]);
+
+  const issueAt = (index: number) => saved[index] ?? more[index - saved.length];
+  const idAt = (index: number) => choices[index]?.name ?? issueAt(index - choices.length)?.id;
+  const count = choices.length + saved.length + more.length;
+  // The results can change while the user is choosing.
+  let index = Math.min(selection.index, count - 1);
+  if (selection.id !== undefined && idAt(index) !== selection.id) {
+    const moved = Array.from({ length: count }, (_, index) => idAt(index)).indexOf(selection.id);
+    if (moved >= 0) index = moved;
+  }
+  const choice = choices[index];
+  const issue = choice ? undefined : issueAt(index - choices.length);
+  const choicesId = `${listId}-actions`;
+
+  // The last results stay until the next ones are there, so that the list does not flicker.
+  if (found && found !== shown) {
+    setShown(found);
+    // The same search again must not put another issue under the user's finger.
+    if (found.query === shown?.query) setSelection({ index, id: idAt(index) });
+  }
 
   function changeQuery(query: string) {
     setQuery(query);
-    setSelectedIndex(0);
+    setSelection({ index: 0 });
+    cancelOpening();
     const list = document.getElementById(listId);
     if (list) list.scrollTop = 0;
   }
@@ -70,49 +111,51 @@ export function SearchDialog({ actions, onClose }: Props) {
   }
 
   function openResult(issue: Issue) {
+    if (more.includes(issue)) return openFromJira(issue.key);
     // The results may still belong to what was typed before.
     if (shown?.query === query) run(() => window.shell.open(issue, true));
   }
 
+  const isSearched = text.length < SHORTEST_QUERY || jira?.issues !== undefined;
   return (
     <Palette
       label="Search"
       placeholder="Search issues and actions"
       query={query}
       onQuery={changeQuery}
-      listId={matches.length > 0 ? `${actionsId} ${listId}` : listId}
-      activeId={action ? rowId(actionsId, action.name) : issue && rowId(listId, issue.id)}
+      listId={choices.length > 0 ? `${choicesId} ${listId}` : listId}
+      activeId={choice ? rowId(choicesId, choice.name) : issue && rowId(listId, issue.id)}
       index={index}
       count={count}
-      onSelect={setSelectedIndex}
+      onSelect={(index) => setSelection({ index, id: idAt(index) })}
       onEnter={() => {
-        if (action) run(action.run);
+        if (choice) choice.choose();
         else if (issue) openResult(issue);
       }}
       onClose={onClose}
     >
       <div className="results">
-        {matches.length > 0 && (
-          <div id={actionsId} className="choices" role="listbox" aria-label="Actions">
-            {matches.map((match) => (
+        {choices.length > 0 && (
+          <div id={choicesId} className="choices" role="listbox" aria-label="Actions">
+            {choices.map((other) => (
               <div
-                key={match.name}
-                id={rowId(actionsId, match.name)}
+                key={other.name}
+                id={rowId(choicesId, other.name)}
                 className="choice"
                 role="option"
-                aria-selected={match === action}
-                onClick={() => run(match.run)}
+                aria-selected={other === choice}
+                onClick={other.choose}
               >
-                <span>{match.name}</span>
-                {match.key && <kbd className="muted">{match.key}</kbd>}
+                <span>{other.name}</span>
+                {other.key && <kbd className="muted">{other.key}</kbd>}
               </div>
             ))}
           </div>
         )}
         {error !== undefined ? (
           <p role="alert">The search failed: {error}</p>
-        ) : shown?.issues.length === 0 && matches.length === 0 ? (
-          <p className="muted">Nothing matches</p>
+        ) : shown && count === 0 ? (
+          <p className="muted">{isSearched ? "Nothing matches" : "No saved issue matches"}</p>
         ) : (
           <IssueList
             id={listId}
@@ -122,7 +165,56 @@ export function SearchDialog({ actions, onClose }: Props) {
             onOpen={openResult}
           />
         )}
+        {opening ? (
+          <p className="jira-state" role={opening.error ? "alert" : "status"}>
+            {opening.error ?? `Opening ${opening.key}`}
+          </p>
+        ) : (
+          text.length >= SHORTEST_QUERY && (
+            <p className="jira-state muted" role="status">
+              {jira?.error !== undefined
+                ? `All of Jira is not available: ${jira.error}`
+                : jira
+                  ? `${more.length || "Nothing"} more in all of Jira`
+                  : "Searching all of Jira"}
+            </p>
+          )
+        )}
       </div>
     </Palette>
   );
+}
+
+/** Opens an issue that may have to come from Jira first. */
+function useOpening(onOpened: (issue: Issue) => void) {
+  const [opening, setOpening] = useState<{ key: string; error?: string }>();
+  /** The one the user is still waiting for. */
+  const awaited = useRef<string>(undefined);
+  useEffect(
+    () => () => {
+      awaited.current = undefined;
+    },
+    [],
+  );
+
+  async function openFromJira(key: string) {
+    if (awaited.current === key) return;
+    awaited.current = key;
+    setOpening({ key });
+    try {
+      const issue = await readIssue(await openIssue(key));
+      if (awaited.current === key && issue) onOpened(issue);
+    } catch (error) {
+      if (awaited.current !== key) return;
+      awaited.current = undefined;
+      setOpening({ key, error: String(error) });
+    }
+  }
+
+  function cancelOpening() {
+    awaited.current = undefined;
+    setOpening(undefined);
+  }
+
+  return { opening, openFromJira, cancelOpening };
 }

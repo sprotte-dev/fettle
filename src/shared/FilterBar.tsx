@@ -22,6 +22,12 @@ const NAMES: Record<FilterField, string> = {
   label: "Label",
 };
 
+/**
+ * The names of everything the user has chosen, by field and value. A chosen person can be on no
+ * issue any more, and their ID says nothing.
+ */
+const chosenNames = new Map<string, string>();
+
 interface Props {
   /** All issues, including those the filter hides. They decide what can be chosen. */
   issues: Issue[];
@@ -97,7 +103,10 @@ interface ChosenProps {
 function Chosen({ issues, field, filter }: ChosenProps) {
   const options = useMemo(() => filterOptions(issues, field), [issues, field]);
   const [first, ...others] = filter[field];
-  const name = options.find(({ value }) => value === first)?.name ?? first;
+  const name =
+    options.find(({ value }) => value === first)?.name ??
+    chosenNames.get(`${field} ${first}`) ??
+    first;
   return (
     <strong>
       {name}
@@ -117,11 +126,21 @@ interface PickerProps {
 
 /** Stays open, so that several values can be chosen. */
 function FilterPicker({ issues, field, anchor, chosen, onChange, onClose }: PickerProps) {
-  const options = useMemo(() => filterOptions(issues, field), [issues, field]);
-  const toggle = ({ value }: FilterOption) =>
+  const found = useMemo(() => filterOptions(issues, field), [issues, field]);
+  const gone = chosen
+    .filter((value) => !found.some((option) => option.value === value))
+    .map((value): FilterOption => ({
+      value,
+      name: chosenNames.get(`${field} ${value}`) ?? value,
+    }));
+  const options = [...found, ...gone];
+
+  function toggle({ value, name }: FilterOption) {
+    chosenNames.set(`${field} ${value}`, name);
     onChange(
       chosen.includes(value) ? chosen.filter((other) => other !== value) : [...chosen, value],
     );
+  }
   return (
     <Picker
       label={NAMES[field]}

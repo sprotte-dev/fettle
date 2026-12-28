@@ -4,13 +4,18 @@ import type { Issue, ListId, ListState, SyncStatus } from "../backend";
 import { useActions, useProvide } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
-import { FilterIcon } from "../shared/icons";
+import { ArrangeIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { listKey, MemoryContext, useRemembered } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
-import { groupByStatus, IssueList } from "./IssueList";
+import { arrange, placeOf } from "./arrange";
+import { ArrangementPicker } from "./ArrangementPicker";
+import { HoverPreview } from "./HoverPreview";
+import { IssueList } from "./IssueList";
+import { shownState } from "./shownState";
+import { useArrangement, useRank } from "./useArrangement";
 import { useList } from "./useList";
 import { useSelection } from "./useSelection";
 
@@ -43,17 +48,21 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
   const { value: saved, error } = useList(list);
   /** Missing while the filter bar is closed. */
   const [filter, setFilter] = useRemembered<Filter | undefined>(`filter:${id}`, undefined);
+  const [arrangement, setArrangement] = useArrangement(list);
+  const [isArranging, setArranging] = useState(false);
+  const rank = useRank();
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
+  const arrangeButton = useRef<HTMLSpanElement>(null);
 
-  const hasGroups = list.kind !== "recent";
-  const groups = useMemo(() => {
-    const issues = filterIssues(saved?.issues ?? [], filter ?? NO_FILTER);
-    return hasGroups ? groupByStatus(issues) : [{ issues }];
-  }, [saved, filter, hasGroups]);
+  const matching = useMemo(
+    () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER),
+    [saved, filter],
+  );
+  const groups = useMemo(() => arrange(matching, arrangement, rank), [matching, arrangement, rank]);
   const ordered = useMemo(() => groups.flatMap((group) => group.issues), [groups]);
-  const { selected, move } = useSelection(id, ordered, filter, openId);
+  const { selected, move } = useSelection(id, ordered, filter, arrangement, openId);
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
 
@@ -67,8 +76,11 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
     if (hasNoMatch) places.delete(`scroll:${id}`);
   }, [hasNoMatch, places, id]);
 
-  /** After filtering or opening the preview, the selected issue can be anywhere. */
-  const reveal = useMemo(() => ({ filter, isPreviewing }), [filter, isPreviewing]);
+  /** After any of these changes, the selected issue can be anywhere. */
+  const reveal = useMemo(
+    () => ({ filter, arrangement, isPreviewing }),
+    [filter, arrangement, isPreviewing],
+  );
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
@@ -87,17 +99,25 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
+    arrange: () => setArranging(true),
     leave: isPreviewing || filter ? leave : undefined,
   });
 
   return (
     <Page
       title={title}
-      state={saved?.state}
+      state={saved && shownState(list, saved.state, sync)}
       buttons={
-        <ActionButton action="filter">
-          <FilterIcon />
-        </ActionButton>
+        <>
+          <ActionButton action="filter">
+            <FilterIcon />
+          </ActionButton>
+          <span ref={arrangeButton}>
+            <ActionButton action="arrange">
+              <ArrangeIcon />
+            </ActionButton>
+          </span>
+        </>
       }
     >
       {filter && saved && (
@@ -124,8 +144,10 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
             id={id}
             label={title}
             showsAssignee={list.kind !== "mine"}
+            showsDue={arrangement.sort === "due"}
             groups={groups}
             selected={selected}
+            place={selected && placeOf(selected, arrangement, rank)}
             marked={marked}
             onOpen={(issue) => actions.shell.open(issue, false)}
             onPick={(field, issue, anchor) => actions.run(field, issue, anchor)}
@@ -137,10 +159,26 @@ export function ListPage({ list, title, openId, marked, sync }: Props) {
           />
         )
       )}
-      {isPreviewing && !isOpen && selected && (
+      {saved?.state.isShortened && (
+        <p className="shortened muted">
+          Only the {saved.issues.length.toLocaleString("en")} newest issues
+        </p>
+      )}
+      {isPreviewing && !isOpen && selected ? (
         <IssuePreview
           issue={selected}
           findAnchor={() => document.getElementById(rowId(id, selected.id))}
+        />
+      ) : (
+        <HoverPreview issues={ordered} openId={openId} />
+      )}
+      {isArranging && (
+        <ArrangementPicker
+          list={list}
+          anchor={arrangeButton.current ?? undefined}
+          arrangement={arrangement}
+          onChange={setArrangement}
+          onClose={() => setArranging(false)}
         />
       )}
     </Page>
