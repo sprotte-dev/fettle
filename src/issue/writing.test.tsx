@@ -35,6 +35,44 @@ const isCustomerProject = () => {
   backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: true }));
 };
 
+/** What WebKit does when macOS replaces a word. */
+function correct(word: Node, data: string) {
+  const range = document.createRange();
+  range.selectNodeContents(word);
+  const correction = new InputEvent("beforeinput", {
+    inputType: "insertReplacementText",
+    data,
+    bubbles: true,
+    cancelable: true,
+  });
+  correction.getTargetRanges = () => [range];
+  fireEvent(comment(), correction);
+}
+
+test("a word that macOS corrects keeps its formatting and its link", async () => {
+  const user = await write();
+  await user.keyboard("{Meta>}b{/Meta}tea{Meta>}b{/Meta} https://a.example ");
+  correct(comment().querySelector("strong")!.firstChild!, "Tea");
+  correct(comment().querySelector("a")!.firstChild!, "here");
+  await send(user);
+
+  const link = { type: "link", attrs: { href: "https://a.example/" } };
+  await waitFor(() =>
+    expect(backend.requests).toMatchObject([
+      [
+        "2",
+        {
+          value: {
+            body: doc(
+              p(text("Tea", "strong"), text(" "), { ...text("here"), marks: [link] }, text(" ")),
+            ),
+          },
+        },
+      ],
+    ]),
+  );
+});
+
 test("makes text bold with Cmd+B instead of hiding the sidebar", async () => {
   const user = await write();
   await user.keyboard("a {Meta>}b{/Meta}b");

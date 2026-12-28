@@ -83,12 +83,20 @@
   line-height: 1.3;
 }
 
-.create .description {
-  flex-shrink: 1;
-  min-height: 68px;
+.create .editor {
   margin-top: 8px;
-  font-size: 14px;
-  line-height: 1.6;
+}
+
+.create .editor-text {
+  min-height: 68px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* The cursor is enough, like in the summary. */
+.create .editor-text:focus {
+  outline: none;
 }
 
 .create .values {

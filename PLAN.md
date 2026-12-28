@@ -180,7 +180,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] Boards: columns, the saved filter plus the kanban sub-filter in board order, for Scrum the active sprints of this board with all their issues, for Kanban only finished issues of the last 14 days. Cards load light plus their allowed status changes, at most 1,000 with a notice. The limit only shortens the first column.
 - [x] Status changes with the fields they require. A form without required fields no longer counts as needing the browser. Jira names the fields only for single issues, so they are looked up ahead for the user's own issues and on demand for others.
 - [x] Find in all of Jira, and open an issue by key or link
-- [ ] Check a team-managed project. The test site has none yet.
+- [x] Check a team-managed project: lists, subtasks and creating issues work. The test site has no team-managed project with a board, so that part is not checked.
 
 **7B Lists** (`src/lists`, `src/shell`)
 
@@ -215,7 +215,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 **8A Create** (`src/create`, `jira/create.rs`, `commands/create.rs`)
 
-- [x] Create an issue with N: project, type, summary, description, assignee, priority, labels, parent, also for subtasks. Needs a connection.
+- [x] Create an issue with N: project, type, summary, description with formatting and mentions, assignee, priority, labels, parent, also for subtasks. Needs a connection.
 - [x] Types with other required fields open the project in Jira. A link to the filled create page is not documented for Jira Cloud.
 - [x] An unfinished new issue survives closing the dialog and the app (table `settings`).
 
@@ -283,7 +283,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
 - `/rest/api/3/issue/createmeta/{project}/issuetypes` and `.../{type}` say what a new issue can have. The older request for everything at once is deprecated.
-- New issues from Fettle carry the same property. JQL only finds properties that an app has declared, so after a lost response Fettle asks for the user's latest issues in the project with `properties` and compares the mark itself. Not yet checked against a real Jira.
+- New issues from Fettle carry the same property. JQL only finds properties that an app has declared, so after a lost response Fettle asks for the user's latest issues in the project with `properties` and compares the mark itself. Checked against a real Jira. The search only knows a new issue after a moment.
 - In Jira Service Management projects, comments are visible to customers by default. The only [documented way](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/) to add an internal one takes plain text. Fettle uses it and then adds the formatting with the normal API, together with the property `sd.public.comment`, which keeps it internal and is not part of the reference. If the second step fails, the comment is internal but plain. Checked against a real Jira: the comment is internal from its first moment, stays internal after the second step, and customers do not see it. Issues that nobody has requested in the portal refuse the first step, so the normal API adds the comment there, with the same property.
 - Fettle only trusts the project types `software`, `business` and `product_discovery` to have no customers. For all others, a comment without a choice is internal.
 - Jira may add numbers (`localId`), reorder marks or drop empty parts of a description. Fettle ignores these when it looks for conflicts, everything else counts.
@@ -294,10 +294,10 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
-- Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Not yet checked with the real Jira.
+- Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Checked against a real Jira.
 - Attachments are on another server, so Fettle follows their redirect without the token.
 - Pictures of people are on a server of Atlassian or on Gravatar and need no token.
-- On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Not yet checked with the real Jira.
+- On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Checked against a real Jira.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
 
 ## Working rules

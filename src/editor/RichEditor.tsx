@@ -128,6 +128,21 @@ export function RichEditor(props: EditorProps) {
             });
           },
           beforeinput(view, event) {
+            // When macOS corrects a word or its first letter, WebKit would drop the formatting.
+            if (event.inputType === "insertReplacementText") {
+              const text = event.dataTransfer?.getData("text/plain") || event.data;
+              const [range] = event.getTargetRanges();
+              // A replacement can have several lines, which WebKit inserts better.
+              if (!text || !range || text.includes("\n")) return false;
+              const from = view.posAtDOM(range.startContainer, range.startOffset);
+              const to = view.posAtDOM(range.endContainer, range.endOffset);
+              const { tr, doc } = view.state;
+              const word = doc.resolve(from).nodeAfter;
+              if (!word?.isText) return false;
+              event.preventDefault();
+              view.dispatch(tr.replaceWith(from, to, schema.text(text, word.marks)));
+              return true;
+            }
             // From the menu of the window.
             const command = { historyUndo: undo, historyRedo: redo }[event.inputType];
             if (!command) return false;

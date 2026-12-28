@@ -15,6 +15,9 @@ import {
   type Priority,
   type Project,
 } from "../backend";
+import { isBlank } from "../editor/document";
+import { toDocument } from "../shared/plainText";
+import type { AdfNode } from "../shared/RichText";
 
 /** How long typing has to stop before it is saved. */
 const PAUSE = 300;
@@ -24,7 +27,7 @@ export interface Draft {
   /** What the user has chosen. Until then, Fettle proposes one. */
   kind: Kind | null;
   summary: string;
-  description: string;
+  description: AdfNode | null;
   assignee: Person | null;
   priority: Priority | null;
   labels: string[];
@@ -55,7 +58,7 @@ export const hasContent = (draft: Draft | null | undefined) =>
   Boolean(
     draft &&
       (draft.summary.trim() ||
-        draft.description.trim() ||
+        !isBlank(draft.description) ||
         draft.labels.length ||
         draft.assignee ||
         draft.priority),
@@ -65,12 +68,20 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
   project,
   kind: null,
   summary: "",
-  description: "",
+  description: null,
   assignee: null,
   priority: null,
   labels: [],
   parent,
 });
+
+/** Older versions saved the description as plain text. */
+function restore(saved: unknown) {
+  const draft = saved as Draft | null;
+  return draft && typeof draft.description === "string"
+    ? { ...draft, description: toDocument(draft.description) }
+    : draft;
+}
 
 /** Knows the latest input at once and brings it to the database shortly after, like `Drafts`. */
 export class NewIssueStore {
@@ -101,7 +112,7 @@ export class NewIssueStore {
       ({ account, draft, attempt }) => {
         this.account = account;
         this.show({
-          draft: draft as Draft | null,
+          draft: restore(draft),
           phase: attempt ? "unknown" : "editing",
           storageError: undefined,
         });

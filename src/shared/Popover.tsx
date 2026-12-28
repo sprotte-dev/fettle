@@ -94,6 +94,8 @@ export function Popover(props: Props) {
       style={style}
       aria-label={label}
       onCancel={(event) => {
+        // React also tells the dialog that this one was opened from.
+        event.stopPropagation();
         // The owner removes it. Closing it here as well would leave an invisible dialog behind.
         event.preventDefault();
         onClose();
