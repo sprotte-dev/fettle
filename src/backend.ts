@@ -364,10 +364,11 @@ export const discardChange = (id: number) => invoke<void>("discard_change", { id
  * became of it.
  */
 export const unfinishedIssue = () =>
-  invoke<{ draft: unknown; attempt: unknown }>("unfinished_issue");
+  invoke<{ account: string; draft: unknown; attempt: unknown }>("unfinished_issue");
 
-/** Keeps an unfinished new issue, also after a restart. `null` removes it. */
-export const saveNewIssue = (draft: unknown) => invoke<void>("save_new_issue", { draft });
+/** Keeps an unfinished new issue of this account, also after a restart. `null` removes it. */
+export const saveNewIssue = (account: string, draft: unknown) =>
+  invoke<void>("save_new_issue", { account, draft });
 
 /** The types of a project as Fettle remembers them. `null` until they were loaded once. */
 export const createTypes = (projectId: string) =>
@@ -395,14 +396,19 @@ export const peopleInProject = (project: Project) =>
 export const parentsInProject = (projectId: string, preferred: string[], query: string) =>
   invoke<Issue[]>("parents_in_project", { projectId, preferred, query });
 
-/** Creates the issue in Jira. If this rejects, Jira does not have it. */
-export const createIssue = (issue: NewIssue) => invoke<Creation>("create_issue", { issue });
+/**
+ * Creates the issue in Jira. If this rejects, Jira does not have it. `isAgain` is for an issue that
+ * Jira may have from the first time, so it is only sent if Jira still does not show it.
+ */
+export const createIssue = (account: string, issue: NewIssue, isAgain: boolean) =>
+  invoke<Creation>("create_issue", { account, issue, isAgain });
 
 /** Looks for an issue after a lost response. `null` when Jira does not show it (yet). */
-export const findCreatedIssue = () => invoke<Creation | null>("find_created_issue");
+export const findCreatedIssue = (account: string) =>
+  invoke<Creation | null>("find_created_issue", { account });
 
-/** Allows sending the issue again, although Jira may have it. */
-export const forgetAttempt = () => invoke<void>("forget_attempt");
+/** Allows sending another issue, because the last one is created or given up. */
+export const forgetAttempt = (account: string) => invoke<void>("forget_attempt", { account });
 
 export const openProjectInJira = async (id: string) =>
   openUrl(await invoke<string>("project_url", { id }));

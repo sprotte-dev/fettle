@@ -238,7 +238,7 @@ test("shows and sends only what is on the form", async () => {
   // In WebKit, a click on a button leaves the focus where it was.
   fireEvent.click(button("Task"));
   await user.click(screen.getByRole("option", { name: "Bug" }));
-  await screen.findByText("Bug has no description in Jira, so yours will not be sent.");
+  await screen.findByText("Bug has no description and no labels in Jira, so yours will not be sent.");
   expect(document.activeElement).toBe(summary());
   expect(within(dialog()).queryByRole("button", { name: /^Labels/ })).toBeNull();
   await press(user);
@@ -393,6 +393,79 @@ test("creates an issue again only when the user says so", async () => {
 
   await screen.findByText("Created DEMO-9");
   expect(backend.requests).toMatchObject([{ summary: "Kettle leaks", project: TEA }]);
+});
+
+test("creating again uses an issue that has arrived meanwhile", async () => {
+  backend.unfinished = { draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" }, attempt: {} };
+  const user = await renderApp();
+  await user.keyboard("n");
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
+  const again = await screen.findByRole("button", { name: "Create again" });
+  await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+
+  await user.click(again);
+
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toEqual([]);
+});
+
+test("stays careful when creating again fails", async () => {
+  backend.unfinished = { draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" }, attempt: {} };
+  const user = await renderApp();
+  await user.keyboard("n");
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
+  const again = await screen.findByRole("button", { name: "Create again" });
+  await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+  backend.onCreate = () => {
+    throw "Could not reach Jira.";
+  };
+
+  await user.click(again);
+
+  await screen.findByText("Could not reach Jira.");
+  button("Look again");
+  expect(backend.unfinished.attempt).not.toBeNull();
+  expect(summary().value).toBe("Kettle leaks");
+});
+
+test("the next issue is safe when Fettle could not save that the last one is created", async () => {
+  backend.onCreate = async () => {
+    backend.draftError = "The disk is full";
+    return { result: "created", key: "DEMO-9", id: null };
+  };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  await screen.findByText(/^Created DEMO-9/);
+  // The database still has the old text and attempt.
+  backend.unfinished.attempt = {};
+
+  await user.keyboard("n");
+  await isReady();
+  await user.keyboard("Tea is out");
+  await screen.findByText("This is not saved yet: The disk is full");
+  await press(user);
+  await waitFor(() => expect(summary().readOnly).toBe(false));
+  expect(backend.requests).toHaveLength(1);
+  expect(summary().value).toBe("Tea is out");
+
+  backend.draftError = undefined;
+  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await press(user);
+  await screen.findByRole("article", { name: "DEMO-9" });
+  expect(backend.requests).toMatchObject([{ summary: "Kettle leaks" }, { summary: "Tea is out" }]);
+});
+
+test("never gives an unfinished issue to another account", async () => {
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  backend.account = "sam";
+  backend.unfinished = { draft: { summary: "Theirs" }, attempt: {} };
+  escape(dialog());
+
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(backend.unfinished.draft).toEqual({ summary: "Theirs" });
 });
 
 const EMPTY = {

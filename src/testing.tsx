@@ -104,6 +104,8 @@ export const backend = {
   drafts: {} as Record<string, Draft>,
   /** The unfinished new issue, and whether one was sent without an answer. */
   unfinished: { draft: null, attempt: null } as { draft: unknown; attempt: unknown },
+  /** Whose data this is. */
+  account: "me",
   /** What Fettle remembers from Jira for new issues. */
   remembered: { types: null, forms: {} } as {
     types: CreateType[] | null;
@@ -306,10 +308,10 @@ async function answer(command: string, payload: Payload) {
       return;
     case "unfinished_issue":
       if (backend.draftError) throw backend.draftError;
-      return { ...backend.unfinished };
+      return { account: backend.account, ...backend.unfinished };
     case "save_new_issue":
       if (backend.draftError) throw backend.draftError;
-      backend.unfinished.draft = draft;
+      if (payload.account === backend.account) backend.unfinished.draft = draft;
       return;
     case "create_types":
       return backend.remembered.types;
@@ -326,12 +328,19 @@ async function answer(command: string, payload: Payload) {
     case "parents_in_project":
       return issues.filter(({ summary }) => summary.toLowerCase().includes(query.toLowerCase()));
     case "create_issue":
-      if (backend.unfinished.attempt) throw "Fettle has already sent a new issue.";
-      backend.requests.push(payload.issue);
-      return create(backend.onCreate);
+      if (backend.unfinished.attempt && !payload.isAgain) {
+        throw "Fettle has already sent a new issue.";
+      }
+      return create(async () => {
+        const found = payload.isAgain ? await backend.onFindCreated() : null;
+        if (found) return found;
+        backend.requests.push(payload.issue);
+        return backend.onCreate();
+      });
     case "find_created_issue":
       return create(backend.onFindCreated);
     case "forget_attempt":
+      if (backend.draftError) throw backend.draftError;
       backend.unfinished.attempt = null;
       return;
     case "project_url":
@@ -370,6 +379,9 @@ export function useBackend() {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
       this.dispatchEvent(new Event("scroll"));
     } as Element["scrollTo"];
+    HTMLElement.prototype.showPopover = function () {
+      this.style.display = "block";
+    };
     const focusedBefore = new WeakMap<HTMLDialogElement, Element | null>();
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
@@ -401,6 +413,7 @@ export function useBackend() {
       descriptions: {},
       drafts: {},
       unfinished: { draft: null, attempt: null },
+      account: "me",
       remembered: { types: null, forms: {} },
       offered: { types: [], forms: {} },
       onCreate: () => ({ result: "created", key: "DEMO-9", id: "9" }),

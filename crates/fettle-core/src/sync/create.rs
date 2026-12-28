@@ -55,6 +55,27 @@ impl Login {
         })
     }
 
+    /// Sends an issue again that Jira may have from the first time. It keeps its attempt whatever
+    /// happens, so that Fettle still recognizes the first one if it arrives late.
+    pub async fn create_again(
+        &self,
+        new: &NewIssue,
+        attempt: &Attempt,
+    ) -> Result<Answer, JiraError> {
+        if let Some(found) = self.find_created(attempt).await? {
+            return Ok(found);
+        }
+        let mut answer = self.create(new, attempt).await?;
+        if let Creation::Refused { reason, fields } = answer.creation {
+            let reasons = [reason].into_iter().chain(fields.into_values());
+            let reasons: Vec<_> = reasons.filter(|reason| !reason.is_empty()).collect();
+            answer.creation = Creation::Unknown {
+                reason: reasons.join(" "),
+            };
+        }
+        Ok(answer)
+    }
+
     /// Looks for an issue after a lost response. `None` when Jira does not show it (yet).
     pub async fn find_created(&self, attempt: &Attempt) -> Result<Option<Answer>, JiraError> {
         let Some(id) = self.jira.find_created(attempt).await? else {

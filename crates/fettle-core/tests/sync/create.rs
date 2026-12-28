@@ -148,7 +148,10 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
     })
     .await;
     let draft = json!({ "summary": TEXT });
-    setup.store().save_new_issue(Some(&draft)).unwrap();
+    setup
+        .store()
+        .save_new_issue(login.account(), Some(&draft))
+        .unwrap();
     assert_eq!(setup.store().unfinished_issue().unwrap().draft, Some(draft));
 
     let body = json!({ "type": "doc", "version": 1, "content": [] });
@@ -172,10 +175,8 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
         assert_eq!(ids(&setup, &list), ["1", "2"]);
     }
     assert_eq!(ids(&setup, &ListId::Recent), ["2"]);
-    assert_eq!(
-        setup.store().unfinished_issue().unwrap(),
-        Default::default()
-    );
+    let unfinished = setup.store().unfinished_issue().unwrap();
+    assert_eq!((unfinished.draft, unfinished.attempt), (None, None));
     {
         let jira = setup.jira();
         assert_eq!(
@@ -277,6 +278,77 @@ async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
     assert_eq!(ids(&setup, &ListId::Mine), ["1", "2"]);
     assert_eq!(setup.jira().created.len(), 1);
     begin(&setup, &login);
+}
+
+#[tokio::test]
+async fn creating_again_first_looks_for_an_issue_that_arrived_late() {
+    let (setup, _, login) = connected(FakeJira {
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+    create(&setup, &login, &new_issue()).await;
+    let attempt = attempt(&setup).unwrap();
+
+    let found = login.create_again(&new_issue(), &attempt).await.unwrap();
+
+    assert_eq!(save(&setup, found), created("1"));
+    assert_eq!(setup.jira().created.len(), 1);
+}
+
+#[tokio::test]
+async fn creating_again_keeps_the_first_attempt_until_the_issue_is_there() {
+    let (setup, _, login) = connected(FakeJira {
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+    create(&setup, &login, &new_issue()).await;
+    let first = attempt(&setup).unwrap();
+
+    setup.change(|jira| {
+        jira.outdated = Some(Vec::new());
+        jira.refusal = Some("Too short.");
+    });
+    let refused = login.create_again(&new_issue(), &first).await.unwrap();
+    let reason = "Not today. Too short.".into();
+    assert_eq!(save(&setup, refused), Creation::Unknown { reason });
+    assert_eq!(attempt(&setup).as_ref(), Some(&first));
+
+    setup.change(|jira| jira.failing = Some(("myself", 503)));
+    assert!(login.create_again(&new_issue(), &first).await.is_err());
+
+    setup.change(|jira| {
+        jira.failing = None;
+        jira.refusal = None;
+        jira.loses_responses = false;
+    });
+    let answer = login.create_again(&new_issue(), &first).await.unwrap();
+    assert_eq!(save(&setup, answer), created("2"));
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
+async fn an_unfinished_issue_stays_with_its_account() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    let store = setup.store();
+    let draft = json!({ "summary": TEXT });
+    store.save_new_issue(login.account(), Some(&draft)).unwrap();
+
+    setup.change(|jira| jira.user = Some("sam"));
+    crate::sync(&mut setup.syncer()).await;
+    // The window may still show the first account.
+    let latest = json!({ "summary": "Kettle leaks a lot" });
+    store
+        .save_new_issue(login.account(), Some(&latest))
+        .unwrap();
+
+    let unfinished = store.unfinished_issue().unwrap();
+    assert_ne!(unfinished.account, login.account());
+    assert_eq!(unfinished.draft, None);
+    setup.change(|jira| jira.user = None);
+    crate::sync(&mut setup.syncer()).await;
+    assert_eq!(store.unfinished_issue().unwrap().draft, Some(latest));
 }
 
 #[tokio::test]

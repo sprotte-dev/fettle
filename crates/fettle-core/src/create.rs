@@ -75,8 +75,9 @@ pub struct Attempt {
 }
 
 /// What Fettle keeps about a new issue.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Unfinished {
+    pub account: String,
     /// What the window has saved. Only the window knows what is in it.
     pub draft: Option<Value>,
     pub attempt: Option<Attempt>,

@@ -76,7 +76,11 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
 export class NewIssueStore {
   private state: State = { phase: "editing", problems: {} };
   private readonly listeners = new Set<() => void>();
+  /** Whose issue it is. Everything is saved for this account, also after a switch to another. */
+  private account = "";
   private isSaved = true;
+  /** The database may still have the last attempt, which must not get mixed up with the next issue. */
+  private isAttemptOver = false;
   private timer?: number;
   private reading?: Promise<void>;
   private saving = Promise.resolve();
@@ -94,12 +98,14 @@ export class NewIssueStore {
   /** Reads what is left from an earlier start of the app. Tries again if it failed the last time. */
   load() {
     this.reading ??= unfinishedIssue().then(
-      ({ draft, attempt }) =>
+      ({ account, draft, attempt }) => {
+        this.account = account;
         this.show({
           draft: draft as Draft | null,
           phase: attempt ? "unknown" : "editing",
           storageError: undefined,
-        }),
+        });
+      },
       (error) => {
         this.reading = undefined;
         this.show({ storageError: String(error) });
@@ -140,11 +146,11 @@ export class NewIssueStore {
    */
   async create(issue: NewIssue, isAgain = false) {
     if (this.state.phase !== (isAgain ? "unknown" : "editing")) return;
-    this.show({ phase: "sending", problem: undefined, problems: {} });
+    this.show({ phase: isAgain ? "looking" : "sending", problem: undefined, problems: {} });
     return this.track(async () => {
       await this.save();
-      if (isAgain) await forgetAttempt();
-      return createIssue(issue);
+      if (this.isAttemptOver) throw this.state.storageError;
+      return createIssue(this.account, issue, isAgain);
     });
   }
 
@@ -152,11 +158,12 @@ export class NewIssueStore {
   async look() {
     if (this.state.phase !== "unknown") return;
     this.show({ phase: "looking", problem: undefined });
-    return this.track(findCreatedIssue);
+    return this.track(() => findCreatedIssue(this.account));
   }
 
   /** Jira has the issue. */
   finish() {
+    this.isAttemptOver = true;
     this.empty();
   }
 
@@ -165,7 +172,7 @@ export class NewIssueStore {
     const { phase } = this.state;
     if (phase === "sending" || phase === "looking") return;
     try {
-      if (phase === "unknown") await forgetAttempt();
+      if (phase === "unknown") await forgetAttempt(this.account);
       this.empty();
     } catch (error) {
       this.show({ problem: String(error) });
@@ -200,10 +207,13 @@ export class NewIssueStore {
       return creation ?? undefined;
     } catch (error) {
       // The database knows best whether an attempt is still open.
-      const isOpen = await unfinishedIssue().then(
-        ({ attempt }) => attempt !== null,
-        () => this.state.phase === "looking",
-      );
+      const isOpen =
+        this.state.phase === "looking" ||
+        (!this.isAttemptOver &&
+          (await unfinishedIssue().then(
+            ({ account, attempt }) => account === this.account && attempt !== null,
+            () => false,
+          )));
       this.show({ phase: isOpen ? "unknown" : "editing", problem: String(error) });
     } finally {
       this.sending = undefined;
@@ -219,7 +229,9 @@ export class NewIssueStore {
     this.saving = this.saving.then(async () => {
       let storageError: string | undefined;
       try {
-        await saveNewIssue(hasContent(draft) ? draft : null);
+        if (this.isAttemptOver) await forgetAttempt(this.account);
+        this.isAttemptOver = false;
+        await saveNewIssue(this.account, hasContent(draft) ? draft : null);
       } catch (error) {
         this.isSaved = false;
         storageError = String(error);

@@ -123,10 +123,13 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const isAsking =
     project && (!types.value || (type && !form.value)) && !types.error && !form.error;
   const canCreate = Boolean(form.value) && unsupported.length === 0;
-  const leftOut = form.value && [
-    ...(draft?.description.trim() && !has("description") ? ["description"] : []),
-    ...(draft?.parent && !has("parent") ? ["parent"] : []),
-  ];
+  const leftOut =
+    form.value && draft
+      ? (["description", ...CHOOSABLE] as const).filter((field) => {
+          const value = field === "description" ? draft.description.trim() : describe(draft, field);
+          return value && !has(field);
+        })
+      : [];
 
   // What had the focus can be gone, like a description that the chosen type does not have.
   useEffect(() => {
@@ -248,115 +251,117 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             </button>
           </header>
 
-          {isReplaceable && (
-            <p className="note">
-              <span>This is your unfinished issue.</span>
-              <button type="button" onClick={replace}>
-                Discard it and create a subtask of {startParent.key}
-              </button>
-            </p>
-          )}
+          <div className="body">
+            {isReplaceable && (
+              <p className="note">
+                <span>This is your unfinished issue.</span>
+                <button type="button" onClick={replace}>
+                  Discard it and create a subtask of {startParent.key}
+                </button>
+              </p>
+            )}
 
-          <textarea
-            ref={summaryField}
-            className="summary"
-            rows={1}
-            aria-label="Summary"
-            placeholder="Summary"
-            readOnly={isLocked}
-            value={draft?.summary ?? ""}
-            onChange={(event) =>
-              newIssue.change({ summary: event.target.value.replace(/\s*\n\s*/g, " ") })
-            }
-          />
-          <Problem text={problems.summary} />
-
-          {has("description") && (
-            <DescriptionField
-              field={descriptionField}
-              value={draft?.description ?? ""}
-              isReadOnly={isLocked}
-              onChange={(description) => newIssue.change({ description })}
+            <textarea
+              ref={summaryField}
+              className="summary"
+              rows={1}
+              aria-label="Summary"
+              placeholder="Summary"
+              readOnly={isLocked}
+              value={draft?.summary ?? ""}
+              onChange={(event) =>
+                newIssue.change({ summary: event.target.value.replace(/\s*\n\s*/g, " ") })
+              }
             />
-          )}
-          <Problem text={problems.description} />
+            <Problem text={problems.summary} />
 
-          {form.value && draft && (
-            <div className="values">
-              {CHOOSABLE.filter(has).map((field) => {
-                const value = describe(draft, field);
-                return (
-                  <button
-                    key={field}
-                    type="button"
-                    className={value ? "set" : undefined}
-                    aria-label={`${NAMES[field]}: ${value ?? "not set"}`}
-                    aria-haspopup="dialog"
-                    aria-disabled={isLocked}
-                    {...tip(value ? NAMES[field] : `Choose ${NAMES[field].toLowerCase()}`)}
-                    onClick={(event) =>
-                      !isLocked && setPicker({ what: field, anchor: event.currentTarget })
-                    }
-                  >
-                    {value ?? NAMES[field]}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {CHOOSABLE.map((field) => (
-            <Problem key={field} text={problems[field] && `${NAMES[field]}: ${problems[field]}`} />
-          ))}
+            {has("description") && (
+              <DescriptionField
+                field={descriptionField}
+                value={draft?.description ?? ""}
+                isReadOnly={isLocked}
+                onChange={(description) => newIssue.change({ description })}
+              />
+            )}
+            <Problem text={problems.description} />
 
-          {leftOut && leftOut.length > 0 && (
-            <p className="muted">
-              {type!.name} has no {leftOut.join(" and no ")} in Jira, so yours will not be sent.
-            </p>
-          )}
-          {project && type && unsupported.length > 0 && (
-            <p className="note">
-              <span>
-                {type.name} also needs {unsupported.join(" and ")}, which Fettle cannot fill in. Create
-                it in Jira or choose another type.
-              </span>
-              <button type="button" onClick={() => shell.tell(openProjectInJira(project.id))}>
-                Open {project.name} in Jira
-              </button>
-            </p>
-          )}
-          {types.value?.length === 0 && !types.error && (
-            <p className="muted">You are not allowed to create issues in this project.</p>
-          )}
-          {draft?.parent && types.value && types.value.length > 0 && !type && (
-            <p className="muted">
-              {project!.name} has no type of issue that can belong to {draft.parent.key}.
-            </p>
-          )}
-          {draft && !project && projects.length === 0 && (
-            <p className="note">
-              <span>Fettle shows no projects yet.</span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  shell.toggleProjects();
-                }}
-              >
-                Choose projects
-              </button>
-            </p>
-          )}
-          <Problem text={otherProblems(problems)} />
-          <Problem text={phase === "unknown" ? undefined : problem} />
-          <Problem text={types.error ?? form.error} hint="What you type is kept." />
-          <Problem
-            text={
-              storageError &&
-              (draft === undefined
-                ? `Fettle cannot check for an unfinished issue: ${storageError}`
-                : `This is not saved yet: ${storageError}`)
-            }
-          />
+            {form.value && draft && (
+              <div className="values">
+                {CHOOSABLE.filter(has).map((field) => {
+                  const value = describe(draft, field);
+                  return (
+                    <button
+                      key={field}
+                      type="button"
+                      className={value ? "set" : undefined}
+                      aria-label={`${NAMES[field]}: ${value ?? "not set"}`}
+                      aria-haspopup="dialog"
+                      aria-disabled={isLocked}
+                      {...tip(value ? NAMES[field] : `Choose ${NAMES[field].toLowerCase()}`)}
+                      onClick={(event) =>
+                        !isLocked && setPicker({ what: field, anchor: event.currentTarget })
+                      }
+                    >
+                      {value ?? NAMES[field]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {CHOOSABLE.map((field) => (
+              <Problem key={field} text={problems[field] && `${NAMES[field]}: ${problems[field]}`} />
+            ))}
+
+            {leftOut.length > 0 && (
+              <p className="muted">
+                {type!.name} has no {leftOut.join(" and no ")} in Jira, so yours will not be sent.
+              </p>
+            )}
+            {project && type && unsupported.length > 0 && (
+              <p className="note">
+                <span>
+                  {type.name} also needs {unsupported.join(" and ")}, which Fettle cannot fill in. Create
+                  it in Jira or choose another type.
+                </span>
+                <button type="button" onClick={() => shell.tell(openProjectInJira(project.id))}>
+                  Open {project.name} in Jira
+                </button>
+              </p>
+            )}
+            {types.value?.length === 0 && !types.error && (
+              <p className="muted">You are not allowed to create issues in this project.</p>
+            )}
+            {draft?.parent && types.value && types.value.length > 0 && !type && (
+              <p className="muted">
+                {project!.name} has no type of issue that can belong to {draft.parent.key}.
+              </p>
+            )}
+            {draft && !project && projects.length === 0 && (
+              <p className="note">
+                <span>Fettle shows no projects yet.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    shell.toggleProjects();
+                  }}
+                >
+                  Choose projects
+                </button>
+              </p>
+            )}
+            <Problem text={otherProblems(problems)} />
+            <Problem text={phase === "unknown" ? undefined : problem} />
+            <Problem text={types.error ?? form.error} hint="What you type is kept." />
+            <Problem
+              text={
+                storageError &&
+                (draft === undefined
+                  ? `Fettle cannot check for an unfinished issue: ${storageError}`
+                  : `This is not saved yet: ${storageError}`)
+              }
+            />
+          </div>
 
           {phase === "unknown" || phase === "looking" ? (
             <footer className="lost">

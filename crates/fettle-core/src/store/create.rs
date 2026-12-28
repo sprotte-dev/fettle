@@ -24,26 +24,25 @@ const ATTEMPT: &str = "newIssueAttempt";
 impl Store {
     pub fn unfinished_issue(&self) -> Result<Unfinished, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
-        let Some(state) = sync_state(&snapshot)? else {
-            return Ok(Unfinished::default());
-        };
+        let account = account(&snapshot)?;
         Ok(Unfinished {
-            draft: setting(&snapshot, &state.account, DRAFT)?,
-            attempt: setting(&snapshot, &state.account, ATTEMPT)?,
+            draft: setting(&snapshot, &account, DRAFT)?,
+            attempt: setting(&snapshot, &account, ATTEMPT)?,
+            account,
         })
     }
 
-    /// Keeps an unfinished new issue. `None` removes it.
-    pub fn save_new_issue(&self, draft: Option<&Value>) -> Result<(), StoreError> {
-        let account = account(&self.db)?;
+    /// Keeps an unfinished new issue. `None` removes it. The user can have switched to another
+    /// account since they wrote it, which must not get it.
+    pub fn save_new_issue(&self, account: &str, draft: Option<&Value>) -> Result<(), StoreError> {
         match draft {
             Some(draft) => self.db.execute(
                 "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
-                [&account, DRAFT, &json(draft)],
+                [account, DRAFT, &json(draft)],
             )?,
             None => self.db.execute(
                 "DELETE FROM settings WHERE account = ?1 AND name = ?2",
-                [&account, DRAFT],
+                [account, DRAFT],
             )?,
         };
         Ok(())
@@ -73,6 +72,11 @@ impl Store {
         }
         transaction.commit()?;
         Ok(attempt)
+    }
+
+    /// The new issue that was sent last, unless Fettle knows what became of it.
+    pub fn attempt(&self, account: &str) -> Result<Option<Attempt>, StoreError> {
+        setting(&self.db, account, ATTEMPT)
     }
 
     /// Allows another attempt, because Jira does not have the issue or the user says so.
