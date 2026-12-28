@@ -4,8 +4,10 @@ use std::{env, path::PathBuf, thread, time::Duration};
 
 use fettle_core::{
     issue::{
-        Comment, Fields, Issue, IssueDetails, Person, Priority, Status, StatusCategory, Transition,
+        Comment, Fields, Issue, IssueDetails, Person, Priority, Project, Status, StatusCategory,
+        Transition,
     },
+    list::{Board, BoardKind, Column, ListId, ListState},
     store::{Store, StoreError, SyncState, Update},
 };
 use jiff::Timestamp;
@@ -14,13 +16,65 @@ use tauri::AppHandle;
 
 use crate::sync::publish;
 
-const ISSUE_COUNT: usize = 5000;
+/// Half of them are assigned to the user.
+const ISSUE_COUNT: usize = 10_000;
+const MINE: usize = ISSUE_COUNT / 2;
+/// Fettle loads no more for a board.
+const ON_BOARD: usize = 1000;
+const STATUSES: [(&str, StatusCategory); 3] = [
+    ("In Progress", StatusCategory::InProgress),
+    ("To Do", StatusCategory::ToDo),
+    ("Done", StatusCategory::Done),
+];
 
 /// A temporary database, so the measurement never touches real issues.
 pub fn open_store() -> Result<Store, StoreError> {
     let mut store = Store::open(&database())?;
     store.apply(&update(0))?;
+    add_project(&mut store)?;
     Ok(store)
+}
+
+/// A project with all other issues, and a board with some of them.
+fn add_project(store: &mut Store) -> Result<(), StoreError> {
+    let project = Project {
+        id: "1".into(),
+        key: "DEMO".into(),
+        name: "Kettles".into(),
+    };
+    store.save_projects(&[project])?;
+    store.choose_project("1", true)?;
+    let board = Board {
+        id: "1".into(),
+        name: "Kettle board".into(),
+        project_id: "1".into(),
+        kind: BoardKind::Kanban,
+        columns: Some(
+            STATUSES
+                .iter()
+                .map(|(name, _)| Column {
+                    name: (*name).into(),
+                    status_ids: vec![(*name).into()],
+                })
+                .collect(),
+        ),
+        sprints: Vec::new(),
+    };
+    store.save_board(&board)?;
+
+    let others: Vec<_> = (MINE + 1..=ISSUE_COUNT).map(|id| id.to_string()).collect();
+    let synced = ListState {
+        synced: Some(Timestamp::now()),
+        ..Default::default()
+    };
+    for (list, ids) in [
+        (ListId::Project("1".into()), &others[..]),
+        (ListId::Board("1".into()), &others[..ON_BOARD]),
+    ] {
+        store.save_list(&list, ids)?;
+        store.save_list_state(&list, &synced)?;
+    }
+    Ok(())
 }
 
 fn database() -> PathBuf {
@@ -35,6 +89,7 @@ fn update(round: usize) -> Update {
     Update {
         mine: issues
             .iter()
+            .filter(|details| details.issue.is_mine)
             .map(|details| details.issue.id.clone())
             .collect(),
         in_sprint: Vec::new(),
@@ -64,12 +119,7 @@ pub fn change_issues(app: AppHandle) {
 }
 
 fn made_up_issue(number: usize, round: usize) -> IssueDetails {
-    let statuses = [
-        ("In Progress", StatusCategory::InProgress),
-        ("To Do", StatusCategory::ToDo),
-        ("Done", StatusCategory::Done),
-    ]
-    .map(|(name, category)| Status {
+    let statuses = STATUSES.map(|(name, category)| Status {
         id: name.into(),
         name: name.into(),
         category,
@@ -90,9 +140,9 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                 id: "3".into(),
                 name: "Medium".into(),
             }),
-            assignee: Some(demo_person()),
+            assignee: (number <= MINE).then(demo_person),
             updated,
-            is_mine: true,
+            is_mine: number <= MINE,
             in_sprint: false,
             fields: Fields::default(),
             is_complete: true,
