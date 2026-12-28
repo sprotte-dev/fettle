@@ -13,7 +13,7 @@ export type FilterTask =
 
 interface Props {
   task: FilterTask;
-  /** All of them. */
+  /** Those in the sidebar. A name that the user cannot see is free. */
   filters: SavedFilter[];
   onSaved: (filter: SavedFilter) => void;
   onDeleted: (filter: SavedFilter) => void;

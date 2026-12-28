@@ -385,7 +385,11 @@ fn rejects_sites_that_would_expose_the_token_or_make_no_sense() {
 
 #[test]
 fn accepts_a_site_without_https_or_only_its_name() {
-    for site in ["example.atlassian.net", " my-team "] {
-        assert!(JiraClient::new(&credentials(site)).is_ok(), "{site:?}");
+    for (site, address) in [
+        ("example.atlassian.net", "https://example.atlassian.net"),
+        (" my-team ", "https://my-team.atlassian.net"),
+    ] {
+        // The window reads this address, and an older login can have the site as it was typed.
+        assert_eq!(client(site).site(), address);
     }
 }

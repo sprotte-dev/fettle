@@ -354,7 +354,7 @@ function Window({ memory, drafts, session }: Props) {
       {filterTask && (
         <FilterDialog
           task={filterTask}
-          filters={allFilters ?? []}
+          filters={filters}
           // An updated one is on the screen already.
           onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
           onDeleted={({ id }) =>

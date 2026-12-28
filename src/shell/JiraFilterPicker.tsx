@@ -18,13 +18,23 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
   const [error, setError] = useState<string>();
   const [query, setQuery] = useState("");
   const jira = useJira(query.trim(), findFilters);
-  /** Chosen filters come first, but none moves while the user is choosing. */
+  /** The saved ones when the user typed last. Choosing changes them, which must not move any. */
+  const [shown, setShown] = useState(filters);
+  if (!shown && filters) setShown(filters);
+  /** Chosen filters come first. */
   const [first] = useState(
     () => new Set(filters?.filter(({ isChosen }) => isChosen).map(({ id }) => id)),
   );
+  const toChoice = useMemo(() => {
+    const saved = new Map(filters?.map((filter) => [filter.id, filter]));
+    return ({ id, name }: FilterChoice): Choice<FilterChoice> => {
+      const isChosen = saved.get(id)?.isChosen ?? false;
+      return { id, label: name, isChosen, value: { id, name, isChosen } };
+    };
+  }, [filters]);
   const choices = useMemo(
-    () => filters?.map(toChoice).sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id))),
-    [filters, first],
+    () => shown?.map(toChoice).sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id))),
+    [shown, toChoice, first],
   );
 
   /** What is saved comes first, so that nothing moves when Jira answers. */
@@ -40,7 +50,10 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
       label="Choose Jira filters"
       choices={choices}
       find={find}
-      onQuery={setQuery}
+      onQuery={(query) => {
+        setQuery(query);
+        setShown(filters);
+      }}
       error={error}
       note={noteFor(query.trim(), jira)}
       empty={sync?.error ?? "You have no favourite filters in Jira. Type a name to find others."}
@@ -51,13 +64,6 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
     />
   );
 }
-
-const toChoice = (filter: FilterChoice): Choice<FilterChoice> => ({
-  id: filter.id,
-  label: filter.name,
-  isChosen: filter.isChosen,
-  value: filter,
-});
 
 function noteFor(query: string, jira: { error?: string } | undefined) {
   if (query.length < SHORTEST_QUERY) return "Type a name to search all filters in Jira";

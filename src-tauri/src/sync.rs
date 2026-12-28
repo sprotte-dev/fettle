@@ -8,7 +8,7 @@ use std::{
 
 use fettle_core::{
     credentials::{Credentials, CredentialsError, Keychain},
-    jira::JiraError,
+    jira::{JiraClient, JiraError},
     list::ListId,
     store::Changed,
     sync::{
@@ -213,7 +213,6 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
         .expect("switching the login does not panic")
         .map_err(|error| error.to_string())?;
 
-    background.visible.send_replace(None);
     background.status.send_replace(SyncStatus {
         last_sync,
         error: None,
@@ -266,6 +265,7 @@ async fn connect(
     let credentials = tauri::async_runtime::spawn_blocking(Credentials::load)
         .await
         .expect("reading the login does not panic")?;
+    let site = JiraClient::new(&credentials).ok().map(|jira| jira.site());
     let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
     change_session(app, |session| {
         session.login = if is_from_environment {
@@ -273,7 +273,7 @@ async fn connect(
         } else {
             LoginState::Keychain
         };
-        session.site = Some(credentials.site.clone());
+        session.site = site;
         session.email = Some(credentials.email.clone());
     });
     if let Some((login, time)) = rejected

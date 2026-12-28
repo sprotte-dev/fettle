@@ -244,6 +244,34 @@ test("searches all filters in Jira", async () => {
   await waitFor(() => expect(inSidebar("Kettles of others")).not.toBeNull());
 });
 
+test("choosing a filter that Jira has found moves nothing, so that the same key undoes it", async () => {
+  backend.foundFilters = ["A", "B", "C"].map((id) => ({ id, name: `Tea ${id}`, isChosen: false }));
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{Meta>}p{/Meta}{/Shift}");
+  const dialog = await screen.findByRole("dialog", { name: "Choose Jira filters" });
+  await user.type(within(dialog).getByRole("combobox"), "tea");
+  await within(dialog).findByText("Tea C");
+  const shown = () => within(dialog).getAllByRole("option").map(({ textContent }) => textContent);
+
+  await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+  await waitFor(() => expect(shown()).toEqual(["Tea A", "Tea B", "Tea C✓"]));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(shown()).toEqual(["Tea A", "Tea B", "Tea C"]));
+  expect(backend.jiraFilters.some(({ isChosen }) => isChosen)).toBe(false);
+});
+
+test("a saved filter that is not shown does not block its name", async () => {
+  const project = { id: "1", key: "KIT", name: "Kitchen", isChosen: false, boards: [] };
+  backend.projects = [project];
+  backend.savedFilters = [saved(1, "Late", { list: { kind: "project", id: "1" } })];
+  const user = await renderApp();
+  await user.keyboard("fkettle{Meta>}s{/Meta}");
+  await saveAs(user, "Late");
+
+  await screen.findByRole("button", { name: "Late" });
+  expect(backend.savedFilters).toHaveLength(2);
+});
+
 test("says why the filters in Jira cannot be searched", async () => {
   backend.jiraFilters = [{ id: "7", name: "Kettles", isChosen: false }];
   backend.foundFilters = new Error("You are offline.");

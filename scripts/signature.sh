@@ -3,15 +3,16 @@
 # The name of the certificate in the Keychain.
 certificate="Fettle Code Signing"
 
+# Whether the Keychain has the certificate with its private key.
 has_certificate() {
-  security find-certificate -c "$certificate" >/dev/null 2>&1
+  security find-identity -p codesigning | grep -F "\"$certificate\"" >/dev/null
 }
 
 # Signs a program or app, and keeps what the build has decided about it.
 sign() {
   codesign --force --sign "$certificate" --identifier "$1" \
-    --preserve-metadata=entitlements,flags "$2"
-  codesign --verify --strict "$2"
+    --preserve-metadata=entitlements,flags "$2" &&
+    codesign --verify --strict "$2"
 }
 
 # macOS names a program without a certificate from Apple by this hash. Every build has another one.

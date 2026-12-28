@@ -162,8 +162,8 @@ impl JiraClient {
         unless_refused(self.issue(id).await)
     }
 
-    /// The address of the site, for links to its pages.
-    pub(crate) fn site(&self) -> String {
+    /// The address of the site, for links to its pages. The login can have just its name.
+    pub fn site(&self) -> String {
         self.site.origin().ascii_serialization()
     }
 
