@@ -11,7 +11,6 @@ use fettle_core::{
     jira::files::TransferError,
     sync::{Syncer, lookup::Login},
 };
-use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
@@ -324,7 +323,7 @@ async fn issues_of_an_older_version_load_their_content_with_the_next_sync() {
     })
     .await;
     setup.change(|_| {});
-    let db = Connection::open(setup.database()).unwrap();
+    let db = setup.connection();
     db.execute(
         "UPDATE issue_details SET content = NULL WHERE issue_id = '1'",
         [],

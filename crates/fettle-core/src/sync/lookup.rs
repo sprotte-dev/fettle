@@ -1,7 +1,7 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
 use crate::{
-    issue::{Issue, IssueDetails, Search, find_key},
+    issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
 };
@@ -40,6 +40,11 @@ impl Login {
             account: self.account.clone(),
             issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
         })
+    }
+
+    /// People who can see the issue, by the beginning of their name.
+    pub async fn people(&self, key: &str, query: &str) -> Result<Vec<Person>, JiraError> {
+        self.jira.find_people(key, query).await
     }
 
     /// Searches the names of all filters that the user can see.

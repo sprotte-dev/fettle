@@ -35,6 +35,7 @@ export function Comments({ details, onLeave, children }: Props) {
             <span className="muted">
               {comment.isWaiting ? "Not sent yet" : fullDate(comment.created)}
             </span>
+            {comment.isInternal && <span className="internal">Only your team</span>}
           </p>
           <div className="rich-text">
             <RichText node={comment.body} />

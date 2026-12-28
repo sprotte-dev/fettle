@@ -15,6 +15,7 @@ impl FakeJira {
         body: Value,
     ) -> ResponseTemplate {
         let id = id.trim_start_matches("DEMO-");
+        let has_customers = self.has_customers;
         let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
@@ -32,14 +33,32 @@ impl FakeJira {
             } else {
                 full(issue, self.asks_for_resolution)
             };
+            // Jira always names the project.
+            let project = &mut body["fields"]["project"];
+            if project.is_null() {
+                let kind = if has_customers {
+                    "service_desk"
+                } else {
+                    "software"
+                };
+                *project =
+                    json!({ "id": "10", "key": "DEMO", "name": "Demo", "projectTypeKey": kind });
+            }
             if let Some(transitions) = body["transitions"].as_array_mut() {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
             }
             return ok(body);
         }
         if let Some(refusal) = self.refusal {
-            return ResponseTemplate::new(400)
-                .set_body_json(json!({ "errorMessages": [], "errors": { "field": refusal } }));
+            return ResponseTemplate::new(400).set_body_json(if what == "internal comment" {
+                json!({ "errorMessage": refusal, "i18nErrorMessage": {} })
+            } else {
+                json!({ "errorMessages": [], "errors": { "field": refusal } })
+            });
+        }
+        if what == "internal comment" && self.has_no_requests {
+            return ResponseTemplate::new(404)
+                .set_body_json(json!({ "errorMessage": "No such request" }));
         }
         let mut answer = ResponseTemplate::new(204);
         match what {
@@ -59,6 +78,27 @@ impl FakeJira {
                     .last()
                     .cloned();
                 answer = ResponseTemplate::new(201).set_body_json(comment);
+            }
+            // Takes only plain text, and no properties.
+            "internal comment" => {
+                assert_eq!(body["public"], false);
+                assert_eq!(body.as_object().unwrap().len(), 2);
+                let id = format!("c{}", issue.comments.len());
+                issue.comments.push(json!({
+                    "body": { "type": "doc", "version": 1, "content": [body["body"]] },
+                    "properties": [internal()],
+                }));
+                answer =
+                    ResponseTemplate::new(201).set_body_json(json!({ "id": id, "public": false }));
+            }
+            _ if what.starts_with("comment/c") => {
+                if let Some(status) = self.formatting_error {
+                    return ResponseTemplate::new(status)
+                        .set_body_json(json!({ "errorMessages": ["Not allowed"] }));
+                }
+                let index: usize = what.trim_start_matches("comment/c").parse().unwrap();
+                issue.comments[index] = body;
+                answer = ok(comments(issue)["comments"][index].clone());
             }
             "" => {
                 let fields = issue.fields.as_object_mut().unwrap();
@@ -148,14 +188,21 @@ fn comments(issue: &FakeIssue) -> Value {
         .enumerate()
         .map(|(index, comment)| {
             let id = comment.get("id").cloned();
+            let properties = comment["properties"].as_array();
+            let is_internal = properties.is_some_and(|all| all.contains(&internal()));
             json!({
                 "id": id.unwrap_or_else(|| format!("c{index}").into()),
                 "author": user(ME),
                 "created": TIME,
                 "body": comment["body"],
                 "properties": comment["properties"],
+                "jsdPublic": !is_internal,
             })
         })
         .collect();
     json!({ "total": comments.len(), "comments": comments })
+}
+
+fn internal() -> Value {
+    json!({ "key": "sd.public.comment", "value": { "internal": true } })
 }

@@ -69,7 +69,7 @@ export function Summary({ issue, isEditing, onEdit, onClose, onLeave, field }: P
         rows={1}
         aria-label="Summary"
         value={summary.text}
-        onChange={(event) => summary.change(event.target.value.replace(/\s*\n\s*/g, " "))}
+        onChange={({ target }) => summary.change({ text: target.value.replace(/\s*\n\s*/g, " ") })}
         onKeyDown={onKeyDown}
         onBlur={({ target }) => {
           summary.flush();

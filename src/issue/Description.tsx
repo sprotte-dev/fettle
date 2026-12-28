@@ -1,88 +1,95 @@
-import type { KeyboardEvent, RefObject } from "react";
+import { useState, type RefObject } from "react";
 import type { IssueDetails } from "../backend";
-import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
-import { isComposing } from "../shared/keys";
-import { isPlain, toDocument, toText } from "../shared/plainText";
+import { isBlank } from "../editor/document";
+import { Editor, type EditorHandle, type People } from "../editor/Editor";
+import { ACTIONS, actionKey, useActions } from "../shared/actions";
 import { RichText } from "../shared/RichText";
-import { hasSelection, TextField, Unsaved } from "./TextField";
-import { useText } from "./useText";
+import { hasSelection, Unsaved } from "./TextField";
+import { useText, withText } from "./useText";
 
 interface Props {
   details: IssueDetails;
+  people: People;
   isLoading: boolean;
   isEditing: boolean;
   onEdit: () => void;
   /** Closes the text field and gives the focus back to the page. */
   onLeave: () => void;
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<EditorHandle | null>;
 }
 
 /** An outdated description must not be edited, because nobody has seen the latest one. */
 export const isCurrent = ({ detailsFrom, updated }: IssueDetails) => detailsFrom === updated;
 
 export function Description(props: Props) {
-  const { details, isLoading, isEditing, onEdit, onLeave, field } = props;
+  const { details, people, isLoading, isEditing, onEdit, onLeave, field } = props;
   const actions = useActions();
-  const text = toText(details.description);
+  const [clicked, setClicked] = useState<{ x: number; y: number }>();
   const description = useText(details.id, "description", {
-    text,
+    ...withText(details.description),
     before: { field: "description", value: details.description },
   });
 
-  async function save() {
-    const value = toDocument(description.text.trimEnd());
-    if (!description.isChanged || (await description.save({ field: "description", value }))) {
-      onLeave();
-    }
+  function leave() {
+    setClicked(undefined);
+    onLeave();
   }
 
-  function onKeyDown(event: KeyboardEvent) {
-    if (isComposing(event.nativeEvent)) return;
-    if (isActionKey(event, "send")) {
-      event.preventDefault();
-      save();
-    } else if (isActionKey(event, "close")) {
-      // Otherwise the window would close the issue.
-      event.stopPropagation();
-      onLeave();
-    }
+  async function save() {
+    const edit = { field: "description", value: description.document } as const;
+    if (!description.isChanged || (await description.save(edit))) leave();
   }
 
   if (isEditing && description.isRead) {
     return (
       <div className="text-form">
-        <TextField
+        <Editor
           ref={field}
-          rows={5}
-          aria-label="Description"
-          value={description.text}
-          onChange={(event) => description.change(event.target.value)}
-          onKeyDown={onKeyDown}
+          label="Description"
+          value={description.document}
+          onChange={(document) => description.change(withText(document))}
+          people={people}
+          onSend={save}
+          onCancel={leave}
           onBlur={description.flush}
-        />
-        {description.error !== undefined && <p role="alert">{description.error}</p>}
-        <button type="button" onClick={save}>
-          Save <kbd>{actionKey(ACTIONS.send)}</kbd>
-        </button>
-        <button type="button" onClick={onLeave}>
-          Cancel <kbd>{actionKey(ACTIONS.close)}</kbd>
-        </button>
+          takesFocus
+          clicked={clicked}
+          fallback={
+            <p className="formatted muted">
+              Fettle cannot edit this formatting yet.{" "}
+              <button type="button" onClick={() => actions.run("openInJira", details)}>
+                Edit in Jira
+              </button>
+            </p>
+          }
+        >
+          {description.error !== undefined && <p role="alert">{description.error}</p>}
+          <button type="button" onClick={save}>
+            Save <kbd>{actionKey(ACTIONS.send)}</kbd>
+          </button>
+          <button type="button" onClick={leave}>
+            Cancel <kbd>{actionKey(ACTIONS.close)}</kbd>
+          </button>
+        </Editor>
       </div>
     );
   }
 
-  const hasFormatting = !isPlain(details.description);
-  const canEdit = isCurrent(details) && !hasFormatting;
+  const canEdit = isCurrent(details);
   return (
     <>
       {description.isChanged && (
         <Unsaved text={description.text} onContinue={onEdit} onDiscard={description.discard} />
       )}
       {isEditing && description.error !== undefined && <p role="alert">{description.error}</p>}
-      {details.description && (text.trim() || hasFormatting) ? (
+      {details.description && !isBlank(details.description) ? (
         <div
           className={canEdit ? "rich-text editable" : "rich-text"}
-          onClick={() => canEdit && !hasSelection() && onEdit()}
+          onClick={({ clientX: x, clientY: y }) => {
+            if (!canEdit || hasSelection()) return;
+            setClicked({ x, y });
+            onEdit();
+          }}
         >
           <RichText node={details.description} />
         </div>
@@ -98,14 +105,6 @@ export function Description(props: Props) {
             Loading
           </p>
         )
-      )}
-      {isCurrent(details) && hasFormatting && (
-        <p className="formatted muted">
-          Fettle cannot edit this formatting yet.{" "}
-          <button type="button" onClick={() => actions.run("openInJira", details)}>
-            Edit in Jira
-          </button>
-        </p>
       )}
     </>
   );

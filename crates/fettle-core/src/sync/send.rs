@@ -1,10 +1,12 @@
 //! Sends the user's changes to Jira.
 
+use serde_json::Value;
+
 use super::{SyncError, Syncer};
 use crate::{
-    change::{Change, Edit, NewStatus, Rejection},
+    change::{Audience, Change, Edit, NewComment, NewStatus, Rejection},
     issue::IssueDetails,
-    jira::JiraError,
+    jira::{JiraError, edit::Sent},
     store::queue::Outcome,
 };
 
@@ -20,7 +22,7 @@ impl Syncer {
             .is_some_and(|state| state.account == account);
         while let Some(change) = self.store.next_change(account)? {
             let result = match &change.edit {
-                Edit::Comment(text) => self.send_comment(&change, text).await,
+                Edit::Comment(comment) => self.send_comment(&change, comment).await,
                 _ => self.send_field(&change).await,
             };
             let outcome = match result {
@@ -31,12 +33,7 @@ impl Syncer {
                     status: 400..=499,
                     message,
                 })) => rejected(message),
-                // The login has just worked, so the change itself may be the cause.
-                Err(SyncError::Jira(
-                    error @ (JiraError::RequestFailed { .. }
-                    | JiraError::SiteNotFound(_)
-                    | JiraError::UnexpectedResponse(_)),
-                )) => {
+                Err(SyncError::Jira(error)) if may_be_the_change(&error) => {
                     if change.attempts < MOST_ATTEMPTS {
                         self.store.count_failure(&change)?;
                         return Err(error.into());
@@ -64,21 +61,90 @@ impl Syncer {
     async fn send_comment(
         &mut self,
         change: &Change,
-        text: &str,
+        comment: &NewComment,
     ) -> Result<Option<Outcome>, SyncError> {
         let id = &change.issue_id;
+        let body = &comment.body;
         let mark = change.mark();
         // After a lost response, the comment may be there already.
-        if change.attempts > 0
-            && let Some(comment) = self.jira.find_comment(id, &mark).await?
-        {
-            return Ok(Some(Outcome::Applied(Some(comment))));
+        if change.attempts > 0 {
+            match self.jira.find_comment(id, &mark).await? {
+                Some(Sent::Complete(comment)) => {
+                    return Ok(Some(Outcome::Applied(Some(comment))));
+                }
+                Some(Sent::Unformatted(sent)) => {
+                    return self.format_comment(change, &sent, body).await.map(Some);
+                }
+                None => {}
+            }
         }
+        let is_internal = match comment.audience {
+            Some(audience) => audience == Audience::Team,
+            None => self.has_customers(id).await?,
+        };
         if !self.store.begin_attempt(change)? {
             return Ok(None);
         }
-        let comment = self.jira.add_comment(id, text, &mark).await?;
-        Ok(Some(Outcome::Applied(Some(comment))))
+        if !is_internal {
+            let comment = self.jira.add_comment(id, body, &mark).await?;
+            return Ok(Some(Outcome::Applied(Some(comment))));
+        }
+        match self.jira.add_internal_comment(id, body, &mark).await {
+            Ok(sent) => self.format_comment(change, &sent, body).await.map(Some),
+            Err(JiraError::RequestFailed { status: 404, .. }) => {
+                let sent = self
+                    .jira
+                    .add_internal_comment_without_request(id, body, &mark)
+                    .await?;
+                Ok(Some(Outcome::Applied(Some(sent))))
+            }
+            Err(error) if error.is_refusal() => Ok(Some(rejected(format!(
+                "Jira did not accept this as an internal comment, so it was not sent. {error}"
+            )))),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The second half of sending an internal comment.
+    async fn format_comment(
+        &mut self,
+        change: &Change,
+        comment_id: &str,
+        body: &Value,
+    ) -> Result<Outcome, SyncError> {
+        let formatted = self
+            .jira
+            .format_internal_comment(&change.issue_id, comment_id, body, &change.mark())
+            .await;
+        let error = match formatted {
+            Ok(comment) => return Ok(Outcome::Applied(Some(comment))),
+            Err(error) => error,
+        };
+        let is_last = change.attempts >= MOST_ATTEMPTS && may_be_the_change(&error);
+        if !error.is_refusal() && !is_last {
+            return Err(error.into());
+        }
+        let reason = format!(
+            "Your team can already read this comment in Jira, but without its formatting and \
+             mentions. {error}"
+        );
+        Ok(Outcome::Rejected {
+            rejection: Rejection {
+                has_arrived: true,
+                ..refusal(reason)
+            },
+            current: None,
+        })
+    }
+
+    /// Asks Jira itself, because the issue may have moved to another project.
+    async fn has_customers(&mut self, issue_id: &str) -> Result<bool, SyncError> {
+        let fields = self.jira.issue(issue_id).await?.issue.fields;
+        match (fields.has_customers, fields.project) {
+            (None, Some(project)) => Ok(self.jira.has_customers(&project.id).await?),
+            // In doubt, the comment must not become public.
+            (known, _) => Ok(known.unwrap_or(true)),
+        }
     }
 
     /// Returns `None` when the user has replaced the change in the meantime.
@@ -94,9 +160,8 @@ impl Syncer {
             if !before.is_some_and(|before| before.is_same_value(Some(&value))) {
                 return Ok(Some(Outcome::Rejected {
                     rejection: Rejection {
-                        reason: conflict(&value),
                         is_conflict: true,
-                        needs_resolution: false,
+                        ..refusal(conflict(&value))
                     },
                     current: Some(Box::new(current)),
                 }));
@@ -138,7 +203,18 @@ fn refusal(reason: String) -> Rejection {
         reason,
         is_conflict: false,
         needs_resolution: false,
+        has_arrived: false,
     }
+}
+
+/// Whether an error can be about the change, because the login has just worked.
+fn may_be_the_change(error: &JiraError) -> bool {
+    matches!(
+        error,
+        JiraError::RequestFailed { .. }
+            | JiraError::SiteNotFound(_)
+            | JiraError::UnexpectedResponse(_)
+    )
 }
 
 /// Finds the way to a status. The error explains to the user why there is none.

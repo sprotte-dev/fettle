@@ -12,7 +12,7 @@ use super::{
     read_optional_time, read_time, sync_state,
 };
 use crate::{
-    change::{Change, Edit, document},
+    change::{Audience, Change, Edit},
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
         Transition,
@@ -201,14 +201,19 @@ impl Store {
         for change in unsent.iter().filter(|change| change.issue_id == id) {
             match &change.edit {
                 Edit::Description(description) => details.description = description.clone(),
-                Edit::Comment(text) => {
+                Edit::Comment(comment) => {
+                    let has_customers = details.issue.fields.has_customers;
                     details.comment_count += 1;
                     details.comments.push(Comment {
                         id: format!("waiting-{}", change.id),
                         author: Some(state.user.name.clone()),
                         created: change.created,
-                        body: document(text),
+                        body: comment.body.clone(),
                         is_waiting: true,
+                        is_internal: match comment.audience {
+                            Some(audience) => audience == Audience::Team,
+                            None => has_customers == Some(true),
+                        },
                     });
                 }
                 // `show_changes` has applied the others.

@@ -4,16 +4,11 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { Edit } from "../backend";
-import { backend, finishSync, ISSUES, renderApp, useBackend } from "../testing";
+import { backend, finishSync, ISSUES, plain, renderApp, useBackend } from "../testing";
 
 useBackend();
 
 const SUMMARY: Edit = { field: "summary", value: "Kettle does not whistle" };
-const plain = (text: string) => ({
-  type: "doc",
-  version: 1,
-  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
-});
 
 /** Opens DEMO-2. */
 async function openIssue() {
@@ -24,6 +19,8 @@ async function openIssue() {
 }
 
 const field = (name: string) => screen.getByRole<HTMLTextAreaElement>("textbox", { name });
+/** What is in a field with formatting. */
+const written = (name: string) => field(name).textContent;
 
 async function editSummary(user: UserEvent, text: string) {
   await user.keyboard("e");
@@ -89,19 +86,19 @@ test("never moves an unfinished text to another issue", async () => {
   await user.keyboard("Which one?{Escape}j");
 
   await screen.findByText("Description 4");
-  expect(field("Add a comment").value).toBe("");
+  expect(written("Add a comment")).toBe("");
   expect(screen.queryByRole("textbox", { name: "Summary" })).toBeNull();
   expect(screen.queryByText("Unsent text")).toBeNull();
   // Saved at once, without waiting for a pause.
   expect(backend.drafts).toEqual({
     "summary 2": { text: "Kettle leaks", before: SUMMARY },
-    "comment 2": { text: "Which one?", before: null },
+    "comment 2": { text: "Which one?", document: plain("Which one?"), before: null },
   });
 
   await user.keyboard("k");
   await screen.findByText("Description 2");
   screen.getByText("Kettle leaks");
-  expect(field("Add a comment").value).toBe("Which one?");
+  expect(written("Add a comment")).toBe("Which one?");
 });
 
 test("keeps unfinished texts and what they were based on after a restart", async () => {
@@ -144,7 +141,7 @@ test("keeps what is typed while a text is being saved", async () => {
 
   await user.keyboard("cFirst{Meta>}{Enter}{/Meta}Second");
   await act(async () => finish());
-  await waitFor(() => expect(field("Add a comment").value).toBe("Second"));
+  await waitFor(() => expect(written("Add a comment")).toBe("Second"));
 
   await user.keyboard("{Escape}");
   await editSummary(user, "Kettle leaks{Enter} badly");
@@ -174,7 +171,7 @@ test("does not send a comment twice, whatever happens while it is being saved", 
   await act(async () => finish());
 
   await waitFor(() => expect(backend.isClosed).toBe(true));
-  expect(backend.requests).toEqual([["2", { field: "comment", value: "Only once" }]]);
+  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("Only once") } }]]);
   expect(backend.drafts).toEqual({});
 });
 
@@ -217,11 +214,11 @@ test("never replaces an unfinished text that could not be read", async () => {
   await screen.findByText("Fettle cannot check for an unfinished text: The disk is busy");
   await user.click(field("Add a comment"));
   await user.keyboard("New");
-  expect(field("Add a comment").value).toBe("");
+  expect(written("Add a comment")).toBe("");
 
   backend.draftError = undefined;
   await user.keyboard("{Escape}jk");
-  await waitFor(() => expect(field("Add a comment").value).toBe("Important"));
+  await waitFor(() => expect(written("Add a comment")).toBe("Important"));
 });
 
 test("a sync leaves a text alone that the user is writing", async () => {
@@ -236,11 +233,11 @@ test("a sync leaves a text alone that the user is writing", async () => {
   expect(backend.requests).toEqual([["2", { field: "summary", value: "Kettle leaks" }]]);
 });
 
-test("edits a plain description as text", async () => {
+test("edits a description in place", async () => {
   const user = await openIssue();
 
   await user.keyboard("{Shift>}e{/Shift}");
-  expect(field("Description").value).toBe("Description 2");
+  expect(written("Description")).toBe("Description 2");
   await user.keyboard("!{Meta>}{Enter}{/Meta}");
 
   await screen.findByText("Description 2!");
@@ -263,16 +260,45 @@ test("adds a description to an issue without one", async () => {
   expect(backend.before).toEqual([{ field: "description", value: null }]);
 });
 
-test("leaves a description with formatting to Jira", async () => {
-  const content = [{ type: "rule" }, ...plain("Below the line").content];
-  backend.descriptions["2"] = { type: "doc", content };
+test("keeps what it cannot edit when the rest of a description changes", async () => {
+  const table = {
+    type: "table",
+    attrs: { layout: "wide", fromTheFuture: [1, { a: 2 }] },
+    content: [{ type: "tableRow", content: [{ type: "tableCell", content: plain("A cell").content }] }],
+  };
+  const colored = {
+    type: "text",
+    text: "Below",
+    marks: [{ type: "textColor", attrs: { color: "#ff0000" } }],
+  };
+  const content = [table, { type: "paragraph", content: [colored] }];
+  backend.descriptions["2"] = { type: "doc", version: 1, content };
   const user = await openIssue();
 
-  await user.click(screen.getByText("Below the line"));
-  await user.click(screen.getByRole("button", { name: "Edit in Jira" }));
-  await user.keyboard("{Shift>}e{/Shift}");
+  await user.click(screen.getByText("Below"));
+  expect(screen.getByRole("textbox", { name: "Description" }).textContent).toBe("A cellBelow");
+  await user.keyboard("!{Meta>}{Enter}{/Meta}");
 
-  await waitFor(() => expect(backend.opened).toHaveLength(2));
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  const changed = { type: "paragraph", content: [{ ...colored, text: "Below!" }] };
+  expect(backend.requests).toEqual([
+    [
+      "2",
+      { field: "description", value: { type: "doc", version: 1, content: [table, changed] } },
+    ],
+  ]);
+});
+
+test("leaves a description that would not stay as it is to Jira", async () => {
+  // Nothing like that is known, but it must never get lost.
+  const { content } = plain("Odd");
+  backend.descriptions["2"] = { type: "document", version: 1, content };
+  const user = await openIssue();
+
+  await user.keyboard("{Shift>}e{/Shift}");
+  await user.click(await screen.findByRole("button", { name: "Edit in Jira" }));
+
+  await waitFor(() => expect(backend.opened).toHaveLength(1));
   expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
 });
 
@@ -285,7 +311,7 @@ test("does not edit an outdated description, but never closes one", async () => 
   backend.notLoaded.add("2");
   await finishSync({ changed: { issues: ["2"] } });
   await screen.findByText(/Could not reach Jira/);
-  expect(field("Description").value).toBe("Description 2!");
+  expect(written("Description")).toBe("Description 2!");
 
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: "Discard" }));

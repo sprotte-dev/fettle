@@ -107,6 +107,7 @@ fn keeps_everything_after_closing_and_sorts_issues_by_last_update() {
         created: "2026-12-01T10:00:00Z".parse().unwrap(),
         body: json!({ "type": "doc", "content": [] }),
         is_waiting: false,
+        is_internal: false,
     });
     kettle.description = Some(json!({ "type": "doc", "content": [] }));
     let update = update(&[kettle.clone(), tea()]);
@@ -253,6 +254,8 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     assert!(store.issue("2").unwrap().is_some());
     let draft = Draft {
         text: "Green or".into(),
+        document: None,
+        audience: None,
         before: None,
     };
     store

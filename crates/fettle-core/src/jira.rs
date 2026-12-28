@@ -19,7 +19,7 @@ use crate::{
 
 pub(crate) mod board;
 pub(crate) mod create;
-mod edit;
+pub(crate) mod edit;
 pub mod files;
 pub(crate) mod filter;
 mod links;
@@ -86,7 +86,7 @@ pub enum JiraError {
 impl JiraError {
     /// Whether Jira has understood the request and does not want to fulfill it. Trying it again
     /// would not help.
-    fn is_refusal(&self) -> bool {
+    pub(crate) fn is_refusal(&self) -> bool {
         matches!(
             self,
             Self::RequestFailed {
@@ -147,13 +147,18 @@ impl JiraClient {
         let request = self
             .get("/rest/api/3/user/assignable/search")
             .query(&[("project", project), ("maxResults", "1000")]);
-        let users: Vec<RawUser> = self.send(request).await?;
-        Ok(users
-            .into_iter()
-            // The others are apps and customers of a help desk.
-            .filter(|user| user.active && user.account_type == "atlassian")
-            .map(Person::from)
-            .collect())
+        Ok(colleagues(self.send(request).await?))
+    }
+
+    /// People who can see the issue, by the beginning of their name or email address. Nobody when
+    /// the user may not look for others.
+    pub async fn find_people(&self, key: &str, query: &str) -> Result<Vec<Person>, JiraError> {
+        let request = self.get("/rest/api/3/user/viewissue/search").query(&[
+            ("issueKey", key),
+            ("query", query),
+            ("maxResults", "20"),
+        ]);
+        Ok(colleagues(self.send(request).await?))
     }
 
     /// One issue as it is right now. Unlike the search, this never lags behind.
@@ -271,6 +276,15 @@ impl JiraClient {
     }
 }
 
+/// Leaves out apps and the customers of a help desk.
+fn colleagues(users: Vec<RawUser>) -> Vec<Person> {
+    users
+        .into_iter()
+        .filter(|user| user.active && user.account_type == "atlassian")
+        .map(Person::from)
+        .collect()
+}
+
 fn all_fields() -> String {
     format!("{},{DETAIL_FIELDS}", LIST_FIELDS.join(","))
 }
@@ -320,8 +334,10 @@ async fn reason(response: Response) -> Option<String> {
     let ErrorBody {
         mut error_messages,
         errors,
+        error_message,
     } = serde_json::from_str(&body).ok()?;
     error_messages.extend(errors.into_values());
+    error_messages.extend(error_message);
     Some(error_messages.join(" ")).filter(|reason| !reason.is_empty())
 }
 
@@ -339,4 +355,6 @@ pub(crate) struct ErrorBody {
     pub error_messages: Vec<String>,
     /// Explanations for single fields.
     pub errors: BTreeMap<String, String>,
+    /// What Jira Service Management sends instead.
+    error_message: Option<String>,
 }

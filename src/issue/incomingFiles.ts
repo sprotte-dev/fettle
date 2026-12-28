@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 import { PASTED_IMAGE } from "./uploads";
-
-const TEXT_FIELDS = "input, textarea, [contenteditable]";
 
 const hasFiles = ({ types }: DataTransfer) => types.includes("Files");
 

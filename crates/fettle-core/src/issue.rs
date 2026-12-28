@@ -38,6 +38,8 @@ pub struct Fields {
     pub reporter: Option<Person>,
     pub created: Option<Timestamp>,
     pub project: Option<Project>,
+    /// Whether customers can see the issue and its comments. `None` when Jira has not said so yet.
+    pub has_customers: Option<bool>,
 }
 
 /// The type of an issue, such as bug or story.
@@ -192,6 +194,9 @@ pub struct Comment {
     pub body: Value,
     /// Jira does not have it yet.
     pub is_waiting: bool,
+    /// Hidden from the customers of a service project.
+    #[serde(default)]
+    pub is_internal: bool,
 }
 
 /// Jira sorts every status, including custom ones, into one of these.

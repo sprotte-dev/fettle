@@ -9,10 +9,10 @@ import {
   finishSync,
   issue,
   ISSUES,
+  plain,
   renderApp,
   SAM,
   STATUSES,
-  text,
   useBackend,
 } from "../testing";
 
@@ -63,7 +63,7 @@ const newFile = (name: string, content = "tea") => new File([content], name);
 /** What the browser reports for files that are dragged or pasted. */
 const transfer = (files: File[], text = "") => ({
   types: text ? ["text/plain", "Files"] : ["Files"],
-  getData: () => text,
+  getData: (type: string) => (type === "text/plain" ? text : ""),
   items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
 });
 
@@ -291,7 +291,8 @@ test("attaches a pasted image, but leaves pasted text to the text field", async 
   const field = screen.getByRole("textbox", { name: "Add a comment" });
 
   const clipboardData = transfer([newFile("image.png")], "42");
-  expect(fireEvent.paste(field, { clipboardData })).toBe(true);
+  fireEvent.paste(field, { clipboardData });
+  expect(field.textContent).toBe("42");
   // Nobody wants a picture of the text on the issue either.
   const page = screen.getByRole("article", { name: "DEMO-2" });
   expect(fireEvent.paste(page, { clipboardData })).toBe(true);
@@ -492,8 +493,9 @@ const comment = (day: number, content: string): Comment => ({
   id: String(day),
   author: SAM.name,
   created: `2026-11-0${day}T10:00:00Z`,
-  body: text(content),
+  body: plain(content),
   isWaiting: false,
+  isInternal: false,
 });
 
 const shownComments = () =>

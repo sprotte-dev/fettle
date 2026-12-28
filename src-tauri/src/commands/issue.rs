@@ -69,6 +69,24 @@ pub fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Perso
     store.with(|store| store.assignable_people(id))
 }
 
+/// Finds people who can see the issue in all of Jira, for mentions.
+#[tauri::command]
+pub async fn find_people(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+    query: String,
+) -> Result<Vec<Person>, String> {
+    if is_demo() {
+        return Ok(Vec::new());
+    }
+    let Some(details) = store.with(|store| store.issue(&id))? else {
+        return Ok(Vec::new());
+    };
+    let found = background.login()?.people(&details.issue.key, &query).await;
+    found.map_err(|error| error.to_string())
+}
+
 #[tauri::command(async)]
 pub fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
     store.with(|store| store.issue_url(id))

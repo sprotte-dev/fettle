@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use fettle_core::{
-    change::{Changes, Draft, DraftField, Edit, LabelChange},
+    change::{Audience, Changes, Draft, DraftField, Edit, LabelChange, NewComment},
     issue::{Issue, Parent, Priority},
     list::ListId,
     sync::Syncer,
@@ -510,6 +510,8 @@ async fn an_issue_with_a_draft_or_rejection_returns_with_its_account() {
     let (setup, mut syncer) = synced().await;
     let draft = Draft {
         text: "Not finished".into(),
+        document: None,
+        audience: None,
         before: None,
     };
     let field = DraftField::Comment;
@@ -553,4 +555,203 @@ async fn an_issue_taken_over_stays_in_the_list_when_the_next_load_fails() {
 
     assert_eq!(changes(&setup), Changes::default());
     assert_eq!(store.list(&ListId::Mine).unwrap().issues.len(), 2);
+}
+
+fn for_audience(text: &str, audience: Audience) -> Edit {
+    Edit::Comment(NewComment {
+        audience: Some(audience),
+        ..NewComment::from(text)
+    })
+}
+
+#[tokio::test]
+async fn an_internal_comment_is_never_public_and_keeps_its_formatting() {
+    let (setup, mut syncer) = synced().await;
+    let mention = json!({ "type": "mention", "attrs": { "id": SAM, "text": "@Sam" } });
+    let body = json!({ "type": "doc", "version": 1, "content": [
+        { "type": "paragraph", "content": [mention] },
+    ] });
+    change(
+        &setup,
+        Edit::Comment(NewComment {
+            body: body.clone(),
+            audience: Some(Audience::Team),
+        }),
+    );
+    assert!(setup.details("1").comments[0].is_internal);
+
+    syncer.sync().await.unwrap();
+
+    let details = setup.details("1");
+    assert_eq!(details.comments.len(), 1);
+    assert_eq!(details.comments[0].body, body);
+    assert!(details.comments[0].is_internal);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn customers_see_a_comment_only_when_the_user_says_so() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.has_customers = true);
+
+    change(&setup, for_audience("We are on it", Audience::Customers));
+    // Nobody was asked, for example because the text is from an older version of Fettle.
+    change(&setup, comment("They are annoying"));
+    syncer.sync().await.unwrap();
+
+    let is_internal: Vec<_> = setup
+        .details("1")
+        .comments
+        .iter()
+        .map(|comment| comment.is_internal)
+        .collect();
+    assert_eq!(is_internal, [false, true]);
+}
+
+#[tokio::test]
+async fn asks_for_the_project_when_the_issue_does_not_name_its_type() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| {
+        jira.issues[0].fields = json!({ "project": { "id": "10", "key": "DEMO", "name": "Demo" } });
+        // Fettle does not know this type, so it assumes that customers are around.
+        jira.project_type = Some("customer_service");
+    });
+    change(&setup, comment("Only for us"));
+
+    syncer.sync().await.unwrap();
+
+    assert!(setup.details("1").comments[0].is_internal);
+}
+
+#[tokio::test]
+async fn a_lost_response_does_not_repeat_an_internal_comment() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only once", Audience::Team));
+    setup.change(|jira| jira.loses_responses = true);
+
+    // First the answer to the text is lost, then the one to its formatting.
+    for _ in 0..2 {
+        assert!(syncer.sync().await.is_err());
+        assert_eq!(changes(&setup).waiting, 1);
+    }
+    setup.change(|jira| jira.loses_responses = false);
+    syncer.sync().await.unwrap();
+
+    let details = setup.details("1");
+    assert_eq!(details.comments.len(), 1);
+    let Edit::Comment(sent) = comment("Only once") else {
+        unreachable!()
+    };
+    assert_eq!(details.comments[0].body, sent.body);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn says_what_has_arrived_of_an_internal_comment() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.refusal = Some("This is not a request"));
+    change(&setup, for_audience("Only for us", Audience::Team));
+    syncer.sync().await.unwrap();
+    assert!(rejection(&setup).0.contains("was not sent"));
+    assert!(rejection(&setup).0.contains("This is not a request"));
+
+    setup.change(|jira| {
+        jira.refusal = None;
+        jira.formatting_error = Some(403);
+    });
+    let id = changes(&setup).rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    syncer.sync().await.unwrap();
+    assert!(rejection(&setup).0.contains("can already read"));
+    assert!(changes(&setup).rejected[0].rejection.has_arrived);
+
+    setup.change(|jira| jira.formatting_error = None);
+    setup.store().retry_change(id).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn an_internal_comment_also_works_without_a_request() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.has_no_requests = true);
+    change(&setup, for_audience("Only for us", Audience::Team));
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    let details = setup.details("1");
+    assert_eq!(details.comments.len(), 1);
+    assert!(details.comments[0].is_internal);
+}
+
+#[tokio::test]
+async fn says_what_has_arrived_when_jira_keeps_failing() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only for us", Audience::Team));
+    setup.change(|jira| jira.formatting_error = Some(500));
+
+    while syncer.sync().await.is_err() {}
+
+    let rejection = &changes(&setup).rejected[0].rejection;
+    assert!(rejection.has_arrived);
+    assert!(rejection.reason.contains("can already read"));
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+}
+
+#[tokio::test]
+async fn a_quick_second_edit_is_no_conflict_when_jira_only_numbers_the_paragraphs() {
+    let (setup, mut syncer) = synced().await;
+    let text = |words: &str, attrs: serde_json::Value| {
+        json!({ "type": "doc", "version": 1, "content": [
+            { "type": "paragraph", "attrs": attrs, "content": [{ "type": "text", "text": words }] },
+        ] })
+    };
+    let first = Edit::Description(Some(text("First", json!({}))));
+    change(&setup, first.clone());
+    syncer.sync().await.unwrap();
+    setup.change(|jira| {
+        let numbered = text("First", json!({ "localId": "1a" }));
+        jira.issues[0].fields["description"] = numbered;
+    });
+
+    let second = Edit::Description(Some(text("Second", json!({}))));
+    setup
+        .store()
+        .change_from("1", second, Some(first.clone()))
+        .unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(changes(&setup), Changes::default());
+
+    let third = Edit::Description(Some(text("Third", json!({}))));
+    setup.store().change_from("1", third, Some(first)).unwrap();
+    syncer.sync().await.unwrap();
+    assert!(rejection(&setup).1);
+}
+
+#[tokio::test]
+async fn sends_a_comment_that_an_older_version_has_saved() {
+    let (setup, mut syncer) = synced().await;
+    let account = setup.store().sync_state().unwrap().unwrap().account;
+    setup
+        .connection()
+        .execute(
+            r#"INSERT INTO changes (account, issue_id, issue_key, edit, before, created_ms)
+               VALUES (?1, '1', 'DEMO-1', '{"field":"comment","value":"Green tea\nplease"}', NULL,
+                       1798365500000)"#,
+            [account],
+        )
+        .unwrap();
+    let Edit::Comment(expected) = comment("Green tea\nplease") else {
+        unreachable!()
+    };
+    assert_eq!(setup.details("1").comments[0].body, expected.body);
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(setup.jira().issues[0].comments[0]["body"], expected.body);
+    let mark = &setup.jira().issues[0].comments[0]["properties"][0]["value"]["id"];
+    assert!(mark.as_str().unwrap().starts_with("1798365500000-"));
+    assert_eq!(changes(&setup), Changes::default());
 }

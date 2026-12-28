@@ -15,6 +15,7 @@ import { BoardPage } from "../board/BoardPage";
 import { Create, type Start } from "../create/Create";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { useDropGuard } from "../issue/incomingFiles";
+import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ListPage } from "../lists/ListPage";
@@ -42,6 +43,7 @@ import {
 } from "../shared/drafts";
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
+import { TEXT_FIELDS } from "../shared/keys";
 import { Menu } from "../shared/Menu";
 import { FieldPicker } from "../shared/pickers";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
@@ -80,6 +82,8 @@ type Dialog = "search" | "projects" | "jiraFilters" | "settings" | "login" | "lo
 const narrow = () => matchMedia("(max-width: 760px)");
 
 const NOTICE_TIME = 4000;
+/** By then, the first list is on the screen. */
+const EDITOR_DELAY = 500;
 
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
@@ -109,6 +113,10 @@ function AccountWindow({ account, session }: { account: string; session: Session
   }));
   useDraftSaving(unfinished);
   useDropGuard();
+  useEffect(() => {
+    const timer = setTimeout(loadEditor, EDITOR_DELAY);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
@@ -259,7 +267,7 @@ function Window({ memory, session }: Props) {
 
   const mustLogIn = needsLogin(session);
   const askForLogin = useEffectEvent(() => {
-    const isWriting = document.activeElement?.matches("input, textarea");
+    const isWriting = document.activeElement?.matches(TEXT_FIELDS);
     // The footer offers it as well.
     if (!isWriting && !isDialogOpen()) setDialog("login");
   });

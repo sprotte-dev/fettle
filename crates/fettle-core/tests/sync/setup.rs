@@ -54,6 +54,8 @@ async fn problem(site: &str) -> LoginProblem {
 fn draft() -> Draft {
     Draft {
         text: "Not finished".into(),
+        document: None,
+        audience: None,
         before: None,
     }
 }
@@ -142,6 +144,8 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     // The window can still be saving the last text of the first account.
     let late = Draft {
         text: "Finished".into(),
+        document: None,
+        audience: None,
         before: None,
     };
     store

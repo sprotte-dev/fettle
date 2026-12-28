@@ -3,6 +3,9 @@
 /** Fettle is made for the Mac, and later for Windows. */
 const IS_MAC = !navigator.userAgent.includes("Windows");
 
+/** Whoever is in one of these is writing. */
+export const TEXT_FIELDS = "input, textarea, select, [role=textbox]";
+
 const LABELS: Record<string, string> = {
   mod: IS_MAC ? "⌘" : "Ctrl+",
   shift: IS_MAC ? "⇧" : "Shift+",

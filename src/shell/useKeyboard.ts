@@ -1,9 +1,8 @@
 import { useEffect, useEffectEvent } from "react";
 import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
-import { isComposing } from "../shared/keys";
+import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
-const TEXT_FIELDS = "input, textarea, select";
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */

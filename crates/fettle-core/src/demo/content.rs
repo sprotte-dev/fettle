@@ -145,6 +145,7 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
                 created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
                 body,
                 is_waiting: false,
+                is_internal: false,
             }
         })
         .collect()

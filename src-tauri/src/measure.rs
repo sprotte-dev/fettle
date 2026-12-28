@@ -168,6 +168,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                 created: Timestamp::now(),
                 body: json!({ "type": "doc", "content": [paragraph] }),
                 is_waiting: false,
+                is_internal: false,
             })
             .collect(),
         comment_count: 20,

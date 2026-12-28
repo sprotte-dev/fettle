@@ -173,6 +173,7 @@ async fn loads_all_pages_of_a_search() {
                             key: "DEMO".into(),
                             name: "Demo".into()
                         }),
+                        has_customers: None,
                     },
                     is_complete: true,
                 },
@@ -200,6 +201,7 @@ async fn loads_all_pages_of_a_search() {
                     created: "2026-12-27T13:00:00Z".parse().unwrap(),
                     body: json!({ "type": "doc", "version": 1, "content": [] }),
                     is_waiting: false,
+                    is_internal: false,
                 }],
                 comment_count: 21,
                 content: Some(Content {
@@ -428,4 +430,28 @@ fn accepts_a_site_without_https_or_only_its_name() {
         // The window reads this address, and an older login can have the site as it was typed.
         assert_eq!(client(site).site(), address);
     }
+}
+
+#[tokio::test]
+async fn finds_colleagues_who_can_see_the_issue() {
+    let server = MockServer::start().await;
+    let user = |id: &str, active: bool, kind: &str| json!({ "accountId": id, "displayName": id, "active": active, "accountType": kind });
+    Mock::given(path("/rest/api/3/user/viewissue/search"))
+        .and(query_param("issueKey", "DEMO-1"))
+        .and(query_param("query", "sa"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            user("sam", true, "atlassian"),
+            user("former-colleague", false, "atlassian"),
+            user("customer", true, "customer"),
+        ])))
+        .mount(&server)
+        .await;
+
+    let people = client(&server.uri())
+        .find_people("DEMO-1", "sa")
+        .await
+        .unwrap();
+
+    let ids: Vec<_> = people.iter().map(|person| person.id.as_str()).collect();
+    assert_eq!(ids, ["sam"]);
 }
