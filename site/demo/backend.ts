@@ -1,0 +1,365 @@
+// Answers the interface like Rust does, but keeps everything in memory and never uses the network.
+import type { Channel } from "@tauri-apps/api/core";
+import { emit } from "@tauri-apps/api/event";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type {
+  Comment,
+  CreateField,
+  CreateForm,
+  Draft,
+  Edit,
+  FilterView,
+  Issue,
+  IssueDetails,
+  ListId,
+  ListState,
+  NewIssue,
+  RejectedChange,
+  SavedFilter,
+  Session,
+  SyncStatus,
+} from "../../src/backend";
+import { listKey } from "../../src/shared/saved";
+import { BOARDS, detailsOf, ISSUES, KINDS, LABELS, LISTS, ME, PEOPLE, plain, PRIORITIES, PROJECTS, STATUSES } from "./data";
+
+/** How long a change needs to reach the made-up Jira. */
+const SENDING = 900;
+
+const SESSION: Session = {
+  account: "demo",
+  user: ME,
+  login: "demo",
+  site: "https://example.atlassian.net",
+  email: null,
+  isRejected: false,
+};
+
+let issues: IssueDetails[] = ISSUES.map(detailsOf);
+const lists: Record<string, string[]> = { ...LISTS };
+const chosen = new Set(PROJECTS.map(({ id }) => id));
+const drafts: Record<string, Draft> = {};
+const savedFilters: SavedFilter[] = [
+  {
+    id: 1,
+    name: "Bugs in the kettle",
+    view: {
+      list: { kind: "project", id: "2" },
+      filter: { text: "", status: [], assignee: [], priority: [], type: ["Bug"], label: [] },
+      arrangement: { sort: "priority", group: "status" },
+      names: {},
+    },
+  },
+];
+let unfinished: unknown = null;
+let status: SyncStatus = { lastSync: new Date().toISOString(), error: null };
+let waiting = 0;
+let rejected: RejectedChange[] = [];
+let isOffline = false;
+
+const byId = (id: string) => issues.find((issue) => issue.id === id);
+
+function change(id: string, update: Partial<IssueDetails>) {
+  issues = issues.map((issue) => (issue.id === id ? { ...issue, ...update } : issue));
+}
+
+const tellAbout = (ids: string[]) =>
+  emit("sync", {
+    status,
+    changed: { issues: ids, lists: [{ kind: "mine" }, ...Object.keys(lists).map(toList)], projects: false },
+  });
+
+function toList(key: string): ListId {
+  const [kind, id] = key.split(":");
+  return (id === undefined ? { kind } : { kind, id }) as ListId;
+}
+
+const stateOf = (): ListState => ({
+  synced: status.lastSync,
+  isLoading: false,
+  error: null,
+  isShortened: false,
+});
+
+function read(list: ListId) {
+  const byUpdate = (a: Issue, b: Issue) => b.updated.localeCompare(a.updated);
+  if (list.kind === "mine") return issues.filter(({ isMine }) => isMine).sort(byUpdate);
+  const found = (lists[listKey(list)] ?? []).flatMap((id) => byId(id) ?? []);
+  return list.kind === "board" || list.kind === "recent" ? found : found.sort(byUpdate);
+}
+
+/** Sends what is waiting, unless there is no connection. */
+function send() {
+  if (isOffline) return;
+  setTimeout(() => {
+    if (isOffline || waiting === 0) return;
+    waiting = 0;
+    status = { lastSync: new Date().toISOString(), error: null };
+    issues = issues.map((issue) => ({
+      ...issue,
+      comments: issue.comments.map((comment) => ({ ...comment, isWaiting: false })),
+    }));
+    void tellAbout([]);
+  }, SENDING);
+}
+
+function save(id: string, edit: Edit) {
+  const issue = byId(id);
+  if (!issue) throw "The issue is not saved any more.";
+  const updated = new Date().toISOString();
+  waiting += 1;
+  if (edit.field === "comment") {
+    const comment: Comment = {
+      id: `new ${updated}`,
+      author: ME.name,
+      created: updated,
+      body: plain(edit.value),
+      isWaiting: true,
+    };
+    change(id, { comments: [...issue.comments, comment], commentCount: issue.commentCount + 1 });
+  } else if (edit.field === "labels") {
+    const { added, removed } = edit.value;
+    const labels = issue.labels.filter((label) => !removed.includes(label));
+    change(id, { labels: [...labels, ...added] });
+  } else {
+    change(id, { [edit.field]: edit.value });
+    if (edit.field === "assignee") change(id, { isMine: edit.value?.id === ME.id });
+  }
+  send();
+}
+
+const search = (query: string, among = issues) => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return among.filter(({ key, summary }) =>
+    words.every((word) => `${key} ${summary}`.toLowerCase().includes(word)),
+  );
+};
+
+function create({ project, kind, ...fields }: NewIssue) {
+  const numbers = issues.flatMap(({ key }) => (key.startsWith(`${project.key}-`) ? Number(key.split("-")[1]) : []));
+  const id = String(issues.length + 1);
+  const key = `${project.key}-${Math.max(...numbers) + 1}`;
+  const now = new Date().toISOString();
+  issues = [
+    {
+      id,
+      key,
+      summary: fields.summary,
+      description: fields.description,
+      assignee: fields.assignee,
+      priority: fields.priority ?? PRIORITIES[2],
+      labels: fields.labels,
+      parent: fields.parent,
+      status: STATUSES.todo,
+      updated: now,
+      created: now,
+      isMine: fields.assignee?.id === ME.id,
+      kind,
+      due: null,
+      reporter: ME,
+      project,
+      isComplete: true,
+      detailsFrom: now,
+      transitions: issues[0].transitions,
+      comments: [],
+      commentCount: 0,
+      content: { attachments: [], links: [], subtasks: [] },
+    },
+    ...issues,
+  ];
+  for (const list of [`project:${project.id}`, `board:${project.id}`]) {
+    if (lists[list]) lists[list] = [id, ...lists[list]];
+  }
+  const [sprint] = BOARDS.find(({ id }) => id === project.id)?.sprints ?? [];
+  sprint?.issueIds.unshift(id);
+  unfinished = null;
+  void tellAbout([id]);
+  return { result: "created", key, id };
+}
+
+const NEW_FIELDS: CreateField[] = ["summary", "description", "assignee", "priority", "labels", "parent"];
+const FORM: CreateForm = {
+  fields: NEW_FIELDS,
+  required: ["summary"],
+  priorities: PRIORITIES,
+  unsupported: [],
+  needsReporter: false,
+};
+const LEVELS: Record<string, number> = { Epic: 1, Subtask: -1 };
+const TYPES = KINDS.map((kind) => ({ ...kind, level: LEVELS[kind.name] ?? 0 }));
+const NEEDS_CONNECTION =
+  "Could not reach example.atlassian.net. Check your internet connection and the site address.";
+
+type Payload = Record<string, string> & {
+  edit: Edit;
+  list: ListId;
+  draft: Draft | null;
+  isChosen: boolean;
+  view: FilterView;
+  issue: NewIssue;
+  onProgress: Channel<number>;
+};
+
+function answer(command: string, payload: Payload): unknown {
+  const { id, query, list, field } = payload;
+  switch (command) {
+    case "read_session":
+      return SESSION;
+    case "sync_status":
+      return status;
+    case "read_list":
+      return { issues: read(list), state: stateOf() };
+    case "list_states":
+      return Object.keys(lists).map((key) => [toList(key), stateOf()]);
+    case "list_projects":
+      return PROJECTS.map((project) => ({
+        ...project,
+        isChosen: chosen.has(project.id),
+        boards: BOARDS.filter(({ projectId }) => projectId === project.id),
+      }));
+    case "choose_project":
+      if (payload.isChosen) chosen.add(id);
+      else chosen.delete(id);
+      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
+    case "list_filters":
+      return [{ id: "1", name: "Most urgent", isChosen: true }];
+    case "find_filters":
+      return [];
+    case "list_views":
+      return [...savedFilters];
+    case "save_view": {
+      const saved = { id: Number(id ?? savedFilters.length + 1), name: payload.name, view: payload.view };
+      const known = savedFilters.findIndex((filter) => filter.id === saved.id);
+      if (known < 0) savedFilters.push(saved);
+      else savedFilters[known] = saved;
+      return saved.id;
+    }
+    case "delete_view":
+      savedFilters.splice(savedFilters.findIndex((filter) => filter.id === Number(id)), 1);
+      return;
+    case "read_board":
+      return BOARDS.find((board) => board.id === id) ?? null;
+    case "read_issue":
+      return byId(id) ?? null;
+    case "search_issues":
+      return search(query).slice(0, 50);
+    case "find_in_jira":
+      if (isOffline) throw NEEDS_CONNECTION;
+      return search(query);
+    case "open_issue": {
+      const key = payload.keyOrLink.match(/[a-z]\w+-\d+/i)?.[0].toUpperCase();
+      const found = issues.find((issue) => issue.key === key);
+      if (!found) throw `${key} does not exist in this demo.`;
+      return found.id;
+    }
+    case "all_comments":
+      return byId(id)?.comments ?? [];
+    case "list_changes":
+      return { waiting, rejected };
+    case "change_issue":
+      return save(id, payload.edit);
+    case "retry_change": {
+      const again = rejected.find((change) => change.id === Number(id));
+      rejected = rejected.filter((change) => change !== again);
+      return again && save(again.issueId, again.edit);
+    }
+    case "discard_change":
+      rejected = rejected.filter((change) => change.id !== Number(id));
+      return;
+    case "assignable_people":
+    case "people_in_project":
+      return PEOPLE;
+    case "list_priorities":
+      return PRIORITIES;
+    case "list_labels":
+      return LABELS;
+    case "possible_parents":
+      return search(query, issues.filter((issue) => issue.id !== id && !issue.kind?.isSubtask));
+    case "parents_in_project":
+      return search(query, issues.filter(({ project, kind }) => project?.id === payload.projectId && !kind?.isSubtask));
+    case "read_draft":
+      return drafts[`${field} ${id}`] ?? null;
+    case "save_draft":
+      if (payload.draft) drafts[`${field} ${id}`] = payload.draft;
+      else delete drafts[`${field} ${id}`];
+      return;
+    case "unfinished_issue":
+      return { account: SESSION.account, draft: unfinished, attempt: null };
+    case "save_new_issue":
+      unfinished = payload.draft;
+      return;
+    case "create_types":
+    case "load_create_types":
+      return TYPES;
+    case "create_form":
+    case "load_create_form":
+      return FORM;
+    case "create_issue":
+      if (isOffline) throw NEEDS_CONNECTION;
+      return create(payload.issue);
+    case "link_types":
+      return [
+        { id: "1", outward: "blocks", inward: "is blocked by" },
+        { id: "2", outward: "relates to", inward: "relates to" },
+      ];
+    case "about":
+      return { version: "0.1.0", database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db" };
+    case "issue_url":
+    case "project_url":
+      return "";
+    // Everything that needs a real Mac or a real Jira does nothing here.
+    default:
+      return;
+  }
+}
+
+/** Lets the page around the demo change what happens. */
+export const controls = {
+  /** Changes wait until there is a connection again. */
+  setOffline(value: boolean) {
+    isOffline = value;
+    if (!value) status = { lastSync: new Date().toISOString(), error: null };
+    else status = { ...status, error: NEEDS_CONNECTION };
+    void tellAbout([]);
+    send();
+  },
+  /** Changes a status as the user would, but without opening the choices. */
+  setStatus(key: string, name: keyof typeof STATUSES) {
+    const issue = issues.find((issue) => issue.key === key)!;
+    save(issue.id, { field: "status", value: STATUSES[name] });
+    void tellAbout([issue.id]);
+  },
+  /** Someone else has changed a status at the same time. */
+  addConflict(key = "SHOP-142") {
+    const issue = issues.find((issue) => issue.key === key)!;
+    const before = issue.status;
+    change(issue.id, { status: STATUSES.review });
+    rejected = [
+      {
+        id: Date.now(),
+        issueId: issue.id,
+        issueKey: key,
+        edit: { field: "status", value: STATUSES.done },
+        before: { field: "status", value: before },
+        reason: "Someone else changed the status to In review.",
+        isConflict: true,
+        needsResolution: false,
+      },
+    ];
+    void tellAbout([issue.id]);
+  },
+  idOf: (key: string) => issues.find((issue) => issue.key === key)?.id,
+};
+
+/** A gift card with a note, instead of a file from Jira. */
+const PICTURE = `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#dfe8e6"/><rect x="120" y="70" width="400" height="260" rx="6" fill="#fff"/><path d="M320 70v260M120 200h400" stroke="#62b8ae" stroke-width="18"/><circle cx="320" cy="200" r="34" fill="#23736e"/></svg>`,
+)}`;
+
+export function start() {
+  mockWindows("main");
+  mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), { shouldMockEvents: true });
+  Object.assign((window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__, {
+    // The query would make a data address invalid without the "#".
+    convertFileSrc: () => `${PICTURE}#`,
+  });
+}

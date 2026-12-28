@@ -1,0 +1,15 @@
+/* macOS draws these on top of the real window. */
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 2;
+  top: 14px;
+  left: 16px;
+  width: 52px;
+  height: 12px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 6px 6px, #ff5f57 5.5px, transparent 6px),
+    radial-gradient(circle at 26px 6px, #febc2e 5.5px, transparent 6px),
+    radial-gradient(circle at 46px 6px, #28c840 5.5px, transparent 6px);
+}
