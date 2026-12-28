@@ -39,7 +39,7 @@ export function useSavedIssues() {
 
   useEffect(() => {
     const listening = onSync(async ({ status, changed }) => {
-      if (changed) await reload();
+      if (changed.issues.length + changed.lists.length > 0) await reload();
       setSync(status);
     });
     // Listening comes first, so that no sync can finish unnoticed in between.

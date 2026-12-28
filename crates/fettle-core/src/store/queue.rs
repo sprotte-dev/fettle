@@ -1,22 +1,27 @@
 //! The queue of changes that Jira does not have yet. It is part of the database, so it survives
 //! a restart.
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
-use super::{Store, StoreError, SyncState, issue_in_jira, json, read_json, read_time, sync_state};
+use super::{
+    Changed, Store, StoreError, SyncState,
+    issues::{issue_in_jira, save_issue},
+    json,
+    lists::add_to_list,
+    read_json, read_time, sync_state,
+};
 use crate::{
     change::{Change, Changes, Edit, RejectedChange, Rejection},
-    issue::{Comment, IssueDetails},
+    issue::{Comment, IssueDetails, Person},
     list::ListId,
 };
 
 /// How sending a change ended.
 #[derive(Debug)]
 pub(crate) enum Outcome {
-    /// Jira has the change now.
-    Applied,
-    Commented(Comment),
+    /// Jira has the change now. A comment comes back as Jira shows it.
+    Applied(Option<Comment>),
     Rejected {
         rejection: Rejection,
         /// The issue as it is in Jira, when known.
@@ -147,62 +152,100 @@ impl Store {
 
     /// Takes a sent change out of the queue and moves it to the saved issue, so that it stays
     /// visible.
-    pub(crate) fn settle(&mut self, change: &Change, outcome: Outcome) -> Result<(), StoreError> {
+    pub(crate) fn settle(
+        &mut self,
+        change: &Change,
+        outcome: Outcome,
+    ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         // After a switch to another account, the saved issues are still those of the old one, and
         // their IDs can be the same.
-        let state = sync_state(&transaction)?.filter(|state| state.account == change.account);
-        let is_saved_account = state.is_some();
-        let user = state.map(|state| state.user.id);
-        if let Outcome::Rejected { rejection, current } = outcome {
-            if let Some(current) = current.filter(|_| is_saved_account) {
-                super::save_issue(&transaction, &current)?;
+        let user = sync_state(&transaction)?
+            .filter(|state| state.account == change.account)
+            .map(|state| state.user);
+        match (outcome, user) {
+            (Outcome::Rejected { rejection, current }, user) => {
+                if let Some(current) = current.filter(|_| user.is_some()) {
+                    save_issue(&transaction, &current)?;
+                }
+                reject(&transaction, change, &rejection)?;
             }
-            // The user has already picked something else, so only that still matters. It now
-            // builds on what the rejected change was meant to replace.
-            let later = unsent(&transaction, &change.account)?
-                .into_iter()
-                .find(|later| later.id > change.id && later.is_about_the_same(change));
-            let is_text = change.edit.is_text();
-            if let Some(later) = later {
-                transaction.execute(
-                    "UPDATE changes SET before = ?2 WHERE id = ?1",
-                    params![later.id, change.before.as_ref().map(json)],
+            (Outcome::Applied(comment), user) => {
+                let rows = transaction.execute(
+                    "DELETE FROM changes WHERE id = ?1 AND revision = ?2",
+                    [change.id, change.revision],
                 )?;
-                if !is_text {
-                    transaction.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
-                    return Ok(transaction.commit()?);
+                if let Some(user) = user.filter(|_| rows > 0) {
+                    apply(&transaction, change, comment, &user)?;
                 }
             }
-            // An edit the user has replaced in the meantime gets its own attempt.
-            transaction.execute(
-                "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND revision = ?2",
-                params![change.id, change.revision, json(&rejection)],
-            )?;
-            return Ok(transaction.commit()?);
         }
-
-        let rows = transaction.execute(
-            "DELETE FROM changes WHERE id = ?1 AND revision = ?2",
-            [change.id, change.revision],
-        )?;
-        let saved = issue_in_jira(&transaction, &change.issue_id)?;
-        if let Some(mut details) = saved.filter(|_| rows > 0 && is_saved_account) {
-            change.edit.apply_to_details(&mut details);
-            if let Outcome::Commented(comment) = outcome
-                && !details.comments.iter().any(|known| known.id == comment.id)
-            {
-                details.comments.push(comment);
-                details.comment_count += 1;
-            }
-            super::save_issue(&transaction, &details)?;
-            // It stays in the user's list, even if the next sync fails.
-            if details.issue.assignee.map(|person| person.id) == user {
-                super::lists::add_to_list(&transaction, &ListId::Mine, &change.issue_id)?;
-            }
-        }
-        Ok(transaction.commit()?)
+        let mut changed = Changed::issue(&transaction, &change.issue_id)?;
+        // This list also shows unsent assignments, and one may have been undone just now.
+        changed.lists.insert(ListId::Mine);
+        transaction.commit()?;
+        Ok(changed)
     }
+}
+
+/// Changes the saved issue like Jira has done.
+fn apply(
+    db: &Connection,
+    change: &Change,
+    comment: Option<Comment>,
+    user: &Person,
+) -> Result<(), StoreError> {
+    let Some(mut details) = issue_in_jira(db, &change.issue_id)? else {
+        return Ok(());
+    };
+    change.edit.apply_to_details(&mut details);
+    if let Some(comment) = comment
+        && !details.comments.iter().any(|known| known.id == comment.id)
+    {
+        details.comments.push(comment);
+        details.comment_count += 1;
+    }
+    // The exact time comes with the next answer. Until then, this makes every answer from before
+    // the change count as older.
+    let updated = details.issue.updated + SignedDuration::from_millis(1);
+    if details.details_from == Some(details.issue.updated) {
+        details.details_from = Some(updated);
+    }
+    details.issue.updated = updated;
+    save_issue(db, &details)?;
+    // It stays in the user's list, even if the next sync fails.
+    if details
+        .issue
+        .assignee
+        .is_some_and(|person| person.id == user.id)
+    {
+        add_to_list(db, &ListId::Mine, &change.issue_id)?;
+    }
+    Ok(())
+}
+
+fn reject(db: &Connection, change: &Change, rejection: &Rejection) -> Result<(), StoreError> {
+    // The user may have picked something else already, so only that still matters. It now builds
+    // on what the rejected change was meant to replace.
+    let later = unsent(db, &change.account)?
+        .into_iter()
+        .find(|later| later.id > change.id && later.is_about_the_same(change));
+    if let Some(later) = later {
+        db.execute(
+            "UPDATE changes SET before = ?2 WHERE id = ?1",
+            params![later.id, change.before.as_ref().map(json)],
+        )?;
+        if !change.edit.is_text() {
+            db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
+            return Ok(());
+        }
+    }
+    // An edit the user has replaced in the meantime gets its own attempt.
+    db.execute(
+        "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND revision = ?2",
+        params![change.id, change.revision, json(rejection)],
+    )?;
+    Ok(())
 }
 
 /// All unsent changes of the account, oldest first.

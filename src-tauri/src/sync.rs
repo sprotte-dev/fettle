@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use fettle_core::{
     credentials::Credentials,
     jira::JiraError,
+    store::Changed,
     sync::{LONGEST_WAIT, SyncError, Syncer, wait_before_next_sync},
 };
 use jiff::Timestamp;
@@ -26,8 +27,8 @@ pub struct SyncStatus {
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     status: SyncStatus,
-    /// Whether the window has to load the issues again.
-    changed: bool,
+    /// What the window has to load again.
+    changed: Changed,
 }
 
 #[derive(Default)]
@@ -74,7 +75,7 @@ pub fn start(app: AppHandle) {
                     rejected = Some((credentials, Instant::now()));
                 }
                 Ok(None) => {}
-                Err(error) => publish(&app, None, false, Some(&error)),
+                Err(error) => publish(&app, None, &Changed::default(), Some(&error)),
             }
             // Only the user can solve this, by logging in again or by unlocking the Keychain. The
             // window also gets focus when a Keychain prompt closes, which must not open the next.
@@ -121,7 +122,7 @@ async fn sync_until_rejected(
             app,
             syncer.last_sync().ok().flatten(),
             // A failed sync may still have sent some changes.
-            *result.as_ref().unwrap_or(&syncer.has_sent()),
+            syncer.changed(),
             result.as_ref().err(),
         );
         if result.is_ok() {
@@ -149,12 +150,12 @@ async fn sync_until_rejected(
     }
 }
 
-/// Tells the window how a sync ended and whether it has to load the issues again. Without a
+/// Tells the window how a sync ended and what it has to load again. Without a
 /// `last_sync`, the known one stays.
 pub fn publish(
     app: &AppHandle,
     last_sync: Option<Timestamp>,
-    changed: bool,
+    changed: &Changed,
     error: Option<&SyncError>,
 ) {
     let background = app.state::<Background>();
@@ -164,7 +165,7 @@ pub fn publish(
     });
     let event = SyncEvent {
         status: background.status.borrow().clone(),
-        changed,
+        changed: changed.clone(),
     };
     app.emit("sync", event).expect("the event is valid JSON");
 }

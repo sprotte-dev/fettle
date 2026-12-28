@@ -142,7 +142,7 @@ afterEach(async () => {
 });
 
 const finishSync = (event: Partial<SyncEvent>) =>
-  act(() => emit("sync", { status, changed: false, ...event }));
+  act(() => emit("sync", { status, changed: { issues: [], lists: [] }, ...event }));
 
 async function openOnlyResult(user: UserEvent, query: string) {
   await user.keyboard("{Meta>}k{/Meta}");
@@ -290,7 +290,7 @@ test("shows changes from a sync without losing the place in the list", async () 
   expect(selected()).toContain("DEMO-2");
 
   saved = [issue(5, "Boil the water", "inProgress"), ...ISSUES];
-  await finishSync({ changed: true });
+  await finishSync({ changed: { issues: ["1"], lists: [{ kind: "mine" }] } });
 
   await screen.findByText("Boil the water");
   expect(selected()).toContain("DEMO-2");

@@ -5,8 +5,8 @@ use fettle_core::{
     issue::{
         Comment, Fields, Issue, IssueDetails, Person, Priority, Project, Status, StatusCategory,
     },
-    list::{Board, BoardKind, ListId},
-    store::{Store, SyncState, Update},
+    list::{Board, BoardKind, ListId, ListState},
+    store::{Changed, Store, SyncState, Update},
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -142,16 +142,72 @@ fn reports_only_visible_changes() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);
     let mut same = update(&[kettle(), tea()]);
-    assert!(store.apply(&same).unwrap());
+    assert!(!store.apply(&same).unwrap().is_empty());
 
     same.state.synced = "2026-12-27T10:01:00Z".parse().unwrap();
-    assert!(!store.apply(&same).unwrap());
+    assert!(store.apply(&same).unwrap().is_empty());
 
     let mut description_changed = kettle();
     description_changed.description = Some(json!({ "type": "doc", "content": [] }));
-    assert!(store.apply(&update(&[description_changed, tea()])).unwrap());
+    assert!(
+        !store
+            .apply(&update(&[description_changed, tea()]))
+            .unwrap()
+            .is_empty()
+    );
 
-    assert!(store.apply(&update(&[tea()])).unwrap());
+    assert!(!store.apply(&update(&[tea()])).unwrap().is_empty());
+}
+
+#[test]
+fn an_older_answer_never_replaces_a_newer_one() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut newer = kettle();
+    newer.issue.summary = "Kettle leaks".into();
+    newer.issue.updated = "2026-12-05T10:00:00Z".parse().unwrap();
+    newer.details_from = Some(newer.issue.updated);
+    store.apply(&update(&[newer.clone()])).unwrap();
+
+    let changed = store.save_issues(&[kettle()]).unwrap();
+
+    assert!(changed.is_empty());
+    assert_eq!(store.issue("1").unwrap(), Some(newer));
+}
+
+#[test]
+fn names_the_changed_issues_and_every_list_that_shows_them() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle(), tea()])).unwrap();
+    let project = ListId::Project("1".into());
+    store.save_list(&project, &strings(&["2"])).unwrap();
+    let changed = |ids: &[&str], lists: &[&ListId]| Changed {
+        issues: strings(ids).into_iter().collect(),
+        lists: lists.iter().map(|list| (*list).clone()).collect(),
+    };
+
+    let mut stronger = tea();
+    stronger.issue.summary = "Order stronger tea".into();
+    assert_eq!(
+        store.save_issues(&[kettle(), stronger]).unwrap(),
+        changed(&["2"], &[&ListId::Mine, &project])
+    );
+
+    let mut state = ListState {
+        synced: Some("2026-12-27T10:00:00Z".parse().unwrap()),
+        ..Default::default()
+    };
+    let loaded = store.save_list_state(&project, &state).unwrap();
+    assert_eq!(loaded, changed(&[], &[&project]));
+    state.synced = Some("2026-12-27T10:01:00Z".parse().unwrap());
+    assert!(store.save_list_state(&project, &state).unwrap().is_empty());
+
+    // The kettle disappears completely, the tea is still part of the project.
+    assert_eq!(
+        store.apply(&update(&[])).unwrap(),
+        changed(&["1"], &[&ListId::Mine])
+    );
 }
 
 fn ids(store: &Store, list: ListId) -> Vec<String> {

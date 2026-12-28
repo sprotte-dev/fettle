@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::issue::{Issue, Project};
 
 /// A list of issues that Fettle keeps up to date.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "camelCase")]
 pub enum ListId {
     /// Assigned to the user.

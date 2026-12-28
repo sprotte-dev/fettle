@@ -146,15 +146,15 @@ Nothing here is a big new feature. It lets the tracks of step 7 work without blo
 **6C Data** (Rust)
 
 - [x] The sync loads the new fields
-- [ ] Every issue records which version its details belong to. "Not loaded" is never the same as "empty", and loading a list never erases details. A field can be edited once its own value is loaded: a card can move without the description. After an offline upgrade, saved issues stay readable and only the new fields wait for the first sync.
+- [x] Every issue records which version its details belong to. "Not loaded" is never the same as "empty", and loading a list never erases details. A field can be edited once its own value is loaded: a card can move without the description. After an offline upgrade, saved issues stay readable and only the new fields wait for the first sync.
 - [x] An issue stays saved while a list, a waiting or rejected change, a draft or an open view needs it. The list "Recently opened" keeps the last 50 issues found by search, key or link.
 - [x] After a switch to another Jira account, everything loaded from Jira is cleared, because two sites can use the same issue IDs. Changes, drafts and chosen projects are kept per account and work again after switching back.
 - [x] `Edit` also covers summary, description, priority, labels, due date and parent, everywhere: queue, overlay and conflict check. The stored format of the first three stays.
-- [ ] The value from the moment editing began decides whether there is a conflict, also for drafts after a restart. Labels are kept as additions and removals, and several label edits add up. A rejected text is never thrown away.
+- [x] The value from the moment editing began decides whether there is a conflict, also for drafts after a restart. Labels are kept as additions and removals, and several label edits add up. A rejected text is never thrown away.
 - [x] Queue rows are matched by a revision number. Matching them by their JSON text would repeat a row forever once the format changes.
-- [ ] An answer that Jira sent before a change can never undo that change
-- [ ] Commands read one list instead of all issues, and the sync event names what changed
-- [ ] Split by feature: `jira/`, `sync/{load,send}.rs`, `store/{issues,lists,queue}.rs`, `commands/{lists,board,issue}.rs` and the simulated Jira of the tests
+- [x] An answer that Jira sent before a change can never undo that change. From then on, answers with an earlier update time are ignored. After sending, Fettle also loads the issue once more.
+- [x] Commands read one list instead of all issues, and the sync event names what changed
+- [x] Split by feature: `jira/`, `sync/{load,send}.rs`, `store/{issues,lists,queue}.rs`, `commands/{lists,board,issue}.rs` and the simulated Jira of the tests
 
 **6D Window** (UI, against demo data)
 

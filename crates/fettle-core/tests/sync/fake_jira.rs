@@ -1,5 +1,8 @@
 //! A simulated Jira whose issues change between the syncs, and a temporary database.
 
+mod issue;
+mod search;
+
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fettle_core::{
@@ -37,6 +40,8 @@ pub struct FakeIssue {
     pub comments: Vec<Value>,
     /// Whether a search for recent changes finds it.
     pub changed: bool,
+    /// Counts the changes from Fettle. Every one of them moves the time of the last update.
+    pub version: u32,
 }
 
 #[derive(Default)]
@@ -52,6 +57,8 @@ pub struct FakeJira {
     pub loses_responses: bool,
     /// An issue that Jira cannot show or change because of an error of its own.
     pub breaks_at: Option<u64>,
+    /// Changes arrive and are confirmed, but Jira cannot show the issue after that.
+    pub breaks_after_change: bool,
     /// A status that no issue can get.
     pub forbidden_status: Option<&'static str>,
     /// Why Jira refuses every change.
@@ -90,131 +97,6 @@ impl FakeJira {
             _ => ok(self.search(request)),
         }
     }
-
-    fn answer_issue(
-        &mut self,
-        id: &str,
-        method: &str,
-        what: &str,
-        body: Value,
-    ) -> ResponseTemplate {
-        let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
-            return ResponseTemplate::new(404)
-                .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
-        };
-        if self.breaks_at == Some(issue.id) {
-            return ResponseTemplate::new(500);
-        }
-        if method == "GET" {
-            let mut body = if what == "comment" {
-                comments(issue)
-            } else {
-                full(issue)
-            };
-            if let Some(transitions) = body["transitions"].as_array_mut() {
-                transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
-            }
-            return ok(body);
-        }
-        if let Some(refusal) = self.refusal {
-            return ResponseTemplate::new(400)
-                .set_body_json(json!({ "errorMessages": [], "errors": { "field": refusal } }));
-        }
-        let mut answer = ResponseTemplate::new(204);
-        match what {
-            // The transitions have the ID of their status with a "t" in front.
-            "transitions" => {
-                let transition = body["transition"]["id"].as_str().unwrap();
-                issue.status = transition.trim_start_matches('t').into();
-            }
-            "assignee" => issue.assignee = body["accountId"].as_str().map(str::to_owned),
-            "comment" => {
-                issue.comments.push(body);
-                let comment = comments(issue)["comments"]
-                    .as_array()
-                    .unwrap()
-                    .last()
-                    .cloned();
-                answer = ResponseTemplate::new(201).set_body_json(comment);
-            }
-            "" => {
-                let fields = issue.fields.as_object_mut().unwrap();
-                fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
-                // Fettle sends only the ID, Jira answers with the rest.
-                if let Some(priority) = fields.get_mut("priority") {
-                    priority["name"] = "High".into();
-                }
-                if let Some(parent) = fields.get_mut("parent") {
-                    parent["key"] = format!("DEMO-{}", parent["id"].as_str().unwrap()).into();
-                    parent["fields"] = json!({ "summary": "Kettle does not whistle" });
-                }
-                for change in body["update"]["labels"].as_array().into_iter().flatten() {
-                    let labels = fields.entry("labels").or_insert(json!([]));
-                    let labels = labels.as_array_mut().unwrap();
-                    labels.retain(|label| *label != change["remove"]);
-                    labels.extend(change.get("add").cloned());
-                }
-            }
-            _ => panic!("unexpected change of {what}"),
-        }
-        issue.changed = true;
-        if self.loses_responses {
-            ResponseTemplate::new(504)
-        } else {
-            answer
-        }
-    }
-
-    fn search(&mut self, request: &Request) -> Value {
-        let query = |name: &str| -> Vec<String> {
-            let pairs = request.url.query_pairs();
-            pairs
-                .filter(|(key, _)| key == name)
-                .map(|(_, value)| value.into_owned())
-                .collect()
-        };
-        let (jql, fields) = (&query("jql")[0], &query("fields")[0]);
-        let reconciled = query("reconcileIssues");
-        assert!(self.has_sprint_field || !jql.contains("sprint"), "{jql}");
-        let is_active =
-            |sprint: Option<u64>| sprint.is_some_and(|id| self.active_sprints.contains(&id));
-        let matches = |issue: &&FakeIssue| {
-            if let Some(ids) = jql.strip_prefix("id in (") {
-                let mut ids = ids.trim_end_matches(')').split(',');
-                return ids.any(|id| id == issue.id.to_string());
-            }
-            let is_mine = issue.assignee.as_deref() == Some(ME);
-            let in_scope = if jql.contains("openSprints()") {
-                is_mine && is_active(issue.sprint)
-            } else {
-                let asked_for = |id: u64| jql.contains(&format!("sprint in ({id})"));
-                let by_sprint = is_active(issue.sprint) && issue.sprint.is_some_and(asked_for);
-                (jql.contains("assignee = currentUser()") && is_mine) || by_sprint
-            };
-            in_scope && (issue.changed || !jql.contains("updated >= -"))
-        };
-        let is_outdated = |issue: &&FakeIssue| {
-            self.outdated.is_some() && !reconciled.contains(&issue.id.to_string())
-        };
-        let outdated = self.outdated.iter().flatten().filter(is_outdated);
-        let current = self.issues.iter().filter(|issue| !is_outdated(issue));
-        let found: Vec<Value> = outdated
-            .chain(current)
-            .filter(matches)
-            .map(|issue| match fields.as_str() {
-                "id" => json!({ "id": issue.id.to_string() }),
-                SPRINT_FIELD => json!({ "fields": { SPRINT_FIELD: [
-                    { "id": issue.sprint, "state": "active" },
-                    { "id": 1, "state": "closed" },
-                ] } }),
-                _ => full(issue),
-            })
-            .collect();
-        if fields.contains("summary") {
-            self.full_searches.push(jql.clone());
-        }
-        json!({ "issues": found, "isLast": true })
-    }
 }
 
 fn ok(body: Value) -> ResponseTemplate {
@@ -233,46 +115,6 @@ fn user(id: &str) -> Value {
 fn status_json(id: &str) -> Value {
     let (_, name, category) = STATUSES.iter().find(|status| status.0 == id).unwrap();
     json!({ "id": id, "name": name, "statusCategory": { "key": category } })
-}
-
-fn full(issue: &FakeIssue) -> Value {
-    let transitions: Vec<_> = STATUSES
-        .iter()
-        .map(|(id, ..)| json!({ "id": format!("t{id}"), "to": status_json(id) }))
-        .collect();
-    let mut fields = json!({
-        "summary": issue.summary,
-        "status": status_json(&issue.status),
-        "assignee": issue.assignee.as_deref().map(user),
-        "updated": TIME,
-        "comment": comments(issue),
-    });
-    let others = issue.fields.as_object().unwrap().clone();
-    fields.as_object_mut().unwrap().extend(others);
-    json!({
-        "id": issue.id.to_string(),
-        "key": format!("DEMO-{}", issue.id),
-        "fields": fields,
-        "transitions": transitions,
-    })
-}
-
-fn comments(issue: &FakeIssue) -> Value {
-    let comments: Vec<_> = issue
-        .comments
-        .iter()
-        .enumerate()
-        .map(|(index, comment)| {
-            json!({
-                "id": format!("c{index}"),
-                "author": user(ME),
-                "created": TIME,
-                "body": comment["body"],
-                "properties": comment["properties"],
-            })
-        })
-        .collect();
-    json!({ "total": comments.len(), "comments": comments })
 }
 
 pub struct Setup {
@@ -357,6 +199,7 @@ pub fn mine(id: u64) -> FakeIssue {
         fields: json!({}),
         comments: Vec::new(),
         changed: false,
+        version: 0,
     }
 }
 

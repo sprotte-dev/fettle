@@ -207,8 +207,13 @@ export interface SyncStatus {
 
 export interface SyncEvent {
   status: SyncStatus;
-  /** Whether the issues have to be loaded again. */
-  changed: boolean;
+  /** What is different in the database now. Both are empty when nothing is. */
+  changed: {
+    /** The IDs of issues that are new, different, or no longer saved. */
+    issues: string[];
+    /** Lists with other issues, another state, or one of the changed issues. */
+    lists: ListId[];
+  };
 }
 
 /** All saved issues, most recently updated first. Replaced by `readList`. */

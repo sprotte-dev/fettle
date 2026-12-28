@@ -56,8 +56,8 @@ pub fn change_issues(app: AppHandle) {
     thread::spawn(move || {
         let mut store = Store::open(&database()).expect("the database is open already");
         for round in 1..=10 {
-            store.apply(&update(round)).expect("the update is valid");
-            publish(&app, None, true, None);
+            let changed = store.apply(&update(round)).expect("the update is valid");
+            publish(&app, None, &changed, None);
             thread::sleep(Duration::from_millis(100));
         }
     });
