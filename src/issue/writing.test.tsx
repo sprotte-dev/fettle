@@ -35,6 +35,29 @@ const isCustomerProject = () => {
   backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: true }));
 };
 
+test("a word that macOS corrects stays bold", async () => {
+  const user = await write();
+  await user.keyboard("{Meta>}b{/Meta}tea");
+  const range = document.createRange();
+  range.selectNodeContents(comment().querySelector("strong")!.firstChild!);
+  const correction = new InputEvent("beforeinput", {
+    inputType: "insertReplacementText",
+    data: "Tea",
+    bubbles: true,
+    cancelable: true,
+  });
+  correction.getTargetRanges = () => [range];
+  fireEvent(comment(), correction);
+  await user.keyboard(" is out");
+  await send(user);
+
+  await waitFor(() =>
+    expect(backend.requests).toEqual([
+      ["2", { field: "comment", value: { body: doc(p(text("Tea is out", "strong"))) } }],
+    ]),
+  );
+});
+
 test("makes text bold with Cmd+B instead of hiding the sidebar", async () => {
   const user = await write();
   await user.keyboard("a {Meta>}b{/Meta}b");

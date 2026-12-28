@@ -49,7 +49,7 @@ beforeEach(() => {
 
 const dialog = () => screen.getByRole("dialog", { name: "New issue" });
 const summary = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Summary" });
-const description = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Description" });
+const description = () => screen.getByRole("textbox", { name: "Description" });
 const button = (name: string | RegExp) => within(dialog()).getByRole("button", { name });
 const press = (user: UserEvent) => user.keyboard("{Meta>}{Enter}{/Meta}");
 /** The Esc key, which jsdom does not turn into this event. */
@@ -472,7 +472,7 @@ const EMPTY = {
   project: null,
   kind: null,
   summary: "",
-  description: "",
+  description: null,
   assignee: null,
   priority: null,
   labels: [],
@@ -489,7 +489,7 @@ test("an unfinished issue survives Esc and a restart", async () => {
   cleanup();
   user = await openDialog();
   expect(summary().value).toBe("Kettle leaks");
-  expect(description().value).toBe("A lot");
+  expect(description().textContent).toBe("A lot");
 
   await user.click(button("Discard"));
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -497,6 +497,32 @@ test("an unfinished issue survives Esc and a restart", async () => {
   expect(screen.queryByRole("img", { name: "Unfinished" })).toBeNull();
   await user.keyboard("n");
   await waitFor(() => expect(summary().value).toBe(""));
+});
+
+test("formats the description, mentions someone and sends both", async () => {
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks{Enter}{Meta>}b{/Meta}Wet{Meta>}b{/Meta} @sam");
+  await screen.findByRole("option", { name: "Sam Potter" });
+  await user.keyboard("{Enter}");
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  const content = [
+    { type: "text", text: "Wet", marks: [{ type: "strong" }] },
+    { type: "text", text: " " },
+    { type: "mention", attrs: { id: "sam", text: "@Sam Potter" } },
+    { type: "text", text: " " },
+  ];
+  expect(backend.requests).toMatchObject([
+    { description: { type: "doc", content: [{ type: "paragraph", content }] } },
+  ]);
+});
+
+test("continues a description that an older version has saved as plain text", async () => {
+  backend.unfinished.draft = { ...EMPTY, project: TEA, summary: "Leaks", description: "A\n\nB" };
+  await openDialog();
+  const paragraphs = [...description().querySelectorAll("p")];
+  expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual(["A", "B"]);
 });
 
 test("saves the unfinished issue before the window closes and before Cmd+Q", async () => {

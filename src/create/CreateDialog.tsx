@@ -14,12 +14,15 @@ import {
   loadCreateTypes,
   openProjectInJira,
   parentsInProject,
+  peopleInProject,
   type CreateField,
   type Creation,
   type Issue,
   type NewIssue,
   type ProjectChoice,
 } from "../backend";
+import { isBlank, trim } from "../editor/document";
+import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
 import { CloseIcon } from "../shared/icons";
 import { isComposing } from "../shared/keys";
@@ -27,7 +30,6 @@ import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { tip } from "../shared/Tooltip";
 import type { Start } from "./Create";
-import { DescriptionField, toBody } from "./DescriptionField";
 import { lastUsed, remember } from "./lastUsed";
 import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
 import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pickers";
@@ -65,7 +67,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const [last] = useState(lastUsed);
   const [picker, setPicker] = useState<{ what: "project" | "type" | Choosable; anchor: Element }>();
   const summaryField = useRef<HTMLTextAreaElement>(null);
-  const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const descriptionField = useRef<EditorHandle>(null);
   const isLocked = phase !== "editing" || !draft;
 
   const lastProject = projects.find(({ id }) => id === last.projectId);
@@ -126,8 +128,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const leftOut =
     form.value && draft
       ? (["description", ...CHOOSABLE] as const).filter((field) => {
-          const value = field === "description" ? draft.description.trim() : describe(draft, field);
-          return value && !has(field);
+          const isSet =
+            field === "description" ? !isBlank(draft.description) : describe(draft, field);
+          return isSet && !has(field);
         })
       : [];
 
@@ -135,6 +138,12 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   useEffect(() => {
     if (document.activeElement === document.body) summaryField.current!.focus();
   }, [form.value, phase, picker]);
+
+  const people: People | undefined = project && {
+    saved: () => peopleInProject(project),
+    // Jira only finds others for an issue that is there already.
+    find: () => Promise.resolve([]),
+  };
 
   /** What Jira gets, or nothing when something is missing. */
   function complete(): NewIssue | undefined {
@@ -145,7 +154,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
       project,
       kind: { id: type.id, name: type.name, isSubtask: type.isSubtask },
       summary,
-      description: has("description") ? toBody(draft.description) : null,
+      description: has("description") ? trim(draft.description) : null,
       assignee: has("assignee") ? assignee : null,
       priority: has("priority") ? priority : null,
       labels: has("labels") ? labels : [],
@@ -276,11 +285,16 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             <Problem text={problems.summary} />
 
             {has("description") && (
-              <DescriptionField
-                field={descriptionField}
-                value={draft?.description ?? ""}
-                isReadOnly={isLocked}
+              <Editor
+                ref={descriptionField}
+                label="Description"
+                placeholder="Description"
+                value={draft?.description ?? null}
                 onChange={(description) => newIssue.change({ description })}
+                people={people}
+                onSend={() => send()}
+                onCancel={onClose}
+                isReadOnly={isLocked}
               />
             )}
             <Problem text={problems.description} />
