@@ -1,0 +1,687 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fettle: a fast Mac app for Jira Cloud that keeps working in a tunnel</title>
+    <meta
+      name="description"
+      content="Fettle keeps your Jira issues on your Mac, and every measured action takes less than 50 ms. Without a connection it goes on working, and your changes reach Jira later. Try the interface in your browser."
+    />
+    <meta name="theme-color" content="#16382f" />
+    <link rel="preload" href="vollkorn-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script>
+      // Before the first paint, so that the page does not change from one form to the other.
+      const canMove = matchMedia("(prefers-reduced-motion: no-preference) and (min-height: 500px)");
+      document.documentElement.classList.toggle("moving", canMove.matches);
+      canMove.onchange = () => location.reload();
+    </script>
+    <script src="ride.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#after">Skip the story</a>
+
+    <!-- The landscape. Every part is drawn once and used by the ride and by the still pictures. -->
+    <svg class="parts" aria-hidden="true" focusable="false">
+      <defs>
+        <!-- Trees: the left half has the light of the evening. -->
+        <g id="fir">
+          <path d="M20 0 31 34 26 33 36 66 29 64 40 102H0L11 64 4 66 14 33 9 34Z" fill="var(--shade)" />
+          <path d="M20 0V102H0L11 64 4 66 14 33 9 34Z" fill="var(--lit)" />
+        </g>
+        <g id="poplar">
+          <path d="M14 0C24 26 28 62 24 104 22 122 6 122 4 104 0 62 4 26 14 0Z" fill="var(--shade)" />
+          <path d="M14 0C4 26 0 62 4 104 6 118 12 120 14 119Z" fill="var(--lit)" />
+          <path d="M12 112H16V136H12Z" fill="var(--shade)" />
+        </g>
+        <g id="pine">
+          <path d="M57 44 62 45 58 82 66 160H54L55 84 38 50 43 48 56 72Z" fill="#17483d" />
+          <path d="M4 42C2 26 20 20 32 14 46 0 78 0 92 12 108 14 124 26 120 40 112 52 86 46 66 50 44 54 10 56 4 42Z" fill="#256651" />
+          <path d="M14 30C26 22 30 20 38 14 54 4 76 6 88 14 70 14 52 20 40 26 32 30 20 32 14 30Z" fill="#6fa37a" />
+        </g>
+        <!-- One telegraph pole and the wires to the next one, 460 further on. -->
+        <g id="pole">
+          <path d="M3 104Q232 140 463 104M31 104Q260 140 491 104M9 122Q238 156 469 122" fill="none" stroke="var(--wire)" stroke-width="1.6" />
+          <path d="M14 90H20V340H14Z" fill="var(--pole)" />
+          <path d="M0 106H34V111H0ZM5 124H29V129H5Z" fill="var(--pole)" />
+        </g>
+        <g id="poles">
+          <use href="#pole" x="-60" />
+          <use href="#pole" x="400" />
+          <use href="#pole" x="860" />
+          <use href="#pole" x="1320" />
+          <use href="#pole" x="1780" />
+          <use href="#pole" x="2240" />
+          <use href="#pole" x="2700" />
+          <use href="#pole" x="3160" />
+          <use href="#pole" x="3620" />
+          <use href="#pole" x="4080" />
+          <use href="#pole" x="4540" />
+          <use href="#pole" x="5000" />
+          <use href="#pole" x="5460" />
+          <use href="#pole" x="5920" />
+        </g>
+
+        <!-- Evening: the mountain with the tunnel in it. 1700 x 800 -->
+        <g id="mountain">
+          <path d="M0 640 90 612 170 628 290 566 380 590 470 548 610 580 760 500 1700 470V800H0Z" fill="#a5a67c" />
+          <path
+            d="M330 800 470 688 540 652 600 560 660 520 716 424 770 392 812 300 868 252 900 176 944 134 976 66 1010 40 1052 96 1078 170 1126 214 1160 300 1214 338 1258 420 1300 446 1352 380 1396 352 1440 300 1488 352 1520 420 1580 452 1700 560V800Z"
+            fill="#37586f"
+          />
+          <!-- Faces towards the sun -->
+          <path
+            d="M330 800 470 688 540 652 600 560 660 520 716 424 770 392 812 300 868 252 900 176 944 134 976 66 1010 40 1000 128 1022 190 978 262 992 344 930 420 950 520 880 590 900 690 820 800Z"
+            fill="#6d92a3"
+          />
+          <path d="M1258 420 1300 446 1352 380 1396 352 1440 300 1428 384 1446 440 1400 510 1412 600 1340 700 1290 640 1300 540Z" fill="#6d92a3" />
+          <!-- Snow, lit and in the shade -->
+          <path
+            d="M1010 40 976 66 944 134 900 176 868 252 812 300 790 346 846 322 872 340 906 268 934 280 928 338 968 282 978 262 1022 190 1000 128Z"
+            fill="#fdeec4"
+          />
+          <path d="M1010 40 1052 96 1078 170 1126 214 1160 300 1190 324 1132 306 1112 244 1086 268 1062 204 1040 236 1022 190 1000 128Z" fill="#a9c3c6" />
+          <path d="M1440 300 1396 352 1352 380 1330 408 1376 392 1392 418 1428 384Z" fill="#fdeec4" />
+          <path d="M1440 300 1488 352 1504 392 1470 380 1452 410 1428 384Z" fill="#a9c3c6" />
+          <!-- Gullies -->
+          <path d="M872 340 846 430 862 470 800 560 812 640 740 760 776 640 760 580 824 470 812 420Z" fill="#4c7287" />
+          <path d="M660 520 652 590 600 650 610 700 540 780 572 690 560 660 622 590Z" fill="#4c7287" />
+          <path d="M1112 244 1140 380 1118 440 1180 560 1160 640 1240 800 1200 640 1214 560 1160 440 1174 390Z" fill="#294558" />
+          <path d="M1022 190 1050 330 1026 420 1080 540 1056 650 1110 800H1010L1002 660 1024 540 976 430 1010 340Z" fill="#2e4d63" />
+        </g>
+        <!-- Evening: meadows and a village. 2600 x 400 -->
+        <g id="meadows" style="--lit: #3c6f5d; --shade: #1f4a45">
+          <path d="M0 232 160 176 300 196 470 128 640 170 860 92 1040 150 1240 96 1500 176 1720 120 1960 190 2200 110 2600 168V400H0Z" fill="#3f6b68" />
+          <path d="M470 128 640 170 860 92 700 230 560 250 520 190ZM1240 96 1500 176 1720 120 1600 240 1400 260 1330 170ZM160 176 300 196 260 260 60 260ZM2200 110 2060 250 1880 260 1960 190Z" fill="#5d8a76" />
+          <path d="M0 262C260 214 520 218 820 262 1140 306 1420 214 1760 222 2080 230 2320 268 2600 236V400H0Z" fill="#a6a043" />
+          <path d="M70 252 240 233 420 320 200 340ZM470 232 610 240 830 330 640 350ZM1260 268 1420 238 1500 330 1240 360ZM1620 222 1790 223 1990 330 1760 340ZM2150 244 2330 256 2560 350 2330 360Z" fill="#857f2f" />
+          <path d="M255 232 330 227 560 318 440 320ZM1440 234 1530 226 1690 330 1530 330ZM1810 224 1880 226 2110 328 2010 330Z" fill="#cdbb52" />
+          <!-- The village -->
+          <g transform="translate(556 150)">
+            <path d="M0 112V80L26 60 52 80V112Z" fill="#f4e3b4" />
+            <path d="M52 112V80L26 60H84L112 80V112Z" fill="#d6b877" />
+            <path d="M-6 84 26 58H86L118 84H52L26 62Z" fill="#7c3b2c" />
+            <path d="M134 112V46H164V112Z" fill="#f4e3b4" />
+            <path d="M149 46H164V112H149Z" fill="#d6b877" />
+            <path d="M130 48 149 -26 168 48Z" fill="#2b4a55" />
+            <path d="M149 -26 168 48H149Z" fill="#1c3540" />
+            <path d="M164 112V78H226V112Z" fill="#e6cd90" />
+            <path d="M160 80 174 58H218L232 80Z" fill="#7c3b2c" />
+            <path d="M250 116V90L270 74 290 90V116Z" fill="#f4e3b4" />
+            <path d="M290 116V90L270 74H310L332 90V116Z" fill="#d6b877" />
+            <path d="M245 93 270 72H312L338 93H290L270 77Z" fill="#7c3b2c" />
+            <path d="M20 86H32V98H20ZM68 88H78V100H68ZM90 88H100V100H90ZM144 58H152V72H144ZM176 88H186V100H176ZM200 88H210V100H200ZM264 92H276V104H264Z" fill="#fff3b8" />
+          </g>
+          <use href="#poplar" x="506" y="146" />
+          <use href="#poplar" x="526" y="158" />
+          <use href="#poplar" x="906" y="150" />
+          <use href="#poplar" x="1090" y="178" />
+          <use href="#poplar" x="1122" y="174" />
+          <use href="#poplar" x="1154" y="170" />
+          <use href="#fir" x="1880" y="146" />
+          <use href="#fir" x="1912" y="154" />
+          <use href="#fir" x="1948" y="142" />
+          <use href="#fir" x="1990" y="156" />
+          <use href="#fir" x="2240" y="152" />
+          <use href="#fir" x="2280" y="160" />
+          <path d="M0 330C300 286 640 318 940 330 1280 344 1500 302 1840 304 2140 306 2380 336 2600 312V400H0Z" fill="#255148" />
+        </g>
+        <!-- Evening: the platform and the line beside the train. 6200 x 400 -->
+        <g id="line" style="--lit: #2b5a4d; --shade: #123229; --wire: #17323a; --pole: #17323a">
+          <use href="#poles" />
+          <path d="M0 340H980L1100 322 1500 318 1900 336 2300 322 3100 340 3860 340 3960 316 4200 296 4700 310 5200 280 5700 296 6200 270V400H0Z" fill="#123229" />
+          <path d="M1100 322 1500 318 1900 336 2300 322 2500 331 2200 344 1700 346 1300 336ZM3960 316 4200 296 4700 310 4300 326 4060 330ZM4700 310 5200 280 5700 296 5300 312Z" fill="#2b5a4d" />
+          <use href="#fir" x="1180" y="232" />
+          <use href="#fir" x="1226" y="226" />
+          <use href="#fir" x="1700" y="234" />
+          <use href="#fir" x="2040" y="236" />
+          <use href="#fir" x="2084" y="230" />
+          <use href="#fir" x="2130" y="238" />
+          <use href="#fir" x="4010" y="214" />
+          <use href="#fir" x="4056" y="208" />
+          <use href="#fir" x="4330" y="206" />
+          <use href="#fir" x="4372" y="212" />
+          <use href="#fir" x="4420" y="210" />
+          <use href="#fir" x="4960" y="200" />
+          <use href="#fir" x="5004" y="194" />
+          <use href="#fir" x="5050" y="196" />
+          <use href="#fir" x="5400" y="196" />
+          <use href="#fir" x="5444" y="198" />
+          <use href="#fir" x="5490" y="200" />
+          <use href="#fir" x="5534" y="204" />
+          <use href="#fir" x="5760" y="196" />
+          <use href="#fir" x="5806" y="192" />
+          <g id="stop-todo">
+            <path d="M-400 330H930L960 352H-400Z" fill="#d9c794" />
+            <path d="M-400 352H960V400H-400Z" fill="#8a7a50" />
+            <path d="M-400 340H941L946 344H-400Z" fill="#f6eac2" />
+            <path d="M98 214H106V332H98ZM318 214H326V332H318Z" fill="#17323a" />
+            <path d="M78 176H346V244H78Z" fill="#16382f" />
+            <path d="M84 182H340V238H84Z" fill="none" stroke="#fdf3d0" stroke-width="2.5" />
+            <text x="212" y="225" class="sign">To do</text>
+            <!-- A bench and a lamp -->
+            <path d="M420 296H540V303H420ZM420 272H540V280H420ZM430 280H436V332H430ZM524 280H530V332H524Z" fill="#6b3426" />
+            <path d="M604 150H610V332H604ZM596 326H618V332H596Z" fill="#17323a" />
+            <path d="M588 150 594 124H620L626 150Z" fill="#fff3b8" />
+            <path d="M584 124 607 108 630 124Z" fill="#17323a" />
+          </g>
+          <g transform="translate(3240 0)">
+            <path d="M-60 330H560L590 352H-90Z" fill="#d9c794" />
+            <path d="M-90 352H590V400H-90Z" fill="#8a7a50" />
+            <path d="M60 214H68V332H60ZM340 214H348V332H340Z" fill="#17323a" />
+            <path d="M36 176H372V244H36Z" fill="#16382f" />
+            <path d="M42 182H366V238H42Z" fill="none" stroke="#fdf3d0" stroke-width="2.5" />
+            <text x="204" y="225" class="sign">In progress</text>
+            <path d="M450 150H456V332H450ZM442 326H464V332H442Z" fill="#17323a" />
+            <path d="M434 150 440 124H466L472 150Z" fill="#fff3b8" />
+            <path d="M430 124 453 108 476 124Z" fill="#17323a" />
+          </g>
+        </g>
+        <!-- The side of the mountain and the mouth of the tunnel. 800 x 900 -->
+        <g id="rock" style="--lit: #2b5a4d; --shade: #123229">
+          <path d="M0 900 60 812 118 786 190 660 246 624 300 492 372 446 420 316 492 262 548 130 606 70 640 0H720V900Z" fill="#2c4a5e" />
+          <path d="M0 900 60 812 118 786 190 660 246 624 300 492 372 446 420 316 492 262 548 130 606 70 640 0 612 160 640 236 566 330 590 420 500 520 528 640 420 720 440 900Z" fill="#6d92a3" />
+          <path d="M372 446 390 520 330 600 350 680 270 770 300 900H200L236 770 210 720 290 610 280 560ZM548 130 560 230 500 320 516 380 440 470 460 380 446 340Z" fill="#4c7287" />
+          <path d="M640 236 672 420 648 560 700 700 680 900H600L620 700 580 580 616 420Z" fill="#1f3747" />
+          <use href="#fir" x="26" y="716" />
+          <use href="#fir" x="66" y="694" />
+          <use href="#fir" x="150" y="572" />
+          <use href="#fir" x="206" y="530" />
+          <use href="#fir" x="330" y="352" />
+          <use href="#fir" x="452" y="168" />
+          <use href="#masonry" x="694" />
+        </g>
+        <g id="masonry">
+          <path d="M20 0H110V900H20Z" fill="#8f8a74" />
+          <path
+            d="M0 4H106V56H0ZM24 62H106V114H24ZM0 120H106V172H0ZM24 178H106V230H24ZM0 236H106V288H0ZM24 294H106V346H24ZM0 352H106V404H0ZM24 410H106V462H24ZM0 468H106V520H0ZM24 526H106V578H24ZM0 584H106V636H0ZM24 642H106V694H24ZM0 700H106V752H0ZM24 758H106V810H24ZM0 816H106V868H0ZM24 874H106V900H24Z"
+            fill="#d8d0b0"
+          />
+          <path d="M78 0H106V900H78Z" fill="#a39c80" />
+        </g>
+        <!-- In the tunnel: a lamp and a niche every 520. 520 x 160 -->
+        <pattern id="wall" width="520" height="160" patternUnits="userSpaceOnUse">
+          <path d="M0 34H520V160H0Z" fill="#0a0a09" />
+          <path d="M340 160V96A40 40 0 0 1 420 96V160Z" fill="#000" />
+          <path d="M334 160V96A46 46 0 0 1 426 96V160H420V96A40 40 0 0 0 340 96V160Z" fill="#1d1c18" />
+          <path d="M20 34A90 90 0 0 0 200 34Z" fill="#171309" />
+          <path d="M56 34A54 54 0 0 0 164 34Z" fill="#2c240d" />
+          <path d="M0 28H520V34H0Z" fill="#1d1c18" />
+          <path d="M92 34H128L122 46H98Z" fill="#f3bb45" />
+        </pattern>
+
+        <!-- Morning: a bay. 1700 x 800, the sea begins at 500. -->
+        <g id="range">
+          <path d="M-40 500 120 440 210 450 330 380 420 418 560 350 650 390 760 320 900 400 1040 340 1200 410 1700 360V560H0Z" fill="#a9c9cd" />
+          <path d="M330 380 420 418 560 350 520 420 440 460 380 430ZM760 320 900 400 1040 340 1000 430 860 450 800 400ZM120 430 210 446 170 480 60 480Z" fill="#c4dcdb" />
+        </g>
+        <g id="house-a">
+          <path d="M0 0H30V34H0Z" fill="#fdf8e6" />
+          <path d="M30 0H52V34H30Z" fill="#cfd6c6" />
+          <path d="M-3 2 15 -15 33 2Z" fill="#fdf8e6" />
+          <path d="M-4 3 15 -17H38L56 3H33L15 -14Z" fill="#c8573d" />
+          <path d="M10 8H18V20H10ZM36 9H43V19H36Z" fill="#33586a" />
+        </g>
+        <g id="house-b">
+          <path d="M0 0H26V54H0Z" fill="#f3d58c" />
+          <path d="M26 0H46V54H26Z" fill="#c9a75f" />
+          <path d="M-3 1 6 -13H42L50 1Z" fill="#8f3f30" />
+          <path d="M6 9H12V20H6ZM15 9H21V20H15ZM6 28H12V39H6ZM15 28H21V39H15ZM33 9H39V20H33ZM33 28H39V39H33Z" fill="#33586a" />
+        </g>
+        <g id="bay">
+          <!-- The headland -->
+          <path d="M560 520 640 470 700 452 760 380 830 350 880 272 960 226 1030 152 1120 118 1240 104 1340 138 1450 132 1560 176 1760 186 2100 240V560H560Z" fill="#4c8f6b" />
+          <path d="M960 226 1030 152 1120 118 1240 104 1190 180 1230 250 1120 330 1150 420 1040 520H900L960 420 930 330ZM1450 132 1560 176 1700 182 1670 290 1600 260 1500 330 1480 220Z" fill="#78ad74" />
+          <path d="M560 520 640 470 700 452 760 380 830 350 880 272 872 360 900 410 850 520Z" fill="#e9e6cf" />
+          <path d="M700 452 760 380 830 350 880 272 872 360 820 400 832 460 780 520H740Z" fill="#c3cdbd" />
+          <!-- A lighthouse on the point -->
+          <path d="M746 300H774L780 392H740Z" fill="#fdf8e6" />
+          <path d="M760 300H774L780 392H760Z" fill="#cfd6c6" />
+          <path d="M744 322H776L777 346H743Z" fill="#c8573d" />
+          <path d="M750 280H770V300H750Z" fill="#fff3b8" />
+          <path d="M744 298H776V304H744ZM746 282 760 266 774 282Z" fill="#33586a" />
+          <!-- The town -->
+          <path d="M1186 80H1214V190H1186Z" fill="#fdf8e6" />
+          <path d="M1200 80H1214V190H1200Z" fill="#cfd6c6" />
+          <path d="M1181 82 1200 22 1219 82Z" fill="#33586a" />
+          <path d="M1194 96H1202V112H1194Z" fill="#33586a" />
+          <use href="#house-b" x="1096" y="118" />
+          <use href="#house-a" x="1140" y="140" />
+          <use href="#house-a" x="1220" y="132" />
+          <use href="#house-b" x="1284" y="122" />
+          <use href="#house-a" x="1340" y="148" />
+          <use href="#house-a" x="1022" y="174" />
+          <use href="#house-b" x="1078" y="196" />
+          <use href="#house-a" x="1132" y="204" />
+          <use href="#house-b" x="1196" y="190" />
+          <use href="#house-a" x="1250" y="206" />
+          <use href="#house-b" x="1318" y="206" />
+          <use href="#house-a" x="1380" y="214" />
+          <use href="#house-a" x="976" y="246" />
+          <use href="#house-b" x="1040" y="250" />
+          <use href="#house-a" x="1094" y="274" />
+          <use href="#house-a" x="1164" y="268" />
+          <g style="--lit: #3b7f5f; --shade: #2c6a50">
+            <use href="#poplar" x="1452" y="150" />
+            <use href="#poplar" x="1486" y="164" />
+            <use href="#poplar" x="1520" y="160" />
+            <use href="#poplar" x="938" y="196" />
+            <use href="#poplar" x="1226" y="276" />
+            <use href="#poplar" x="1262" y="292" />
+          </g>
+          <path d="M900 478H1420V506H880Z" fill="#fdf8e6" />
+          <path d="M900 490H1420V506H880Z" fill="#cfd6c6" />
+          <use href="#house-a" x="1010" y="444" />
+          <use href="#house-b" x="1072" y="424" />
+          <use href="#house-b" x="1126" y="424" />
+          <use href="#house-a" x="1184" y="444" />
+          <!-- The sea -->
+          <path d="M-3000 500H4000V800H-3000Z" fill="#3a8fa3" />
+          <path d="M-3000 560H420L520 572H4000V800H-3000ZM600 500H4000V518H700Z" fill="#2b788e" />
+          <path d="M-3000 640H300L380 650H760L980 664 4000 676V800H-3000Z" fill="#23677c" />
+          <path d="M206 500H354L340 506H222ZM190 520H330L316 527H210ZM230 542H372L350 549H250ZM214 566H316L300 573H230ZM252 592H330L320 598H262Z" fill="#fbf1c6" />
+          <path d="M480 536H600L580 541H500ZM60 604H150L136 609H76ZM420 612H520L500 617H440Z" fill="#7fb9bf" />
+          <!-- Boats -->
+          <path d="M96 470 96 528 62 528Z" fill="#fdf8e6" />
+          <path d="M100 480 100 528 126 528Z" fill="#c8573d" />
+          <path d="M56 532H134L122 544H68Z" fill="#33586a" />
+          <path d="M466 484 466 512 448 512Z" fill="#fdf8e6" />
+          <path d="M469 490 469 512 482 512Z" fill="#e8efe2" />
+          <path d="M444 514H488L481 521H451Z" fill="#33586a" />
+        </g>
+        <!-- Morning: the line beside the sea. 6400 x 400 -->
+        <g id="coast" style="--wire: #33586a; --pole: #33586a">
+          <use href="#poles" />
+          <path d="M0 346 400 338 900 352 1500 334 2100 348 2700 340H3700L4100 330 4600 342H6400V400H0Z" fill="#1f5a4a" />
+          <path d="M0 346 400 338 900 352 700 362 300 360ZM900 352 1500 334 2100 348 1800 360 1200 362ZM3700 340 4100 330 4600 342 4200 354Z" fill="#6fa37a" />
+          <use href="#pine" x="180" y="184" />
+          <use href="#pine" x="520" y="190" />
+          <use href="#pine" x="600" y="186" />
+          <use href="#pine" x="1240" y="184" />
+          <use href="#pine" x="1700" y="186" />
+          <use href="#pine" x="1790" y="190" />
+          <use href="#pine" x="2340" y="188" />
+          <use href="#pine" x="3960" y="176" />
+          <use href="#pine" x="4180" y="180" />
+          <g transform="translate(2990 0)">
+            <path d="M-60 330H560L590 352H-90Z" fill="#f4f0dc" />
+            <path d="M-90 352H590V400H-90Z" fill="#a9b7a8" />
+            <path d="M60 214H68V332H60ZM320 214H328V332H320Z" fill="#33586a" />
+            <path d="M36 176H352V244H36Z" fill="#16382f" />
+            <path d="M42 182H346V238H42Z" fill="none" stroke="#fdf8e6" stroke-width="2.5" />
+            <text x="194" y="225" class="sign">In review</text>
+          </g>
+        </g>
+        <g id="stop-done">
+          <path d="M-40 330H2600V352H-70Z" fill="#f4f0dc" />
+          <path d="M-70 352H2600V400H-70Z" fill="#a9b7a8" />
+          <path d="M78 214H86V332H78ZM258 214H266V332H258Z" fill="#33586a" />
+          <path d="M56 176H288V244H56Z" fill="#16382f" />
+          <path d="M62 182H282V238H62Z" fill="none" stroke="#fdf8e6" stroke-width="2.5" />
+          <text x="172" y="225" class="sign">Done</text>
+          <path d="M380 296H500V303H380ZM380 272H500V280H380ZM390 280H396V332H390ZM484 280H490V332H484Z" fill="#c8573d" />
+        </g>
+        <!-- The mouth of the tunnel from the front, only for the still pictures. 1440 x 420 -->
+        <g id="mouth" style="--lit: #2b5a4d; --shade: #123229">
+          <path d="M0 0H1440V420H0Z" fill="#37586f" />
+          <path d="M0 0H300L380 90 340 200 420 300 380 420H0Z" fill="#6d92a3" />
+          <path d="M1440 0V420H1180L1220 280 1130 150 1190 0Z" fill="#294558" />
+          <path d="M150 0 210 120 160 240 230 420H120L90 260 140 130 90 0Z" fill="#4c7287" />
+          <use href="#fir" x="70" y="318" />
+          <use href="#fir" x="116" y="324" />
+          <use href="#fir" x="240" y="318" />
+          <use href="#fir" x="1230" y="318" />
+          <use href="#fir" x="1280" y="322" />
+          <use href="#fir" x="1370" y="318" />
+          <path d="M440 420V300A280 280 0 0 1 1000 300V420Z" fill="#8f8a74" />
+          <path d="M452 420V300A268 268 0 0 1 988 300V420Z" fill="none" stroke="#d8d0b0" stroke-width="40" pathLength="1255" stroke-dasharray="58 5" />
+          <path d="M684 6H756L744 90H696Z" fill="#f1ebd0" />
+          <path d="M486 420V300A234 234 0 0 1 954 300V420Z" fill="#000" />
+        </g>
+      </defs>
+    </svg>
+
+    <header class="bar">
+      <a class="name" href="#start">Fettle</a>
+      <nav class="route" aria-label="The ride">
+        <i class="track" aria-hidden="true"></i>
+        <i class="train" aria-hidden="true"></i>
+        <ol>
+          <li><a href="#to-do">To do</a></li>
+          <li><a href="#in-progress">In progress</a></li>
+          <li><a href="#in-review">In review</a></li>
+          <li><a href="#done">Done</a></li>
+        </ol>
+      </nav>
+      <a class="bar-button" href="../../app/">Try it in your browser</a>
+    </header>
+
+    <main>
+      <div class="ride" data-light="evening">
+        <!-- Behind the story -->
+        <div class="stage behind" aria-hidden="true">
+          <div class="glass">
+            <div class="light evening">
+              <svg class="sky" viewBox="0 0 1440 900" preserveAspectRatio="none">
+                <path d="M0 0H1440V900H0Z" fill="#f4bf4b" />
+                <path d="M0 0H1440V150L900 176 300 140 0 168Z" fill="#eda939" />
+                <path d="M0 470 420 446 760 470 1440 440V900H0Z" fill="#f9d67c" />
+              </svg>
+              <div class="sun" data-move="set"></div>
+              <svg class="clouds" viewBox="0 0 1440 300" preserveAspectRatio="xMidYMid slice" data-move="clouds">
+                <path d="M1060 38H1400C1432 38 1438 50 1406 51H1130C1080 51 1040 38 1060 38ZM960 62H1130C1150 62 1152 69 1134 70H990C964 70 950 62 960 62Z" fill="#fbe3a0" />
+              </svg>
+            </div>
+            <div class="light tunnel"></div>
+            <div class="light morning">
+              <svg class="sky" viewBox="0 0 1440 900" preserveAspectRatio="none">
+                <path d="M0 0H1440V900H0Z" fill="#d5e8e4" />
+                <path d="M0 0H1440V120L1000 140 520 108 0 136Z" fill="#bfdcdc" />
+                <path d="M0 440 500 420 1440 446V900H0Z" fill="#e8f0dc" />
+              </svg>
+              <div class="sun" data-move="rise"></div>
+              <svg class="clouds" viewBox="0 0 1440 300" preserveAspectRatio="xMidYMid slice" data-move="clouds">
+                <path d="M620 90C640 60 690 58 712 78 740 50 800 56 812 90ZM1160 180C1176 158 1210 158 1226 172 1246 150 1290 156 1300 180ZM60 250C76 232 104 232 116 244 134 226 166 232 174 250Z" fill="#f7faf0" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="story">
+          <section class="hero" id="start" aria-labelledby="title">
+            <h1 id="title">A fast Mac app for Jira Cloud that keeps working in a tunnel</h1>
+            <p class="lead">
+              Fettle keeps your issues on your Mac, and every measured action takes less than 50&nbsp;ms. What you
+              change shows at once and reaches Jira in the background.
+            </p>
+            <p><a class="button" href="../../app/">Try it in your browser</a></p>
+            <p class="small">The real interface with made-up data. There is no download yet.</p>
+            <svg class="still" viewBox="0 0 1440 560" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+              <circle cx="330" cy="330" r="80" fill="#fdeec4" />
+              <use href="#mountain" transform="translate(40 -30) scale(.8)" />
+              <use href="#meadows" y="160" />
+              <use href="#line" y="160" />
+            </svg>
+          </section>
+
+          <section class="chapter evening" id="to-do" aria-labelledby="h-platform">
+            <h2 id="h-platform">The platform</h2>
+            <p>
+              The train is late, so you open Fettle and look at the sprint. It is called Earl Grey, and six cards are
+              still waiting in To do.
+            </p>
+            <p data-step="1">
+              You start with <cite>Send the refill reminder only once</cite>. You press <kbd>S</kbd>, choose In
+              progress, and the card is in its new column. Jira hears about it a moment later.
+            </p>
+            <figure>
+              <img src="shots/platform.png" width="1040" height="760" loading="lazy" alt="The board Shop sprint. SHOP-139, Send the refill reminder only once, is in the column In progress." />
+            </figure>
+            <p>
+              You did not see anything load, because nothing had to. Your own issues, the current sprint and the
+              projects you choose are on this Mac, and that is where the screen reads them from.
+            </p>
+          </section>
+
+          <section class="chapter evening" id="in-progress" aria-labelledby="h-fields">
+            <h2 id="h-fields">Fields and villages</h2>
+            <p data-step="2">
+              The train moves. You press <kbd>Enter</kbd> on <span class="key">SHOP-142</span>, the bug that is due tomorrow:
+              <cite>Checkout forgets the gift note after a failed payment</cite>. The card is declined, the second try
+              works, and the tea arrives without the note.
+            </p>
+            <figure>
+              <img src="shots/issue.png" width="1040" height="760" loading="lazy" alt="SHOP-142 with its status, priority, assignee, labels and due date." />
+            </figure>
+            <p>
+              The description, the subtasks and what the others have written stand next to the board. Three people have
+              asked about the bug since Monday. You know what is wrong, and you begin to fix it.
+            </p>
+            <p>
+              Outside, the hills move closer together. The loudspeaker says something about a tunnel. You finish your
+              sentence. There is nothing you have to save first.
+            </p>
+          </section>
+
+          <div class="gate" id="gate-in" aria-hidden="true">
+            <svg class="still" viewBox="0 0 1440 420" preserveAspectRatio="xMidYMax slice"><use href="#mouth" /></svg>
+          </div>
+
+          <section class="chapter tunnel" id="tunnel" aria-labelledby="h-tunnel">
+            <h2 id="h-tunnel">The tunnel</h2>
+            <p>
+              The light goes, and the connection goes with it. In the bottom right corner, Fettle says that it could
+              not reach Jira. No window opens, and nothing turns gray. The board is still there.
+            </p>
+            <p data-step="4">
+              You have found the mistake, so you press <kbd>C</kbd> and write it down for the others. The comment
+              stands below theirs at once. Next to your name it says <cite>Not sent yet</cite>.
+            </p>
+            <figure>
+              <img src="shots/comment.png" width="1040" height="760" loading="lazy" alt="The comments of SHOP-142 in dark colors. The last one is marked as not sent yet." />
+            </figure>
+            <p data-step="5">
+              Then you finish the subtask, <cite>Keep the note when the basket is restored</cite>. The card moves to
+              Done, and the corner counts: two changes waiting.
+            </p>
+            <p data-step="6">And the bug itself. Done. Three changes waiting.</p>
+            <figure>
+              <img src="shots/waiting.png" width="1040" height="760" loading="lazy" alt="The columns In review and Done in dark colors. SHOP-142 is in Done, and the bottom line says that three changes are waiting." />
+            </figure>
+            <p>
+              It is a long tunnel. You could close the lid now, or quit Fettle. The three changes would still be there
+              when you open it again.
+            </p>
+            <p>
+              One thing has to wait. You want to create an issue, and that needs a connection, just like attaching a
+              file or searching in all of Jira. What you have typed stays, and a dot on the plus button reminds you of
+              it.
+            </p>
+          </section>
+
+          <div class="gate" id="gate-out" aria-hidden="true"></div>
+
+          <section class="chapter morning" id="in-review" aria-labelledby="h-morning">
+            <h2 id="h-morning">Morning</h2>
+            <p>
+              It was evening when you went in. In a story, a tunnel may be as long as it likes.
+            </p>
+            <p>
+              The connection is back before your eyes are used to the light. The changes leave on their own, and the
+              corner stops counting. It only shows the time of the last sync.
+            </p>
+            <h2 id="h-conflict">One change comes back</h2>
+            <p data-step="8">
+              While you were inside the mountain, someone else put <span class="key">SHOP-142</span> In review. You had set it to Done.
+            </p>
+            <p>
+              Fettle does not decide which of you is right. It shows what Jira has now, tells you what happened to your
+              change, and asks: <cite>Change anyway</cite> or <cite>Dismiss</cite>.
+            </p>
+            <figure>
+              <img src="shots/conflict.png" width="1040" height="760" loading="lazy" alt="A message below the board: SHOP-142, status not changed to Done. Someone else changed the status to In review. The buttons are Change anyway and Dismiss." />
+            </figure>
+            <p data-step="9">
+              You dismiss it. A second pair of eyes cannot hurt a checkout. The comment and the subtask have arrived.
+            </p>
+          </section>
+
+          <section class="chapter morning last" id="done" aria-labelledby="h-arrival">
+            <h2 id="h-arrival">Arrival</h2>
+            <p>
+              The train brakes, and people look for their coats. The board on your screen says the same as the one in
+              Jira, for you and for everybody else in the sprint. You close the lid.
+            </p>
+            <svg class="still" viewBox="0 0 1440 560" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+              <circle cx="230" cy="190" r="72" fill="#fffbe2" />
+              <use href="#range" transform="translate(20 0) scale(.75)" />
+              <use href="#bay" transform="translate(20 0) scale(.75)" />
+              <use href="#stop-done" x="60" y="160" />
+            </svg>
+          </section>
+        </div>
+
+        <!-- In front of the story -->
+        <div class="stage before">
+          <div class="glass" aria-hidden="true">
+            <div class="light evening">
+              <svg class="big" viewBox="0 0 1700 800" data-move="far"><use href="#mountain" /></svg>
+              <svg class="wide meadows" viewBox="0 0 2600 400" data-move="mid"><use href="#meadows" /></svg>
+              <svg class="wide line" viewBox="0 0 6200 400" data-move="near"><use href="#line" /></svg>
+            </div>
+            <div class="light tunnel">
+              <div class="wall" data-move="wall"><svg width="100%" height="100%"><rect width="100%" height="100%" fill="url(#wall)" /></svg></div>
+            </div>
+            <div class="light morning">
+              <svg class="big" viewBox="0 0 1700 800" data-move="far">
+                <use href="#range" />
+                <use href="#bay" />
+              </svg>
+              <div class="wide coast" data-move="near">
+                <svg viewBox="0 0 6400 400"><use href="#coast" /></svg>
+                <svg class="stop" viewBox="0 0 2600 400"><use href="#stop-done" /></svg>
+              </div>
+            </div>
+            <div class="glare"></div>
+            <div class="sweep in">
+              <svg viewBox="0 0 800 900"><use href="#rock" /></svg>
+              <i></i>
+            </div>
+            <div class="sweep out">
+              <svg viewBox="0 0 106 900"><use href="#masonry" /></svg>
+              <i></i>
+            </div>
+          </div>
+          <div class="dim" aria-hidden="true"></div>
+          <div class="laptop">
+            <div class="screen">
+              <div class="frames"></div>
+              <button type="button" class="use">Use the app in this window</button>
+            </div>
+            <div class="base" aria-hidden="true"></div>
+          </div>
+          <p class="hint">This is the real app. Click it to use it.</p>
+        </div>
+      </div>
+
+      <div class="after" id="after" tabindex="-1">
+        <section class="today" aria-labelledby="h-today">
+          <h2 id="h-today">What else works today</h2>
+          <div class="columns">
+            <figure>
+              <div class="crop">
+                <img src="../../shots/search-light.png" width="2400" height="1520" loading="lazy" alt="The search over the list My issues, with matching issues and actions." />
+              </div>
+              <figcaption><kbd>Cmd</kbd> <kbd>K</kbd> finds issues and actions.</figcaption>
+            </figure>
+            <dl>
+              <dt>Every field of an issue</dt>
+              <dd>
+                Status, assignee, priority, labels, parent, summary and description. For the due date you type
+                <cite>fri</cite> or <cite>in 2 weeks</cite>.
+              </dd>
+              <dt>Lists and boards</dt>
+              <dd>
+                My issues, the current sprint, your projects with their boards, and filters from Jira. You can filter
+                all of them, sort and group the lists, and save a filter under a name.
+              </dd>
+              <dt>One search</dt>
+              <dd>
+                Saved issues come first, then those from all of Jira. If you paste a key or a link, the issue opens.
+              </dd>
+              <dt>What belongs to an issue</dt>
+              <dd>Create issues and subtasks, attach files, link one issue to another, and read all comments.</dd>
+              <dt>Keys, and the mouse</dt>
+              <dd>
+                Most actions have a single key, such as <kbd>A</kbd> to assign or <kbd>L</kbd> for labels. You can also
+                click a value to change it, or drag a card.
+              </dd>
+            </dl>
+          </div>
+        </section>
+
+        <section class="times" aria-labelledby="h-times">
+          <h2 id="h-times">Timetable</h2>
+          <div class="sheet">
+            <table>
+              <caption>
+                From the key press until the result is drawn, in milliseconds. Measured with the optimized app, 10,000
+                made-up issues and 30 runs each, on an Apple M5 Pro with a 144&nbsp;Hz screen. The time macOS needs to
+                deliver a real key press is not included.
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Action</th>
+                  <th scope="col">Median</th>
+                  <th scope="col">Slowest</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Move the selection</th><td>11</td><td>13</td></tr>
+                <tr><th scope="row">Open a board</th><td>14</td><td>14</td></tr>
+                <tr><th scope="row">Open an issue</th><td>15</td><td>16</td></tr>
+                <tr><th scope="row">Move a card</th><td>15</td><td>16</td></tr>
+                <tr><th scope="row">Change the status</th><td>31</td><td>32</td></tr>
+                <tr><th scope="row">Open the search</th><td>41</td><td>43</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="built" aria-labelledby="h-built">
+          <h2 id="h-built">How it is built</h2>
+          <ol class="map" aria-label="The way of a change">
+            <li><strong>The window</strong> <span>React in Tauri. It reads from your Mac and never waits for Jira.</span></li>
+            <li><strong>Your Mac</strong> <span>A SQLite database with your issues and everything that is not sent yet.</span></li>
+            <li><strong>Jira Cloud</strong> <span>Rust sends your changes and asks for news every 60 seconds, and when you come back to the window.</span></li>
+          </ol>
+          <p>
+            Only the last part of the line needs a connection. That is why a tunnel does not stop you, and also why
+            nothing has to load. You log in with an API token from Atlassian. It stays in the macOS Keychain.
+          </p>
+        </section>
+
+        <section class="missing" aria-labelledby="h-missing">
+          <h2 id="h-missing">What it does not do yet</h2>
+          <ul>
+            <li>You cannot download Fettle yet. It is in early development.</li>
+            <li>It only knows Jira Cloud, and it is only made for the Mac.</li>
+            <li>
+              New issues, attachments, links and older comments need a connection. Files you have looked at stay on
+              your Mac.
+            </li>
+            <li>
+              If a project requires a field that Fettle cannot fill in, it says so and opens the project in Jira.
+            </li>
+            <li>The order of the cards in a column comes from Jira.</li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="ticket" aria-labelledby="h-try">
+        <div>
+          <h2 id="h-try">Take a seat</h2>
+          <p>
+            The demo is the interface you have just seen, with a tea company's issues in it. Once it has loaded, it
+            does not need a connection either.
+          </p>
+          <p><a class="button" href="../../app/">Try it in your browser</a></p>
+        </div>
+        <svg viewBox="0 0 2000 400" preserveAspectRatio="xMinYMax slice" aria-hidden="true">
+          <use href="#mountain" transform="translate(760 -190) scale(.7)" />
+          <use href="#meadows" />
+          <use href="#line" />
+        </svg>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>Fettle is made by Tony Sprotte.</p>
+      <p>
+        Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian. The
+        train, the tea company and its issues are made up.
+      </p>
+    </footer>
+  </body>
+</html>

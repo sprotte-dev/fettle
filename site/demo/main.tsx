@@ -58,6 +58,8 @@ const ready = (async () => {
 const actions = {
   /** Opens a list or board by its name in the sidebar. */
   async show(name: string) {
+    // A narrow window hides the sidebar.
+    if (!document.querySelector(".sidebar")) actions.press("b", { metaKey: true });
     const item = await wait(() =>
       [...document.querySelectorAll(".sidebar button")].find((button) => button.textContent?.trim() === name),
     );
