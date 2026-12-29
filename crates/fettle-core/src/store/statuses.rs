@@ -114,7 +114,8 @@ fn board_columns(db: &Connection) -> Result<Vec<Vec<Column>>, StoreError> {
     Ok(columns)
 }
 
-/// Adds what is missing in `order`, next to the one that is its neighbor in `path`.
+/// Adds what is missing in `order`: right after the one before it in `path`, or before all others of
+/// `path`.
 fn merge(order: &mut Vec<usize>, path: &[usize]) {
     for (index, item) in path.iter().enumerate() {
         if order.contains(item) {
@@ -122,7 +123,7 @@ fn merge(order: &mut Vec<usize>, path: &[usize]) {
         }
         let place = |other: &usize| order.iter().position(|item| item == other);
         let place = match index {
-            0 => path.iter().find_map(place),
+            0 => path.iter().filter_map(place).min(),
             _ => place(&path[index - 1]).map(|place| place + 1),
         };
         order.insert(place.unwrap_or(order.len()), *item);

@@ -34,16 +34,17 @@ export function orderStatuses(own: KnownStatus[], known: KnownStatus[]): StatusO
     return renamed ?? saved;
   });
 
-  const firstOf = (stage: StatusCategory) => {
-    const index = all.findIndex((other) => other.stage === stage);
-    return index < 0 ? undefined : index;
+  /** Without any of its stage, the next one that has some starts there. */
+  const startOf = (stage: StatusCategory) => {
+    const stages = IN_LISTS.slice(IN_LISTS.indexOf(stage));
+    const starts = stages.map((stage) => all.findIndex((other) => other.stage === stage));
+    return starts.find((start) => start >= 0) ?? all.length;
   };
   for (const stage of IN_LISTS) {
     const path = known.filter((status) => status.stage === stage);
     path.forEach((status, index) => {
       if (!missing.has(statusKey(status))) return;
-      const place =
-        index > 0 ? all.indexOf(path[index - 1]) + 1 : (firstOf(stage) ?? firstOf("done") ?? all.length);
+      const place = index > 0 ? all.indexOf(path[index - 1]) + 1 : startOf(stage);
       all.splice(place, 0, status);
     });
   }

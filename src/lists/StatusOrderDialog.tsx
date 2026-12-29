@@ -116,7 +116,7 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
           className="choices"
           role="listbox"
           aria-label="Statuses"
-          aria-activedescendant={selected && rowId(id, statusKey(selected))}
+          aria-activedescendant={selected && rowId(id, selected.ids[0])}
           tabIndex={0}
           data-dragging={dragged && ""}
           onKeyDown={onKeyDown}
@@ -125,7 +125,7 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
             gap(place),
             <div
               key={statusKey(status)}
-              id={rowId(id, statusKey(status))}
+              id={rowId(id, status.ids[0])}
               className="choice"
               role="option"
               aria-selected={place === index}

@@ -98,10 +98,10 @@ export class Memory {
     }
   }
 
-  /** Of every page except for dashboards. */
+  /** Of every page that can follow the order of the statuses. */
   forgetListScroll() {
     for (const key of this.places.keys()) {
-      if (key.startsWith("scroll:") && !key.startsWith("scroll:dashboard:")) this.places.delete(key);
+      if (/^scroll:(?!inbox$|board:|dashboard:)/.test(key)) this.places.delete(key);
     }
   }
 

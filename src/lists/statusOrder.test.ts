@@ -39,6 +39,9 @@ test("puts a new status next to the others of its stage", () => {
   expect(names(orderStatuses([DOING, DONE], [TO_DO, DOING, DONE]).all)).toBe(
     "In progress, To do, Done",
   );
+  expect(names(orderStatuses([TO_DO, DONE], [TO_DO, DOING, DONE]).all)).toBe(
+    "In progress, To do, Done",
+  );
 });
 
 test("a renamed status keeps its place, also while an issue still has the old name", () => {

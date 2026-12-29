@@ -586,6 +586,7 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
         status("6", "Backlog", StatusCategory::InProgress),
         // Another type of issue has its own.
         status("7", "In progress", StatusCategory::InProgress),
+        status("8", "Triage", StatusCategory::ToDo),
     ];
     store.save_statuses("1", &statuses).unwrap();
     let names = |store: &Store| -> Vec<String> {
@@ -594,7 +595,7 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
     };
     assert_eq!(
         names(&store).join(", "),
-        "Backlog, To do, Code review, In progress, Rework, Waiting, Done"
+        "Backlog, To do, Triage, Code review, In progress, Rework, Waiting, Done"
     );
 
     let column = |name: &str, ids: &[&str]| Column {
@@ -602,6 +603,7 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
         status_ids: strings(ids),
     };
     let columns = [
+        column("New", &["8"]),
         column("Next", &["2"]),
         // A board can name statuses that Fettle has never seen.
         column("Doing", &["7", "99"]),
@@ -621,9 +623,9 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
 
     assert_eq!(
         names(&store).join(", "),
-        "Backlog, To do, In progress, Rework, Waiting, Code review, Done"
+        "Backlog, Triage, To do, In progress, Rework, Waiting, Code review, Done"
     );
-    assert_eq!(store.statuses().unwrap()[2].ids, ["3", "7"]);
+    assert_eq!(store.statuses().unwrap()[3].ids, ["3", "7"]);
 }
 
 #[test]
