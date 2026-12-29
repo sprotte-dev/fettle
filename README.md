@@ -186,3 +186,9 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 | `src` | React UI: `shell` (window, sidebar, search), `setup` (login, settings), `lists`, `board`, `issue`, `create` and what they share |
 
 Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.
+
+## License
+
+[MIT](LICENSE). The fonts of the marketing page have [their own license](site/public/fonts/OFL.txt).
+
+Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.

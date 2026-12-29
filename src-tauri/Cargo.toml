@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A fast, keyboard-driven Mac client for Jira Cloud"
 authors = ["Tony David Sprotte"]
 edition = "2024"
+license = "MIT"
 
 [lib]
 # The `_lib` suffix keeps the library name distinct from the binary name.
