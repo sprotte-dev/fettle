@@ -85,15 +85,17 @@ export function list({ x = 200, w = 520, rows = ROWS, narrow = false } = {}) {
   return o + `<g data-sub="3">${marks}</g>`;
 }
 
+const person = (cx, cy, initials) => `<circle class="s" cx="${n(cx)}" cy="${n(cy)}" r="9"/><text class="b initials" x="${n(cx)}" y="${n(cy + 2.9)}" text-anchor="middle">${initials}</text>`;
+
 export function issue({ x = 720, w = 480, title = ["Checkout forgets the gift note after a failed", "payment"], full = true } = {}) {
   const r = x + w, l = x + 25, v = x + 100;
   let o = T(l, 20, "SHOP-142") + I.subtask(r - 117, 20) + I.link(r - 85, 20) + I.external(r - 53, 20) + I.close(r - 21, 20) + L(`M${x} 40H${r}`, "e");
   title.forEach((t, i) => (o += `<text class="b xl" x="${l}" y="${n(78 + i * 23)}">${t}</text>`));
-  const fields = [["Status"], ["Priority", "Highest"], ["Assignee", "Robin Steep"], ["Labels"], ["Due date", "Tue 29 Dec 2026"], ["Parent"], ["Type", "Bug"], ["Project", "Online shop"], ["Reporter", "Sam Potter"], ["Created", "25 Dec 2026, 17:40"], ["Updated", "28 Dec 2026, 15:40"]].slice(0, full ? 11 : 7);
+  const fields = [["Status"], ["Priority", "Highest"], ["Assignee", "Robin Steep", "RS"], ["Labels"], ["Due date", "Tue 29 Dec 2026"], ["Parent"], ["Type", "Bug"], ["Project", "Online shop"], ["Reporter", "Sam Potter", "SP"], ["Created", "25 Dec 2026, 17:40"], ["Updated", "28 Dec 2026, 15:40"]].slice(0, full ? 11 : 7);
   let f = rect(l - 9, 121, w - 32, fields.length * 28 + 3, 5, "zone");
-  fields.forEach(([k, val], i) => {
+  fields.forEach(([k, val, initials], i) => {
     const y = 136.5 + i * 28;
-    f += T(l, y, k) + (val ? T(v, y, val, "m") : "");
+    f += T(l, y, k) + (initials ? person(v + 9, y, initials) + T(v + 24, y, val, "m") : val ? T(v, y, val, "m") : "");
   });
   f += status("progress", v + 7, 136.5) + T(v + 20, 136.5, "In progress", "m") + rect(v, 210.5, 66, 20, 4, "h") + T(v + 7, 220.5, "checkout", "m");
   f += TT(v, 276.5, "SHOP-96", "", "A checkout that forgives mistakes", "m") + I.edit(Math.min(v + 260, r - 22), 276.5);
@@ -141,10 +143,10 @@ export function search({ x = 280, y = 72, w = 640, h = 401, narrow = false } = {
   return o + L(`M${x} ${y + h - 29}h${w}`, "e") + T(l, y + h - 14.5, "Nothing more in all of Jira");
 }
 
-export function footer({ w = 1200, y = 732, keys = 4 } = {}) {
+export function footer({ w = 1200, y = 732, keys = 6 } = {}) {
   const c = y + 14;
-  const all = [["S", "Change status", 16], ["A", "Assign", 114], ["C", "Comment", 175], ["Esc", "Close", 249]].slice(0, keys);
-  let o = `<g data-sub="10">` + rect(6, y + 3, (keys === 4 ? 312 : 236), 22, 4, "zone") + all.map(([k, t, x]) => TT(x, c, k, "b sm", t).replace('dx="6"', 'dx="4"')).join("") + "</g>";
+  const all = [["S", "Change status", 16], ["A", "Assign", 114], ["C", "Comment", 175], ["Esc", "Close", 249], ["⌘K", "Search", 316], ["?", "Keyboard shortcuts", 392]].slice(0, keys);
+  let o = `<g data-sub="10">` + rect(6, y + 3, (keys === 6 ? 512 : 236), 22, 4, "zone") + all.map(([k, t, x]) => TT(x, c, k, "b sm", t).replace('dx="6"', 'dx="4"')).join("") + "</g>";
   return o + `<g data-sub="11">` + rect(w - 96, y + 3, 90, 22, 4, "zone") + T(w - 16, c, "Synced 16:04", "sm", "end") + "</g>";
 }
 

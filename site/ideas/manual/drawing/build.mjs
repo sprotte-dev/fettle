@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs";
+// Draws the figures and puts them into the page: bun site/ideas/manual/drawing/build.mjs
+import { readFileSync, writeFileSync } from "node:fs";
 import * as A from "./art.mjs";
 const { n, L } = A;
 const KX = 0.955, KY = -0.17;            // how the window's x axis lies on the paper (uphill)
@@ -113,7 +114,7 @@ function exploded() {
     [6, P.pt(oI, 1100, 190), [1276, 258]],
     [7, P.pt(oI, 737, 645), [874, 768]],
     [9, P.pt(oC, 1020, 577), [1276, 796]],
-    [10, P.pt(oF, 318, 746), [772, 930]],
+    [10, P.pt(oF, 440, 760), [772, 930]],
     [11, P.pt(oF, 1106, 746), [1120, 868]],
   ], 14);
   return `<svg class="wide" viewBox="0 0 ${W} ${H}" role="group" aria-label="Line drawing of the window of Fettle, taken apart into 14 numbered parts">${g}</svg>`;
@@ -182,6 +183,18 @@ function steps() {
   c = c + store(0, 79, 40, 78, 206).replace(' data-part="0"', "");
   return { step1: small("step", "The login form of Fettle: Jira site, email and API token", a), step2: small("step", "The list of projects in front of the sidebar", b), step3: small("step", "The store of Fettle, connected to Jira Cloud", c) };
 }
-const out = { ...steps(), exploded: exploded(), tall: tall(), closed: closed().replace(/ data-sub="\d+"/g, "").replace(/<rect class="zone"[^>]*>/g, "") };
-for (const [k, v] of Object.entries(out)) writeFileSync(new URL(`./${k}.svg.txt`, import.meta.url), v);
-console.log(Object.entries(out).map(([k, v]) => `${k} ${v.length}`).join(", "));
+const bare = (svg) => svg.replace(/ data-sub="\d+"/g, "").replace(/<rect class="zone"[^>]*>/g, "");
+const { step1, step2, step3 } = steps();
+/** The drawings in the order of the page, by their class. */
+const drawings = { "cover-art": [bare(closed())], wide: [exploded()], tall: [tall()], step: [step1, step2, step3] };
+
+const page = new URL("../index.html", import.meta.url);
+let html = readFileSync(page, "utf8");
+for (const [name, svgs] of Object.entries(drawings)) {
+  html = html.replace(new RegExp(`<svg class="${name}".*?</svg>`, "gs"), () => {
+    if (svgs.length === 0) throw new Error(`The page has too many drawings of the class ${name}.`);
+    return svgs.shift();
+  });
+  if (svgs.length > 0) throw new Error(`The page has too few drawings of the class ${name}.`);
+}
+writeFileSync(page, html);

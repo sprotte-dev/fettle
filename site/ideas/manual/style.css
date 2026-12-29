@@ -116,6 +116,7 @@ svg { display: block; }
 .xl { font-size: 18px; }
 .dim { opacity: 0.5; }
 .drumtext { font-size: 15px; }
+.initials { font-size: 8px; }
 
 /* Cover */
 .cover {
@@ -271,6 +272,7 @@ main > .daily, main > .data, main > .care { display: grid; grid-template-columns
 .fig-board table { grid-column: 10 / -1; align-self: start; }
 .fig-board figcaption { grid-area: 2 / 10 / auto / -1; align-self: end; }
 .fig-search, .fig-due { grid-column: span 6; }
+.fig-writing { margin-top: 32px; }
 .keys { grid-column: 1 / -1; columns: 4; column-gap: clamp(24px, 2.8vw, 44px); margin-block: 28px 32px; }
 .daily table { width: 100%; border-collapse: collapse; }
 .keys table { margin-bottom: 26px; break-inside: avoid; }
@@ -384,6 +386,7 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .daily img { width: 100%; aspect-ratio: 10 / 11; object-fit: cover; }
   .fig-board img { object-position: 38% 0; }
   .fig-due img { object-position: 100% 0; }
+  .fig-writing img { object-position: 100% 100%; }
   .fault-table, .fault-table :is(tbody, tr, th, td) { display: block; width: auto !important; }
   .fault-table thead { position: absolute; clip-path: inset(50%); }
   .fault-table :is(th, td) { padding: 0; border: 0 !important; }
@@ -392,7 +395,7 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .fault-table td::before { content: attr(data-label); display: block; font-weight: 650; }
   .crop { height: 132px; }
   .crop img { width: 940px; }
-  .crop-right img { right: auto; left: -402px; }
+  .crop-right img { right: auto; left: -426px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

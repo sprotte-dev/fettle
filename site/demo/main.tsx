@@ -1,5 +1,6 @@
 // The real window of Fettle in a browser. The address says what it shows, for example
 // ?theme=dark&list=Shop sprint&open=SHOP-142
+import "./clock";
 import { createRoot } from "react-dom/client";
 import "../../src/styles.css";
 import { applyAppearance } from "../../src/setup/appearance";
@@ -45,16 +46,6 @@ const wait = (find: () => Element | null | undefined) =>
     look();
   });
 
-const ready = (async () => {
-  await wait(() => document.querySelector("[data-issue]"));
-  const list = options.get("list");
-  if (list) await actions.show(list);
-  const key = options.get("open");
-  if (key) await actions.open(key);
-  if (options.has("offline")) controls.setOffline(true);
-  if (options.has("conflict")) controls.addConflict();
-})();
-
 const actions = {
   /** Opens a list or board by its name in the sidebar. */
   async show(name: string) {
@@ -78,6 +69,16 @@ const actions = {
     target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
   },
 };
+
+const ready = (async () => {
+  await wait(() => document.querySelector("[data-issue]"));
+  const list = options.get("list");
+  if (list) await actions.show(list);
+  const key = options.get("open");
+  if (key) await actions.open(key);
+  if (options.has("offline")) controls.setOffline(true);
+  if (options.has("conflict")) controls.addConflict();
+})();
 
 /** For the page around it, when both come from the same place. */
 Object.assign(window, { fettle: { ready, ...actions, ...controls } });

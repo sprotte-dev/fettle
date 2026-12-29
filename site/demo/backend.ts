@@ -3,6 +3,7 @@ import type { Channel } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
+  Board,
   Comment,
   CreateField,
   CreateForm,
@@ -20,7 +21,7 @@ import type {
   SyncStatus,
 } from "../../src/backend";
 import { listKey } from "../../src/shared/saved";
-import { BOARDS, detailsOf, ISSUES, KINDS, LABELS, LISTS, ME, PEOPLE, plain, PRIORITIES, PROJECTS, STATUSES } from "./data";
+import { BOARDS, detailsOf, ISSUES, KINDS, LABELS, LISTS, ME, PEOPLE, PRIORITIES, PROJECTS, STATUSES } from "./data";
 
 /** How long a change needs to reach the made-up Jira. */
 const SENDING = 900;
@@ -110,10 +111,11 @@ function save(id: string, edit: Edit) {
   if (edit.field === "comment") {
     const comment: Comment = {
       id: `new ${updated}`,
-      author: ME.name,
+      author: ME,
       created: updated,
-      body: plain(edit.value),
+      body: edit.value.body,
       isWaiting: true,
+      isInternal: false,
     };
     change(id, { comments: [...issue.comments, comment], commentCount: issue.commentCount + 1 });
   } else if (edit.field === "labels") {
@@ -133,6 +135,17 @@ const search = (query: string, among = issues) => {
     words.every((word) => `${key} ${summary}`.toLowerCase().includes(word)),
   );
 };
+
+const findBoard = (list: ListId) =>
+  BOARDS.find((board) => list.kind === "board" && board.id === list.id) ?? null;
+
+/** Every project can be a board with one column per status. */
+function projectBoard(id: string): Board | null {
+  const project = PROJECTS.find((project) => project.id === id);
+  if (!project) return null;
+  const columns = Object.values(STATUSES).map(({ id, name }) => ({ name, statusIds: [id] }));
+  return { id, name: project.name, projectId: id, kind: "kanban", columns, sprints: [] };
+}
 
 function create({ project, kind, ...fields }: NewIssue) {
   const numbers = issues.flatMap(({ key }) => (key.startsWith(`${project.key}-`) ? Number(key.split("-")[1]) : []));
@@ -158,6 +171,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       reporter: ME,
       project,
       isComplete: true,
+      hasCustomers: false,
       detailsFrom: now,
       transitions: issues[0].transitions,
       comments: [],
@@ -237,7 +251,7 @@ function answer(command: string, payload: Payload): unknown {
       savedFilters.splice(savedFilters.findIndex((filter) => filter.id === Number(id)), 1);
       return;
     case "read_board":
-      return BOARDS.find((board) => board.id === id) ?? null;
+      return list.kind === "project" ? projectBoard(list.id) : findBoard(list);
     case "read_issue":
       return byId(id) ?? null;
     case "search_issues":
@@ -268,6 +282,8 @@ function answer(command: string, payload: Payload): unknown {
     case "assignable_people":
     case "people_in_project":
       return PEOPLE;
+    case "find_people":
+      return PEOPLE.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));
     case "list_priorities":
       return PRIORITIES;
     case "list_labels":
@@ -343,6 +359,7 @@ export const controls = {
         reason: "Someone else changed the status to In review.",
         isConflict: true,
         needsResolution: false,
+        hasArrived: false,
       },
     ];
     void tellAbout([issue.id]);

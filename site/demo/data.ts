@@ -128,6 +128,7 @@ export const ISSUES: Issue[] = ROWS.map(
       created: hoursAgo(hours + 70 + index * 5),
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
+      hasCustomers: false,
     };
   },
 );
@@ -186,7 +187,7 @@ const paragraph = (...content: (string | AdfNode)[]): AdfNode => ({
   content: content.map((part) => (typeof part === "string" ? words(part) : part)),
 });
 export const document = (...content: AdfNode[]): AdfNode => ({ type: "doc", version: 1, content });
-export const plain = (text: string) => document(...text.split("\n\n").map((part) => paragraph(part)));
+const plain = (text: string) => document(...text.split("\n\n").map((part) => paragraph(part)));
 
 const DESCRIPTIONS: Record<string, AdfNode> = {
   "SHOP-142": plain(
@@ -202,17 +203,20 @@ const DESCRIPTIONS: Record<string, AdfNode> = {
 
 const comment = (id: string, author: Person, hours: number, ...content: AdfNode[]): Comment => ({
   id,
-  author: author.name,
+  author,
   created: hoursAgo(hours),
   body: document(...content),
   isWaiting: false,
+  isInternal: false,
 });
+
+const mention = ({ id, name }: Person): AdfNode => ({ type: "mention", attrs: { id, text: `@${name}` } });
 
 const COMMENTS: Record<string, Comment[]> = {
   "SHOP-142": [
     comment("a", IDA, 26, paragraph("Three people wrote to us about this since Monday.")),
     comment("b", SAM, 5, paragraph("The voucher work touches the same table. I can add the column if that helps.")),
-    comment("c", ME, 0.7, paragraph("Yes please. I have the rest, including a test with a declined card.")),
+    comment("c", ME, 0.7, paragraph(mention(SAM), " Yes please. I have the rest, including a test with a declined card.")),
   ],
   "KTL-58": [comment("d", KIM, 20, paragraph("It is louder with the lid closed, but only a bit."))],
 };
