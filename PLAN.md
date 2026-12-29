@@ -334,7 +334,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 2. After the merge, somebody starts the workflow "Release" on GitHub. It builds the app, waits for Tony's approval, signs the update and creates a **draft** that only the team can see. Later, it also has Apple check the app.
 3. Tony tries the draft and publishes it with one click. Only then do the tag and the public download exist, and Fettle offers the update. Before that, everyone with a GitHub account can already get the files from the page of the run, because the repository is public.
 
-- **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half gets tested with Rosetta before the first release.
+- **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half has been started with Rosetta, not on a real Intel Mac. Fettle needs macOS 26, the last version for Intel Macs. It has only been used on macOS 27 so far.
 - **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.
 - **Secrets** belong to a GitHub environment "release" that only works on `main` and that Tony has to approve for each run. The workflow has no other trigger than the button, so pull requests and forks never get near it. The job with the secrets runs none of the code that the app is made of and cannot write to the repository. No job uses a cache that others could have filled.
 - **`fettle-cli` is not part of the download.** It would be a second program with its own Keychain question. Whoever needs it can still build it.
@@ -364,7 +364,7 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 
 - [x] One version number, and a copy of the database before every upgrade
 - [x] The updater, tested from one version to the next with its own identifier, a throwaway key and made-up data
-- [ ] The workflow for releases, tested up to a draft
+- [x] The workflow for releases, tested up to a draft
 - [x] Key of the updater, environment "release"
 - [x] Section about updates in the privacy policy
 - [ ] First release, after Tony has approved it
