@@ -82,6 +82,12 @@ export const SettingsIcon = () => (
   </svg>
 );
 
+export const UpdateIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M8 2.8v7m-3-3 3 3 3-3M3 13.2h10" />
+  </svg>
+);
+
 export const CloseIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6" />

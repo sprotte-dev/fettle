@@ -36,6 +36,8 @@ import { titleOf } from "../lists/names";
 import { useRank } from "../lists/useArrangement";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
+import { UpdateDialog } from "../setup/UpdateDialog";
+import { Updates, UpdatesContext, useUpdates } from "../setup/updates";
 import { needsLogin, useSession } from "../setup/useSession";
 import {
   ACTION_IDS,
@@ -104,7 +106,8 @@ type Dialog =
   | "shortcuts"
   | "settings"
   | "login"
-  | "logOut";
+  | "logOut"
+  | "update";
 
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
@@ -132,6 +135,16 @@ function hintsFor({ kind }: Place) {
 }
 
 export function App() {
+  const [updates] = useState(() => new Updates());
+  useEffect(() => updates.start(), [updates]);
+  return (
+    <UpdatesContext value={updates}>
+      <SessionWindow />
+    </UpdatesContext>
+  );
+}
+
+function SessionWindow() {
   const session = useSession();
   const [initial, setInitial] = useState<Session>();
   if (!session) return null;
@@ -219,6 +232,7 @@ function Window({ saver, session, isNew }: Props) {
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
   const [notice, setNotice] = useState<{ text: string }>();
   const { isListening, listenError, retry, sync, changes } = useSync();
+  const { found: newVersion } = useUpdates();
   useChanged((changed) => memory.outdate(changed));
   useMouseMark();
 
@@ -521,6 +535,8 @@ function Window({ saver, session, isNew }: Props) {
             states={states}
             unread={inbox.value?.filter(isUnread).length ?? 0}
             sync={sync}
+            newVersion={newVersion?.version}
+            onUpdate={() => setDialog("update")}
             isOverlay={isNarrow}
           />
         )}
@@ -577,8 +593,12 @@ function Window({ saver, session, isNew }: Props) {
           onLogOut={() => setDialog("logOut")}
           onProjects={() => setDialog("projects")}
           onJiraFilters={() => setDialog("jiraFilters")}
+          onUpdate={() => setDialog("update")}
           onClose={closeDialog}
         />
+      )}
+      {dialog === "update" && newVersion && (
+        <UpdateDialog found={newVersion} onClose={closeDialog} />
       )}
       {dialog === "login" && <LoginDialog session={session} onClose={closeDialog} />}
       {dialog === "logOut" && (

@@ -358,7 +358,7 @@ function answer(command: string, payload: Payload): unknown {
         { id: "2", outward: "relates to", inward: "relates to" },
       ];
     case "about":
-      return { version: "0.1.0", database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db" };
+      return { version: "0.1.0", database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db", canUpdate: false };
     case "issue_url":
     case "project_url":
       return "";

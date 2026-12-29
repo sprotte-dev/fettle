@@ -3,6 +3,7 @@ import { about, type Session, type SyncStatus } from "../backend";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
+import { useUpdates } from "./updates";
 import { needsLogin } from "./useSession";
 import "./setup.css";
 
@@ -23,11 +24,12 @@ interface Props {
   onLogOut: () => void;
   onProjects: () => void;
   onJiraFilters: () => void;
+  onUpdate: () => void;
   onClose: () => void;
 }
 
 export function Settings(props: Props) {
-  const { projects, jiraFilters, onProjects, onJiraFilters, onClose } = props;
+  const { projects, jiraFilters, onProjects, onJiraFilters, onUpdate, onClose } = props;
   const { value: info } = useSaved({ key: "about", read: about, isAffected: () => false });
   return (
     <Popover label="Settings" className="sheet" onClose={onClose}>
@@ -58,6 +60,7 @@ export function Settings(props: Props) {
         </section>
         <section aria-label="About">
           <h2>{info ? `Fettle ${info.version}` : "Fettle"}</h2>
+          {info?.canUpdate && <UpdateSettings onUpdate={onUpdate} />}
           <p className="path">{info && `Your data is in ${info.database}`}</p>
         </section>
       </div>
@@ -115,6 +118,48 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
         </div>
       );
   }
+}
+
+function UpdateSettings({ onUpdate }: { onUpdate: () => void }) {
+  const { updates, isAutomatic, found } = useUpdates();
+  const [result, setResult] = useState<string>();
+
+  async function check() {
+    setResult("Looking for a new version");
+    try {
+      const found = await updates.check();
+      setResult(found ? undefined : "This is the latest version");
+    } catch (error) {
+      setResult(String(error));
+    }
+  }
+
+  return (
+    <>
+      <div className="line">
+        <label>
+          <input
+            type="checkbox"
+            checked={isAutomatic}
+            onChange={(event) => updates.choose(event.target.checked)}
+          />
+          Look for new versions once a day
+        </label>
+        {found ? (
+          <button type="button" onClick={onUpdate}>
+            Update to {found.version}
+          </button>
+        ) : (
+          <button type="button" onClick={check}>
+            Check now
+          </button>
+        )}
+      </div>
+      <p className="path" role="status">
+        {result ?? "This asks GitHub and sends nothing about you or your Jira."}
+      </p>
+    </>
+  );
 }
 
 function AppearanceChoice() {

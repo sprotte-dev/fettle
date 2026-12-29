@@ -339,6 +339,14 @@ export interface About {
   version: string;
   /** Where the database is. */
   database: string;
+  /** Only a release can. */
+  canUpdate: boolean;
+}
+
+export interface NewVersion {
+  version: string;
+  /** What is new: paragraphs, and lines that start with "- ". */
+  notes: string;
 }
 
 export interface Board {
@@ -752,6 +760,18 @@ export const createToken = () =>
   openUrl("https://id.atlassian.com/manage-profile/security/api-tokens");
 
 export const about = () => invoke<About>("about");
+
+/** Asks GitHub for a newer version of Fettle. */
+export const findUpdate = () => invoke<NewVersion | null>("find_update");
+
+/** Loads the version that `findUpdate` has found. `onProgress` receives the percentage. */
+export const downloadUpdate = (onProgress: (percentage: number) => void) =>
+  invoke<void>("download_update", { onProgress: new Channel(onProgress) });
+
+/** Replaces Fettle with the downloaded version and restarts it. Only comes back if that fails. */
+export const installUpdate = () => invoke<void>("install_update");
+
+export const openDownloads = () => openUrl("https://github.com/sprotte-dev/fettle/releases/latest");
 
 /** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */
 export const onSettings = (handle: () => void) => listen("settings", handle);

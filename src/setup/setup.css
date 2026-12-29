@@ -63,7 +63,7 @@
   margin-top: 6px;
 }
 
-.settings .line > span:first-child {
+.settings .line > :is(span, label):first-child {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -88,4 +88,54 @@
   margin-top: 6px;
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+.settings label input {
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--patina);
+}
+
+.notes {
+  max-height: 40vh;
+  margin-top: 6px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.notes li {
+  margin-top: 4px;
+}
+
+.question button.link {
+  margin-left: -8px;
+}
+
+.update-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress progress {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  appearance: none;
+}
+
+.update-progress ::-webkit-progress-bar {
+  background: var(--line);
+}
+
+.update-progress ::-webkit-progress-value {
+  background: var(--patina);
 }
