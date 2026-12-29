@@ -490,6 +490,47 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   screen.getByRole("button", { name: "Reviewer: Robin" });
 });
 
+test("leaves out what Jira does not ask for any more after a rejected status", async () => {
+  const text = (id: string, name: string): FilledField => ({
+    id,
+    name,
+    type: "text",
+    value: { kind: "text", content: "Ok" },
+  });
+  const value = {
+    ...STATUSES[2],
+    resolution: { id: "10", name: "Fixed" },
+    fields: [text("11", "Notes"), text("12", "Effort"), text("13", "Reviewer")],
+  };
+  backend.changes = { waiting: 0, rejected: [rejection({ field: "status", value }, "No")] };
+  backend.transitions = [
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      hasUnknownForm: false,
+      resolutions: [{ id: "11", name: "Won't do" }],
+      // It has got another type since then.
+      fields: [{ id: "12", name: "Effort", type: "number", isRequired: true }],
+    },
+  ];
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Resolution: not set, required" });
+  screen.getByRole("button", { name: "Effort: not set, required" });
+  screen.getByRole("button", { name: "Reviewer: Ok" });
+
+  // The same values are no change, in whatever order they were filled in.
+  await user.click(screen.getByRole("button", { name: "Notes: Ok" }));
+  await user.keyboard("{Meta>}a{/Meta}Tested{Enter}");
+  await screen.findByRole("button", { name: "Discard" });
+  await user.click(screen.getByRole("button", { name: /^Notes: / }));
+  await user.clear(screen.getByRole("textbox"));
+  await user.keyboard("Ok{Enter}");
+  await screen.findByRole("button", { name: "Notes: Ok" });
+  expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+});
+
 test("tries again when nothing is missing for a status any more", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();

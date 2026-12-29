@@ -1,4 +1,4 @@
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import type {
   Draft,
   Edit,
@@ -11,7 +11,7 @@ import type {
   Transition,
 } from "../backend";
 import { ACTIONS, actionKey, isActionKey } from "./actions";
-import { DraftsContext, statusForm, useDraft } from "./drafts";
+import { DraftsContext, statusForm, type DraftState } from "./drafts";
 import { missingIn, REQUIRED, toSend, valueOf, withValue } from "./filled";
 import { describe, filledText, LongText, OtherFieldPicker, PickerButton, Star } from "./FormFields";
 import { isComposing } from "./keys";
@@ -47,65 +47,68 @@ interface Filled {
  * as a draft until then.
  */
 export function StatusForm(props: Props) {
-  const { draft, error } = useDraft(props.issue.id, statusForm(props.transition.to.id));
-  const isRead = draft !== undefined;
-  if (!isRead && !error) return null;
-  // Another try can still find a draft. Going on without it would replace it.
-  return <Form key={String(isRead)} {...props} draft={draft} draftError={error} />;
+  const drafts = use(DraftsContext);
+  const issueId = props.issue.id;
+  const field = statusForm(props.transition.to.id);
+  /** When the form opens. Later on, it only repeats what is in the form. */
+  const [kept, setKept] = useState<DraftState>();
+  useEffect(() => {
+    drafts.read(issueId, field).then(() => setKept(drafts.state(issueId, field)));
+    return () => {
+      drafts.flush();
+    };
+  }, [drafts, issueId, field]);
+  return kept && <Form {...props} kept={kept} />;
 }
 
-/** The draft without what Jira does not ask for any more. */
-function continued({ status, before }: Draft, { transition, given }: Props): Filled {
-  const { fields = [], resolution } = status ?? {};
-  const old = given?.fields ?? [];
-  const isAsked = ({ id, type }: FilledField) =>
-    [...transition.fields, ...old].some((field) => field.id === id && field.type === type);
-  const isOffered = [...transition.resolutions, given?.resolution].some(
-    (offered) => offered && offered.id === resolution?.id,
-  );
-  const filled = {
-    fields: fields.filter(isAsked),
-    resolution: isOffered ? resolution : undefined,
+/** Without what Jira does not ask for any more. The fields of a rejected change stay. */
+function stillAsked({ fields = [], resolution }: Partial<Filled>, props: Props): Filled {
+  const { transition, given } = props;
+  const isAsked = ({ id, type }: FilledField) => {
+    const asked = transition.fields.find((field) => field.id === id);
+    return asked ? asked.type === type : given?.fields?.some((field) => field.id === id);
   };
-  if (!given || isSame(before, startedWith(given))) return filled;
-  // It is from before the rejected change, whose values would get lost.
   return {
-    fields: [...old.filter(({ id }) => !valueOf(filled.fields, id)), ...filled.fields],
-    resolution: filled.resolution ?? given.resolution,
+    fields: fields.filter(isAsked),
+    resolution: transition.resolutions.find(({ id }) => id === resolution?.id),
   };
 }
 
-const asFilled = (given?: NewStatus): Filled => ({
-  fields: given?.fields ?? [],
-  resolution: given?.resolution,
-});
+function continued({ status, before }: Draft, start: Filled, props: Props): Filled {
+  const filled = stillAsked(status ?? {}, props);
+  const { given } = props;
+  if (!given || JSON.stringify(before) === JSON.stringify(startedWith(given))) return filled;
+  // It was filled in after the rejected change, but without its values. They would get lost.
+  return {
+    fields: [...start.fields.filter(({ id }) => !valueOf(filled.fields, id)), ...filled.fields],
+    resolution: filled.resolution ?? start.resolution,
+  };
+}
 
 const startedWith = (given: NewStatus | undefined): Edit | null =>
   given ? { field: "status", value: given } : null;
 
-const isSame = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The order of the fields is the one in which they were filled in. */
+const asText = ({ fields, resolution }: Filled) =>
+  JSON.stringify([fields.toSorted((a, b) => a.id.localeCompare(b.id)), resolution]);
 
-const notKept = (draft: Draft | null | undefined, error: string) =>
-  draft === undefined
-    ? `Fettle cannot check for an unfinished form: ${error}`
-    : `This is not saved yet: ${error}`;
-
-interface FormProps extends Props {
-  /** `undefined` when it could not be read. */
-  draft: Draft | null | undefined;
-  draftError: string | undefined;
-}
-
-function Form({ draft, draftError, ...props }: FormProps) {
+function Form({ kept, ...props }: Props & { kept: DraftState }) {
   const { issue, transition, given, onSaved, onClose } = props;
   const { to, resolutions } = transition;
   const account = useAccount();
   const { error, isBusy, run } = useChoosing(onClose);
   const drafts = use(DraftsContext);
-  const [first] = useState(() => (draft ? continued(draft, props) : asFilled(given)));
+  const { draft } = kept;
+  const isReadable = draft !== undefined;
+  const [start] = useState(() => stillAsked(given ?? {}, props));
+  const [first] = useState(() => (draft ? continued(draft, start, props) : start));
   const [filled, setFilled] = useState(first);
   const { resolution } = filled;
-  const isChanged = !isSame(filled, asFilled(given));
+  const isChanged = asText(filled) !== asText(start);
+  const saveError = useSyncExternalStore(
+    drafts.subscribe,
+    () => drafts.state(issue.id, statusForm(to.id)).error,
+  );
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<{ id: string; anchor: Element }>();
   // Nobody could reach the others any more, and they may hold a long text.
@@ -116,14 +119,15 @@ function Form({ draft, draftError, ...props }: FormProps) {
   const picked = fields.find(({ id }) => id === picker?.id);
 
   useEffect(() => {
-    if (filled === first) return;
+    // One that nobody has seen must not be replaced.
+    if (filled === first || !isReadable) return;
     const status = { ...to, ...filled };
     const next = isChanged ? { text: "", status, before: startedWith(given) } : null;
     drafts.change(issue.id, statusForm(to.id), next);
   }, [filled]);
 
   function discard() {
-    drafts.change(issue.id, statusForm(to.id), null);
+    if (isReadable) drafts.change(issue.id, statusForm(to.id), null);
     onClose();
   }
 
@@ -151,6 +155,10 @@ function Form({ draft, draftError, ...props }: FormProps) {
       await onSaved?.();
     });
   }
+
+  const notKept = isReadable
+    ? saveError && `This is not saved yet: ${saveError}`
+    : `Fettle cannot save this form until you change the status: ${kept.error}`;
 
   const pickerProps = picker && { anchor: picker.anchor, onClose: () => setPicker(undefined) };
 
@@ -213,7 +221,7 @@ function Form({ draft, draftError, ...props }: FormProps) {
               />
             );
           })}
-          <Problem text={error ?? (draftError && notKept(draft, draftError))} />
+          <Problem text={error ?? notKept} />
           <div className="buttons">
             {isChanged && (
               <button type="button" className="discard" disabled={isBusy} onClick={discard}>

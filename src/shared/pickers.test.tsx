@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Edit, FieldType, FormField } from "../backend";
+import type { Edit, FieldType, FieldValue, FormField } from "../backend";
 import { backend, ISSUES, renderApp, SAM, selected, STATUSES, useBackend } from "../testing";
 
 useBackend();
@@ -126,7 +126,12 @@ test("brings back an unfinished form until the status has changed", async () => 
   await user.keyboard("Wear gloves");
   closeForm();
   // It also has to survive a restart.
-  await waitFor(() => expect(backend.drafts["status:3 2"]?.status?.resolution).toEqual(DONE));
+  await waitFor(() =>
+    expect(backend.drafts["status:3 2"]?.status).toMatchObject({
+      resolution: DONE,
+      fields: [{ id: "13", type: "longText" }],
+    }),
+  );
 
   form = await openForm(user);
   form.getByRole("button", { name: "Resolution: Fixed" });
@@ -137,6 +142,42 @@ test("brings back an unfinished form until the status has changed", async () => 
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.requests).toHaveLength(1);
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+});
+
+test("brings back a form from an earlier start of the app", async () => {
+  backend.transitions = [FORM];
+  backend.options = { [SEVERITY.id]: [{ id: "1", name: "Harmless" }] };
+  const { id, name, type } = SEVERITY;
+  const value: FieldValue = { kind: "choices", content: [{ id: "1", name: "Harmless" }] };
+  const status = { ...STATUSES[2], resolution: DONE, fields: [{ id, name, type, value }] };
+  backend.drafts["status:3 2"] = { text: "", status, before: null };
+  const user = await renderApp();
+
+  const form = await openForm(user);
+  form.getByRole("button", { name: "Resolution: Fixed" });
+  form.getByRole("button", { name: "Severity: Harmless" });
+});
+
+test("does not replace an unfinished form that cannot be read", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [NOTES] }];
+  const old = { text: "", status: STATUSES[2], before: null };
+  backend.drafts["status:3 2"] = old;
+  const user = await renderApp();
+  backend.draftError = "The disk is busy";
+
+  let form = await openForm(user);
+  form.getByText(/cannot save this form until you change the status: The disk is busy/);
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Works");
+  backend.draftError = undefined;
+  closeForm();
+  expect(backend.drafts["status:3 2"]).toBe(old);
+
+  // Changing the status removes it nevertheless.
+  form = await openForm(user);
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Works{Meta>}{Enter}{/Meta}");
   await waitFor(() => expect(backend.drafts).toEqual({}));
 });
 

@@ -6,7 +6,7 @@ import { createListeners } from "./listeners";
 /** How long typing has to stop before the text is saved. */
 const PAUSE = 300;
 
-interface State {
+export interface DraftState {
   /** `undefined` until it is read, `null` when there is none. */
   draft?: Draft | null;
   /** Why it could not be read, or why the latest text is only here and not in the database. */
@@ -16,7 +16,7 @@ interface State {
 interface Entry {
   issueId: string;
   field: DraftField;
-  state: State;
+  state: DraftState;
   isSaved: boolean;
   timer?: number;
   reading: Promise<void>;
@@ -25,7 +25,7 @@ interface Entry {
   sending?: Promise<boolean>;
 }
 
-const UNREAD: State = {};
+const UNREAD: DraftState = {};
 /** Others come after them. */
 const FIRST: DraftField[] = ["comment", "description", "summary"];
 
@@ -91,17 +91,22 @@ export class Drafts {
   change(issueId: string, field: DraftField, draft: Draft | null) {
     const entry = this.entries.get(keyOf(issueId, field));
     if (entry?.state.draft === undefined) return;
+    this.replace(entry, draft);
+  }
+
+  /** Removes a draft, even one that cannot be read. */
+  async forget(issueId: string, field: DraftField) {
+    await this.read(issueId, field);
+    const entry = this.entries.get(keyOf(issueId, field))!;
+    if (entry.state.draft !== null) this.replace(entry, null);
+  }
+
+  private replace(entry: Entry, draft: Draft | null) {
     entry.isSaved = false;
     this.show(entry, { ...entry.state, draft });
     clearTimeout(entry.timer);
     if (draft) entry.timer = window.setTimeout(() => this.save(entry), PAUSE);
     else this.save(entry);
-  }
-
-  /** Removes a draft that may still be unread. */
-  async forget(issueId: string, field: DraftField) {
-    await this.read(issueId, field);
-    if (this.state(issueId, field).draft) this.change(issueId, field, null);
   }
 
   /**
@@ -161,7 +166,7 @@ export class Drafts {
     return saving;
   }
 
-  private show(entry: Entry, state: State) {
+  private show(entry: Entry, state: DraftState) {
     entry.state = state;
     this.listeners.notify();
   }
