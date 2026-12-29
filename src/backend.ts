@@ -1,7 +1,6 @@
 // The interface to the Rust commands. See `src-tauri/src/commands.rs` for the other side.
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Arrangement } from "./lists/arrange";
 import type { Filter } from "./shared/filter";
@@ -754,6 +753,3 @@ export const syncStatus = () => invoke<SyncStatus>("sync_status");
 /** Calls `handle` after every sync. Resolves to a function that stops it. */
 export const onSync = (handle: (event: SyncEvent) => void) =>
   listen<SyncEvent>("sync", ({ payload }) => handle(payload));
-
-/** The window closes once `handle` is done, so it must not fail. Resolves to a function that stops it. */
-export const onClose = (handle: () => Promise<void>) => getCurrentWindow().onCloseRequested(handle);

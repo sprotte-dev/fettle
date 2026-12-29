@@ -1,12 +1,10 @@
 // Texts the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
-import { onClose, readDraft, saveDraft, type Draft, type DraftField } from "../backend";
+import { readDraft, saveDraft, type Draft, type DraftField } from "../backend";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
 const PAUSE = 300;
-/** How long the window waits for the database before it closes anyway. */
-const LONGEST_WAIT = 1000;
 
 interface State {
   /** `undefined` until it is read, `null` when there is none. */
@@ -88,7 +86,7 @@ export class Drafts {
     entry.sending = work();
     const isDone = await entry.sending;
     entry.sending = undefined;
-    // A close already waiting for the send must also wait for any remaining text.
+    // A `flush` already waiting for the send must also wait for any remaining text.
     this.save(entry);
     return isDone;
   }
@@ -154,23 +152,19 @@ export const UnfinishedContext = createContext<Unfinished>({
   flushAll: async () => {},
 });
 
-/** Saves the latest text before the window closes or the user turns to another app. */
+/** Saves the latest text before the user turns to another app, closes the window or quits. */
 export function useDraftSaving(drafts: Unfinished) {
   useEffect(() => {
-    const flush = async () => {
-      await drafts.flush();
+    const flush = () => {
+      drafts.flush();
     };
     // Cmd+Q ends the app without a word, but Cmd comes first.
     const onKeyDown = ({ key }: KeyboardEvent) => key === "Meta" && flush();
     window.addEventListener("blur", flush);
     window.addEventListener("keydown", onKeyDown, true);
-    const closing = onClose(() =>
-      Promise.race([flush(), new Promise<void>((resolve) => setTimeout(resolve, LONGEST_WAIT))]),
-    );
     return () => {
       window.removeEventListener("blur", flush);
       window.removeEventListener("keydown", onKeyDown, true);
-      closing.then((stop) => stop());
     };
   }, [drafts]);
 }

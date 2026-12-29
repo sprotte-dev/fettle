@@ -251,6 +251,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] One row per issue for everything that others have done (table `events`), with what is meant for the user first
 - [x] Read and unread per account, also after a restart, and marks for new comments inside the issue
 - [x] Notifications of macOS for mentions and new assignments only, and the number of unread issues on the Dock icon
+- [x] Closing the window keeps Fettle running, so that notifications still arrive (`window.rs`)
 
 **9B Dashboards** (`src/dashboards`)
 
@@ -274,7 +275,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - [ ] Store the Jira login in the Windows Credential Manager. `credentials.rs` uses Apple's `security-framework` directly, so it needs a Windows version or a library that covers both, such as `keyring`.
 - [ ] Choose the database folder per system. `store.rs` has the Mac path built in. The Mac path must stay the same so existing data is still found.
 - [ ] Use Ctrl+K instead of Cmd+K, and show the right key in the UI
-- [ ] Adapt the window: the title bar overlay is Mac-only, and the UI needs a Windows font
+- [ ] Adapt the window: the title bar overlay is Mac-only, the UI needs a Windows font, and a closed window needs another way back than the Dock
 - [ ] Make the CLI tests work without the `HOME` variable, which Windows doesn't use for the home folder
 - [ ] Build and test on Windows and macOS with GitHub Actions
 - [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
@@ -370,3 +371,4 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | The inbox has one row per issue and leaves out what the user does | Jira's own notifications have one entry per event, which nobody can follow |
 | 2026-12-29 | A list on a dashboard shows its first 5, 10 or 20 issues and does not scroll itself | A page with lists that scroll on their own catches the mouse wheel all the time |
 | 2026-12-29 | Only mentions and new assignments interrupt | Everything else can wait for the next look at Fettle |
+| 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |

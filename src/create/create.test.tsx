@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 import type { CreateForm, CreateType, Creation, Issue, ProjectChoice } from "../backend";
@@ -545,16 +545,14 @@ test("continues a description that an older version has saved as plain text", as
   expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual(["A", "B"]);
 });
 
-test("saves the unfinished issue before the window closes and before Cmd+Q", async () => {
+test("saves the unfinished issue when the window loses the focus and before Cmd+Q", async () => {
   const user = await openDialog();
   await user.keyboard("Kettle leaks");
   await user.keyboard("{Meta>}");
   expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle leaks" });
 
   await user.keyboard("{/Meta}!");
-  const { emit } = await import("@tauri-apps/api/event");
-  await emit("tauri://close-requested");
-  await waitFor(() => expect(backend.isClosed).toBe(true));
+  await act(async () => fireEvent.blur(window));
   expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle leaks!" });
 });
 

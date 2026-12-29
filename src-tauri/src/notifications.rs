@@ -1,5 +1,4 @@
-//! Tells the user about mentions and new assignments while Fettle is in the background. macOS shows
-//! nothing while its window has the focus.
+//! Tells the user about mentions and new assignments, unless they are looking at Fettle.
 
 use std::{path::Path, sync::Mutex};
 
@@ -12,14 +11,14 @@ use objc2::{
 };
 use objc2_foundation::{MainThreadMarker, NSArray, NSBundle, NSError, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
-    UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
-    UNUserNotificationCenterDelegate,
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+    UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::LocalStore;
+use crate::{LocalStore, window};
 
 /// More at once become a single notification.
 const MOST_AT_ONCE: usize = 3;
@@ -178,7 +177,7 @@ define_class!(
     // SAFETY: The protocol has no requirements.
     unsafe impl NSObjectProtocol for Delegate {}
 
-    // SAFETY: The method has the signature that the protocol asks for.
+    // SAFETY: The methods have the signatures that the protocol asks for.
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
         #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
         fn clicked(
@@ -195,6 +194,26 @@ define_class!(
             }
             done.call(());
         }
+
+        /// macOS only asks while Fettle is the active app, which it still is after closing its
+        /// window.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn arrived(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            let window = self.ivars().get_webview_window("main");
+            let is_focused = window.is_some_and(|window| window.is_focused().unwrap_or_default());
+            done.call((if is_focused {
+                UNNotificationPresentationOptions::empty()
+            } else {
+                UNNotificationPresentationOptions::Banner
+                    | UNNotificationPresentationOptions::List
+                    | UNNotificationPresentationOptions::Sound
+            },));
+        }
     }
 );
 
@@ -204,10 +223,7 @@ fn open(app: &AppHandle, click: Click) {
     // A window that is still loading asks for it later.
     app.emit("notification", ())
         .expect("the event is valid JSON");
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    }
+    window::show(app);
 }
 
 /// Has to run while the app starts, because a click can also be what starts it.

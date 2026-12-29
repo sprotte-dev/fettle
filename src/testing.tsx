@@ -216,8 +216,6 @@ const freshBackend = () => ({
   kept: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
-  /** Whether the window is gone. */
-  isClosed: false,
 });
 
 export const backend = freshBackend();
@@ -651,9 +649,6 @@ async function answer(command: string, payload: Payload) {
       if (!project || !backend.session.site) throw "This project is no longer in Jira.";
       return `${backend.session.site}/browse/${project.key}`;
     }
-    case "plugin:window|destroy":
-      backend.isClosed = true;
-      return;
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
