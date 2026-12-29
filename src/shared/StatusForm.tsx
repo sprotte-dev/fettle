@@ -64,10 +64,10 @@ export function StatusForm(props: Props) {
 /** Without what Jira does not ask for any more. The fields of a rejected change stay. */
 function stillAsked({ fields = [], resolution }: Partial<Filled>, props: Props): Filled {
   const { transition, given } = props;
-  const isAsked = ({ id, type }: FilledField) => {
-    const asked = transition.fields.find((field) => field.id === id);
-    return asked ? asked.type === type : given?.fields?.some((field) => field.id === id);
-  };
+  // Jira decides about the type, as long as it asks for the field.
+  const known = [...transition.fields, ...(given?.fields ?? [])];
+  const isAsked = ({ id, type }: FilledField) =>
+    known.find((field) => field.id === id)?.type === type;
   return {
     fields: fields.filter(isAsked),
     resolution: transition.resolutions.find(({ id }) => id === resolution?.id),

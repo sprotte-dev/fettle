@@ -475,7 +475,9 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [notes, reviewer] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
   backend.transitions = [];
-  const newer = { ...STATUSES[2], fields: [text("11", "Notes", "Newer")] };
+  // Jira has asked for a number for a while.
+  const count: FilledField = { ...reviewer, type: "number", value: { kind: "number", content: 2 } };
+  const newer = { ...STATUSES[2], fields: [text("11", "Notes", "Newer"), count] };
   backend.drafts[`status:${STATUSES[2].id} 2`] = { text: "", status: newer, before: null };
   const user = await renderApp();
 
