@@ -205,7 +205,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       transitions: issues[0].transitions,
       comments: [],
       commentCount: 0,
-      content: { attachments: [], links: [], subtasks: [] },
+      content: { attachments: [], links: [], subtasks: [], fields: [], form: null },
     },
     ...issues,
   ];
@@ -224,6 +224,7 @@ const FORM: CreateForm = {
   fields: NEW_FIELDS,
   required: ["summary"],
   priorities: PRIORITIES,
+  others: [],
   unsupported: [],
   needsReporter: false,
 };

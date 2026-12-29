@@ -153,7 +153,7 @@ export const BOARDS: Board[] = [
       { name: "Done", statusIds: ["4"] },
     ],
     sprints: [
-      { id: "1", name: "Earl Grey", issueIds: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic") },
+      { id: "1", name: "Earl Grey", isShortened: false, issueIds: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic") },
     ],
   },
   {
@@ -307,6 +307,8 @@ export function contentOf(issue: Issue): Content {
             { id: "l2", relation: "relates to", issue: linked("SHOP-150") },
           ]
         : [],
+    fields: [],
+    form: null,
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(
       ({ key }) => linked(key),
     ),
