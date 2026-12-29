@@ -10,7 +10,8 @@ export type StatusCategory = "toDo" | "inProgress" | "done";
 
 export interface Status {
   id: string;
-  /** The name in the user's language. Use `category` for decisions. */
+  /** The name in the user's language. Use `category` for decisions. Only `StatusIcon` looks for a
+   * backlog in it. */
   name: string;
   category: StatusCategory;
 }

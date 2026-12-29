@@ -149,7 +149,7 @@ export function IssueList(props: Props) {
               role="presentation"
               style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
             >
-              {row.category && <StatusIcon category={row.category} />}
+              {row.category && <StatusIcon status={{ name: row.title, category: row.category }} />}
               {row.person !== undefined && <Avatar person={row.person} />}
               {row.title} <span className="muted">{row.count}</span>
             </div>
@@ -195,7 +195,7 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
       style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
     >
       <span className="status" data-field="status" {...tip(status.name, "status")}>
-        <StatusIcon category={status.category} name={status.name} />
+        <StatusIcon status={status} isNamed />
       </span>
       <span className="key muted">{issue.key}</span>
       <span className="summary">{issue.summary}</span>
