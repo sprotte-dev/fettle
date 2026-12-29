@@ -27,6 +27,8 @@ shot() {
 }
 
 running=()
+shot inbox "&list=Inbox" & running+=($!)
+shot dashboard "&list=Morning%20round" & running+=($!)
 shot board "&list=Shop%20sprint" & running+=($!)
 shot search "" Meta+k "type:kettle" & running+=($!)
 shot due "&open=SHOP-142" d "type:in 2 weeks" & running+=($!)
@@ -35,6 +37,6 @@ for one in "${running[@]}"; do wait "$one"; done
 running=()
 shot writing "&open=SHOP-142" c "type:The note **stays** now. I have tried it with" Enter \
   "type:- a declined card" Enter "type:a basket that was restored" Enter Enter "type:@ida" Enter "type:can you check the email?" & running+=($!)
-shot offline "&list=Shop%20sprint&offline" ArrowRight Shift+ArrowRight ArrowDown & running+=($!)
+shot offline "&offline" s "type:review" Enter & running+=($!)
 shot conflict "&list=Shop%20sprint&conflict" & running+=($!)
 for one in "${running[@]}"; do wait "$one"; done

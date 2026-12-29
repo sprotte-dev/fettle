@@ -33,10 +33,10 @@ const wait = (find: () => Element | null | undefined) =>
     look();
   });
 
-/** Opens a list or board by its name in the sidebar. */
+/** Opens a list, a board or a dashboard by its name in the sidebar. */
 async function show(name: string) {
   const item = await wait(() =>
-    [...document.querySelectorAll(".sidebar button")].find((button) => button.textContent?.trim() === name),
+    [...document.querySelectorAll(".sidebar .name")].find(({ textContent }) => textContent === name),
   );
   item.click();
   await wait(() => document.querySelector("[data-issue]"));

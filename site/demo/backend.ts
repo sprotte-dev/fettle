@@ -7,9 +7,11 @@ import type {
   Comment,
   CreateField,
   CreateForm,
+  Dashboard,
   Draft,
   Edit,
   FilterView,
+  InboxItem,
   Issue,
   IssueDetails,
   ListId,
@@ -21,7 +23,21 @@ import type {
   SyncStatus,
 } from "../../src/backend";
 import { listKey } from "../../src/shared/saved";
-import { BOARDS, detailsOf, ISSUES, KINDS, LABELS, LISTS, ME, PEOPLE, PRIORITIES, PROJECTS, STATUSES } from "./data";
+import {
+  BOARDS,
+  DASHBOARDS,
+  detailsOf,
+  ISSUES,
+  KINDS,
+  LABELS,
+  LISTS,
+  ME,
+  NEWS,
+  PEOPLE,
+  PRIORITIES,
+  PROJECTS,
+  STATUSES,
+} from "./data";
 
 /** How long a change needs to reach the made-up Jira. */
 const SENDING = 900;
@@ -51,6 +67,8 @@ const savedFilters: SavedFilter[] = [
     },
   },
 ];
+let news = NEWS;
+let dashboards = DASHBOARDS;
 let unfinished: unknown = null;
 let status: SyncStatus = { lastSync: new Date().toISOString(), error: null };
 let waiting = 0;
@@ -86,6 +104,15 @@ function read(list: ListId) {
   if (list.kind === "mine") return issues.filter(({ isMine }) => isMine).sort(byUpdate);
   const found = (lists[listKey(list)] ?? []).flatMap((id) => byId(id) ?? []);
   return list.kind === "board" || list.kind === "recent" ? found : found.sort(byUpdate);
+}
+
+/** One row per issue, the latest first. */
+function readInbox(): InboxItem[] {
+  const latest = ({ events }: InboxItem) => events.at(-1)!.created;
+  return issues
+    .map((issue) => ({ issue, events: news.filter(([id]) => id === issue.id).map(([, event]) => event) }))
+    .filter(({ events }) => events.length > 0)
+    .sort((a, b) => latest(b).localeCompare(latest(a)));
 }
 
 /** Sends what is waiting, unless there is no connection. */
@@ -210,6 +237,9 @@ type Payload = Record<string, string> & {
   isChosen: boolean;
   view: FilterView;
   issue: NewIssue;
+  ids: string[];
+  isRead: boolean;
+  dashboards: Dashboard[];
   onProgress: Channel<number>;
 };
 
@@ -222,6 +252,16 @@ function answer(command: string, payload: Payload): unknown {
       return status;
     case "read_list":
       return { issues: read(list), state: stateOf() };
+    case "read_inbox":
+      return readInbox();
+    case "mark_events":
+      news = news.map(([id, event]) => [id, payload.ids.includes(event.id) ? { ...event, isRead: payload.isRead } : event]);
+      return emit("sync", { status, changed: { issues: [], lists: [{ kind: "inbox" }], projects: false } });
+    case "read_dashboards":
+      return dashboards;
+    case "save_dashboards":
+      dashboards = payload.dashboards;
+      return;
     case "list_states":
       return Object.keys(lists).map((key) => [toList(key), stateOf()]);
     case "list_projects":

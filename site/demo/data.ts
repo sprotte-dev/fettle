@@ -4,9 +4,11 @@ import type {
   Board,
   Comment,
   Content,
+  Dashboard,
   Issue,
   IssueDetails,
   Kind,
+  NewsEvent,
   Person,
   Priority,
   Project,
@@ -218,8 +220,71 @@ const COMMENTS: Record<string, Comment[]> = {
     comment("b", SAM, 5, paragraph("The voucher work touches the same table. I can add the column if that helps.")),
     comment("c", ME, 0.7, paragraph(mention(SAM), " Yes please. I have the rest, including a test with a declined card.")),
   ],
-  "KTL-58": [comment("d", KIM, 20, paragraph("It is louder with the lid closed, but only a bit."))],
+  "KTL-58": [
+    comment("d", KIM, 20, paragraph("It is louder with the lid closed, but only a bit.")),
+    comment("e", KIM, 1.2, paragraph(mention(ME), " Should the app ring, or the kettle itself?")),
+  ],
+  "SHOP-151": [comment("f", ALEX, 2.1, paragraph("Looks good. The oolong still says 95 degrees, is that right?"))],
+  "SHOP-139": [
+    comment("g", IDA, 8, paragraph("One customer got three reminders on Sunday.")),
+    comment("h", IDA, 6.5, paragraph("Now it is four. They have bought the tea by now.")),
+  ],
 };
+
+type What<K = NewsEvent["kind"]> = K extends NewsEvent["kind"]
+  ? Omit<Extract<NewsEvent, { kind: K }>, "id" | "created" | "author" | "isForUser" | "isRead">
+  : never;
+type News = [key: string, author: Person, hours: number, isForUser: boolean, what: What];
+
+const moved = (from: string, to: string): What => ({ kind: "changed", field: "status", from, to });
+/** Repeats a comment from above. */
+const said = (commentId: string, text: string, mentionsUser = false): What => ({ kind: "comment", commentId, text, mentionsUser });
+
+const UNREAD: News[] = [
+  ["KTL-58", KIM, 1.2, true, said("e", "@Robin Steep Should the app ring, or the kettle itself?", true)],
+  ["SHOP-151", ALEX, 2.2, true, moved("In progress", "In review")],
+  ["SHOP-151", ALEX, 2.1, true, said("f", "Looks good. The oolong still says 95 degrees, is that right?")],
+  ["KTL-61", SAM, 3, true, { kind: "assigned", to: ME.name, toUser: true, fromUser: false }],
+  ["SHOP-139", IDA, 8, true, said("g", "One customer got three reminders on Sunday.")],
+  ["SHOP-139", IDA, 6.5, true, said("h", "Now it is four. They have bought the tea by now.")],
+  ["SHOP-154", IDA, 0.8, false, { kind: "changed", field: "priority", from: "High", to: "Highest" }],
+  ["ROOM-25", IDA, 0.9, false, { kind: "changed", field: "due", from: inDays(3), to: inDays(0) }],
+  ["SHOP-149", ALEX, 3.4, false, moved("In progress", "In review")],
+];
+const READ: News[] = [
+  ["SHOP-142", SAM, 5, true, said("b", "The voucher work touches the same table. I can add the column if that helps.")],
+  ["SHOP-147", SAM, 5, true, moved("In progress", "In review")],
+  ["SHOP-150", ALEX, 7, true, moved("In review", "Done")],
+  ["KTL-60", KIM, 11, false, moved("In progress", "In review")],
+  ["SHOP-144", SAM, 20, false, moved("In review", "Done")],
+  ["KTL-55", KIM, 26, true, moved("In review", "Done")],
+];
+
+/** What the others have done, with the ID of the issue. */
+export const NEWS: [issueId: string, NewsEvent][] = [UNREAD, READ].flatMap((news) =>
+  news.map(([key, author, hours, isForUser, what]): [string, NewsEvent] => [
+    idOf(key),
+    { id: `${key} ${hours}`, created: hoursAgo(hours), author, isForUser, isRead: news === READ, ...what },
+  ]),
+);
+
+export const DASHBOARDS: Dashboard[] = [
+  {
+    id: "1",
+    name: "Morning round",
+    columns: [
+      [
+        { source: { kind: "mine" }, rows: 10 },
+        { source: { kind: "project", id: "3" }, rows: 5 },
+      ],
+      [
+        { source: { kind: "filter", id: "1" }, rows: 5 },
+        { source: { kind: "board", id: "1" }, rows: 5 },
+        { source: { kind: "saved", id: 1 }, rows: 5 },
+      ],
+    ],
+  },
+];
 
 const PICTURES: Record<string, Attachment[]> = {
   "SHOP-142": [
