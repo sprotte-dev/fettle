@@ -310,9 +310,9 @@ If the membership ends, installed versions [keep working](https://developer.appl
 ### How Fettle updates itself
 
 - Fettle asks GitHub for `latest.json` of the latest release once a day, and after a failure again within an hour. A new version appears as one quiet line in the sidebar. A click shows the news and "Update and restart". Nothing is installed without that click.
-- Everything runs in Rust. The window gets commands of our own and no permission of the updater, and the address is fixed in the app.
+- Asking GitHub, checking the signature and installing run in Rust. The window gets commands of our own and no permission of the updater, and the address is fixed in the app.
 - The request contains the name "Fettle" and, as with every request, the IP address. Nothing about the user, their Jira or their version of Fettle. A setting turns the check off. The privacy policy of the website does not cover the app today, so it gets a section about this request before the first release. Tony decides about its text.
-- Before an update, Fettle saves unfinished texts. While a file is uploading, it does not start the update and says so.
+- Before an update, Fettle saves unfinished texts. While a file is uploading, it does not install the update and says so.
 - If Fettle cannot replace itself, it says so and links to the download. If macOS runs it from a hidden, read-only place, as it does with a new download that nobody has moved, it asks the user to move it to Applications.
 - Only the download looks for updates. The workflow adds the public key when it builds, with `--config`. It never goes into `tauri.conf.json`, because then versions in development and self-built ones would look too.
 
@@ -322,7 +322,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 
 - A new version upgrades the database at its first start. Either the whole upgrade works or nothing changes.
 - Before that, Fettle makes a copy next to it (`fettle.before-update.db`), one at a time. Logging out or switching the account deletes it, because it contains issues.
-- An older version cannot open a newer database and says so. The updater never installs an older version, and a bad release is followed by a better one instead of being withdrawn. Going back by hand works with the copy, without what has changed since. The copy is from the last update that tried to change the database, which can be several versions ago.
+- An older version cannot open a newer database and says so. The updater never installs an older version, and a bad release is followed by a better one instead of being withdrawn. Going back by hand works with the copy, without what has changed since. The copy is from the last update that tried to change the database, which can be several versions ago. Only versions that know its format can open it.
 
 ### From the self-built app to the download
 

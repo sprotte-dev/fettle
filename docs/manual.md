@@ -154,4 +154,4 @@ To go back, quit Fettle and install the older version. If it opens your data, yo
 1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist.
 2. Rename `fettle.before-update.db` to `fettle.db`.
 
-The copy is from the last update that tried to change the database, which can be several versions ago. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at that time are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.
+The copy is from the last update that tried to change the database, which can be several versions ago. A version that is older still cannot open it either. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at that time are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.
