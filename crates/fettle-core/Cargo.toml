@@ -3,6 +3,7 @@ name = "fettle-core"
 version = "0.1.0"
 description = "Jira client, storage and sync for Fettle"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
