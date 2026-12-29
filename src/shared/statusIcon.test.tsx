@@ -12,5 +12,8 @@ test.each<[string, StatusCategory, string]>([
   ["In Progress", "inProgress", "inProgress"],
 ])("%s in the category %s looks like %s", (name, category, shape) => {
   render(<StatusIcon status={{ name, category }} isNamed />);
-  expect(screen.getByRole("img", { name }).classList).toContain(shape);
+  const icon = screen.getByRole("img", { name });
+  expect(icon.classList).toContain(shape);
+  expect(icon.querySelector("[stroke-dasharray]") !== null).toBe(shape === "backlog");
+  expect(icon.querySelector(".check") !== null).toBe(shape === "done");
 });
