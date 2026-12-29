@@ -26,6 +26,10 @@ const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
     title: "No current sprint",
     text: "The issues of a running sprint appear here once one of them is assigned to you.",
   },
+  inbox: {
+    title: "Nothing new",
+    text: "When someone mentions you, assigns an issue to you or changes one that you follow, it appears here.",
+  },
   recent: {
     title: "Nothing opened yet",
     text: "Every issue you open appears here.",
@@ -194,14 +198,15 @@ export function ListPage(props: Props) {
   );
 }
 
-interface EmptyProps extends Pick<Props, "list" | "sync" | "isWithoutProjects"> {
-  state: ListState;
+interface EmptyProps extends Pick<Props, "list" | "sync"> {
+  isWithoutProjects?: boolean;
+  state: ListState | undefined;
 }
 
-function EmptyList({ list, state, sync, isWithoutProjects }: EmptyProps) {
-  if (state.error) return <Message title="The issues could not be loaded" text={state.error} />;
+export function EmptyList({ list, state, sync, isWithoutProjects }: EmptyProps) {
+  if (state?.error) return <Message title="The issues could not be loaded" text={state.error} />;
   // Fettle fills the list of opened issues itself.
-  if (state.synced || list.kind === "recent") {
+  if (state?.synced || list.kind === "recent") {
     const message = EMPTY[list.kind];
     if (!isWithoutProjects || !NEEDS_ISSUES_OF_USER.includes(list.kind)) {
       return <Message {...message} />;

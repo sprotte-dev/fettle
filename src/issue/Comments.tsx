@@ -6,6 +6,8 @@ import { RichText } from "../shared/RichText";
 
 interface Props {
   details: IssueDetails;
+  /** The IDs of the comments that the user has not seen before. */
+  fresh: ReadonlySet<string>;
   /** Gives the focus back to the page when the button that had it is gone. */
   onLeave: () => void;
   /** Where the user writes a new one. */
@@ -13,7 +15,7 @@ interface Props {
 }
 
 /** An issue comes with its latest comments. The older ones are loaded when the user wants them. */
-export function Comments({ details, onLeave, children }: Props) {
+export function Comments({ details, fresh, onLeave, children }: Props) {
   const { commentCount, comments: latest } = details;
   const { older, error, isLoading, load, section } = useOlder(details, onLeave);
   const comments = [...older, ...latest];
@@ -30,7 +32,7 @@ export function Comments({ details, onLeave, children }: Props) {
         </button>
       )}
       {comments.map((comment) => (
-        <article key={comment.id}>
+        <article key={comment.id} data-comment={comment.id}>
           <p>
             <strong>
               <PersonName person={comment.author} none="Unknown" />
@@ -39,6 +41,7 @@ export function Comments({ details, onLeave, children }: Props) {
               {comment.isWaiting ? "Not sent yet" : fullDate(comment.created)}
             </span>
             {comment.isInternal && <span className="internal">Only your team</span>}
+            {fresh.has(comment.id) && <span className="is-new">New</span>}
           </p>
           <div className="rich-text">
             <RichText node={comment.body} />

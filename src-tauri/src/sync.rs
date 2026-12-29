@@ -26,7 +26,7 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::{LocalStore, commands::files::Files};
+use crate::{LocalStore, commands::files::Files, notifications};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -244,6 +244,8 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
         error: None,
     });
     background.session.send_replace(session);
+    notifications::remove_all();
+    notifications::update_badge(app);
     emit_session(app);
     emit(app, Changed::default());
     Ok(())
@@ -426,6 +428,7 @@ async fn load_lists(
             Ok(_) => notify(app, syncer.take_changed()),
             Err(ref error) => publish(app, None, syncer.take_changed(), Some(error)),
         }
+        notifications::show(&syncer.take_alerts());
         if !result? {
             return Ok(true);
         }
@@ -473,6 +476,9 @@ fn emit_session(app: &AppHandle) {
 }
 
 fn emit(app: &AppHandle, changed: Changed) {
+    if changed.lists.contains(&ListId::Inbox) {
+        notifications::update_badge(app);
+    }
     let status = app.state::<Background>().status.borrow().clone();
     app.emit("sync", SyncEvent { status, changed })
         .expect("the event is valid JSON");

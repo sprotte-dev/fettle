@@ -5,9 +5,12 @@ import {
   keepIssue,
   openIssue,
   readIssue,
+  type InboxItem,
   type Issue,
 } from "../backend";
 import type { EditorHandle, People } from "../editor/Editor";
+import { useNews } from "../inbox/useNews";
+import { WhatIsNew } from "../inbox/WhatIsNew";
 import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
 import { useUnsent } from "../shared/drafts";
 import { CloseIcon, ExternalIcon, LinkIcon, SubtaskIcon } from "../shared/icons";
@@ -33,12 +36,14 @@ interface Props {
   id: string;
   /** What the list or the search already knows, so that the issue is there at once. */
   known: Issue | undefined;
+  /** What others have done lately. */
+  inboxItem: InboxItem | undefined;
   /** The title of the list that the issue covers in a small window. */
   back: string | undefined;
 }
 
 /** The open issue. It stays the same panel while the user moves through the list. */
-export function IssuePanel({ id, known, back }: Props) {
+export function IssuePanel({ id, known, inboxItem, back }: Props) {
   const actions = useActions();
   const { shell } = actions;
   const memory = use(MemoryContext);
@@ -47,6 +52,8 @@ export function IssuePanel({ id, known, back }: Props) {
   const descriptionField = useRef<EditorHandle>(null);
   const commentField = useRef<EditorHandle>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id);
+  const news = useNews(id, inboxItem);
+  const freshComments = new Set(news.flatMap((event) => (event.kind === "comment" ? event.commentId : [])));
   const issue = details ?? (known?.id === id ? known : undefined);
 
   /** The text field that is open. Comments always have theirs. */
@@ -122,6 +129,11 @@ export function IssuePanel({ id, known, back }: Props) {
     find: (query) => findPeople(id, query),
   };
 
+  function showComment(id: string) {
+    const comment = scroller.current?.querySelector(`[data-comment="${CSS.escape(id)}"]`);
+    comment?.scrollIntoView({ block: "center" });
+  }
+
   const isGone = details === null;
   const close = useEffectEvent(shell.closeIssue);
   useEffect(() => {
@@ -188,6 +200,7 @@ export function IssuePanel({ id, known, back }: Props) {
       <article ref={scroller} className="issue" tabIndex={-1} aria-label={issue?.key}>
         {issue && (
           <div className="issue-content" data-issue={id}>
+            <WhatIsNew events={news} onShowComment={showComment} />
             <Summary
               key={id}
               issue={issue}
@@ -252,7 +265,7 @@ export function IssuePanel({ id, known, back }: Props) {
                     Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
                   </button>
                 </p>
-                <Comments key={`comments ${id}`} details={details} onLeave={focusPage}>
+                <Comments key={`comments ${id}`} details={details} fresh={freshComments} onLeave={focusPage}>
                   <CommentForm
                     key={`comment ${id}`}
                     details={details}

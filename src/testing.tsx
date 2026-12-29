@@ -19,6 +19,7 @@ import type {
   FilterChoice,
   FilterView,
   Issue,
+  InboxItem,
   IssueDetails,
   ListId,
   LinkType,
@@ -112,6 +113,9 @@ export const backend = {
   /** The issues of every list except "My issues", by `listKey`. */
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
+  inbox: [] as InboxItem[],
+  /** The notification that the user has clicked. */
+  click: null as { issueId: string | null } | null,
   projects: [] as ProjectChoice[],
   session: SESSION,
   /** What Jira says about a login, which can take a while. */
@@ -329,6 +333,8 @@ type Payload = Record<string, string> & {
   list: ListId;
   draft: Draft | null;
   isChosen: boolean;
+  ids: string[];
+  isRead: boolean;
   onProgress: Channel<number>;
   view: FilterView;
 };
@@ -353,6 +359,11 @@ async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
   if (command === "show_list") return;
   if (command === "read_session") return backend.session;
+  if (command === "take_click") {
+    const { click } = backend;
+    backend.click = null;
+    return click;
+  }
   const { issues } = backend;
   if (issues instanceof Error) throw issues.message;
   const { id, query, edit, list, url, field } = payload;
@@ -367,6 +378,20 @@ async function answer(command: string, payload: Payload) {
       return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
         const [kind, id] = key.split(":");
         return [id === undefined ? { kind } : { kind, id }, state];
+      });
+    }
+    case "read_inbox":
+      return backend.inbox;
+    case "mark_events": {
+      const { ids, isRead } = payload;
+      backend.requests.push([command, ids, isRead]);
+      backend.inbox = backend.inbox.map(({ issue, events }) => ({
+        issue,
+        events: events.map((event) => (ids.includes(event.id) ? { ...event, isRead } : event)),
+      }));
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [], lists: [{ kind: "inbox" }], projects: false },
       });
     }
     case "list_projects":
@@ -589,6 +614,8 @@ export function useBackend() {
       issues: ISSUES,
       lists: {},
       states: {},
+      inbox: [],
+      click: null,
       projects: [],
       session: SESSION,
       onCheckLogin: async () => undefined,

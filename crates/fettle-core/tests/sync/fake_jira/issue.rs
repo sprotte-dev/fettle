@@ -192,8 +192,8 @@ fn comments(issue: &FakeIssue) -> Value {
             let is_internal = properties.is_some_and(|all| all.contains(&internal()));
             json!({
                 "id": id.unwrap_or_else(|| format!("c{index}").into()),
-                "author": user(ME),
-                "created": TIME,
+                "author": user(comment["by"].as_str().unwrap_or(ME)),
+                "created": comment["created"].as_str().unwrap_or(TIME),
                 "body": comment["body"],
                 "properties": comment["properties"],
                 "jsdPublic": !is_internal,

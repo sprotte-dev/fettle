@@ -1,0 +1,309 @@
+//! What others have done, and whether the user has seen it.
+
+use std::collections::{BTreeMap, HashMap};
+
+use jiff::Timestamp;
+use rusqlite::{Connection, params};
+
+use super::{
+    Changed, Store, StoreError,
+    issues::{read_issues, save_all},
+    json,
+    lists::{account, remove_unused_issues, set_list, set_list_state},
+    pictures::save_pictures,
+    read_ids, read_json, setting, sync_state,
+};
+use crate::{
+    inbox::{Alert, Event, InboxItem},
+    issue::IssueDetails,
+    list::{ListId, ListState},
+};
+
+/// The setting with the time until which the inbox is complete.
+const CHECKED: &str = "inbox";
+
+/// What the sync has found for the inbox.
+pub(crate) struct InboxUpdate {
+    /// The issues of the events. Those that are missing here are saved already.
+    pub issues: Vec<IssueDetails>,
+    /// By issue ID. The ones that are known already keep whether they are read.
+    pub events: Vec<(String, Event)>,
+    /// When the user has written the latest comment on an issue. They know what was before it.
+    pub answered: HashMap<String, Timestamp>,
+    pub checked: Timestamp,
+    /// Read events from before this time are removed.
+    pub oldest: Timestamp,
+    /// The same for unread ones.
+    pub oldest_unread: Timestamp,
+}
+
+impl Store {
+    /// The issues with news, the latest first.
+    pub fn inbox(&self) -> Result<Vec<InboxItem>, StoreError> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let Some(state) = sync_state(&snapshot)? else {
+            return Ok(Vec::new());
+        };
+        let mut events: HashMap<String, Vec<Event>> = HashMap::new();
+        let mut query = snapshot.prepare(
+            "SELECT issue_id, event, is_read FROM events WHERE account = ?1
+             ORDER BY created_ms, id",
+        )?;
+        let mut rows = query.query([&state.account])?;
+        while let Some(row) = rows.next()? {
+            let event = Event {
+                is_read: row.get("is_read")?,
+                ..read_json(row, "event")?
+            };
+            events.entry(row.get("issue_id")?).or_default().push(event);
+        }
+        let issues = read_issues(
+            &snapshot,
+            &state,
+            "FROM issues WHERE issues.id IN (SELECT issue_id FROM events WHERE account = ?1)",
+            [&state.account],
+        )?;
+        let mut items: Vec<InboxItem> = issues
+            .into_iter()
+            .filter_map(|issue| {
+                let events = events.remove(&issue.id)?;
+                Some(InboxItem { issue, events })
+            })
+            .collect();
+        items.sort_by_key(|item| {
+            let latest = item.events.last().map(|event| event.created);
+            std::cmp::Reverse((latest, item.issue.id.clone()))
+        });
+        Ok(items)
+    }
+
+    /// The number of issues with something that the user has not read.
+    pub fn unread_issues(&self) -> Result<i64, StoreError> {
+        Ok(self.db.query_row(
+            "SELECT count(DISTINCT issue_id) FROM events JOIN sync USING (account)
+             WHERE NOT is_read AND issue_id IN (SELECT id FROM issues)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Notes that the user has seen these events, or that they want to see them again.
+    pub fn mark_events(&mut self, ids: &[String], is_read: bool) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        let marked = transaction.execute(
+            "UPDATE events SET is_read = ?3
+             WHERE account = ?1 AND is_read != ?3 AND id IN (SELECT value FROM json_each(?2))",
+            params![account(&transaction)?, json(&ids), is_read],
+        )?;
+        transaction.commit()?;
+        Ok(if marked > 0 {
+            Changed::list(&ListId::Inbox)
+        } else {
+            Changed::default()
+        })
+    }
+
+    /// The time until which the inbox is complete. `None` before the first time.
+    pub(crate) fn inbox_checked(&self) -> Result<Option<Timestamp>, StoreError> {
+        let Some(state) = self.sync_state()? else {
+            return Ok(None);
+        };
+        setting(&self.db, &state.account, CHECKED)
+    }
+
+    /// Adds what is new. The first time fills the inbox with events that count as read, because
+    /// nobody wants to start with a pile of old news. Returns what the user should hear about.
+    pub(crate) fn save_inbox(
+        &mut self,
+        update: &InboxUpdate,
+    ) -> Result<(Changed, Vec<Alert>), StoreError> {
+        let transaction = self.write()?;
+        let account = account(&transaction)?;
+        let is_first = setting::<Timestamp>(&transaction, &account, CHECKED)?.is_none();
+        let issues: BTreeMap<_, _> = update
+            .issues
+            .iter()
+            .map(|details| (&details.issue.id, &details.issue))
+            .collect();
+        let mut changed = Changed::default();
+        let mut alerts = Vec::new();
+
+        for (issue_id, event) in &update.events {
+            let is_answered = update
+                .answered
+                .get(issue_id)
+                .is_some_and(|answered| event.created <= *answered);
+            let is_read = is_first || is_answered;
+            let is_new = transaction.execute(
+                "INSERT OR IGNORE INTO events
+                    (account, id, issue_id, created_ms, is_read, event)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    account,
+                    event.id,
+                    issue_id,
+                    event.created.as_millisecond(),
+                    is_read,
+                    json(event)
+                ],
+            )?;
+            if is_new == 0 {
+                continue;
+            }
+            changed.lists.insert(ListId::Inbox);
+            if !is_read
+                && event.news.is_urgent()
+                && let Some(issue) = issues.get(issue_id)
+            {
+                alerts.push(Alert {
+                    issue_id: issue_id.clone(),
+                    key: issue.key.clone(),
+                    summary: issue.summary.clone(),
+                    event: event.clone(),
+                });
+            }
+        }
+        for (issue_id, answered) in &update.answered {
+            let read = transaction.execute(
+                "UPDATE events SET is_read = 1
+                 WHERE account = ?1 AND issue_id = ?2 AND created_ms <= ?3 AND NOT is_read",
+                params![account, issue_id, answered.as_millisecond()],
+            )?;
+            if read > 0 {
+                changed.lists.insert(ListId::Inbox);
+            }
+        }
+        transaction.execute(
+            "DELETE FROM events
+             WHERE account = ?1 AND created_ms < iif(is_read, ?2, ?3)",
+            params![
+                account,
+                update.oldest.as_millisecond(),
+                update.oldest_unread.as_millisecond()
+            ],
+        )?;
+        let people = update.events.iter().flat_map(|(_, event)| &event.author);
+        save_pictures(&transaction, people)?;
+
+        let ids: Vec<String> = read_ids(
+            &transaction,
+            "SELECT DISTINCT issue_id FROM events WHERE account = ?1",
+            [&account],
+        )?;
+        let state = ListState {
+            synced: Some(update.checked),
+            ..Default::default()
+        };
+        let has_other_issues = set_list(&transaction, &ListId::Inbox, &ids)?;
+        if set_list_state(&transaction, &ListId::Inbox, &state)? || has_other_issues {
+            changed.lists.insert(ListId::Inbox);
+        }
+        changed.issues = save_all(&transaction, &update.issues)?;
+        changed
+            .issues
+            .extend(remove_unused_issues(&transaction, &account)?);
+        changed.add_lists(&transaction)?;
+        transaction.execute(
+            "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
+            [&account, CHECKED, &json(&update.checked)],
+        )?;
+        transaction.commit()?;
+        Ok((changed, alerts))
+    }
+
+    /// Issues with news that are not saved, for example after a return to this account.
+    pub(crate) fn missing_in_inbox(&self) -> Result<Vec<String>, StoreError> {
+        read_ids(
+            &self.db,
+            "SELECT DISTINCT issue_id FROM events JOIN sync USING (account)
+             WHERE issue_id NOT IN (SELECT id FROM issues)",
+            [],
+        )
+    }
+
+    /// Removes the news about issues that Jira does not show the user any more.
+    pub(crate) fn forget_events(&self, issue_ids: &[&String]) -> Result<Changed, StoreError> {
+        self.db.execute(
+            "DELETE FROM events WHERE account = (SELECT account FROM sync)
+             AND issue_id IN (SELECT value FROM json_each(?1))",
+            [json(&issue_ids)],
+        )?;
+        Ok(Changed::list(&ListId::Inbox))
+    }
+}
+
+/// Removes the news of the current account. The next login starts with a new inbox.
+pub(super) fn forget_inbox(db: &Connection) -> Result<(), StoreError> {
+    db.execute(
+        "DELETE FROM events WHERE account = (SELECT account FROM sync)",
+        [],
+    )?;
+    db.execute(
+        "DELETE FROM settings WHERE name = ?1 AND account = (SELECT account FROM sync)",
+        [CHECKED],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::SignedDuration;
+
+    use super::*;
+    use crate::{inbox::News, issue::Person, store::SyncState};
+
+    #[test]
+    fn old_news_disappear_and_unread_ones_later() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let mut store = Store::open(&folder.path().join("fettle.db")).unwrap();
+        let now = Timestamp::now();
+        let days_ago = |days: i64| now - SignedDuration::from_hours(24 * days);
+        store
+            .apply(&crate::store::Update {
+                mine: Vec::new(),
+                in_sprint: Vec::new(),
+                issues: Vec::new(),
+                state: SyncState {
+                    account: "demo".into(),
+                    site: "https://example.atlassian.net".into(),
+                    user: Person {
+                        id: "me".into(),
+                        name: "Me".into(),
+                        picture: None,
+                    },
+                    synced: now,
+                    fully_synced: now,
+                },
+            })
+            .unwrap();
+        let mut save = |events: &[(&str, i64)]| {
+            let event = |&(id, days): &(&str, i64)| Event {
+                id: id.into(),
+                created: days_ago(days),
+                author: None,
+                is_for_user: true,
+                is_read: false,
+                news: News::Mentioned,
+            };
+            let update = InboxUpdate {
+                issues: Vec::new(),
+                events: events
+                    .iter()
+                    .map(|entry| ("1".into(), event(entry)))
+                    .collect(),
+                answered: HashMap::new(),
+                checked: now,
+                oldest: days_ago(30),
+                oldest_unread: days_ago(90),
+            };
+            store.save_inbox(&update).unwrap();
+        };
+        // The first ones count as read.
+        save(&[("read", 29), ("old read", 31)]);
+        save(&[("unread", 89), ("old unread", 91)]);
+
+        let sql = "SELECT id FROM events ORDER BY id";
+        let left: Vec<String> = read_ids(&store.db, sql, []).unwrap();
+        assert_eq!(left, ["read", "unread"]);
+    }
+}

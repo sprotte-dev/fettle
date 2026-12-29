@@ -71,6 +71,10 @@ export interface View {
   savedFilter?: SavedFilter;
   /** What the user filters by, unless exactly that is saved already. */
   unsaved?: FilterView;
+  /** Only in the inbox. Returns nothing for an issue without news. */
+  toggleRead?: (issue: Issue) => (() => void) | undefined;
+  /** Missing when everything is read. */
+  readAll?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
   focus?: () => void;
@@ -233,6 +237,17 @@ const ALL = {
     tell(copy(issueUrl(id)), `Copied the link to ${key}`),
   ),
   openInJira: share("Open in Jira", "o", ({ id }, tell) => tell(openInJira(id))),
+  read: {
+    name: "Mark as read or unread",
+    keys: ["r"],
+    isInMenu: true,
+    prepare: ({ view, issue }) => issue && view?.toggleRead?.(issue),
+  },
+  readAll: {
+    name: "Mark all as read",
+    keys: ["shift+r"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.readAll),
+  },
   next: move("Next issue", "next", ["j", "ArrowDown"]),
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
   first: move("First issue", "first", ["Home"]),
@@ -288,6 +303,7 @@ const ALL = {
     isKeyOnly: true,
     prepare: ({ shell }) => shell.toggleSearch,
   },
+  inbox: goTo("Inbox", { kind: "inbox" }, ["i"]),
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),

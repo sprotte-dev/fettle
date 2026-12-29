@@ -50,6 +50,9 @@ pub struct FakeIssue {
     pub fields: Value,
     /// The JSON Jira received for every comment.
     pub comments: Vec<Value>,
+    /// What others have changed, as Jira sends it.
+    pub history: Vec<Value>,
+    pub is_watched: bool,
     /// Whether a search for recent changes finds it.
     pub changed: bool,
     /// Counts the changes from Fettle. Every one of them moves the time of the last update.
@@ -115,6 +118,8 @@ pub struct FakeJira {
     pub upload_limit: u64,
     /// The ends of every link, as Fettle has sent them.
     pub new_links: Vec<Value>,
+    /// Nobody can watch issues.
+    pub has_no_watching: bool,
     /// The JQL of every search that loaded full issues.
     pub full_searches: Vec<String>,
     /// The IDs of all issues that were loaded for a list.
@@ -206,7 +211,11 @@ impl FakeJira {
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
             "issue/bulkfetch" => ok(self.bulk(request)),
+            "changelog/bulkfetch" => ok(self.history(request)),
             _ if self.fails_to_search => ResponseTemplate::new(503),
+            _ if self.has_no_watching && request.url.as_str().contains("watcher") => {
+                refused("Field 'watcher' does not exist.")
+            }
             _ => match self.search_filter(request) {
                 Some(answer) => answer,
                 None => ok(self.search(request)),
@@ -341,6 +350,8 @@ pub fn mine(id: u64) -> FakeIssue {
         project: PROJECT,
         fields: json!({}),
         comments: Vec::new(),
+        history: Vec::new(),
+        is_watched: false,
         changed: false,
         version: 0,
     }

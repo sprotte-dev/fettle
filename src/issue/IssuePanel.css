@@ -255,13 +255,19 @@
   margin-top: 16px;
 }
 
-.comments .internal {
+.comments :is(.internal, .is-new) {
   margin-left: 6px;
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: 4px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.comments .is-new {
+  border-color: var(--patina);
+  color: var(--surface);
+  background: var(--patina);
 }
 
 .issue-content textarea {

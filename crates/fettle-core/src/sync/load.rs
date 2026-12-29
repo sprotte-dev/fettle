@@ -135,8 +135,12 @@ pub(super) fn is_recent(synced: Timestamp, fully_synced: Timestamp, now: Timesta
 
 /// Finds the issues that were updated after this time.
 pub(super) fn updated_since(synced: Timestamp, now: Timestamp) -> String {
-    let minutes = now.duration_since(synced).as_mins() + OVERLAP_MINUTES;
-    format!("updated >= -{minutes}m")
+    format!("updated >= -{}m", minutes_since(synced, now))
+}
+
+/// How far a search has to look back to find everything after this time.
+pub(super) fn minutes_since(synced: Timestamp, now: Timestamp) -> i64 {
+    now.duration_since(synced).as_mins() + OVERLAP_MINUTES
 }
 
 #[cfg(test)]

@@ -22,6 +22,7 @@ pub(crate) mod create;
 pub(crate) mod edit;
 pub mod files;
 pub(crate) mod filter;
+pub(crate) mod history;
 mod links;
 mod raw;
 pub(crate) mod search;

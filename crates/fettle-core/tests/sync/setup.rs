@@ -17,7 +17,7 @@ use crate::{
 };
 
 #[derive(Default)]
-struct TestVault {
+pub struct TestVault {
     saved: RefCell<Option<Credentials>>,
     is_locked: bool,
 }

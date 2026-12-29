@@ -1,0 +1,438 @@
+//! What others have done, from a simulated Jira.
+
+use fettle_core::{
+    inbox::{ChangedField, InboxItem, News},
+    list::ListId,
+    sync::{Syncer, account::log_out},
+};
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+
+use crate::{
+    fake_jira::{FakeIssue, FakeJira, ME, PROJECT, SAM, Setup, mine},
+    lists::{load_all, someone_elses, state},
+    setup::TestVault,
+    sync,
+};
+
+fn minutes_ago(minutes: i64) -> Timestamp {
+    Timestamp::now() - SignedDuration::from_mins(minutes)
+}
+
+fn text(text: &str) -> Value {
+    json!({ "type": "doc", "content": [
+        { "type": "paragraph", "content": [{ "type": "text", "text": text }] },
+    ] })
+}
+
+fn mention() -> Value {
+    json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+        { "type": "mention", "attrs": { "id": ME, "text": "@Demo" } },
+        { "type": "text", "text": " look" },
+    ] }] })
+}
+
+fn comment(id: &str, by: &str, minutes: i64, body: Value) -> Value {
+    json!({ "id": id, "by": by, "created": minutes_ago(minutes).to_string(), "body": body })
+}
+
+fn change(id: &str, by: &str, minutes: i64, items: Value) -> Value {
+    json!({
+        "id": id, "author": { "accountId": by, "displayName": "Sam Potter" },
+        "created": minutes_ago(minutes).as_millisecond(), "items": items,
+    })
+}
+
+fn new_status() -> Value {
+    json!({
+        "field": "status", "fieldId": "status",
+        "from": "1", "fromString": "To Do", "to": "2", "toString": "In Progress",
+    })
+}
+
+fn new_assignee(from: Option<&str>, to: Option<&str>) -> Value {
+    json!({
+        "field": "assignee", "fieldId": "assignee",
+        "from": from, "fromString": from, "to": to, "toString": to,
+    })
+}
+
+/// The inbox has been filled for the first time.
+async fn started(jira: FakeJira) -> (Setup, Syncer) {
+    let setup = Setup::new(jira).await;
+    let mut syncer = setup.syncer();
+    next_round(&mut syncer).await;
+    assert!(syncer.take_alerts().is_empty());
+    (setup, syncer)
+}
+
+async fn next_round(syncer: &mut Syncer) {
+    sync(syncer).await;
+    load_all(syncer, None).await;
+}
+
+fn inbox(setup: &Setup) -> Vec<InboxItem> {
+    setup.store().inbox().unwrap()
+}
+
+/// The IDs of the events of the only issue in the inbox, and whether they are for the user.
+fn only(setup: &Setup) -> Vec<(String, bool)> {
+    let inbox = inbox(setup);
+    assert_eq!(inbox.len(), 1);
+    let events = inbox[0].events.iter();
+    events
+        .map(|event| (event.id.clone(), event.is_for_user))
+        .collect()
+}
+
+fn event(id: &str, is_for_user: bool) -> (String, bool) {
+    (id.to_owned(), is_for_user)
+}
+
+#[tokio::test]
+async fn collects_what_others_have_done_with_an_issue_of_the_user() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+    assert!(inbox(&setup).is_empty());
+
+    setup.change(|jira| {
+        let issue = &mut jira.issues[0];
+        issue.changed = true;
+        issue.comments = vec![
+            comment("5", SAM, 4, text("The first line\nand more")),
+            comment("6", SAM, 1, mention()),
+        ];
+        let due = json!({
+            "fieldId": "duedate", "from": null, "fromString": null,
+            "to": "2027-01-14", "toString": "2027-01-14 00:00:00.0",
+        });
+        let rank = json!({ "field": "Rank", "toString": "Ranked higher" });
+        issue.history = vec![
+            change("7", SAM, 3, json!([rank, new_status()])),
+            change("8", SAM, 2, json!([due])),
+            change("9", ME, 2, json!([new_status()])),
+        ];
+    });
+    next_round(&mut syncer).await;
+
+    assert_eq!(
+        only(&setup),
+        [
+            event("comment:5", true),
+            event("change:7:1", true),
+            event("change:8:0", false),
+            event("comment:6", true),
+        ]
+    );
+    let events = &inbox(&setup)[0].events;
+    assert!(events.iter().all(|event| !event.is_read));
+    assert_eq!(events[0].author.as_ref().unwrap().name, "Sam Potter");
+    assert_eq!(
+        events[0].news,
+        News::Comment {
+            comment_id: "5".into(),
+            text: "The first line and more".into(),
+            mentions_user: false,
+        }
+    );
+    assert_eq!(
+        events[2].news,
+        News::Changed {
+            field: ChangedField::Due,
+            from: None,
+            to: Some("2027-01-14".into()),
+        }
+    );
+    // Only the mention is worth an interruption.
+    let alerts = syncer.take_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].event.id, "comment:6");
+    assert_eq!(alerts[0].key, "DEMO-1");
+
+    // Jira finds the issue again for some minutes.
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup).len(), 4);
+    assert!(syncer.take_alerts().is_empty());
+}
+
+#[tokio::test]
+async fn the_first_look_counts_as_read() {
+    let (setup, _) = started(FakeJira {
+        issues: vec![FakeIssue {
+            changed: true,
+            comments: vec![
+                comment("4", SAM, 60 * 24 * 9, mention()),
+                comment("5", SAM, 60 * 24, mention()),
+            ],
+            ..mine(1)
+        }],
+        ..Default::default()
+    })
+    .await;
+
+    assert_eq!(only(&setup), [event("comment:5", true)]);
+    assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+#[tokio::test]
+async fn a_mention_counts_everywhere_and_other_news_only_for_followed_issues() {
+    let watched = FakeIssue {
+        is_watched: true,
+        ..someone_elses(2)
+    };
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![someone_elses(1), watched],
+        ..Default::default()
+    })
+    .await;
+
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+            issue.comments = vec![
+                comment(&format!("{}1", issue.id), SAM, 2, text("Hello")),
+                comment(&format!("{}2", issue.id), SAM, 1, mention()),
+            ];
+            issue.history = vec![change(&issue.id.to_string(), SAM, 2, json!([new_status()]))];
+        }
+    });
+    next_round(&mut syncer).await;
+
+    let found: Vec<_> = inbox(&setup)
+        .into_iter()
+        .map(|item| {
+            let events = item.events.into_iter();
+            let events: Vec<_> = events.map(|event| (event.id, event.is_for_user)).collect();
+            (item.issue.id, events)
+        })
+        .collect();
+    assert!(found.contains(&("1".into(), vec![event("comment:12", true)])));
+    let (_, watched) = found.iter().find(|(id, _)| id == "2").unwrap();
+    assert_eq!(watched.len(), 3);
+    assert_eq!(
+        watched
+            .iter()
+            .filter(|(_, is_for_user)| *is_for_user)
+            .count(),
+        1
+    );
+    // The news keep the issues saved, so that they open at once.
+    assert_eq!(setup.saved_ids(), ["1", "2"]);
+}
+
+#[tokio::test]
+async fn tells_when_an_issue_comes_to_the_user_or_leaves() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].history = vec![
+            change("5", SAM, 3, json!([new_assignee(Some(ME), Some(SAM))])),
+            change("6", SAM, 1, json!([new_assignee(Some(SAM), Some(ME))])),
+        ];
+    });
+    next_round(&mut syncer).await;
+
+    assert_eq!(
+        only(&setup),
+        [event("change:5:0", true), event("change:6:0", true)]
+    );
+    let alerts = syncer.take_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].event.id, "change:6:0");
+}
+
+#[tokio::test]
+async fn shows_new_issues_of_chosen_projects_and_those_for_the_user() {
+    let (setup, mut syncer) = started(FakeJira::default()).await;
+    let project = PROJECT.to_string();
+    setup.store().choose_project(&project, true).unwrap();
+
+    setup.change(|jira| {
+        let new = |issue: FakeIssue, by: &str| FakeIssue {
+            changed: true,
+            fields: json!({
+                "created": minutes_ago(1).to_string(),
+                "reporter": { "accountId": by, "displayName": by },
+            }),
+            ..issue
+        };
+        jira.issues = vec![
+            new(someone_elses(1), SAM),
+            new(mine(2), SAM),
+            new(someone_elses(3), ME),
+            FakeIssue {
+                project: 11,
+                ..new(someone_elses(4), SAM)
+            },
+        ];
+    });
+    next_round(&mut syncer).await;
+
+    let mut found: Vec<_> = inbox(&setup)
+        .into_iter()
+        .map(|item| (item.issue.id, item.events[0].is_for_user))
+        .collect();
+    found.sort();
+    assert_eq!(found, [event("1", false), event("2", true)]);
+    assert_eq!(syncer.take_alerts().len(), 1);
+}
+
+#[tokio::test]
+async fn notices_a_mention_in_a_changed_description() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+    let description = |from: &str, to: &str| {
+        json!([{
+            "fieldId": "description", "from": null, "to": null, "fromString": from, "toString": to,
+        }])
+    };
+
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].history = vec![
+            change("5", SAM, 3, description("Tea", "[~accountid:me] Tea")),
+            change(
+                "6",
+                SAM,
+                2,
+                description("[~accountid:me] Tea", "[~accountid:me] Milk"),
+            ),
+        ];
+    });
+    next_round(&mut syncer).await;
+
+    let events = &inbox(&setup)[0].events;
+    assert_eq!(events[0].news, News::Mentioned);
+    assert_eq!(
+        events[1].news,
+        News::Changed {
+            field: ChangedField::Description,
+            from: None,
+            to: None,
+        }
+    );
+}
+
+#[tokio::test]
+async fn an_answer_of_the_user_reads_what_was_before_it() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].comments = vec![comment("5", SAM, 9, mention())];
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(syncer.take_alerts().len(), 1);
+
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].comments.extend([
+            comment("6", SAM, 8, mention()),
+            comment("7", ME, 7, text("Done")),
+            comment("8", SAM, 6, text("Thanks")),
+        ]);
+    });
+    next_round(&mut syncer).await;
+
+    let events = &inbox(&setup)[0].events;
+    let read: Vec<_> = events.iter().map(|event| event.is_read).collect();
+    assert_eq!(read, [true, true, false]);
+    assert!(syncer.take_alerts().is_empty());
+}
+
+#[tokio::test]
+async fn remembers_what_is_read_also_after_another_account() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+            issue.comments = vec![comment(&format!("c{}", issue.id), SAM, 1, mention())];
+        }
+    });
+    next_round(&mut syncer).await;
+
+    let changed = setup
+        .store()
+        .mark_events(&["comment:c1".into()], true)
+        .unwrap();
+    assert!(changed.lists.contains(&ListId::Inbox));
+    let again = setup.store().mark_events(&["comment:c1".into()], true);
+    assert!(again.unwrap().is_empty());
+
+    setup.change(|jira| jira.user = Some(SAM));
+    next_round(&mut setup.syncer()).await;
+    assert!(inbox(&setup).iter().all(|item| item.events[0].is_read));
+
+    // One of the issues is gone when the user returns.
+    setup.change(|jira| {
+        jira.user = None;
+        jira.issues.remove(1);
+    });
+    next_round(&mut setup.syncer()).await;
+    assert_eq!(only(&setup), [event("comment:c1", true)]);
+    assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+#[tokio::test]
+async fn works_without_watching_and_reports_what_jira_cannot_answer() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1)],
+        has_no_watching: true,
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(state(&setup, &ListId::Inbox).error, None);
+
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].comments = vec![comment("5", SAM, 1, text("Hello"))];
+        jira.failing = Some(("changelog/bulkfetch", 500));
+    });
+    next_round(&mut syncer).await;
+    assert!(state(&setup, &ListId::Inbox).error.is_some());
+    assert!(inbox(&setup).is_empty());
+
+    // Nothing is lost.
+    setup.jira().failing = None;
+    next_round(&mut syncer).await;
+    assert_eq!(state(&setup, &ListId::Inbox).error, None);
+    assert_eq!(only(&setup), [event("comment:5", true)]);
+}
+
+#[tokio::test]
+async fn logging_out_removes_the_news() {
+    let (setup, _) = started(FakeJira {
+        issues: vec![FakeIssue {
+            changed: true,
+            comments: vec![comment("5", SAM, 1, text("Hello"))],
+            ..mine(1)
+        }],
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(inbox(&setup).len(), 1);
+
+    log_out(&mut setup.store(), &TestVault::default()).unwrap();
+    let rows = setup
+        .connection()
+        .query_row("SELECT count(*) FROM events", [], |row| row.get(0));
+    assert_eq!(rows, Ok(0));
+}

@@ -6,6 +6,7 @@ use tokio::task::spawn_blocking;
 use self::{lists::Lists, lookup::Login};
 use crate::{
     credentials::{Credentials, CredentialsError},
+    inbox::Alert,
     jira::{JiraClient, JiraError},
     store::{Changed, Store, StoreError},
 };
@@ -13,6 +14,7 @@ use crate::{
 pub mod account;
 pub mod create;
 pub mod files;
+mod inbox;
 mod lists;
 mod load;
 pub mod lookup;
@@ -38,6 +40,7 @@ pub struct Syncer {
     jira: JiraClient,
     store: Store,
     changed: Changed,
+    alerts: Vec<Alert>,
     lists: Lists,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
@@ -49,6 +52,7 @@ impl Syncer {
             jira: JiraClient::new(credentials)?,
             store,
             changed: Changed::default(),
+            alerts: Vec::new(),
             lists: Lists::default(),
             sprint_field: None,
         })
@@ -78,6 +82,11 @@ impl Syncer {
     /// What is different since the last call, even if something failed meanwhile.
     pub fn take_changed(&mut self) -> Changed {
         mem::take(&mut self.changed)
+    }
+
+    /// What the user should hear about since the last call.
+    pub fn take_alerts(&mut self) -> Vec<Alert> {
+        mem::take(&mut self.alerts)
     }
 
     /// The time of the last successful sync, also from an earlier start of the app.

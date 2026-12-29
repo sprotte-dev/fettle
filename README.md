@@ -56,6 +56,9 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
 | ← → | On a board: move between the columns |
 | Shift+← Shift+→ | On a board: move the card to the next column |
+| I | Inbox: what others have done lately |
+| R | In the inbox: mark the issue as read or unread |
+| Shift+R | In the inbox: mark all as read |
 | Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
@@ -87,6 +90,12 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | O | Open in Jira |
 
 The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+
+The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere.
+
+Opening an issue marks it as read, and the top of the issue says what is new. It returns when something else happens. Writing a comment also marks everything before it as read, no matter where you write it. The numbers next to "Inbox" and on the Dock icon count the unread issues. After a break, Fettle catches up with the last 30 days. Read news disappear after the same time, unread ones after 90 days.
+
+For mentions and new assignments, macOS shows a notification while Fettle is in the background. A click on it opens the issue. Fettle has to be running for that, and closing its window quits it. macOS asks for permission when the first one arrives.
 
 Descriptions and comments have formatting, which you can type like in Markdown or choose below the text:
 

@@ -30,6 +30,21 @@ impl FakeJira {
             if jql.starts_with("text ~") {
                 return true;
             }
+            // The inbox.
+            if jql.starts_with("project in (") {
+                return issue.changed && jql.contains(&issue.project.to_string());
+            }
+            if jql.contains("reporter = currentUser()") {
+                let is_mentioned = || {
+                    let texts = json!([issue.comments, issue.fields["description"]]);
+                    jql.contains("text ~") && texts.to_string().contains("mention")
+                };
+                return issue.changed
+                    && (issue.assignee.as_deref() == Some(ME)
+                        || issue.fields["reporter"]["accountId"] == ME
+                        || (issue.is_watched && jql.contains("watcher"))
+                        || is_mentioned());
+            }
             // Boards and projects.
             if jql.contains("project = ") || jql.contains("filter = ") {
                 let is_in = |what: &str, id: u64| {
@@ -79,6 +94,27 @@ impl FakeJira {
         }
         let next = (!is_last).then_some("next");
         json!({ "issues": found, "isLast": is_last, "nextPageToken": next })
+    }
+
+    /// One change on every page.
+    pub(super) fn history(&mut self, request: &Request) -> Value {
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert!(body["fieldIds"].as_array().unwrap().len() <= 10);
+        let ids = body["issueIdsOrKeys"].as_array().unwrap();
+        let changes: Vec<_> = self
+            .issues
+            .iter()
+            .filter(|issue| ids.contains(&json!(issue.id.to_string())))
+            .flat_map(|issue| issue.history.iter().map(|change| (issue.id, change)))
+            .collect();
+        let page = body["nextPageToken"]
+            .as_str()
+            .map_or(0, |token| token.parse().unwrap());
+        let logs = changes
+            .get(page)
+            .map(|(id, change)| json!({ "issueId": id.to_string(), "changeHistories": [change] }));
+        let next = (page + 1 < changes.len()).then(|| (page + 1).to_string());
+        json!({ "issueChangeLogs": Vec::from_iter(logs), "nextPageToken": next })
     }
 
     /// The fields of a list for single issues, which are never outdated.

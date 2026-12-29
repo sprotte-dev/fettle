@@ -23,6 +23,7 @@ use crate::{
 
 mod create;
 mod filters;
+pub(crate) mod inbox;
 mod issues;
 mod lists;
 mod pictures;
@@ -207,6 +208,16 @@ const MIGRATIONS: &[&str] = &[
     UPDATE sync SET fully_synced_ms = 0",
     // NULL until Jira has sent them.
     "ALTER TABLE projects ADD COLUMN statuses TEXT",
+    // What others have done. The ID is only unique within an account.
+    "CREATE TABLE events (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        issue_id TEXT NOT NULL,
+        created_ms INTEGER NOT NULL,
+        is_read INTEGER NOT NULL,
+        event TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    ) STRICT",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -420,6 +431,8 @@ impl Store {
     pub(crate) fn leave_account(&mut self) -> Result<(), StoreError> {
         let transaction = self.write()?;
         forget_jira(&transaction)?;
+        // They contain what others have written.
+        inbox::forget_inbox(&transaction)?;
         transaction.execute("DELETE FROM sync", [])?;
         Ok(transaction.commit()?)
     }
@@ -462,6 +475,21 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
 }
 
 /// Reads a query with one column.
+fn setting<T: DeserializeOwned>(
+    db: &Connection,
+    account: &str,
+    name: &str,
+) -> Result<Option<T>, StoreError> {
+    let value = db
+        .query_row(
+            "SELECT value FROM settings WHERE account = ?1 AND name = ?2",
+            [account, name],
+            |row| read_json(row, "value"),
+        )
+        .optional()?;
+    Ok(value)
+}
+
 fn read_ids<C: FromIterator<String>>(
     db: &Connection,
     sql: &str,
