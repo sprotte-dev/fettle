@@ -14,6 +14,7 @@ const I = {
   search: (x, y) => icon(x, y, "m10.2 10.2 3.3 3.3", `<circle class="i" cx="7" cy="7" r="4.3"/>`),
   filter: (x, y) => icon(x, y, "M2.5 4.5h11M4.7 8h6.6M6.7 11.5h2.6"),
   sort: (x, y) => icon(x, y, "M5 3v10m-2.3-2.3L5 13l2.3-2.3M11 13V3M8.7 5.3 11 3l2.3 2.3"),
+  dashboard: (x, y) => icon(x, y, "", [[2.5, 2.5, 6.4], [8.9, 2.5, 3.4], [2.5, 10.7, 2.8], [8.9, 7.7, 5.8]].map(([x, y, h]) => rect(x, y, 4.6, h, 1, "i")).join("")),
   plus: (x, y) => icon(x, y, "M8 3.5v9M3.5 8h9"),
   subtask: (x, y) => icon(x, y, "M3.5 3v6a2 2 0 0 0 2 2h1.7M12 8.5v5M9.5 11h5M6.5 4.5h6"),
   settings: (x, y) => icon(x, y, "M2.5 5h5.6m3.4 0h2M2.5 11h2m3.4 0h5.6", `<circle class="i" cx="9.8" cy="5" r="1.7"/><circle class="i" cx="6.2" cy="11" r="1.7"/>`),
@@ -29,20 +30,26 @@ export const status = (kind, cx, cy) =>
     : `<circle class="s" cx="${cx}" cy="${cy}" r="5.75"/>` +
       (kind === "progress" ? `<path class="k" d="M${cx} ${n(cy - 3.5)}a3.5 3.5 0 0 1 0 7Z"/>` : "");
 
-export function sidebar({ w = 200, h = 732, bottom = true } = {}) {
+const PROJECTS = [["Online shop", "Shop sprint"], ["Smart kettle", "Kettle repairs"], ["Tea room"]];
+/** `isNew` is how it looks before anyone has made a dashboard or saved a filter. */
+export function sidebar({ w = 200, h = 732, isNew = false } = {}) {
   let o = [22, 42, 62].map((x) => `<circle class="s" cx="${x}" cy="20" r="6"/>`).join("");
-  o += rect(8, 44, w - 17, 26, 4, "mark") + T(16, 57, "My issues", "m");
-  o += T(16, 83, "Current sprint") + T(16, 109, "Recently opened");
-  o += T(16, 144, "Saved filters", "sm") + T(16, 167.5, "Bugs in the kettle");
-  o += T(16, 203, "Jira filters", "sm") + T(16, 225.5, "Most urgent");
-  o += T(16, 263.5, "Online shop", "b") + T(26, 289.5, "Shop sprint");
-  if (h > 340) o += T(16, 327.5, "Smart kettle", "b") + T(26, 353.5, "Kettle repairs");
-  if (h > 400) o += T(16, 391.5, "Tea room", "b");
-  if (bottom) {
-    const y = h - 73.5;
-    o += I.plus(23, y) + T(36, y, "Choose projects") + I.plus(23, y + 26) + T(36, y + 26, "Choose Jira filters") + I.settings(23, y + 52) + T(36, y + 52, "Settings");
+  o += rect(8, 70, w - 17, 26, 4, "mark") + T(16, 57, "Inbox") + T(16, 83, "My issues", "m") + T(16, 109, "Current sprint") + T(16, 135, "Recently opened");
+  if (!isNew) o += rect(w - 36, 49, 19, 16, 8, "k") + T(w - 26.5, 56.5, "7", "b sm unread", "middle");
+  o += T(16, 172.5, "Dashboards", "sm") + I.plus(w - 23, 172);
+  if (!isNew) {
+    o += T(16, 197, "Morning round") + T(16, 232, "Saved filters", "sm") + T(16, 256, "Bugs in the kettle");
+    o += T(16, 291.5, "Jira filters", "sm") + T(16, 314, "Most urgent");
   }
-  return o;
+  const setup = h - 73.5;
+  let y = isNew ? 209 : 352;
+  for (const [project, board] of PROJECTS) {
+    if (y + 26 > (isNew ? h : setup - 16)) break;
+    o += T(16, y, project, "b") + (board ? T(26, y + 26, board) : "");
+    y += 64;
+  }
+  if (isNew) return o;
+  return o + I.plus(23, setup) + T(36, setup, "Choose projects") + I.plus(23, setup + 26) + T(36, setup + 26, "Choose Jira filters") + I.settings(23, setup + 52) + T(36, setup + 52, "Settings");
 }
 
 const ROWS = [
@@ -69,7 +76,7 @@ const ROWS = [
 ];
 export function list({ x = 200, w = 520, rows = ROWS, narrow = false } = {}) {
   const r = x + w;
-  let o = `<g data-sub="4">` + rect(r - 133, 6, 60, 28, 5, "zone") + I.filter(r - 117, 20) + I.sort(r - 85, 20) + "</g>";
+  let o = `<g data-sub="4">` + rect(r - 165, 6, 60, 28, 5, "zone") + I.filter(r - 149, 20) + I.sort(r - 117, 20) + "</g>" + I.dashboard(r - 85, 20);
   o += I.sidebar(x + 21, 20) + T(x + 40, 20, "My issues", "b lg") + I.plus(r - 53, 20) + I.search(r - 21, 20) + L(`M${x} 40H${r}`, "e");
   let marks = rect(x + 11, 44, 24, 32 * rows.length - 8, 5, "zone");
   rows.forEach(([kind, a, b, time], i) => {

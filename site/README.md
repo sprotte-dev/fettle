@@ -23,3 +23,5 @@ bunx tsc -p site/demo                                # says what the demo has to
 bunx vite build --config site/demo/vite.config.ts
 bash site/demo/shots.sh                              # while serve.ts is running
 ```
+
+The page shows only a part of `offline.png` and `conflict.png`. Look at Figs. 8 and 9 in a wide and a narrow window afterwards, and adjust `.crop-offline` and `.crop-conflict` in `style.css` if a text has moved.
