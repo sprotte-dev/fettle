@@ -14,6 +14,8 @@ bun site/serve.ts        # http://localhost:4600/
 | `app/` | The built demo, not in Git. `serve.ts` builds it when it is missing. |
 | `shots/` | Screenshots of the demo in light and dark. `demo/shots.sh` takes them again. |
 
+The manual sends the waitlist form to `/waitlist` with the field `email`. `serve.ts` only pretends to accept it and saves nothing, so the page needs a real waitlist before it is published.
+
 After a change to the app or the demo:
 
 ```sh

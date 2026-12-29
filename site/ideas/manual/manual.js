@@ -108,3 +108,40 @@ const observer = new IntersectionObserver(
   { rootMargin: "-40% 0px -60% 0px" },
 );
 for (const section of document.querySelectorAll("main > section")) observer.observe(section);
+
+// The waitlist answers on the page. Without this file, the form opens the answer of the server.
+const forms = [...document.querySelectorAll(".waitlist")];
+
+function tell(form, message, isFailed = false) {
+  const note = form.querySelector(".note");
+  note.textContent = message;
+  note.classList.toggle("failed", isFailed);
+}
+
+async function join(form) {
+  const button = form.querySelector("button");
+  const body = new URLSearchParams(new FormData(form));
+  button.disabled = true;
+  try {
+    const { ok } = await fetch(form.action, { method: "POST", body });
+    if (!ok) throw new Error("The waitlist did not accept the address.");
+  } catch {
+    button.disabled = false;
+    tell(form, "That did not work, and you are not on the waitlist yet. Please try again in a moment.", true);
+    return;
+  }
+  // The other form on the page is done as well.
+  for (const done of forms) {
+    for (const field of done.querySelectorAll("input, button")) field.disabled = true;
+    done.querySelector("input").value = body.get("email");
+    done.querySelector("button").textContent = "You are on it";
+    tell(done, "Thank you. You get an email when Fettle can be downloaded.");
+  }
+}
+
+for (const form of forms) {
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void join(form);
+  });
+}
