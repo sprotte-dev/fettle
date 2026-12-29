@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     emojis::emoji_text,
+    fields::{Choice, Field, FieldValue, FilledField, NO_TIME, sort},
     issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
 };
 
@@ -26,6 +27,27 @@ pub enum Edit {
     Labels(LabelChange),
     Due(Option<Date>),
     Parent(Option<Parent>),
+    /// A field that Fettle only knows by its type.
+    Field(FieldEdit),
+    /// The same for a field that can contain several values.
+    Entries(EntriesEdit),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldEdit {
+    #[serde(flatten)]
+    pub field: Field,
+    /// `None` empties the field.
+    pub value: Option<FieldValue>,
+}
+
+/// Only what the user has changed, like for labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntriesEdit {
+    #[serde(flatten)]
+    pub field: Field,
+    pub added: Vec<Choice>,
+    pub removed: Vec<Choice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,8 +132,8 @@ pub struct LabelChange {
 }
 
 impl Edit {
-    /// What the issue has now in the field this edit is about. `None` for comments and labels,
-    /// which replace nothing.
+    /// What the issue has now in the field this edit is about. `None` for edits that replace
+    /// nothing, such as comments and labels.
     pub(crate) fn current(&self, details: &IssueDetails) -> Option<Self> {
         let issue = &details.issue;
         Some(match self {
@@ -122,14 +144,21 @@ impl Edit {
             Self::Priority(_) => Self::Priority(issue.priority.clone()),
             Self::Due(_) => Self::Due(issue.fields.due),
             Self::Parent(_) => Self::Parent(issue.fields.parent.clone()),
-            Self::Comment(_) | Self::Labels(_) => return None,
+            Self::Field(FieldEdit { field, .. }) => Self::Field(FieldEdit {
+                field: field.clone(),
+                value: value_in(details, field).cloned(),
+            }),
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
         })
     }
 
     fn is_same_field(&self, other: &Self) -> bool {
         match self {
             // Every one of them stands for itself.
-            Self::Comment(_) | Self::Labels(_) => false,
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => false,
+            Self::Field(edit) => {
+                matches!(other, Self::Field(other) if edit.field.id == other.field.id)
+            }
             _ => discriminant(self) == discriminant(other),
         }
     }
@@ -152,6 +181,9 @@ impl Edit {
                 a.as_ref().map(essence) == b.as_ref().map(essence)
             }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
+            (Self::Field(a), Some(Self::Field(b))) => {
+                a.field.id == b.field.id && is_same_content(a.value.as_ref(), b.value.as_ref())
+            }
             _ => false,
         }
     }
@@ -164,19 +196,34 @@ impl Edit {
                 added.iter().all(|label| labels.contains(label))
                     && !removed.iter().any(|label| labels.contains(label))
             }
+            Self::Entries(EntriesEdit {
+                field,
+                added,
+                removed,
+            }) => {
+                let entries = entries_in(details, field);
+                added.iter().all(|entry| contains(&entries, entry))
+                    && !removed.iter().any(|entry| contains(&entries, entry))
+            }
             _ => self.is_same_value(self.current(details).as_ref()),
         }
     }
 
     /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
     pub(crate) fn is_text(&self) -> bool {
-        matches!(
-            self,
-            Self::Summary(_) | Self::Description(_) | Self::Comment(_)
-        )
+        match self {
+            Self::Summary(_) | Self::Description(_) | Self::Comment(_) => true,
+            Self::Field(edit) => {
+                matches!(
+                    edit.value,
+                    Some(FieldValue::Text(_) | FieldValue::LongText(_))
+                )
+            }
+            _ => false,
+        }
     }
 
-    /// Shows the edit on the issue. The description and comments are not part of it.
+    /// Shows the edit on the issue, as far as lists know it.
     pub(crate) fn apply_to(&self, issue: &mut Issue) {
         match self {
             Self::Status(new) => issue.status = new.status.clone(),
@@ -190,16 +237,95 @@ impl Edit {
                 labels.retain(|label| !removed.contains(label) && !added.contains(label));
                 labels.extend(added.iter().cloned());
             }
-            Self::Comment(_) | Self::Description(_) => {}
+            Self::Comment(_) | Self::Description(_) | Self::Field(_) | Self::Entries(_) => {}
         }
     }
 
-    /// Like `apply_to`, with the description. Comments need more than the edit.
+    /// Like `apply_to`, with everything that only the page of the issue shows. Comments need more
+    /// than the edit.
     pub(crate) fn apply_to_details(&self, details: &mut IssueDetails) {
         self.apply_to(&mut details.issue);
-        if let Self::Description(description) = self {
-            details.description = description.clone();
+        match self {
+            Self::Description(description) => details.description = description.clone(),
+            Self::Field(FieldEdit { field, value }) => set_value(details, field, value.clone()),
+            Self::Entries(EntriesEdit {
+                field,
+                added,
+                removed,
+            }) => {
+                let mut entries = entries_in(details, field);
+                entries.retain(|entry| !contains(removed, entry) && !contains(added, entry));
+                entries.extend(added.iter().cloned());
+                set_value(
+                    details,
+                    field,
+                    FieldValue::from_entries(field.kind, entries),
+                );
+            }
+            _ => {}
         }
+    }
+}
+
+fn value_in<'a>(details: &'a IssueDetails, field: &Field) -> Option<&'a FieldValue> {
+    let fields = details.content.as_ref()?.fields.as_ref()?;
+    let filled = fields.iter().find(|filled| filled.field.id == field.id)?;
+    Some(&filled.value)
+}
+
+fn entries_in(details: &IssueDetails, field: &Field) -> Vec<Choice> {
+    value_in(details, field).map_or_else(Vec::new, FieldValue::entries)
+}
+
+fn contains(entries: &[Choice], entry: &Choice) -> bool {
+    entries.iter().any(|other| other.id == entry.id)
+}
+
+/// Does nothing while the fields are not loaded. Otherwise it would look as if they were.
+fn set_value(details: &mut IssueDetails, field: &Field, value: Option<FieldValue>) {
+    let content = details.content.as_mut();
+    let Some(fields) = content.and_then(|content| content.fields.as_mut()) else {
+        return;
+    };
+    fields.retain(|filled| filled.field.id != field.id);
+    fields.extend(value.map(|value| FilledField {
+        field: field.clone(),
+        value,
+    }));
+    sort(fields);
+}
+
+fn is_same_content(a: Option<&FieldValue>, b: Option<&FieldValue>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return a.is_none() && b.is_none();
+    };
+    let ids = |value: &FieldValue| -> Vec<String> {
+        value.entries().into_iter().map(|entry| entry.id).collect()
+    };
+    match (a, b) {
+        (FieldValue::People(_), FieldValue::People(_))
+        | (FieldValue::Choices(_), FieldValue::Choices(_)) => ids(a) == ids(b),
+        (FieldValue::LongText(a), FieldValue::LongText(b)) => essence(a) == essence(b),
+        // The window sends 1 where Jira has sent 1.0.
+        (FieldValue::Number(a), FieldValue::Number(b)) => a.as_f64() == b.as_f64(),
+        // Nobody can change how much time was spent this way.
+        (
+            FieldValue::TimeTracking {
+                estimate: estimate_a,
+                remaining: remaining_a,
+                ..
+            },
+            FieldValue::TimeTracking {
+                estimate: estimate_b,
+                remaining: remaining_b,
+                ..
+            },
+        ) => {
+            // An estimate that was cleared is missing in Jira afterwards.
+            let time = |time: &Option<String>| time.clone().filter(|time| time != NO_TIME);
+            (time(estimate_a), time(remaining_a)) == (time(estimate_b), time(remaining_b))
+        }
+        _ => a == b,
     }
 }
 
@@ -265,12 +391,15 @@ pub struct RejectedChange {
 }
 
 /// The fields that take a while to write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DraftField {
     Summary,
     Description,
     Comment,
+    /// The ID of a field that Fettle only knows by its type.
+    #[serde(untagged)]
+    Field(String),
 }
 
 /// A text the user has not finished yet.
@@ -419,6 +548,15 @@ fn is_nothing(value: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_field_of_a_draft_by_key_or_id() {
+        let read = |json: &str| serde_json::from_str::<DraftField>(json).unwrap();
+        assert_eq!(read(r#""summary""#), DraftField::Summary);
+        let field = DraftField::Field("customfield_106".into());
+        assert_eq!(read(r#""customfield_106""#), field);
+        assert_eq!(serde_json::to_value(field).unwrap(), "customfield_106");
+    }
 
     #[test]
     fn turns_plain_text_into_paragraphs_and_lines() {

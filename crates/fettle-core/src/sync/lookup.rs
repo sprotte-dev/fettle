@@ -1,6 +1,7 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
 use crate::{
+    fields::{Field, FieldOption},
     issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
@@ -45,6 +46,19 @@ impl Login {
     /// People who can see the issue, by the beginning of their name.
     pub async fn people(&self, key: &str, query: &str) -> Result<Vec<Person>, JiraError> {
         self.jira.find_people(key, query).await
+    }
+
+    /// What the user can choose for a field of the issue. `None` when only its form tells, see
+    /// `issue`.
+    pub async fn find_options(
+        &self,
+        issue: &Issue,
+        field: &Field,
+        query: &str,
+    ) -> Result<Option<Vec<FieldOption>>, JiraError> {
+        let project = issue.fields.project.as_ref();
+        let project_id = project.map_or("", |project| &project.id);
+        self.jira.find_options(project_id, field, query).await
     }
 
     /// Searches the names of all filters that the user can see.

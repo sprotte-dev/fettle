@@ -614,7 +614,10 @@ async fn an_issue_with_a_draft_or_rejection_returns_with_its_account() {
     let (setup, mut syncer) = synced().await;
     let draft = crate::setup::draft();
     let field = DraftField::Comment;
-    setup.store().save_draft("2", field, Some(&draft)).unwrap();
+    setup
+        .store()
+        .save_draft("2", field.clone(), Some(&draft))
+        .unwrap();
     setup.change(|jira| {
         jira.refusal = Some("Too long");
         jira.issues[1].assignee = None;

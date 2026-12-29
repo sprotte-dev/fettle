@@ -5,7 +5,8 @@ import { useChoices, useChoosing, useIssueChoices } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
 import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
-import { findKey, SHORTEST_QUERY, useJira } from "../shell/jira";
+import { SHORTEST_QUERY, useJira } from "../shared/useJira";
+import { findKey } from "../shell/jira";
 
 interface Props {
   issue: Issue;

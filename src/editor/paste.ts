@@ -4,9 +4,10 @@ import { Slice } from "prosemirror-model";
 import { NodeSelection, Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { fromLines, toText } from "../shared/plainText";
+import { safeUrl } from "../shared/urls";
 import { open, writePart } from "./adf";
 import { linkText } from "./commands";
-import { rememberCopy, safeUrl, schema } from "./schema";
+import { rememberCopy, schema } from "./schema";
 
 const { keptNested, keptTop } = schema.nodes;
 // ProseMirror serializes drags through transformCopied before it sets view.dragging.

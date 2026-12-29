@@ -29,7 +29,7 @@ pub(crate) struct BoardSetup {
     pub sub_query: Option<String>,
 }
 
-pub(crate) struct ActiveSprint {
+pub(crate) struct SprintEntry {
     pub id: String,
     pub name: String,
 }
@@ -68,13 +68,7 @@ impl JiraClient {
 
     /// The boards that show issues of this project.
     pub(crate) async fn boards(&self, project_id: &str) -> Result<Vec<BoardEntry>, JiraError> {
-        let raw: Vec<RawBoard> = self
-            .pages(
-                "/rest/agile/1.0/board",
-                &[("projectKeyOrId", project_id)],
-                PAGE_SIZE,
-            )
-            .await?;
+        let raw = self.raw_boards(project_id).await?;
         let mut boards = Vec::new();
         for board in raw {
             let id = board.id.to_string();
@@ -96,6 +90,22 @@ impl JiraClient {
             });
         }
         Ok(boards)
+    }
+
+    async fn raw_boards(&self, project_id: &str) -> Result<Vec<RawBoard>, JiraError> {
+        self.pages(
+            "/rest/agile/1.0/board",
+            &[("projectKeyOrId", project_id)],
+            PAGE_SIZE,
+        )
+        .await
+    }
+
+    /// The IDs of all boards of a project that can have sprints.
+    pub(super) async fn scrum_boards(&self, project_id: &str) -> Result<Vec<String>, JiraError> {
+        let boards = self.raw_boards(project_id).await?.into_iter();
+        let boards = boards.filter(|board| board.kind != "kanban");
+        Ok(boards.map(|board| board.id.to_string()).collect())
     }
 
     pub(crate) async fn board_setup(&self, id: &str) -> Result<BoardSetup, JiraError> {
@@ -123,15 +133,23 @@ impl JiraClient {
     pub(crate) async fn active_sprints_of(
         &self,
         board_id: &str,
-    ) -> Result<Vec<ActiveSprint>, JiraError> {
+    ) -> Result<Vec<SprintEntry>, JiraError> {
+        self.sprints_of(board_id, "active").await
+    }
+
+    pub(super) async fn sprints_of(
+        &self,
+        board_id: &str,
+        states: &str,
+    ) -> Result<Vec<SprintEntry>, JiraError> {
         let raw: Vec<RawSprint> = self
             .pages(
                 &format!("/rest/agile/1.0/board/{board_id}/sprint"),
-                &[("state", "active")],
+                &[("state", states)],
                 PAGE_SIZE,
             )
             .await?;
-        let sprint = |raw: RawSprint| ActiveSprint {
+        let sprint = |raw: RawSprint| SprintEntry {
             id: raw.id.to_string(),
             name: raw.name,
         };

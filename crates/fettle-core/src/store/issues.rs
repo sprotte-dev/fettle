@@ -8,10 +8,12 @@ use std::{
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
-use super::pictures::save_pictures;
 use super::{
-    Changed, Store, StoreError, SyncState, json,
+    Changed, Store, StoreError, SyncState,
+    fields::{share_form, shared_form},
+    json,
     lists::{account, keep},
+    pictures::save_pictures,
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
 };
 use crate::{
@@ -224,7 +226,6 @@ impl Store {
         }
         for change in unsent.iter().filter(|change| change.issue_id == id) {
             match &change.edit {
-                Edit::Description(description) => details.description = description.clone(),
                 Edit::Comment(comment) => {
                     let has_customers = details.issue.fields.has_customers;
                     details.comment_count += 1;
@@ -241,12 +242,15 @@ impl Store {
                         },
                     });
                 }
-                // `show_changes` has applied the others.
-                _ => {}
+                // `show_changes` has only applied what lists show as well.
+                edit => edit.apply_to_details(&mut details),
             }
         }
         if let Some(content) = &mut details.content {
             show_saved(&snapshot, &unsent, &state.user, content)?;
+            if content.form.is_none() {
+                content.form = shared_form(&snapshot, &details.issue)?;
+            }
         }
         Ok(Some(details))
     }
@@ -500,6 +504,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         )?;
         rows += upsert.execute([&issue.id, &json(&transitions)])?;
     }
+    share_form(db, details)?;
     if let Some(details_from) = details.details_from {
         let content = match &details.content {
             Some(content) => Some(add_known_content(db, &issue.id, details_from, content)?),

@@ -1,35 +1,143 @@
-import type { Content, Field, FieldValue, FilledField, TimeTracking } from "../backend";
+import type { MouseEvent, RefObject } from "react";
+import type {
+  Content,
+  Draft,
+  DraftField,
+  Field,
+  FieldValue,
+  FilledField,
+  Form,
+  Issue,
+  IssueDetails,
+} from "../backend";
+import type { EditorHandle, People } from "../editor/Editor";
 import { useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
-import { fullDate, longDay } from "../shared/dates";
-import { ExternalLink, RichText } from "../shared/RichText";
+import { isEditable, valueText } from "../shared/fieldText";
+import { EditIcon } from "../shared/icons";
+import { ExternalLink, RichText, type AdfNode } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
+import { isCurrent, LongText } from "./Description";
 import { Fact } from "./Fact";
 
-/** Rows for the fields that Fettle only knows by their type. */
-export function FieldRows({ fields }: { fields: (Field | FilledField)[] }) {
-  return fields.map((field) => (
-    <Fact key={field.id} name={field.name}>
-      {"value" in field ? (
-        <Value value={field.value} type={field.type} />
-      ) : (
-        <span className="muted">None</span>
-      )}
-    </Fact>
-  ));
+interface RowsProps {
+  issue: Issue;
+  fields: (Field | FilledField)[];
+  form: Form | null | undefined;
+}
+
+/** Rows for the fields that Fettle only knows by their type. A click on a value changes it. */
+export function FieldRows({ issue, fields, form }: RowsProps) {
+  const actions = useActions();
+  return fields.map((field) => {
+    const { id, name } = field;
+    const value = "value" in field ? field.value : undefined;
+    const known = form?.fields.find((known) => known.id === id);
+    const shown = value ? (
+      <Value value={value} type={field.type} />
+    ) : (
+      <span className="muted">None</span>
+    );
+    if (!known || !isEditable(known, value)) {
+      return (
+        <Fact key={id} name={name}>
+          {shown}
+        </Fact>
+      );
+    }
+    const label = `Change ${name}`;
+    const change = (event: MouseEvent) =>
+      actions.shell.pick({ ...known, value }, issue, event.currentTarget);
+    return (
+      <Fact key={id} name={name}>
+        {value?.kind === "url" ? (
+          // A click opens the link, so changing it has a button of its own.
+          <div className="with-edit" data-field={id}>
+            {shown}
+            <button type="button" aria-label={label} {...tip(label)} onClick={change}>
+              <EditIcon />
+            </button>
+          </div>
+        ) : (
+          <button type="button" data-field={id} {...tip(label)} onClick={change}>
+            {shown}
+          </button>
+        )}
+      </Fact>
+    );
+  });
+}
+
+interface LongFieldsProps {
+  fields: LongTextOfIssue[];
+  details: IssueDetails;
+  people: People;
+  /** The field whose editor is open. */
+  editing: DraftField | undefined;
+  unsent: DraftField[];
+  onEdit: (id: string) => void;
+  onLeave: () => void;
+  field: RefObject<EditorHandle | null>;
 }
 
 /** Fields that need the whole width, each with a title of its own. */
-export function LongFields({ fields }: { fields: FilledField[] }) {
-  return fields.map(
-    ({ id, name, value }) =>
-      value.kind === "longText" && (
-        <section key={id} className="content-section" aria-label={name}>
-          <h2>{name}</h2>
-          <Value value={value} type="longText" />
-        </section>
-      ),
-  );
+export function LongFields({ fields, editing, unsent, onEdit, ...props }: LongFieldsProps) {
+  return fields
+    .filter(({ id, text }) => text || editing === id || unsent.includes(id))
+    .map(({ id, name, type, text, canEdit }) => (
+      <section key={id} className="content-section" aria-label={name}>
+        <h2>{name}</h2>
+        <LongText
+          {...props}
+          label={name}
+          draft={id}
+          text={text}
+          toEdit={(text) => ({
+            field: "field",
+            value: { id, name, type, value: text && { kind: "longText", content: text } },
+          })}
+          canEdit={canEdit && isCurrent(props.details)}
+          isEditing={editing === id}
+          onEdit={() => onEdit(id)}
+        />
+      </section>
+    ));
+}
+
+interface LongTextOfIssue extends Field {
+  text: AdfNode | null;
+  canEdit: boolean;
+}
+
+/**
+ * The long texts that belong to the issue, those that the user can add, and those that the user has
+ * begun before the issue lost the field.
+ */
+export function longTextsOf(
+  content: Content | null | undefined,
+  drafts: Draft[],
+): LongTextOfIssue[] {
+  const { used, others } = sortFields(content);
+  const inForm = content?.form?.fields ?? [];
+  const isEmpty = (field: Field | FilledField): field is Field => !("value" in field);
+  const texts = [...used, ...others.filter(isEmpty)].flatMap((field) => {
+    const text = "value" in field ? field.value : null;
+    if (text ? text.kind !== "longText" : field.type !== "longText") return [];
+    const known = inForm.find(({ id }) => id === field.id);
+    return {
+      id: field.id,
+      name: field.name,
+      type: field.type,
+      text: text?.kind === "longText" ? text.content : null,
+      canEdit: known?.type === "longText",
+    };
+  });
+  const lost = drafts.flatMap(({ before }) => {
+    if (before?.field !== "field" || texts.some(({ id }) => id === before.value.id)) return [];
+    const { id, name, type } = before.value;
+    return { id, name, type, text: null, canEdit: false };
+  });
+  return [...texts, ...lost];
 }
 
 /**
@@ -60,12 +168,6 @@ function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
       return <span className="plain-text">{value.content}</span>;
     case "url":
       return <ExternalLink url={value.content}>{value.content}</ExternalLink>;
-    case "number":
-      return value.content;
-    case "date":
-      return longDay(value.content);
-    case "time":
-      return fullDate(value.content);
     case "people":
       return (
         <span className="values">
@@ -75,12 +177,11 @@ function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
         </span>
       );
     case "choices": {
-      const names = value.content.map(({ name }) => name);
-      if (type === "cascade") return names.join(" › ");
-      if (names.length === 1 && type !== "labels") return names[0];
+      const isOne = value.content.length === 1 && type !== "labels";
+      if (isOne || type === "cascade") return valueText(value, type);
       return (
         <span className="values">
-          {names.map((name, index) => (
+          {value.content.map(({ name }, index) => (
             <span key={index} className="label">
               {name}
             </span>
@@ -88,8 +189,6 @@ function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
         </span>
       );
     }
-    case "timeTracking":
-      return timeText(value.content);
     case "longText":
       return (
         <div className="rich-text">
@@ -103,17 +202,10 @@ function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
           {...tip("Open in Jira", "openInJira")}
           onClick={() => actions.run("openInJira")}
         >
-          <span className="muted">Only shown in Jira</span>
+          <span className="muted">{valueText(value, type)}</span>
         </button>
       );
+    default:
+      return valueText(value, type);
   }
-}
-
-function timeText({ estimate, remaining, spent }: TimeTracking) {
-  const parts = [
-    estimate && `${estimate} estimated`,
-    spent && `${spent} spent`,
-    remaining && `${remaining} left`,
-  ];
-  return parts.filter(Boolean).join(", ");
 }

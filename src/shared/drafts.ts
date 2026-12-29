@@ -1,6 +1,6 @@
 // Texts the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
-import { readDraft, saveDraft, type Draft, type DraftField } from "../backend";
+import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -26,7 +26,8 @@ interface Entry {
 }
 
 const UNREAD: State = {};
-const FIELDS: DraftField[] = ["summary", "description", "comment"];
+/** Others come after them. */
+const FIRST: DraftField[] = ["comment", "description", "summary"];
 
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
@@ -63,6 +64,19 @@ export class Drafts {
     };
     this.entries.set(keyOf(issueId, field), entry);
     return entry.reading;
+  }
+
+  /** Reads every text of the issue. */
+  async readAll(issueId: string) {
+    for (const field of await unfinishedFields(this.account, issueId)) this.read(issueId, field);
+  }
+
+  unfinished(issueId: string) {
+    const place = ({ field }: Entry) => FIRST.indexOf(field);
+    return [...this.entries.values()]
+      .filter((entry) => entry.issueId === issueId && entry.state.draft)
+      .sort((a, b) => place(b) - place(a))
+      .map(({ field }) => field);
   }
 
   /** `null` removes it. Only works once the old one is read, which could get lost otherwise. */
@@ -182,14 +196,18 @@ export function useDraft(issueId: string, field: DraftField) {
   return state;
 }
 
-/** The fields of the issue with an unfinished text. Only renders again when these change. */
+/** The unfinished texts of the issue. Only renders again when there is another one. */
 export function useUnsent(issueId: string) {
   const drafts = use(DraftsContext);
-  const fields = useSyncExternalStore(drafts.subscribe, () =>
-    FIELDS.filter((field) => drafts.state(issueId, field).draft).join(" "),
-  );
+  const fields = useSyncExternalStore(drafts.subscribe, () => drafts.unfinished(issueId).join(" "));
   useEffect(() => {
-    for (const field of FIELDS) drafts.read(issueId, field);
+    // An editor says itself that it cannot read its text.
+    drafts.readAll(issueId).catch(() => {});
   }, [drafts, issueId]);
-  return fields.split(" ").filter(Boolean) as DraftField[];
+  return new Map(
+    fields
+      .split(" ")
+      .filter(Boolean)
+      .map((field) => [field, drafts.state(issueId, field).draft!]),
+  );
 }

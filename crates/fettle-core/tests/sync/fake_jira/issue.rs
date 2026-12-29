@@ -56,7 +56,11 @@ impl FakeJira {
             if let Some(transitions) = body["transitions"].as_array_mut() {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
             }
+            let is_locked = self.locked.contains(&issue.id);
             self.describe_fields(request, &mut body);
+            if is_locked {
+                body["editmeta"]["fields"] = json!({});
+            }
             return ok(body);
         }
         let write = match (method, suffix) {
@@ -137,7 +141,7 @@ impl FakeJira {
                 answer = ok(comments(issue, false)["comments"][index].clone());
             }
             Write::Edit => {
-                assert!(body["fields"].is_object() || body["update"]["labels"].is_array());
+                assert!(body["fields"].is_object() || body["update"].is_object());
                 let fields = issue.fields.as_object_mut().unwrap();
                 fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
                 // Fettle sends only the ID, Jira answers with the rest.
@@ -148,11 +152,32 @@ impl FakeJira {
                     parent["key"] = format!("DEMO-{}", parent["id"].as_str().unwrap()).into();
                     parent["fields"] = json!({ "summary": "Kettle does not whistle" });
                 }
-                for change in body["update"]["labels"].as_array().into_iter().flatten() {
-                    let labels = fields.entry("labels").or_insert(json!([]));
-                    let labels = labels.as_array_mut().unwrap();
-                    labels.retain(|label| *label != change["remove"]);
-                    labels.extend(change.get("add").cloned());
+                for (id, changes) in body["update"].as_object().into_iter().flatten() {
+                    let values = fields.entry(id).or_insert(json!([]));
+                    if values.is_null() {
+                        *values = json!([]);
+                    }
+                    let values = values.as_array_mut().unwrap();
+                    for change in changes.as_array().unwrap() {
+                        let is_meant = |value: &Value| match change.get("remove") {
+                            Some(Value::Object(remove)) => {
+                                remove.iter().all(|(key, id)| value[key] == *id)
+                            }
+                            Some(remove) => value == remove,
+                            None => false,
+                        };
+                        values.retain(|value| !is_meant(value));
+                        values.extend(change.get("add").cloned());
+                    }
+                }
+                for (id, ..) in &self.custom_fields {
+                    let Some(value) = fields.get_mut(*id) else {
+                        continue;
+                    };
+                    match value {
+                        Value::Array(values) => values.iter_mut().for_each(complete),
+                        value => complete(value),
+                    }
                 }
             }
         }
@@ -166,6 +191,15 @@ impl FakeJira {
         } else {
             answer
         }
+    }
+}
+
+/// Fettle sends only the ID of a person or an option, Jira answers with the rest.
+fn complete(value: &mut Value) {
+    if let Some(id) = value["accountId"].as_str() {
+        *value = user(id);
+    } else if value["id"].is_string() {
+        value["value"] = format!("Option {}", value["id"].as_str().unwrap()).into();
     }
 }
 

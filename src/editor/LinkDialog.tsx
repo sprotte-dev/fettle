@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { isComposing } from "../shared/keys";
 import { Popover, type Anchor } from "../shared/Popover";
-import { safeUrl } from "./schema";
+import { typedUrl } from "../shared/urls";
 
 export const LINK_SIZE = { width: 320, height: 80 };
 
@@ -21,7 +21,7 @@ export function LinkDialog({ anchor, href = "", onSave, onClose }: Props) {
     const address = text.trim();
     // Without this, an unchanged address of a kind that Fettle does not open would be refused.
     if (address === href) return onClose();
-    const url = address && safeUrl(/^[a-z]+:/i.test(address) ? address : `https://${address}`);
+    const url = address && typedUrl(address);
     if (url === null) setIsWrong(true);
     else onSave(url || null);
   }

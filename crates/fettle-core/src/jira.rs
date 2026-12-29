@@ -33,6 +33,9 @@ pub(crate) mod search;
 #[cfg(test)]
 mod tests;
 
+/// Jira answers this many requests at once without slowing down.
+pub(crate) const REQUESTS_AT_ONCE: usize = 4;
+
 const LIST_FIELDS: [&str; 13] = [
     "summary",
     "status",

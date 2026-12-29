@@ -277,11 +277,11 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 - [x] The issue page shows all filled fields with their names in Jira, people first. Empty ones appear on request.
 - [x] They load with the issues of the user and the current sprint, for all others when an issue is opened. Lists stay as small as they are.
 
-**10B Change** (`change.rs`, `sync/send.rs`, `jira/edit.rs`, `src/issue/MoreFields.tsx`)
+**10B Change** (`change.rs`, `sync/send.rs`, `jira/edit.rs`, `store/fields.rs`, `src/shared/valuePickers.tsx`)
 
-- [ ] Change every field whose type Fettle knows with the mouse or the keyboard, also offline, with the same rules for conflicts as before
-- [ ] Fields with several values send what was added and removed, so that the additions of others stay
-- [ ] Choices and rights come from Jira for every issue, and the choices of a project and type are saved for work without a connection
+- [x] Change every field whose type Fettle knows with the mouse or the keyboard, also offline, with the same rules for conflicts as before
+- [x] Fields with several values send what was added and removed, so that the additions of others stay
+- [x] Choices and rights come from Jira for every issue, and the choices of a project and type are saved for work without a connection
 
 **10C Forms** (`create.rs`, `src/create`, `src/shared/actions.ts`)
 

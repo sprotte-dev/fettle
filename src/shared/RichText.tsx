@@ -2,6 +2,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
 import { emojiText } from "./emojis";
 import { Media } from "./Media";
+import { safeUrl } from "./urls";
 import "./RichText.css";
 
 /** A node of the Atlassian Document Format, which Jira uses for all rich text. */
@@ -169,16 +170,16 @@ function attribute(attrs: AdfNode["attrs"], name: string) {
 
 /** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
 export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
-  // The parsed form also has a lowercase scheme, which the opener plugin insists on.
-  const target = URL.parse(url);
-  if (!target || !["http:", "https:", "mailto:"].includes(target.protocol)) return children;
+  // The opener plugin insists on a lowercase scheme.
+  const target = safeUrl(url);
+  if (!target) return children;
   return (
     <a
-      href={target.href}
+      href={target}
       title={url}
       onClick={(event) => {
         event.preventDefault();
-        openUrl(target.href);
+        openUrl(target);
       }}
     >
       {children}

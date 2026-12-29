@@ -408,24 +408,38 @@ impl Store {
         let Some(state) = self.sync_state()? else {
             return Ok(None);
         };
-        self.draft_of(&state.account, issue_id, field)
+        self.draft_of(&state.account, issue_id, &field)
     }
 
     pub fn draft_of(
         &self,
         account: &str,
         issue_id: &str,
-        field: DraftField,
+        field: &DraftField,
     ) -> Result<Option<Draft>, StoreError> {
         let draft = self
             .db
             .query_row(
                 "SELECT draft FROM drafts WHERE account = ?1 AND issue_id = ?2 AND field = ?3",
-                [account, issue_id, &json(&field)],
+                [account, issue_id, &json(field)],
                 |row| read_json(row, "draft"),
             )
             .optional()?;
         Ok(draft)
+    }
+
+    /// The fields of the issue with an unfinished text, whether or not the issue still has them.
+    pub fn unfinished_fields(
+        &self,
+        account: &str,
+        issue_id: &str,
+    ) -> Result<Vec<DraftField>, StoreError> {
+        let fields = self
+            .db
+            .prepare("SELECT field FROM drafts WHERE account = ?1 AND issue_id = ?2")?
+            .query_map([account, issue_id], |row| read_json(row, "field"))?
+            .collect::<Result<_, _>>()?;
+        Ok(fields)
     }
 
     /// Saves an unfinished text. `None` removes it.
@@ -435,7 +449,7 @@ impl Store {
         field: DraftField,
         draft: Option<&Draft>,
     ) -> Result<(), StoreError> {
-        self.save_draft_of(&account(&self.db)?, issue_id, field, draft)
+        self.save_draft_of(&account(&self.db)?, issue_id, &field, draft)
     }
 
     /// Like `save_draft`, for the account that the text was written with. The user can have
@@ -444,18 +458,18 @@ impl Store {
         &self,
         account: &str,
         issue_id: &str,
-        field: DraftField,
+        field: &DraftField,
         draft: Option<&Draft>,
     ) -> Result<(), StoreError> {
         match draft {
             Some(draft) => self.db.execute(
                 "INSERT OR REPLACE INTO drafts (account, issue_id, field, draft)
                  VALUES (?1, ?2, ?3, ?4)",
-                [account, issue_id, &json(&field), &json(draft)],
+                [account, issue_id, &json(field), &json(draft)],
             )?,
             None => self.db.execute(
                 "DELETE FROM drafts WHERE account = ?1 AND issue_id = ?2 AND field = ?3",
-                [account, issue_id, &json(&field)],
+                [account, issue_id, &json(field)],
             )?,
         };
         Ok(())

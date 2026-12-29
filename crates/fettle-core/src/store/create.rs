@@ -176,7 +176,7 @@ impl Store {
     }
 
     /// Saves what was loaded with this account, unless the user has switched to another.
-    fn save_choice(
+    pub(super) fn save_choice(
         &mut self,
         account: &str,
         what: &str,

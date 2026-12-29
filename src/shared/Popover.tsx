@@ -109,7 +109,8 @@ export function Popover(props: Props) {
       }}
       onContextMenu={(event) => {
         // The menu of the system can paste a token.
-        if (event.target instanceof HTMLInputElement) return;
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
+          return;
         event.preventDefault();
         if (event.target === dialog.current && !isForm) onClose();
       }}

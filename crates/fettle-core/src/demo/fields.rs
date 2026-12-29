@@ -5,7 +5,9 @@ use serde_json::json;
 
 use super::{me, paragraph, people, project_of};
 use crate::{
-    fields::{Choice, Field, FieldType, FieldValue, FilledField, Form, FormField, sort},
+    fields::{
+        Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, sort,
+    },
     issue::{Person, Project},
 };
 
@@ -53,9 +55,46 @@ pub(super) fn form(project: &Project) -> Form {
         is_required: field.name == "Severity",
         field,
     });
+    let options = all(project).filter_map(|field| Some((field.id.clone(), options(&field)?)));
     Form {
         fields: fields.collect(),
         can_edit: true,
+        is_general: false,
+        options: Some(options.collect()),
+    }
+}
+
+/// Also those that Jira would only find in a search.
+fn options(field: &Field) -> Option<Vec<FieldOption>> {
+    let names: &[&str] = match field.name.as_str() {
+        "Affects versions" | "Fix versions" => &["Autumn", "Winter 2027", "Spring 2027"],
+        "Components" => &["Cupboard", "Fridge", "Sink", "Stove", "Table"],
+        "Rooms" => &["Kitchen", "Living room", "Tea room"],
+        "Severity" => &["Harmless", "Annoying", "Critical"],
+        "Approver groups" => &["Kitchen team", "Tea tasters"],
+        "Kind of tea" => &["Black tea", "Green tea", "Herbal tea"],
+        "Sprint" => &["Earl Grey", "Darjeeling", "Oolong"],
+        "Tags" => &["loose", "organic", "strong"],
+        _ => return None,
+    };
+    let below = |name: &str| -> &[&str] {
+        match name {
+            "Black tea" => &["Assam", "Ceylon"],
+            "Green tea" => &["Matcha", "Sencha"],
+            _ => &[],
+        }
+    };
+    let options = names.iter().map(|name| FieldOption {
+        choice: choice(name),
+        below: below(name).iter().map(|name| choice(name)).collect(),
+    });
+    Some(options.collect())
+}
+
+fn choice(name: &str) -> Choice {
+    Choice {
+        id: name.into(),
+        name: name.into(),
     }
 }
 
@@ -95,13 +134,8 @@ pub(super) fn filled(number: usize, updated: Timestamp) -> Vec<FilledField> {
 fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue> {
     // Every issue leaves some fields empty, except for the first one.
     let is_filled = |rest: usize| number == 1 || number % 3 != rest;
-    let choices = |names: &[&str]| {
-        let choices = names.iter().map(|name| Choice {
-            id: (*name).into(),
-            name: (*name).into(),
-        });
-        FieldValue::Choices(choices.collect())
-    };
+    let choices =
+        |names: &[&str]| FieldValue::Choices(names.iter().map(|name| choice(name)).collect());
     let person = |index: usize| -> Person {
         match index % 4 {
             3 => me(),
