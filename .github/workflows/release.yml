@@ -11,10 +11,10 @@ jobs:
   build:
     name: Build
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-latest
-    # Two optimized builds, one for each kind of Mac, on three cores. A cache would be faster, but
-    # could contain what somebody else has put there.
-    timeout-minutes: 75
+    runs-on: blacksmith-6vcpu-macos-latest
+    # Two optimized builds, one for each kind of Mac. A cache would be faster, but could contain
+    # what somebody else has put there.
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
