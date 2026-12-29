@@ -57,6 +57,31 @@ test("shows a field in every row once it is chosen", async () => {
   expect(within(dialog).getByRole("option").ariaChecked).toBe("true");
 });
 
+test("shows the chosen fields in the settings and changes them with the keyboard", async () => {
+  const user = await renderApp();
+  const openFields = async () => {
+    await user.keyboard("{Meta>},{/Meta}");
+    return screen.findByRole("region", { name: "Lists and boards" });
+  };
+  within(await openFields()).getByText("Reviewer");
+
+  while (document.activeElement !== button("Choose fields")) await user.tab();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("dialog", { name: "Choose fields for lists" });
+  expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+  await user.keyboard("story{Enter}");
+  await screen.findByText("Story points 5");
+  close();
+  within(await openFields()).getByText("Reviewer, Story points");
+});
+
+test("says in the settings when no field is chosen", async () => {
+  backend.listFields = [REVIEWER];
+  const user = await renderApp();
+  await user.keyboard("{Meta>},{/Meta}");
+  within(await screen.findByRole("region", { name: "Lists and boards" })).getByText("No extra fields");
+});
+
 test("finds and saves the issues that someone reviews", async () => {
   const user = await renderApp();
   await user.keyboard("f");

@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { about, type Session, type SyncStatus } from "../backend";
+import { useListFields } from "../shared/listFields";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
@@ -24,12 +25,14 @@ interface Props {
   onLogOut: () => void;
   onProjects: () => void;
   onJiraFilters: () => void;
+  onFields: () => void;
   onUpdate: () => void;
   onClose: () => void;
 }
 
 export function Settings(props: Props) {
-  const { projects, jiraFilters, onProjects, onJiraFilters, onUpdate, onClose } = props;
+  const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onUpdate, onClose } = props;
+  const fields = useListFields();
   const { value: info } = useSaved({ key: "about", read: about, isAffected: () => false });
   return (
     <Popover label="Settings" className="sheet" onClose={onClose}>
@@ -51,6 +54,15 @@ export function Settings(props: Props) {
             <span>{counted(jiraFilters, "Jira filter", "Jira filters")}</span>
             <button type="button" onClick={onJiraFilters}>
               Choose Jira filters
+            </button>
+          </div>
+        </section>
+        <section aria-label="Lists and boards">
+          <h2>Lists and boards</h2>
+          <div className="line">
+            <span>{fields.map(({ name }) => name).join(", ") || "No extra fields"}</span>
+            <button type="button" onClick={onFields}>
+              Choose fields
             </button>
           </div>
         </section>
