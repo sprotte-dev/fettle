@@ -288,10 +288,10 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 - [x] Fill in required fields when creating an issue, and optional ones on request
 - [x] The same for status changes that require more than a resolution. Fettle only asks for what the issue does not have yet, because Jira keeps the rest. The fields belong to the change of the status, take part in the conflict check and are sent on their own when the status does not ask for them.
 
-**10D Find** (`src/shared/filter.ts`, `src/lists`, `src/board`)
+**10D Find** (`store/list_fields.rs`, `sync/lists.rs`, `src/shared/{listFields,filter}.ts`, `src/lists`, `src/board`)
 
-- [ ] Choose fields that lists and boards know. Only these load with every list.
-- [ ] Filter, group and sort by them, and show them in rows and on cards
+- [x] Choose fields that lists and boards know (setting `listFields`), once for all lists. Only these load with every list, into `others` of the column `issues.fields`, so the database stays the same. A missing value is not loaded yet, and `null` is empty.
+- [x] Filter, group and sort by them, and show them in rows and on cards. A click there changes them.
 
 **10E Inbox** (`sync/inbox.rs`, `inbox.rs`)
 

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { Issue } from "../backend";
-import { arrange, type Arrangement, type Rank } from "./arrange";
+import type { FieldValue, Issue, ListField } from "../backend";
+import { arrange, byField, type Arrangement, type Rank } from "./arrange";
 
 const BASE: Issue = {
   id: "9",
@@ -20,6 +20,7 @@ const BASE: Issue = {
   project: null,
   isComplete: true,
   hasCustomers: false,
+  others: {},
 };
 const ISSUES: Issue[] = [
   BASE,
@@ -80,4 +81,59 @@ test("keeps a priority named unknown separate from missing priorities", () => {
   const named = { ...BASE, priority: { id: "10001", name: "unknown" } };
   const groups = arrange([ISSUES[3], named, ISSUES[2]], { sort: "opened", group: "priority" }, rank);
   expect(groups.map(({ title }) => title)).toEqual(["unknown", "No priority", "Priority not loaded yet"]);
+});
+
+const field = (id: string, name: string, type: ListField["type"]): ListField => ({
+  id,
+  name,
+  type,
+  projectId: null,
+  isChosen: true,
+});
+const REVIEWER = field("7", "Reviewer", "people");
+const POINTS = field("8", "Story points", "number");
+const people = (...names: string[]): FieldValue => ({
+  kind: "people",
+  content: names.map((name) => ({ id: name, name })),
+});
+const points = (content: number): FieldValue => ({ kind: "number", content });
+const WITH_FIELDS: Issue[] = [
+  { ...BASE, id: "1", others: { 7: people("Sam", "Kim"), 8: points(2) } },
+  { ...BASE, id: "2", others: { 7: null, 8: points(10) } },
+  { ...BASE, id: "3", others: { 7: people("Sam"), 8: null } },
+  { ...BASE, id: "4", others: { 7: people("Kim", "Sam"), 8: points(5) } },
+  { ...BASE, id: "5" },
+];
+const byFields = (sort: Arrangement["sort"], group: Arrangement["group"]) =>
+  arrange(WITH_FIELDS, { sort, group }, rank, [REVIEWER, POINTS]).map(({ title, issues }) =>
+    [title, ...issues.map(({ id }) => id)].filter(Boolean).join(" "),
+  );
+
+test("sorts and groups by the fields that the user has chosen for lists", () => {
+  expect(byFields(byField(POINTS), "none")).toEqual(["2 4 1 3 5"]);
+  expect(byFields("opened", byField(REVIEWER))).toEqual([
+    "Kim, Sam 1 4",
+    "Sam 3",
+    "No Reviewer 2",
+    "Reviewer not loaded yet 5",
+  ]);
+  expect(byFields("opened", byField(POINTS))[0]).toBe("2 1");
+});
+
+test("sorts the names in a field like people do", () => {
+  const team = field("9", "Team", "text");
+  const names = ["Zoe", "Team 10", "Özil", "Team 9"];
+  const issues = names.map((content, index) => ({
+    ...BASE,
+    id: `${index}`,
+    others: { 9: { kind: "text" as const, content } },
+  }));
+  const [{ issues: sorted }] = arrange(issues, { sort: byField(team), group: "none" }, rank, [team]);
+  expect(sorted.map(({ id }) => names[Number(id)])).toEqual(["Özil", "Team 9", "Team 10", "Zoe"]);
+  const groups = arrange(issues, { sort: "opened", group: byField(team) }, rank, [team]);
+  expect(groups.map(({ title }) => title)).toEqual(["Özil", "Team 9", "Team 10", "Zoe"]);
+});
+
+test("keeps the order and shows no groups once the field is not chosen any more", () => {
+  expect(byFields("field:gone", "field:gone")).toEqual(["1 2 3 4 5"]);
 });

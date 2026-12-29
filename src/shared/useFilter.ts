@@ -1,7 +1,15 @@
 import { use } from "react";
 import type { FilterView, ListId, SavedFilter, Source } from "../backend";
 import { isSameArrangement, type Arrangement } from "../lists/arrange";
-import { FILTER_FIELDS, isFiltering, isSameFilter, nameKey, NO_FILTER, type Filter } from "./filter";
+import {
+  FILTER_FIELDS,
+  fieldNameKey,
+  isFiltering,
+  isSameFilter,
+  nameKey,
+  NO_FILTER,
+  type Filter,
+} from "./filter";
 import { listKey, MemoryContext, useRemembered } from "./saved";
 
 /** A list, or a saved filter on it. */
@@ -27,9 +35,15 @@ export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {
     const isSaved =
       saved && !isChanged && isSameArrangement(arrangement, savedFilter?.view.arrangement);
     if (!filter || !isFiltering(filter) || isSaved) return;
-    const known = FILTER_FIELDS.flatMap((field) =>
-      filter[field].map((value) => nameKey(field, value)),
-    ).flatMap((key) => (names.has(key) ? [[key, names.get(key)!]] : []));
+    const chosen = [
+      ...FILTER_FIELDS.map((field) => [field, filter[field]] as const),
+      ...Object.entries(filter.others),
+    ];
+    const keys = [
+      ...chosen.flatMap(([field, values]) => values.map((value) => nameKey(field, value))),
+      ...Object.keys(filter.others).map(fieldNameKey),
+    ];
+    const known = keys.flatMap((key) => (names.has(key) ? [[key, names.get(key)!]] : []));
     return { list, filter, arrangement, names: Object.fromEntries(known) };
   }
 

@@ -10,7 +10,7 @@ use super::{me, paragraph, people, project_of};
 use crate::{
     fields::{
         Choice, DUE, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField,
-        Options, sort,
+        Options, SiteField, sort,
     },
     issue::{Person, Project},
 };
@@ -44,6 +44,42 @@ const TEA: [(&str, &str, FieldType); 11] = [
     ("customfield_207", "Tags", FieldType::Labels),
     ("customfield_208", "Target start", FieldType::Date),
 ];
+
+/// Reviewer and story points.
+pub(super) const CHOSEN: [&str; 2] = ["customfield_102", "customfield_105"];
+
+/// All that lists can show. Most of those that only one project has are limited to it.
+pub(super) fn of_site() -> Vec<SiteField> {
+    let own = [
+        ("reporter", "Reporter", FieldType::Person),
+        ("parent", "Parent", FieldType::Choice),
+        (DUE, "Due date", FieldType::Date),
+    ];
+    let is_shared = |id: &str| {
+        let is_known =
+            |fields: &[(&str, &str, FieldType)]| fields.iter().any(|field| field.0 == id);
+        !id.starts_with("customfield") || is_known(&KITCHEN) && is_known(&TEA)
+    };
+    let of_project = |id: &str, project: &str| (!is_shared(id)).then(|| project.to_owned());
+    let kitchen = KITCHEN
+        .iter()
+        .map(|field| (field, of_project(field.0, "1")));
+    let tea = TEA.iter().filter(|field| !is_shared(field.0));
+    let tea = tea.map(|field| (field, of_project(field.0, "2")));
+    let own = own.iter().map(|field| (field, None));
+    own.chain(kitchen)
+        .chain(tea)
+        .filter(|((_, _, kind), _)| kind.fits_lists())
+        .map(|(&(id, name, kind), project_id)| SiteField {
+            field: Field {
+                id: id.into(),
+                name: name.into(),
+                kind,
+            },
+            project_id,
+        })
+        .collect()
+}
 
 fn all(project: &Project) -> impl Iterator<Item = Field> {
     let fields: &[_] = if project.key == "TEA" { &TEA } else { &KITCHEN };

@@ -158,6 +158,8 @@ pub fn run() {
             lists::show_lists,
             lists::list_projects,
             lists::choose_project,
+            lists::list_fields,
+            lists::choose_field,
             lists::find_in_jira,
             lists::open_issue,
             inbox::read_inbox,

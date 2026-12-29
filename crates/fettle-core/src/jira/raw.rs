@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use super::fields::{EditMeta, FieldMeta, FieldNames, sort_form};
 use crate::{
-    fields::{Options, needs_browser},
+    fields::{FilledField, ListValues, Options, needs_browser},
     files::is_image,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
@@ -377,6 +377,20 @@ impl RawIssue {
     }
 }
 
+impl RawIssue {
+    /// For an answer that was asked for these fields. What is missing in it is empty.
+    pub(super) fn for_list(mut self, names: &FieldNames, asked: &[String]) -> IssueDetails {
+        let filled = names.read(mem::take(&mut self.fields.others));
+        let mut values: ListValues = asked.iter().map(|id| (id.clone(), None)).collect();
+        for FilledField { field, value } in filled {
+            values.insert(field.id, Some(value));
+        }
+        let mut details = IssueDetails::from(self);
+        details.issue.fields.others = values;
+        details
+    }
+}
+
 fn convert<A, B: From<A>>(raw: Vec<A>) -> Vec<B> {
     raw.into_iter().map(B::from).collect()
 }
@@ -410,6 +424,7 @@ impl From<RawIssue> for IssueDetails {
                     created: fields.created,
                     has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
                     project: fields.project.map(|raw| raw.project),
+                    others: ListValues::new(),
                 },
                 is_complete: true,
             },

@@ -4,7 +4,7 @@ Everything Fettle can do. The short version is in the [README](../README.md).
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
 
-The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards and the order of the statuses belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards, the order of the statuses and the fields of your lists belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
 
 ## Keys
 
@@ -30,7 +30,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Cmd+B | Show or hide the sidebar |
 | ? | Show all keys |
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
-| F | Filter the list by text, status, assignee, priority, type or label |
+| F | Filter the list by text, status, assignee, priority, type, label or one of your fields |
 | Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | B | In a project: switch between list and board |
@@ -92,6 +92,8 @@ Every project can be a list or a board, chosen at the top right, whether or not 
 Lists that are grouped by status start with what is begun, then come the open issues and the done ones. Among those, the statuses follow the columns of the boards from Jira that you have opened, and the others their age. To choose another order, press V and then "Arrange statuses", which Cmd+K finds as well. Drag a status, or select it and press Shift+↑ or Shift+↓. "Reset" goes back to the default. The order belongs to Fettle and changes nothing in Jira. It is the same for all lists, for the statuses in the filter and for the boards of projects, except that these boards always lead from open to done. A new status appears next to similar ones, and one that is gone for a while keeps its place.
 
 Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. If Jira requires a resolution or other fields for the new status, Fettle asks for them too. Only what Fettle cannot fill in opens in Jira. What you have filled in is never lost: it is saved even if you choose another status before the next sync, or if someone else sets the same one first. If someone else has filled in one of these fields, Fettle keeps their value and asks you. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
+
+Lists can also show the fields of your Jira, such as a reviewer or story points. Press V and then "Choose fields for lists", click the plus in the filter, or find it with Cmd+K. The chosen fields appear in every row and on every card where they are filled, a click changes them, and you can filter, sort and group by them. To always have the issues that you review at hand, filter a project by the reviewer and save the filter. The choice is the same for all lists. Fettle only loads chosen fields with its lists, so a few of them keep it fast. After you choose one, the values of issues that you have never opened arrive with the next sync. Long texts and the fields of other apps are only on the page of an issue. If a saved filter uses a field that you have removed, Fettle says so instead of showing too much.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
 

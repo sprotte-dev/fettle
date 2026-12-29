@@ -119,7 +119,7 @@ impl Syncer {
         }
 
         let new: Vec<String> = new.into_iter().filter(|id| !ids.contains(id)).collect();
-        let new = load_blocks(&self.jira, &new, false).await?;
+        let new = load_blocks(&self.jira, &new, &self.lists.fields, false).await?;
         for details in &new {
             let event = reader.created(details, &[]);
             events.extend(event.map(|event| (details.issue.id.clone(), event)));
@@ -147,7 +147,7 @@ impl Syncer {
         if missing.is_empty() {
             return Ok(());
         }
-        let issues = load_blocks(&self.jira, &missing, false).await?;
+        let issues = load_blocks(&self.jira, &missing, &self.lists.fields, false).await?;
         self.changed.extend(self.store.save_issues(&issues)?);
         let gone = not_in(&missing, &issues);
         if !gone.is_empty() {

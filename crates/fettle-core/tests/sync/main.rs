@@ -7,6 +7,7 @@ mod fields;
 mod files;
 mod filters;
 mod inbox;
+mod list_fields;
 mod lists;
 mod setup;
 mod status;

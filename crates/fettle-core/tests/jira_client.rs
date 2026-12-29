@@ -159,6 +159,7 @@ async fn loads_all_pages_of_a_search() {
                             name: "Demo".into()
                         }),
                         has_customers: None,
+                        others: Default::default(),
                     },
                     is_complete: true,
                 },

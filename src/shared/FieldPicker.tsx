@@ -1,5 +1,5 @@
 import type { Issue } from "../backend";
-import type { Field, OtherField } from "./actions";
+import type { Pickable } from "./actions";
 import {
   DuePicker,
   LabelsPicker,
@@ -10,17 +10,20 @@ import {
 } from "./pickers";
 import { StatusPicker } from "./statusPickers";
 import type { Anchor } from "./Popover";
-import { AnyFieldPicker, ValuePicker } from "./valuePickers";
+import { AnyFieldPicker, ListValuePicker, ValuePicker } from "./valuePickers";
 
 export interface Picked {
   /** "any" asks for the field first. */
-  field: Field | OtherField | "any";
+  field: Pickable;
   issue: Issue;
   anchor?: Anchor;
 }
 
 /** Changes a field of an issue, whatever it can contain. */
 export function FieldPicker({ field, ...props }: PickerProps & Picked) {
+  if (typeof field === "object" && "isChosen" in field) {
+    return <ListValuePicker field={field} {...props} />;
+  }
   if (typeof field === "object") return <ValuePicker field={field} {...props} />;
   switch (field) {
     case "status":

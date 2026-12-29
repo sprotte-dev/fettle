@@ -2,7 +2,7 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::fields::{FilledField, Form, FormField, Options};
+use crate::fields::{FieldValue, FilledField, Form, FormField, ListValues, Options, read_values};
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,7 +32,11 @@ pub struct Issue {
 impl Issue {
     /// Everyone in the fields.
     pub(crate) fn people(&self) -> impl Iterator<Item = &Person> {
-        self.assignee.iter().chain(&self.fields.reporter)
+        let others = self.fields.others.values().flatten();
+        self.assignee
+            .iter()
+            .chain(&self.fields.reporter)
+            .chain(others.flat_map(FieldValue::people))
     }
 }
 
@@ -51,6 +55,9 @@ pub struct Fields {
     pub project: Option<Project>,
     /// Whether customers can see the issue and its comments. `None` when Jira has not said so yet.
     pub has_customers: Option<bool>,
+    /// The fields without a place of their own that the user has chosen for lists.
+    #[serde(deserialize_with = "read_values")]
+    pub others: ListValues,
 }
 
 /// The type of an issue, such as bug or story.

@@ -39,7 +39,7 @@ pub(super) struct Lists {
     pub(super) account: Option<String>,
     /// Each round checks visible lists, retries pending choices and clears `forms_asked`.
     round_started: Option<Instant>,
-    /// Projects, filters, priorities and labels change rarely, so they come with every full sync.
+    /// Projects, filters, fields, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
     choices_tried: Option<Instant>,
     /// The inbox is loaded once in every round.
@@ -47,6 +47,8 @@ pub(super) struct Lists {
     checked: HashMap<ListId, Instant>,
     /// These continue where they stopped, even if another list comes in between.
     loading: Vec<Loading>,
+    /// The fields that the user has chosen for lists, as far as they have to be loaded.
+    pub(super) fields: Vec<String>,
     /// Issues whose status changes were looked up in this round.
     forms_asked: HashSet<String>,
     /// Issues that were loaded for what their fields can contain, in any round.
@@ -119,6 +121,7 @@ impl Syncer {
             return Ok(false);
         }
 
+        self.update_fields()?;
         let others = self.store.other_lists()?;
         let mut first = Vec::new();
         for list in visible {
@@ -158,6 +161,18 @@ impl Syncer {
             }
         }
         self.load_forms().await
+    }
+
+    /// A field that the user has just chosen is missing in issues that nobody has changed.
+    fn update_fields(&mut self) -> Result<(), SyncError> {
+        let fields = self.store.fields_to_load()?;
+        let lists = &mut self.lists;
+        if fields.iter().any(|field| !lists.fields.contains(field)) {
+            lists.checked.clear();
+            lists.loading.clear();
+        }
+        lists.fields = fields;
+        Ok(())
     }
 
     /// The rest goes on when Jira cannot answer this.
@@ -301,10 +316,11 @@ impl Syncer {
                 .extend(self.store.save_list(list, &contents.ids)?);
         }
 
-        let saved = match list {
-            ListId::Board(_) => self.store.ids_with_transitions()?,
-            _ => self.store.issue_ids()?,
-        };
+        let with_transitions = matches!(list, ListId::Board(_));
+        let fields = &self.lists.fields;
+        let saved = self
+            .store
+            .complete_ids(&contents.ids, fields, with_transitions)?;
         let (known, mut waiting): (Vec<_>, Vec<_>) =
             contents.ids.into_iter().partition(|id| saved.contains(id));
         waiting.extend(known.into_iter().filter(|id| match &updated {
@@ -339,7 +355,7 @@ impl Syncer {
             .len()
             .min(REQUESTS_AT_ONCE * IDS_PER_REQUEST);
         let ids = &loading.waiting[..count];
-        let issues = load_blocks(&self.jira, ids, with_transitions).await?;
+        let issues = load_blocks(&self.jira, ids, &self.lists.fields, with_transitions).await?;
 
         // The user may have removed the list during the requests.
         if self.store.list_state(&loading.list)? != loading.previous {
@@ -411,6 +427,9 @@ impl Syncer {
         }
         if let Some(labels) = unless_failed(self.jira.labels().await, &mut has_failed)? {
             self.store.save_labels(&labels)?;
+        }
+        if let Some(fields) = unless_failed(self.jira.site_fields().await, &mut has_failed)? {
+            self.changed.extend(self.store.save_site_fields(&fields)?);
         }
         self.lists.needs_choices = has_failed;
         Ok(())
@@ -588,17 +607,18 @@ fn concerns_only_the_request(error: &JiraError) -> bool {
     )
 }
 
-/// Loads any number of issues with the fields of a list.
+/// Loads any number of issues with what a list shows, which includes the chosen `fields`.
 pub(super) async fn load_blocks(
     jira: &JiraClient,
     ids: &[String],
+    fields: &[String],
     with_transitions: bool,
 ) -> Result<Vec<IssueDetails>, JiraError> {
     let mut issues = Vec::new();
     for ids in ids.chunks(REQUESTS_AT_ONCE * IDS_PER_REQUEST) {
         let blocks = ids
             .chunks(IDS_PER_REQUEST)
-            .map(|block| jira.list_issues(block, with_transitions));
+            .map(|block| jira.list_issues(block, fields, with_transitions));
         issues.extend(try_join_all(blocks).await?.into_iter().flatten());
     }
     Ok(issues)

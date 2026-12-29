@@ -304,7 +304,17 @@ impl Edit {
                 labels.retain(|label| !removed.contains(label) && !added.contains(label));
                 labels.extend(added.iter().cloned());
             }
-            Self::Comment(_) | Self::Description(_) | Self::Field(_) | Self::Entries(_) => {}
+            Self::Field(FieldEdit { field, value }) => {
+                if let Some(known) = issue.fields.others.get_mut(&field.id) {
+                    known.clone_from(value);
+                }
+            }
+            Self::Entries(edit) => {
+                if let Some(known) = issue.fields.others.get_mut(&edit.field.id) {
+                    *known = edit.apply_to(known.as_ref());
+                }
+            }
+            Self::Comment(_) | Self::Description(_) => {}
         }
     }
 
@@ -320,22 +330,21 @@ impl Edit {
                     Self::from(filled).apply_to_details(details);
                 }
             }
-            Self::Entries(EntriesEdit {
-                field,
-                added,
-                removed,
-            }) => {
-                let mut entries = entries_in(details, field);
-                entries.retain(|entry| !contains(removed, entry) && !contains(added, entry));
-                entries.extend(added.iter().cloned());
-                set_value(
-                    details,
-                    field,
-                    FieldValue::from_entries(field.kind, entries),
-                );
+            Self::Entries(edit) => {
+                let value = edit.apply_to(details.other_value(&edit.field.id));
+                set_value(details, &edit.field, value);
             }
             _ => {}
         }
+    }
+}
+
+impl EntriesEdit {
+    fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
+        let mut entries = value.map_or_else(Vec::new, FieldValue::entries);
+        entries.retain(|entry| !contains(&self.removed, entry) && !contains(&self.added, entry));
+        entries.extend(self.added.iter().cloned());
+        FieldValue::from_entries(self.field.kind, entries)
     }
 }
 

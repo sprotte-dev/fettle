@@ -10,10 +10,12 @@ import {
   type Edit,
   type Field,
   type FieldValue,
+  type ListField,
 } from "../backend";
 import type { People } from "../editor/Editor";
 import { useActions, type OtherField } from "./actions";
 import { isEditable, isPerson, valueText } from "./fieldText";
+import { valueIn } from "./listFields";
 import { Picker } from "./Picker";
 import { useChoices, type PickerProps } from "./pickers";
 import { saveEdit, useAccount } from "./saved";
@@ -55,6 +57,33 @@ export function AnyFieldPicker(props: PickerProps) {
         onClose();
         actions.shell.pick(field, issue);
       }}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Changes a field that was clicked in a list, which does not know what Jira allows. */
+export function ListValuePicker({ field, ...props }: PickerProps & { field: ListField }) {
+  const { issue, anchor, onClose } = props;
+  const [found, setFound] = useState<OtherField>();
+  const { error } = useChoices(async () => {
+    const fields = await editableFields(issue.id);
+    const found = fields.find(({ id }) => id === field.id);
+    if (!found) throw `Jira does not let you change ${field.name} of ${issue.key} here.`;
+    // The page of the issue can be older than its row, and the row older than what has just loaded.
+    const latest = (await readIssue(issue.id)) ?? issue;
+    setFound({ ...found, value: valueIn(latest, field.id) ?? undefined });
+    return [];
+  });
+  if (found) return <ValuePicker {...props} field={found} />;
+  return (
+    <Picker
+      label={`Change ${field.name} of ${issue.key}`}
+      anchor={anchor}
+      choices={undefined}
+      error={error}
+      empty=""
+      onChoose={() => {}}
       onClose={onClose}
     />
   );

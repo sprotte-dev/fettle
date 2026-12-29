@@ -362,7 +362,7 @@ impl Schema {
         })
     }
 
-    fn kind(&self) -> Option<FieldType> {
+    pub(super) fn kind(&self) -> Option<FieldType> {
         let Some(custom) = &self.custom else {
             // All other fields that Jira has built in have their own place, or say nothing.
             return Some(match self.system.as_deref()? {

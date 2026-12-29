@@ -11,11 +11,14 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 
 use super::{
-    ALL_FIELDS, JiraClient, JiraError, LIST_FIELDS,
+    ALL_FIELDS, JiraClient, JiraError, LIST_FIELDS, RawId,
     fields::{FieldNames, SPRINT, Schema},
     raw::RawIssue,
 };
-use crate::issue::IssueDetails;
+use crate::{
+    fields::{Field, SiteField, kind_in_every_list},
+    issue::IssueDetails,
+};
 
 pub(super) const PAGE_SIZE: usize = 100;
 const ID_PAGE_SIZE: usize = 5000;
@@ -63,7 +66,7 @@ impl JiraClient {
         limit: Option<usize>,
     ) -> Result<Found<String>, JiraError> {
         let page_size = limit.unwrap_or(ID_PAGE_SIZE).min(ID_PAGE_SIZE);
-        let found: Found<super::RawId> = self.search(jql, "id", None, page_size, limit).await?;
+        let found: Found<RawId> = self.search(jql, "id", None, page_size, limit).await?;
         Ok(Found {
             issues: found.issues.into_iter().map(|issue| issue.id).collect(),
             is_shortened: found.is_shortened,
@@ -72,21 +75,28 @@ impl JiraClient {
 
     /// Loads what a list shows of these issues, at most `IDS_PER_REQUEST` at once. Unlike the
     /// search, this never lags behind and leaves out issues that do not exist any more.
+    /// `chosen` are the IDs of fields that the user wants to see as well.
     pub(crate) async fn list_issues(
         &self,
         ids: &[String],
+        chosen: &[String],
         with_transitions: bool,
     ) -> Result<Vec<IssueDetails>, JiraError> {
-        let expand: &[&str] = if with_transitions {
-            &["transitions"]
-        } else {
-            &[]
-        };
+        let chosen_ids = chosen.iter().map(String::as_str);
+        let fields: Vec<&str> = LIST_FIELDS.into_iter().chain(chosen_ids).collect();
+        let mut expand = Vec::new();
+        if with_transitions {
+            expand.push("transitions");
+        }
+        if !chosen.is_empty() {
+            expand.extend(["names", "schema"]);
+        }
         let request = self
             .request(Method::POST, "/rest/api/3/issue/bulkfetch")
-            .json(&json!({ "issueIdsOrKeys": ids, "fields": LIST_FIELDS, "expand": expand }));
-        let answer: BulkAnswer = self.send(request).await?;
-        Ok(answer.issues.into_iter().map(IssueDetails::from).collect())
+            .json(&json!({ "issueIdsOrKeys": ids, "fields": fields, "expand": expand }));
+        let BulkAnswer { issues, names } = self.send(request).await?;
+        let issues = issues.into_iter();
+        Ok(issues.map(|issue| issue.for_list(&names, chosen)).collect())
     }
 
     /// Finds issues by words in any of their texts, the latest first. The last word may be
@@ -112,11 +122,22 @@ impl JiraClient {
     /// The field that holds the sprints of an issue. Its ID differs between sites, and sites
     /// without Jira Software do not have it.
     pub async fn sprint_field(&self) -> Result<Option<String>, JiraError> {
-        let fields: Vec<RawField> = self.send(self.get("/rest/api/3/field")).await?;
-        Ok(fields
+        Ok(self
+            .all_fields()
+            .await?
             .into_iter()
             .find(|field| field.schema.custom.as_deref() == Some(SPRINT))
             .map(|field| field.id))
+    }
+
+    /// All fields of the site that lists can show.
+    pub(crate) async fn site_fields(&self) -> Result<Vec<SiteField>, JiraError> {
+        let fields = self.all_fields().await?.into_iter();
+        Ok(fields.filter_map(RawField::for_lists).collect())
+    }
+
+    async fn all_fields(&self) -> Result<Vec<RawField>, JiraError> {
+        self.send(self.get("/rest/api/3/field")).await
     }
 
     /// The running sprints that contain at least one issue matching the JQL query.
@@ -231,13 +252,40 @@ impl<T> SearchPage<T> {
 #[derive(Deserialize)]
 struct BulkAnswer {
     issues: Vec<RawIssue>,
+    #[serde(flatten)]
+    names: FieldNames,
 }
 
 #[derive(Deserialize)]
 struct RawField {
     id: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     schema: Schema,
+    /// Where the field exists. Missing for those that Jira has built in.
+    scope: Option<RawScope>,
+}
+
+#[derive(Deserialize)]
+struct RawScope {
+    /// Set when only one team uses the field.
+    project: Option<RawId>,
+}
+
+impl RawField {
+    fn for_lists(self) -> Option<SiteField> {
+        let kind = kind_in_every_list(&self.id)
+            .or_else(|| self.schema.kind().filter(|kind| kind.fits_lists()))?;
+        Some(SiteField {
+            field: Field {
+                id: self.id,
+                name: self.name,
+                kind,
+            },
+            project_id: self.scope.and_then(|scope| scope.project).map(|raw| raw.id),
+        })
+    }
 }
 
 /// An issue with only its sprint field, whose name is not known in advance.

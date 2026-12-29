@@ -9,6 +9,7 @@ import {
   type FilterView,
   type FormField,
   type Issue,
+  type ListField,
   type ListId,
   type SavedFilter,
   type Source,
@@ -16,6 +17,7 @@ import {
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
+import { useListFields } from "./listFields";
 import { createListeners } from "./listeners";
 import { listKey } from "./saved";
 
@@ -24,6 +26,9 @@ export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "par
 
 /** A field that Fettle only knows by its type, with what it contains. */
 export type OtherField = FormField & { value?: FieldValue };
+
+/** What the shell can change. For a field from a list, Jira's form says whether and how. */
+export type Pickable = Field | OtherField | ListField | "any";
 
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
 export const isLoaded = (issue: Issue, field: Field) =>
@@ -44,7 +49,7 @@ export interface Shell {
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.
    */
-  pick: (field: Field | OtherField | "any", issue: Issue, anchor?: Anchor) => void;
+  pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   /** Opens the dialog for a new issue, or goes on with the unfinished one. */
   create: (parent?: Issue) => void;
@@ -65,6 +70,8 @@ export interface Shell {
   addToDashboard: (source: Source, hasUnsaved: boolean) => void;
   /** Asks for the order of the statuses. */
   arrangeStatuses: (anchor?: Anchor) => void;
+  /** Asks which fields to show in lists and on boards. */
+  chooseFields: (anchor?: Anchor) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
@@ -369,6 +376,10 @@ const ALL = {
     name: "Arrange statuses",
     prepare: ({ shell }) => () => shell.arrangeStatuses(),
   },
+  fields: {
+    name: "Choose fields for lists",
+    prepare: ({ shell }) => () => shell.chooseFields(),
+  },
   switchLayout: {
     name: "Switch between list and board",
     keys: ["b"],
@@ -466,6 +477,18 @@ export const actionKey = ({ keys }: Action) => keys && keyLabel(keys[0]);
 
 export const isActionKey = (event: Parameters<typeof matchesKey>[0], id: ActionId) =>
   ACTIONS[id].keys?.some((key) => matchesKey(event, key)) ?? false;
+
+/** Changes what the user has clicked in a row or card, by its `data-field`. */
+export function usePickField() {
+  const actions = useActions();
+  const chosen = useListFields();
+  return (id: string, issue: Issue, anchor: Element) => {
+    // The parent can be a chosen field too, but only its action can change it.
+    if (id in ACTIONS) return actions.run(id as ActionId, issue, anchor);
+    const field = chosen.find((field) => field.id === id);
+    if (field) actions.shell.pick(field, issue, anchor);
+  };
+}
 
 /** Runs actions on whatever is on the screen. */
 export class Actions {

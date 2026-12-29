@@ -1,0 +1,12 @@
+.list-value {
+  flex-shrink: 0;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-value > [role="img"] {
+  display: flex;
+  gap: 2px;
+}

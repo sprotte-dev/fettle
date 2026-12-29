@@ -26,6 +26,7 @@ import type {
   InboxItem,
   IssueDetails,
   KnownStatus,
+  ListField,
   ListId,
   LinkType,
   ListState,
@@ -82,6 +83,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     project: null,
     isComplete: true,
     hasCustomers: false,
+    others: {},
   };
 }
 
@@ -135,6 +137,8 @@ const freshBackend = () => ({
   /** The notification that the user has clicked. */
   click: null as Click | null,
   projects: [] as ProjectChoice[],
+  /** All fields that lists can show. */
+  listFields: [] as ListField[],
   session: SESSION,
   /** What Jira says about a login, which can take a while. */
   onCheckLogin: async (): Promise<LoginProblem | void> => undefined,
@@ -367,8 +371,13 @@ async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   await backend.onSave();
   backend.issues = (backend.issues as Issue[]).map((issue) => {
-    if (issue.id !== id || ["comment", "description", "field", "entries"].includes(edit.field)) {
-      return { ...issue };
+    if (issue.id !== id || ["comment", "description"].includes(edit.field)) return { ...issue };
+    if (edit.field === "field" || edit.field === "entries") {
+      const { id: fieldId } = edit.value;
+      if (!(fieldId in issue.others)) return { ...issue };
+      const before = issue.others[fieldId] ?? undefined;
+      const value = edit.field === "field" ? edit.value.value : withEntries(before, edit.value);
+      return { ...issue, others: { ...issue.others, [fieldId]: value } };
     }
     if (edit.field === "labels") {
       const { added, removed } = edit.value;
@@ -519,6 +528,16 @@ async function answer(command: string, payload: Payload) {
     }
     case "list_projects":
       return backend.projects;
+    case "list_fields":
+      return backend.listFields;
+    case "choose_field":
+      backend.listFields = backend.listFields.map((field) =>
+        field.id === id ? { ...field, isChosen: payload.isChosen } : field,
+      );
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [], lists: [{ kind: "mine" }], projects: true },
+      });
     case "list_filters":
       return backend.jiraFilters;
     case "find_filters":

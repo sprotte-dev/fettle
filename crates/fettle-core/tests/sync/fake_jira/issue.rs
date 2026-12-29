@@ -58,7 +58,7 @@ impl FakeJira {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
             }
             let is_locked = self.locked.contains(&issue.id);
-            self.describe_fields(request, &mut body);
+            self.describe_fields(|name| expands(request, name), &mut body);
             if is_locked {
                 body["editmeta"]["fields"] = json!({});
             }

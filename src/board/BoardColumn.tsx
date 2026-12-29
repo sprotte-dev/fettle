@@ -12,6 +12,7 @@ import {
 import type { Issue } from "../backend";
 import { PersonName } from "../shared/Avatar";
 import { HideIcon } from "../shared/icons";
+import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -206,6 +207,7 @@ function CardContent({ issue }: { issue: Issue }) {
             {priority.name}
           </span>
         )}
+        <ListValues issue={issue} />
         {labels.map((label) => (
           <span key={label} className="label">
             {label}

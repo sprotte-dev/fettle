@@ -16,14 +16,14 @@
   position: absolute;
   inset: 0 0 auto;
   display: grid;
-  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 80px 84px;
+  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) fit-content(45%) 80px 84px;
   align-items: center;
   gap: 10px;
   padding: 0 16px;
 }
 
 .with-assignee .row {
-  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 148px 80px 84px;
+  grid-template-columns: 14px var(--key-width) minmax(0, 1fr) fit-content(45%) 148px 80px 84px;
 }
 
 :root[data-mouse] .row[role="option"]:hover {
@@ -66,6 +66,11 @@
   display: grid;
 }
 
+.row .others {
+  display: flex;
+  gap: 10px;
+}
+
 /* As high as the row, so that the preview does not depend on hitting the letters. */
 .row .summary {
   padding-block: 6px;
@@ -99,7 +104,7 @@
     grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 118px 84px;
   }
 
-  .row .priority {
+  .row :is(.others, .priority) {
     display: none;
   }
 }
