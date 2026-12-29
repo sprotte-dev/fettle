@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    io::Read,
     sync::{Arc, Mutex},
 };
 
@@ -11,6 +12,7 @@ use fettle_core::{
     jira::files::TransferError,
     sync::{Syncer, lookup::Login},
 };
+use flate2::{Compression, read::GzEncoder};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 use wiremock::{
@@ -158,6 +160,47 @@ async fn downloads_from_another_host_without_the_token() {
     let error = login.download(&attachments[1], Size::Full, file.path());
     let error = error.await.unwrap_err();
     assert!(error.to_string().contains("The attachment does not exist"));
+}
+
+/// Jira's file server compresses texts on the way, but not files that are archives themselves.
+#[tokio::test]
+async fn only_unpacks_what_was_compressed_for_the_transfer() {
+    let text = "tea\n".repeat(1000).into_bytes();
+    let mut archive = Vec::new();
+    GzEncoder::new(&text[..], Compression::default())
+        .read_to_end(&mut archive)
+        .unwrap();
+    let file_server = MockServer::start().await;
+    let answer = |mime_type| ResponseTemplate::new(200).set_body_raw(archive.clone(), mime_type);
+    Mock::given(path(format!("/file/{KETTLE}/content")))
+        .respond_with(answer("text/plain").insert_header("content-encoding", "gzip"))
+        .mount(&file_server)
+        .await;
+    Mock::given(path(format!("/file/{STEAM}/content")))
+        .respond_with(answer("application/gzip"))
+        .mount(&file_server)
+        .await;
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![with_fields(
+            1,
+            json!({ "attachment": [attachment("1", "tea.txt"), attachment("2", "tea.txt.gz")] }),
+        )],
+        file_server: file_server.uri(),
+        media: vec![("1", KETTLE), ("2", STEAM)],
+        ..Default::default()
+    })
+    .await;
+
+    for (attachment, expected) in content(&setup).attachments.iter().zip([&text, &archive]) {
+        let file = NamedTempFile::new().unwrap();
+        let download = login.download(attachment, Size::Full, file.path());
+        download.await.unwrap();
+        assert!(
+            fs::read(file.path()).unwrap() == *expected,
+            "{}",
+            attachment.name
+        );
+    }
 }
 
 #[tokio::test]
