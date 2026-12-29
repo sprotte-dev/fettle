@@ -98,13 +98,6 @@ export class Memory {
     }
   }
 
-  /** Of every page that can follow the order of the statuses. */
-  forgetListScroll() {
-    for (const key of this.places.keys()) {
-      if (/^scroll:(?!inbox$|board:|dashboard:)/.test(key)) this.places.delete(key);
-    }
-  }
-
   outdate(changed: Changed) {
     const keys = changed === "all" ? [...this.lists.keys()] : changed.lists.map(listKey);
     for (const key of keys) {

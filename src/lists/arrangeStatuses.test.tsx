@@ -161,3 +161,42 @@ test("says when the order could not be saved", async () => {
   await screen.findByText("The order of the statuses could not be saved: The disk is full");
   expect(groups()[0]).toBe("In Review");
 });
+
+test("a page comes back where the user has left it, unless its groups have moved since", async () => {
+  localStorage.setItem("arrangement:mine", JSON.stringify({ sort: "updated", group: "none" }));
+  const user = await renderApp();
+  const go = (name: string) => user.click(screen.getByRole("button", { name }));
+  const list = () => document.querySelector("main [role=listbox]")!;
+  const cards = (name: string) => screen.getByRole("group", { name }).querySelector(".cards")!;
+  fireEvent.scroll(list(), { target: { scrollTop: 40 } });
+  await go("Kitchen");
+  await user.click(await screen.findByRole("button", { name: "Board" }));
+  await screen.findByRole("group", { name: "In Progress, 1" });
+  fireEvent.scroll(cards("In Progress, 1"), { target: { scrollTop: 60 } });
+
+  await go("My issues");
+  expect(list().scrollTop).toBe(40);
+  await go("Kitchen");
+  expect(cards("In Progress, 1").scrollTop).toBe(60);
+
+  await go("My issues");
+  backend.statuses = [TO_DO, REVIEW, DOING, DONE].map(known);
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  await go("Kitchen");
+  expect(cards("In Review, 1").scrollTop).toBe(0);
+  expect(cards("In Progress, 1").scrollTop).toBe(0);
+  await go("My issues");
+  expect(list().scrollTop).toBe(40);
+});
+
+test("a status that a sync removes under the mouse cannot be dragged", async () => {
+  await openDialog();
+  const row = within(dialog()).getByRole("option", { name: "Done" });
+  fireEvent.pointerDown(row, { button: 0, clientX: 10, clientY: 10 });
+  backend.statuses = [TO_DO, DOING, REVIEW].map(known);
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  fireEvent.pointerMove(dialog(), { buttons: 1, clientX: 10, clientY: 88 });
+
+  expect(document.querySelector("[data-dragging]")).toBeNull();
+  expect(offered()).toEqual(["In Progress", "In Review", "To Do"]);
+});

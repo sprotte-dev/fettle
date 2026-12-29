@@ -71,6 +71,8 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
     handle: "[data-status]",
     findTarget: (x, y) => closestGap(list.current!, x, y),
     onStart(row) {
+      // A sync can have removed it since the mouse button went down.
+      if (!row.isConnected) return false;
       const index = Number(row.getAttribute("data-status"));
       flushSync(() => {
         select(index);

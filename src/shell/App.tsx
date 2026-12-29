@@ -660,11 +660,7 @@ function Window({ savers, session, isNew }: Props) {
           order={statusOrder.order}
           isOwn={statusOrder.own !== undefined}
           error={statusOrder.error}
-          onChange={(order) => {
-            // Other lists have moved as well, and show the selected issue the next time.
-            memory.forgetListScroll();
-            statusOrder.change(order);
-          }}
+          onChange={statusOrder.change}
           onClose={() => setStatusDialog(undefined)}
         />
       )}

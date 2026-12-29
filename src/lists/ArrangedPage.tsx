@@ -13,16 +13,25 @@ interface Props extends Omit<ComponentProps<typeof ListPage>, "arranging"> {
 
 /** A list the way the user has arranged it. A project can also be a board. */
 export function ArrangedPage({ statusOrder, ...page }: Props) {
-  const { list, savedFilter } = page;
+  const { list, savedFilter, rank } = page;
+  const id = pageKey(list, savedFilter?.id);
   const memory = use(MemoryContext);
   const [saved, setArrangement] = useArrangement(list, savedFilter);
-  const ownOrder = saved.isBoard || saved.group === "status" ? statusOrder : undefined;
+  const isByStatus = saved.isBoard || saved.group === "status";
+  const ownOrder = isByStatus ? statusOrder : undefined;
   // The same arrangement with the statuses in another order is a new one.
   const arrangement = useMemo(() => ({ ...saved }), [saved, ownOrder]);
 
+  // After its groups have moved, a page shows the selected issue instead of its old place.
+  const rankKey = `rank:${id}`;
+  if (memory.places.get(rankKey) !== rank) {
+    if (isByStatus) memory.forgetScroll(id);
+    memory.places.set(rankKey, rank);
+  }
+
   function switchLayout() {
     // The selected issue comes into sight, wherever the other layout was the last time.
-    memory.forgetScroll(pageKey(list, savedFilter?.id));
+    memory.forgetScroll(id);
     setArrangement({ ...arrangement, isBoard: !arrangement.isBoard });
   }
 
