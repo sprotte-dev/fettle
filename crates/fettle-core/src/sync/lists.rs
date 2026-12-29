@@ -44,6 +44,8 @@ pub(super) struct Lists {
     /// Projects, filters, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
     choices_tried: Option<Instant>,
+    /// The inbox is loaded once in every round.
+    needs_inbox: bool,
     checked: HashMap<ListId, Instant>,
     /// These continue where they stopped, even if another list comes in between.
     loading: Vec<Loading>,
@@ -78,6 +80,7 @@ impl Lists {
                 account: Some(account.to_owned()),
                 round_started: self.round_started,
                 needs_choices: true,
+                needs_inbox: self.needs_inbox,
                 ..Self::default()
             };
         }
@@ -103,6 +106,7 @@ impl Syncer {
     pub fn begin_round(&mut self) {
         self.lists.round_started = Some(Instant::now());
         self.lists.forms_asked.clear();
+        self.lists.needs_inbox = true;
     }
 
     /// Loads the next part of the lists that are due, beginning with the visible one. Returns
@@ -130,6 +134,11 @@ impl Syncer {
         {
             return Ok(true);
         }
+        if self.lists.needs_inbox {
+            self.lists.needs_inbox = false;
+            self.update_inbox().await?;
+            return Ok(true);
+        }
         if self.lists.needs_choices
             && (self.lists.choices_tried.is_none()
                 || self.lists.choices_tried < self.lists.round_started)
@@ -143,6 +152,22 @@ impl Syncer {
             }
         }
         self.load_forms().await
+    }
+
+    /// The rest goes on when Jira cannot answer this.
+    async fn update_inbox(&mut self) -> Result<(), SyncError> {
+        match self.load_inbox().await {
+            Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
+                let state = ListState {
+                    error: Some(error.to_string()),
+                    ..self.store.list_state(&ListId::Inbox)?
+                };
+                self.changed
+                    .extend(self.store.save_list_state(&ListId::Inbox, &state)?);
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     /// Returns `false` when the list is up to date.
@@ -308,10 +333,7 @@ impl Syncer {
             .len()
             .min(REQUESTS_AT_ONCE * IDS_PER_REQUEST);
         let ids = loading.waiting[..count].to_vec();
-        let blocks = ids
-            .chunks(IDS_PER_REQUEST)
-            .map(|block| self.jira.list_issues(block, with_transitions));
-        let issues = try_join_all(blocks).await?.concat();
+        let issues = load_blocks(&self.jira, &ids, with_transitions).await?;
 
         let loading = &mut self.lists.loading[index];
         // The user may have removed the list during the requests.
@@ -322,8 +344,7 @@ impl Syncer {
         self.changed.extend(self.store.save_issues(&issues)?);
         if loading.list == ListId::Recent {
             // The others know from a search which issues still exist.
-            let found: HashSet<_> = issues.iter().map(|details| &details.issue.id).collect();
-            let missing: Vec<_> = ids.iter().filter(|id| !found.contains(id)).collect();
+            let missing = not_in(&ids, &issues);
             if !missing.is_empty() {
                 self.changed.extend(self.store.forget_opened(&missing)?);
             }
@@ -547,4 +568,26 @@ fn concerns_only_the_request(error: &JiraError) -> bool {
         error,
         JiraError::LoginRejected | JiraError::RateLimited { .. } | JiraError::Unreachable { .. }
     )
+}
+
+/// Loads any number of issues with the fields of a list.
+pub(super) async fn load_blocks(
+    jira: &JiraClient,
+    ids: &[String],
+    with_transitions: bool,
+) -> Result<Vec<IssueDetails>, JiraError> {
+    let mut issues = Vec::new();
+    for ids in ids.chunks(REQUESTS_AT_ONCE * IDS_PER_REQUEST) {
+        let blocks = ids
+            .chunks(IDS_PER_REQUEST)
+            .map(|block| jira.list_issues(block, with_transitions));
+        issues.extend(try_join_all(blocks).await?.concat());
+    }
+    Ok(issues)
+}
+
+/// The IDs whose issues are missing.
+pub(super) fn not_in<'a>(ids: &'a [String], issues: &[IssueDetails]) -> Vec<&'a String> {
+    let found: HashSet<_> = issues.iter().map(|details| &details.issue.id).collect();
+    ids.iter().filter(|id| !found.contains(id)).collect()
 }

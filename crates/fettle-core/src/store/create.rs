@@ -9,7 +9,7 @@ use super::{
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    read_json, sync_state,
+    read_json, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -232,19 +232,4 @@ fn choice<T: DeserializeOwned>(db: &Connection, what: &str) -> Result<Option<T>,
         )
         .optional()?;
     Ok(choice)
-}
-
-fn setting<T: DeserializeOwned>(
-    db: &Connection,
-    account: &str,
-    name: &str,
-) -> Result<Option<T>, StoreError> {
-    let value = db
-        .query_row(
-            "SELECT value FROM settings WHERE account = ?1 AND name = ?2",
-            [account, name],
-            |row| read_json(row, "value"),
-        )
-        .optional()?;
-    Ok(value)
 }

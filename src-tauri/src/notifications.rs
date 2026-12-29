@@ -1,0 +1,275 @@
+//! Tells the user about mentions and new assignments while Fettle is in the background. macOS shows
+//! nothing while its window has the focus.
+
+use std::{path::Path, sync::Mutex};
+
+use block2::{DynBlock, RcBlock};
+use fettle_core::inbox::{Alert, News};
+use objc2::{
+    DefinedClass, MainThreadOnly, define_class, msg_send,
+    rc::Retained,
+    runtime::{Bool, NSObject, ProtocolObject},
+};
+use objc2_foundation::{MainThreadMarker, NSArray, NSBundle, NSError, NSObjectProtocol, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotificationRequest,
+    UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::LocalStore;
+
+/// More at once become a single notification.
+const MOST_AT_ONCE: usize = 3;
+
+/// What the user has clicked, until the window has opened it.
+#[derive(Default)]
+pub struct Clicks(Mutex<Option<Click>>);
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Click {
+    /// `None` when the notification was about several issues.
+    issue_id: Option<String>,
+}
+
+#[tauri::command]
+pub fn take_click(clicks: State<Clicks>) -> Option<Click> {
+    clicks.0.lock().expect("nothing panics with it").take()
+}
+
+#[derive(Debug, PartialEq)]
+struct Notification {
+    /// The one of the event, so that reading it can remove the notification.
+    id: String,
+    /// `None` when it is about several issues. macOS groups the others by it.
+    issue_id: Option<String>,
+    title: String,
+    subtitle: String,
+    text: String,
+}
+
+impl From<&Alert> for Notification {
+    fn from(alert: &Alert) -> Self {
+        let author = alert.event.author.as_ref();
+        let name = author.map_or("Someone", |person| person.name.as_str());
+        let (action, text) = match &alert.event.news {
+            News::Comment { text, .. } => ("mentioned you", text.as_str()),
+            News::Assigned { .. } => ("assigned an issue to you", ""),
+            News::Created {
+                assigns_user: true, ..
+            } => ("created an issue for you", ""),
+            News::Created { .. } | News::Mentioned | News::Changed { .. } => {
+                ("mentioned you in the description", "")
+            }
+        };
+        Self {
+            id: alert.event.id.clone(),
+            issue_id: Some(alert.issue_id.clone()),
+            title: format!("{name} {action}"),
+            subtitle: format!("{} {}", alert.key, alert.summary),
+            text: text.to_owned(),
+        }
+    }
+}
+
+fn notifications_for(alerts: &[Alert]) -> Vec<Notification> {
+    if alerts.len() <= MOST_AT_ONCE {
+        return alerts.iter().map(Notification::from).collect();
+    }
+    let mut keys: Vec<&str> = alerts.iter().map(|alert| alert.key.as_str()).collect();
+    keys.dedup();
+    vec![Notification {
+        id: "several".into(),
+        issue_id: None,
+        title: format!("{} new mentions and assignments", alerts.len()),
+        subtitle: String::new(),
+        text: keys.join(", "),
+    }]
+}
+
+pub fn show(alerts: &[Alert]) {
+    let Some(center) = center().filter(|_| !alerts.is_empty()) else {
+        return;
+    };
+    let notifications = notifications_for(alerts);
+    // Asks only the first time, when the user can see what it is about.
+    let options = UNAuthorizationOptions::Alert
+        | UNAuthorizationOptions::Sound
+        | UNAuthorizationOptions::Badge;
+    let add = RcBlock::new(move |is_allowed: Bool, _: *mut NSError| {
+        if !is_allowed.as_bool() {
+            return;
+        }
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        for notification in &notifications {
+            center.addNotificationRequest_withCompletionHandler(&request(notification), None);
+        }
+    });
+    center.requestAuthorizationWithOptions_completionHandler(options, &add);
+}
+
+fn request(notification: &Notification) -> Retained<UNNotificationRequest> {
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(&notification.title));
+    content.setSubtitle(&NSString::from_str(&notification.subtitle));
+    content.setBody(&NSString::from_str(&notification.text));
+    let issue_id = notification.issue_id.as_deref().unwrap_or_default();
+    content.setThreadIdentifier(&NSString::from_str(issue_id));
+    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    let id = NSString::from_str(&notification.id);
+    UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None)
+}
+
+/// The user has read these events in Fettle.
+pub fn remove(event_ids: &[String]) {
+    if let Some(center) = center() {
+        let ids: Vec<_> = event_ids.iter().map(|id| NSString::from_str(id)).collect();
+        center.removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&ids));
+    }
+}
+
+/// They belong to an account that the user has left.
+pub fn remove_all() {
+    if let Some(center) = center() {
+        center.removeAllDeliveredNotifications();
+    }
+}
+
+/// Shows the number of issues with news on the Dock icon.
+pub fn update_badge(app: &AppHandle) {
+    // Without the database, the window says what is wrong.
+    let count = app
+        .state::<LocalStore>()
+        .with(|store| store.unread_issues());
+    if let (Some(window), Ok(count)) = (app.get_webview_window("main"), count) {
+        let _ = window.set_badge_count(Some(count).filter(|count| *count > 0));
+    }
+}
+
+/// `None` for a program that is not an app, such as every version in development. macOS would end it.
+fn center() -> Option<Retained<UNUserNotificationCenter>> {
+    let path = NSBundle::mainBundle().bundlePath().to_string();
+    let is_app = Path::new(&path).extension().is_some_and(|end| end == "app");
+    is_app.then(UNUserNotificationCenter::currentNotificationCenter)
+}
+
+define_class!(
+    // SAFETY: NSObject has no requirements for its subclasses.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = AppHandle]
+    struct Delegate;
+
+    // SAFETY: The protocol has no requirements.
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    // SAFETY: The method has the signature that the protocol asks for.
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn clicked(
+            &self,
+            _center: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &DynBlock<dyn Fn()>,
+        ) {
+            let content = response.notification().request().content();
+            let issue_id = content.threadIdentifier().to_string();
+            open(self.ivars(), Some(issue_id).filter(|id| !id.is_empty()));
+            done.call(());
+        }
+    }
+);
+
+fn open(app: &AppHandle, issue_id: Option<String>) {
+    let clicks = app.state::<Clicks>();
+    *clicks.0.lock().expect("nothing panics with it") = Some(Click { issue_id });
+    // A window that is still loading asks for it later.
+    app.emit("notification", ())
+        .expect("the event is valid JSON");
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// Has to run while the app starts, because a click can also be what starts it.
+pub fn listen(app: &AppHandle) {
+    let Some(center) = center() else { return };
+    let main_thread = MainThreadMarker::new().expect("apps start on the main thread");
+    let delegate = Delegate::alloc(main_thread).set_ivars(app.clone());
+    // SAFETY: `init` of NSObject takes nothing and returns the object.
+    let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+    center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // The center does not keep it alive.
+    std::mem::forget(delegate);
+}
+
+#[cfg(test)]
+mod tests {
+    use fettle_core::{inbox::Event, issue::Person};
+
+    use super::*;
+
+    fn alert(id: &str, news: News) -> Alert {
+        Alert {
+            issue_id: "1".into(),
+            key: format!("TEA-{id}"),
+            summary: "Order more tea".into(),
+            event: Event {
+                id: format!("comment:{id}"),
+                created: "2026-12-01T10:00:00Z".parse().unwrap(),
+                author: Some(Person {
+                    id: "sam".into(),
+                    name: "Sam Potter".into(),
+                    picture: None,
+                }),
+                is_for_user: true,
+                is_read: false,
+                news,
+            },
+        }
+    }
+
+    fn mention(id: &str) -> Alert {
+        let news = News::Comment {
+            comment_id: id.into(),
+            text: "@Me Which one?".into(),
+            mentions_user: true,
+        };
+        alert(id, news)
+    }
+
+    #[test]
+    fn says_who_wants_what() {
+        let [notification] = &notifications_for(&[mention("5")])[..] else {
+            panic!("there is one");
+        };
+        assert_eq!(notification.title, "Sam Potter mentioned you");
+        assert_eq!(notification.subtitle, "TEA-5 Order more tea");
+        assert_eq!(notification.text, "@Me Which one?");
+        assert_eq!(notification.id, "comment:5");
+
+        let assigned = News::Assigned {
+            to: None,
+            to_user: true,
+            from_user: false,
+        };
+        let title = Notification::from(&alert("6", assigned)).title;
+        assert_eq!(title, "Sam Potter assigned an issue to you");
+    }
+
+    #[test]
+    fn many_at_once_become_one() {
+        let alerts = ["1", "2", "3", "4"].map(mention);
+        assert_eq!(notifications_for(&alerts[..3]).len(), 3);
+        let [notification] = &notifications_for(&alerts)[..] else {
+            panic!("there is one");
+        };
+        assert_eq!(notification.title, "4 new mentions and assignments");
+        assert_eq!(notification.text, "TEA-1, TEA-2, TEA-3, TEA-4");
+        assert_eq!(notification.issue_id, None);
+    }
+}

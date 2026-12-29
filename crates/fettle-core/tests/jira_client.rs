@@ -111,7 +111,7 @@ async fn loads_all_pages_of_a_search() {
             .and(query_param(
                 "fields",
                 "summary,status,priority,assignee,updated,issuetype,labels,parent,duedate,\
-                 reporter,created,project,description,comment,attachment,\
+                 reporter,creator,created,project,description,comment,attachment,\
                  issuelinks,subtasks",
             ))
     };
@@ -164,6 +164,7 @@ async fn loads_all_pages_of_a_search() {
                             summary: "Open the tea room".into()
                         }),
                         due: Some(date(2027, 1, 31)),
+                        creator: None,
                         reporter: Some(Person {
                             id: "alex".into(),
                             name: "Alex Mug".into(),
@@ -205,6 +206,7 @@ async fn loads_all_pages_of_a_search() {
                         picture: None,
                     }),
                     created: "2026-12-27T13:00:00Z".parse().unwrap(),
+                    updated: None,
                     body: json!({ "type": "doc", "version": 1, "content": [] }),
                     is_waiting: false,
                     is_internal: false,

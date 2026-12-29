@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub mod content;
+mod inbox;
 
 const SUMMARIES: [&str; 12] = [
     "Kettle does not whistle",
@@ -254,6 +255,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
+    inbox::fill(store, &issues, now)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
     let change = store.next_change("demo")?.expect("it was just made");
@@ -315,6 +317,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 due: (number.is_multiple_of(5))
                     .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
                 reporter: Some(people()[number % 3].clone()),
+                creator: None,
                 created: Some(updated - SignedDuration::from_hours(48)),
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
@@ -363,6 +366,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 parent: new.parent,
                 due: None,
                 reporter: Some(me()),
+                creator: Some(me()),
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
                 project: Some(new.project),
@@ -504,7 +508,12 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
             id: format!("{number}-{index}"),
             author: Some(people()[(number + index) % 3].clone()),
             created: updated - SignedDuration::from_hours(3 - index as i64),
-            body: document(text),
+            updated: None,
+            body: if (number, index) == (inbox::MENTIONED, 2) {
+                inbox::mention()
+            } else {
+                document(text)
+            },
             is_waiting: false,
             is_internal: number.is_multiple_of(2) && index == 1,
         })
@@ -620,6 +629,10 @@ mod tests {
                 .unwrap()
                 .issues
                 .is_empty()
+        );
+        assert_eq!(
+            (store.inbox().unwrap().len(), store.unread_issues().unwrap()),
+            (8, 5)
         );
         assert_eq!(store.filters().unwrap().len(), 3);
         assert_eq!(store.views().unwrap().len(), 1);

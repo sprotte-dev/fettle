@@ -34,6 +34,12 @@ export const PlusIcon = () => (
   </svg>
 );
 
+export const ReadIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="m1.8 8.6 2.9 2.9 6-6.6M8.2 11.2l.3.3 6-6.6" />
+  </svg>
+);
+
 export const SubtaskIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M3.5 3v6a2 2 0 0 0 2 2h1.7M12 8.5v5M9.5 11h5M6.5 4.5h6" />

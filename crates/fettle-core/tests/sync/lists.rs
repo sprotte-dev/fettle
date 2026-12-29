@@ -153,7 +153,8 @@ async fn later_only_changed_issues_are_loaded_and_missing_ones_leave() {
     assert_eq!(load_all(&mut syncer, None).await, Changed::default());
 
     let changed = load_all(&mut syncer, Some(&project())).await;
-    assert_eq!(setup.jira().loaded, ["2"]);
+    // Once for the inbox and once for the project.
+    assert_eq!(setup.jira().loaded, ["2", "2"]);
     assert!(changed.issues.contains("2") && changed.issues.contains("4"));
     assert_eq!(ids(&setup, &project()), ["1", "2", "3"]);
     // Once per round is enough.

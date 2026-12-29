@@ -199,6 +199,8 @@ export type ListId =
   | { kind: "mine" }
   /** Every running sprint that contains an issue of the user. */
   | { kind: "sprint" }
+  /** What others have done lately, see `readInbox`. */
+  | { kind: "inbox" }
   /** Opened lately through the search, a key or a link. */
   | { kind: "recent" }
   | { kind: "project"; id: string }
@@ -220,6 +222,41 @@ export interface IssueList {
   issues: Issue[];
   state: ListState;
 }
+
+/** An issue with what others have done to it lately, oldest first. */
+export interface InboxItem {
+  issue: Issue;
+  events: NewsEvent[];
+}
+
+export type ChangedField =
+  | "status"
+  | "priority"
+  | "due"
+  | "summary"
+  | "description"
+  | "attachment"
+  | "sprint";
+
+/** Something that someone else has done. */
+export type NewsEvent = {
+  id: string;
+  created: string;
+  /** `null` when Jira does not tell. */
+  author: Person | null;
+  /** Whether it is meant for the user, instead of only being good to know. */
+  isForUser: boolean;
+  isRead: boolean;
+} & (
+  | { kind: "created"; assignsUser: boolean; mentionsUser: boolean }
+  /** `text` is the beginning, without formatting. */
+  | { kind: "comment"; commentId: string; text: string; mentionsUser: boolean }
+  /** The description names the user now. */
+  | { kind: "mentioned" }
+  | { kind: "assigned"; to: string | null; toUser: boolean; fromUser: boolean }
+  /** `null` when the field was or is empty. Both are `null` for a description. */
+  | { kind: "changed"; field: ChangedField; from: string | null; to: string | null }
+);
 
 export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
@@ -404,6 +441,19 @@ export const listStates = () => invoke<[ListId, ListState][]>("list_states");
 
 /** Tells the sync which list the user is looking at, so that it comes first. */
 export const showList = (list: ListId) => invoke<void>("show_list", { list });
+
+/** What others have done, the latest first. */
+export const readInbox = () => invoke<InboxItem[]>("read_inbox");
+
+/** Notes that the user has seen these events, or wants to see them again. */
+export const markEvents = (ids: string[], isRead: boolean) =>
+  invoke<void>("mark_events", { ids, isRead });
+
+/** The notification that the user has clicked, only once. Without an issue, it was about several. */
+export const takeClick = () => invoke<{ issueId: string | null } | null>("take_click");
+
+/** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */
+export const onNotification = (handle: () => void) => listen("notification", handle);
 
 /** All projects of the site with their boards, by name. */
 export const listProjects = () => invoke<ProjectChoice[]>("list_projects");

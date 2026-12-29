@@ -14,9 +14,10 @@ use tauri::{
 mod commands;
 #[cfg(feature = "measure")]
 mod measure;
+mod notifications;
 mod sync;
 
-use commands::{board, create, files, filters, issue, links, lists, setup};
+use commands::{board, create, files, filters, inbox, issue, links, lists, setup};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -107,6 +108,7 @@ pub fn run() {
         .manage(LocalStore::default())
         .manage(setup::LoginCheck::default())
         .manage(sync::Background::default())
+        .manage(notifications::Clicks::default())
         .manage(files::Files::default())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -117,12 +119,18 @@ pub fn run() {
         .setup(|app| {
             let cache = app.state::<files::Files>().cache();
             cache.remove_unfinished();
+            notifications::listen(app.handle());
             #[cfg(debug_assertions)]
             if demo::is_active() {
                 app.state::<sync::Background>().show_demo();
-                return demo::prepare(&cache);
+                demo::prepare(&cache)?;
+                notifications::update_badge(app.handle());
+                return Ok(());
             }
             if cfg!(not(feature = "measure")) {
+                let handle = app.handle().clone();
+                // Opening the database must not hold up the window.
+                tauri::async_runtime::spawn_blocking(move || notifications::update_badge(&handle));
                 sync::start(app.handle().clone());
             }
             Ok(())
@@ -141,6 +149,9 @@ pub fn run() {
             lists::choose_project,
             lists::find_in_jira,
             lists::open_issue,
+            inbox::read_inbox,
+            inbox::mark_events,
+            notifications::take_click,
             board::read_board,
             create::unfinished_issue,
             create::save_new_issue,

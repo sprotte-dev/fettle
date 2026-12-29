@@ -26,3 +26,10 @@ tokio = { workspace = true, features = ["sync", "time"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde_json = { workspace = true }
+
+# The versions that Tauri uses, for notifications that open an issue.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"

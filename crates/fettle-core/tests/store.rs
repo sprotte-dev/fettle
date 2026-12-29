@@ -104,6 +104,7 @@ fn keeps_everything_after_closing_and_sorts_issues_by_last_update() {
     kettle.comment_count = 21;
     kettle.comments.push(Comment {
         id: "7".into(),
+        updated: None,
         author: None,
         created: "2026-12-01T10:00:00Z".parse().unwrap(),
         body: json!({ "type": "doc", "content": [] }),

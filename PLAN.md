@@ -123,7 +123,7 @@ Steps 1 to 5 built the base: fast, local, safe to edit offline. Steps 6 to 8 mak
 Step 6: Base     6A Installed app -> 6B Contract -> 6C Data | 6D Window
 Step 7: Work     7A Jira data | 7B Lists | 7C Board | 7D Issue page   ->  try it out
 Step 8: Replace  8A Create | 8B Content | 8C Writing | 8D Your setup  ->  a week of real work
-Step 9: decided by that week
+Step 9: Inbox    9A Inbox  ->  the rest is decided by that week
 ```
 
 ### Step 6: Base
@@ -246,7 +246,13 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 ### Step 9: decided by that week
 
-Candidates: ranking, backlog and sprint planning, changing several issues at once, notifications, forms for status changes that require more than a resolution, creating issues offline.
+**9A Inbox** (`src/inbox`, `inbox.rs`, `sync/inbox.rs`, `store/inbox.rs`, `jira/history.rs`, `notifications.rs`)
+
+- [x] One row per issue for everything that others have done (table `events`), with what is meant for the user first
+- [x] Read and unread per account, also after a restart, and marks for new comments inside the issue
+- [x] Notifications of macOS for mentions and new assignments only, and the number of unread issues on the Dock icon
+
+Candidates: ranking, backlog and sprint planning, changing several issues at once, forms for status changes that require more than a resolution, creating issues offline.
 
 ### Rules for parallel work
 
@@ -303,6 +309,8 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - Attachments are on another server, so Fettle follows their redirect without the token.
 - Pictures of people are on a server of Atlassian or on Gravatar and need no token.
 - On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Checked against a real Jira.
+- Jira has no official API for the notifications behind its bell, so Fettle works out the news itself: from the comments, and from `/rest/api/3/changelog/bulkfetch`, which has the changes of up to 10 fields for many issues at once. New links are missing there, because they are not a field.
+- The search `text ~ currentUser()` finds mentions in descriptions and comments of the whole site, also old ones. In the history of a description, a mention is `[~accountid:<ID>]`. Checked against a real Jira.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
 
 ## Working rules
@@ -353,3 +361,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Only file types on a short list are opened, all others are shown in the Finder | New kinds of programs and scripts appear with every version of macOS |
 | 2026-12-28 | Images reach the window through an address of their own (`fettle-file`) | The token stays in Rust, and the window can load nothing else |
 | 2026-12-29 | The first login leads to the choice of projects, empty lists name the next step, and ? shows all keys. No guided tour. | Projects and boards were hard to find, and a tour is in the way of everyone else |
+| 2026-12-29 | The inbox has one row per issue and leaves out what the user does | Jira's own notifications have one entry per event, which nobody can follow |
+| 2026-12-29 | Only mentions and new assignments interrupt | Everything else can wait for the next look at Fettle |

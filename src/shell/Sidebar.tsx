@@ -17,6 +17,7 @@ import { savedWidth, SidebarEdge } from "./SidebarEdge";
 import "./Sidebar.css";
 
 const OWN_LISTS: [ActionId, string, ListId][] = [
+  ["inbox", "Inbox", { kind: "inbox" }],
   ["mine", "My issues", { kind: "mine" }],
   ["sprint", "Current sprint", { kind: "sprint" }],
   ["recent", "Recently opened", { kind: "recent" }],
@@ -67,13 +68,15 @@ interface Props {
   filters: SavedFilter[];
   /** Missing while they are read. */
   states: [ListId, ListState][] | undefined;
+  /** The number of issues with news. */
+  unread: number;
   sync: SyncStatus | undefined;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
 }
 
 export function Sidebar(props: Props) {
-  const { current, currentFilter, projects, jiraFilters, filters, states, sync, isOverlay } = props;
+  const { current, currentFilter, projects, jiraFilters, filters, states, unread, sync, isOverlay } = props;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -98,6 +101,11 @@ export function Sidebar(props: Props) {
       onClick={() => shell.showList(list)}
     >
       <span className="name">{name}</span>
+      {list.kind === "inbox" && unread > 0 && (
+        <span className="unread" aria-label={`${unread} unread`}>
+          {unread}
+        </span>
+      )}
       {states && <StateIcon state={shownState(list, stateByKey.get(listKey(list)), sync)} />}
     </button>
   );

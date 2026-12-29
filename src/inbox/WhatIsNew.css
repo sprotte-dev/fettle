@@ -1,0 +1,44 @@
+.news {
+  margin: 0 -10px 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--chrome);
+}
+
+.news ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.news li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.news .what {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.news strong {
+  font-weight: 600;
+}
+
+.news button {
+  padding: 0;
+  color: var(--patina);
+}
+
+.news button:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.news time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}

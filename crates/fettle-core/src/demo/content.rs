@@ -143,6 +143,7 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
                 id: format!("{SHOWCASE}-{index}"),
                 author: Some(people()[index % 3].clone()),
                 created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
+                updated: None,
                 body,
                 is_waiting: false,
                 is_internal: false,

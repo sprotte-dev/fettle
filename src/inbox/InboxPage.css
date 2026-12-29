@@ -1,0 +1,90 @@
+.inbox-list {
+  flex: 1;
+  padding-bottom: 8px;
+  overflow-y: auto;
+}
+
+/* The selected row already shows where the focus is. */
+.inbox-list:focus-visible {
+  outline: none;
+}
+
+.inbox-list h2 {
+  height: 32px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 32px;
+  background: var(--chrome);
+}
+
+.inbox-list h2 .muted {
+  font-weight: 400;
+}
+
+.news-row {
+  display: grid;
+  grid-template-columns: 6px 22px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 6px 16px 7px 8px;
+  /* Rows outside the window cost nothing. */
+  content-visibility: auto;
+  contain-intrinsic-height: 52px;
+}
+
+:root[data-mouse] .news-row:hover {
+  background: var(--chrome);
+}
+
+.news-row[aria-selected="true"],
+:root[data-mouse] .news-row[aria-selected="true"]:hover {
+  background: var(--selected);
+}
+
+.news-row[data-marked] {
+  outline: 1px solid var(--muted);
+  outline-offset: -1px;
+}
+
+.news-row .dot {
+  grid-row: 1 / 3;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.news-row.unread .dot {
+  background: var(--patina);
+}
+
+.news-row .avatar {
+  grid-row: 1 / 3;
+  width: 22px;
+  height: 22px;
+}
+
+.news-row .summary,
+.news-row .what {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.news-row.unread .summary {
+  font-weight: 600;
+}
+
+.news-row .key,
+.news-row time {
+  font-variant-numeric: tabular-nums;
+}
+
+.news-row .what {
+  grid-column: 3 / -1;
+  color: var(--muted);
+}
+
+.news-row.unread .what {
+  color: var(--text);
+}

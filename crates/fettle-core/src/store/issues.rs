@@ -210,6 +210,7 @@ impl Store {
                         id: format!("waiting-{}", change.id),
                         author: Some(state.user.clone()),
                         created: change.created,
+                        updated: None,
                         body: comment.body.clone(),
                         is_waiting: true,
                         is_internal: match comment.audience {

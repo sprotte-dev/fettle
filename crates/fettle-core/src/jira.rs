@@ -22,12 +22,13 @@ pub(crate) mod create;
 pub(crate) mod edit;
 pub mod files;
 pub(crate) mod filter;
+pub(crate) mod history;
 mod links;
 mod raw;
 pub(crate) mod search;
 
 /// What a list shows.
-const LIST_FIELDS: [&str; 12] = [
+const LIST_FIELDS: [&str; 13] = [
     "summary",
     "status",
     "priority",
@@ -38,6 +39,7 @@ const LIST_FIELDS: [&str; 12] = [
     "parent",
     "duedate",
     "reporter",
+    "creator",
     "created",
     "project",
 ];

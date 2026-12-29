@@ -14,6 +14,8 @@ pub enum ListId {
     Mine,
     /// Every running sprint that contains an issue of the user.
     Sprint,
+    /// What others have done lately, see `Store::inbox`.
+    Inbox,
     /// Opened lately through the search, a key or a link.
     Recent,
     Project(String),

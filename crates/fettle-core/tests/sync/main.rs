@@ -5,6 +5,7 @@ mod create;
 mod fake_jira;
 mod files;
 mod filters;
+mod inbox;
 mod lists;
 mod setup;
 

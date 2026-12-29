@@ -6,7 +6,11 @@ import {
   listSavedFilters,
   listStates,
   logOut,
+  onNotification,
   onSettings,
+  readInbox,
+  readIssue,
+  takeClick,
   type Issue,
   type ListId,
   type Session,
@@ -14,6 +18,8 @@ import {
 import { BoardPage } from "../board/BoardPage";
 import { Create, type Start } from "../create/Create";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
+import { InboxPage } from "../inbox/InboxPage";
+import { isUnread } from "../inbox/news";
 import { useDropGuard } from "../issue/incomingFiles";
 import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
@@ -98,10 +104,12 @@ const EDITOR_DELAY = 500;
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const PROJECT_HINTS: ActionId[] = ["open", "status", "filter", "switchLayout"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
+const INBOX_HINTS: ActionId[] = ["open", "preview", "read", "readAll"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 
 function hintsFor({ kind }: ListId) {
   if (kind === "board") return BOARD_HINTS;
+  if (kind === "inbox") return INBOX_HINTS;
   return kind === "project" ? PROJECT_HINTS : LIST_HINTS;
 }
 
@@ -240,6 +248,7 @@ function Window({ memory, session, isNew }: Props) {
   });
   useKeyboard(actions, dialog);
   useSettingsMenu(actions);
+  useNotifications(actions);
 
   const { value: allProjects } = useSaved({
     key: "projects",
@@ -260,6 +269,11 @@ function Window({ memory, session, isNew }: Props) {
     key: "states",
     read: listStates,
     isAffected: (changed) => changed.lists.length > 0,
+  });
+  const inbox = useSaved({
+    key: "inbox",
+    read: readInbox,
+    isAffected: (changed) => changed.lists.some(({ kind }) => kind === "inbox"),
   });
   const rank = useRank();
   const projects = useMemo(
@@ -360,13 +374,24 @@ function Window({ memory, session, isNew }: Props) {
             filters={filters}
             jiraFilters={jiraFilters}
             states={states}
+            unread={inbox.value?.filter(isUnread).length ?? 0}
             sync={sync}
             isOverlay={isNarrow}
           />
         )}
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
-          {list.kind === "board" ? (
+          {list.kind === "inbox" ? (
+            <InboxPage
+              title={title}
+              items={inbox.value}
+              error={inbox.error}
+              state={states?.find(([{ kind }]) => kind === "inbox")?.[1]}
+              openId={issueId}
+              marked={menu?.issue}
+              sync={sync}
+            />
+          ) : list.kind === "board" ? (
             <BoardPage {...page} key={page.key} />
           ) : (
             <ArrangedPage
@@ -378,7 +403,12 @@ function Window({ memory, session, isNew }: Props) {
           )}
         </main>
         {issueId !== undefined && (
-          <IssuePanel id={issueId} known={known} back={isNarrow ? (filter?.name ?? title) : undefined} />
+          <IssuePanel
+            id={issueId}
+            known={known}
+            inboxItem={inbox.value?.find(({ issue }) => issue.id === issueId)}
+            back={isNarrow ? (filter?.name ?? title) : undefined}
+          />
         )}
         <Footer
           notice={notice?.text}
@@ -474,6 +504,24 @@ function useSettingsMenu(actions: Actions) {
       listening.then((stop) => stop());
     };
   }, [actions]);
+}
+
+/** Shows what the user has clicked in a notification, which can also have started Fettle. */
+function useNotifications({ shell }: Actions) {
+  useEffect(() => {
+    async function open() {
+      const click = await takeClick();
+      if (!click) return;
+      if (click.issueId === null) return shell.showList({ kind: "inbox" });
+      const issue = await readIssue(click.issueId);
+      if (issue) shell.open(issue, true);
+    }
+    const listening = onNotification(() => shell.tell(open()));
+    listening.then(() => shell.tell(open()));
+    return () => {
+      listening.then((stop) => stop());
+    };
+  }, [shell]);
 }
 
 async function readSavedFilters({ names }: Memory) {
