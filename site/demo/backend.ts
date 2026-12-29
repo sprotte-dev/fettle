@@ -29,6 +29,7 @@ import {
   BOARDS,
   DASHBOARDS,
   detailsOf,
+  FORM_OF_ISSUE,
   ISSUES,
   KINDS,
   LABELS,
@@ -154,6 +155,10 @@ function save(id: string, edit: Edit) {
     const { added, removed } = edit.value;
     const labels = issue.labels.filter((label) => !removed.includes(label));
     change(id, { labels: [...labels, ...added] });
+  } else if (edit.field === "field") {
+    // Only the reporter, see `FORM_OF_ISSUE`.
+    const { value } = edit.value;
+    change(id, { reporter: value?.kind === "people" ? value.content[0] : null });
   } else {
     change(id, { [edit.field]: edit.value });
     if (edit.field === "assignee") change(id, { isMine: edit.value?.id === ME.id });
@@ -209,7 +214,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       transitions: issues[0].transitions,
       comments: [],
       commentCount: 0,
-      content: { attachments: [], links: [], subtasks: [], fields: [], form: null },
+      content: { attachments: [], links: [], subtasks: [], fields: [], form: FORM_OF_ISSUE },
     },
     ...issues,
   ];

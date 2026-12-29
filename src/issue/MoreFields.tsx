@@ -22,16 +22,18 @@ import { Fact } from "./Fact";
 
 interface RowsProps {
   issue: Issue;
-  fields: (Field | FilledField)[];
+  fields: (Field & { value?: FieldValue })[];
   form: Form | null | undefined;
 }
 
-/** Rows for the fields that Fettle only knows by their type. A click on a value changes it. */
+/**
+ * Rows for the reporter and the fields that Fettle only knows by their type. A click on a value
+ * changes it.
+ */
 export function FieldRows({ issue, fields, form }: RowsProps) {
   const actions = useActions();
   return fields.map((field) => {
-    const { id, name } = field;
-    const value = "value" in field ? field.value : undefined;
+    const { id, name, value } = field;
     const known = form?.fields.find((known) => known.id === id);
     const shown = value ? (
       <Value value={value} type={field.type} />
@@ -47,7 +49,7 @@ export function FieldRows({ issue, fields, form }: RowsProps) {
     }
     const label = `Change ${name}`;
     const change = (event: MouseEvent) =>
-      actions.shell.pick({ ...known, value }, issue, event.currentTarget);
+      actions.shell.pick({ ...known, name, value }, issue, event.currentTarget);
     return (
       <Fact key={id} name={name}>
         {value?.kind === "url" ? (
@@ -154,7 +156,9 @@ export function sortFields(content: Content | null | undefined) {
     !id.startsWith("customfield_") ||
     ["person", "people", "other"].includes(type) ||
     form.fields.some((field) => field.id === id);
-  const isEmpty = ({ id }: Field) => !fields.some((field) => field.id === id);
+  // The reporter has a row of its own.
+  const isEmpty = ({ id }: Field) =>
+    id !== "reporter" && !fields.some((field) => field.id === id);
   return {
     used: fields.filter(isUsed),
     others: [...fields.filter((field) => !isUsed(field)), ...(form?.fields.filter(isEmpty) ?? [])],

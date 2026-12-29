@@ -144,9 +144,11 @@ pub struct FakeJira {
     pub formatting_error: Option<u16>,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
-    /// The one of them that a search cannot use, as a search calls it.
+    /// Whether an issue needs a reporter. `None` when the user must not change it.
+    pub needs_reporter: Option<bool>,
+    /// The one of the custom fields that a search cannot use, as a search calls it.
     pub unsearchable: Option<&'static str>,
-    /// Those of them that only `PROJECT` has.
+    /// Those of the custom fields that only `PROJECT` has.
     pub fields_of_project: Vec<&'static str>,
 }
 
@@ -279,6 +281,12 @@ impl FakeJira {
                 })
             });
             answer["editmeta"] = json!({ "fields": fields });
+            if let Some(is_required) = self.needs_reporter {
+                answer["editmeta"]["fields"]["reporter"] = json!({
+                    "name": "Reporter", "schema": { "type": "user", "system": "reporter" },
+                    "required": is_required, "operations": ["set"],
+                });
+            }
         }
     }
 }

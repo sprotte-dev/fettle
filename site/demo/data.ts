@@ -6,6 +6,7 @@ import type {
   Content,
   Dashboard,
   FieldType,
+  Form,
   Issue,
   IssueDetails,
   Kind,
@@ -302,6 +303,13 @@ export const DASHBOARDS: Dashboard[] = [
   },
 ];
 
+/** The reporter is the only field that Jira has to allow here. */
+export const FORM_OF_ISSUE: Form = {
+  fields: [{ id: "reporter", name: "Reporter", type: "person", isRequired: false }],
+  canEdit: true,
+  isGeneral: false,
+};
+
 const PICTURES: Record<string, Attachment[]> = {
   "SHOP-142": [
     { id: "p1", name: "gift-note.png", size: 84_000, author: IDA.name, created: hoursAgo(26), isImage: true, mediaId: null },
@@ -324,7 +332,7 @@ export function contentOf(issue: Issue): Content {
           ]
         : [],
     fields: [],
-    form: null,
+    form: FORM_OF_ISSUE,
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(
       ({ key }) => linked(key),
     ),

@@ -180,3 +180,18 @@ test("changes a chosen field with a click in the row, if Jira allows it", async 
   await screen.findByText("Jira does not let you change Reviewer of DEMO-3 here.");
   expect(selected()).not.toContain("DEMO-3");
 });
+
+test("changes the reporter with a click in the row, if Jira allows it", async () => {
+  backend.listFields = [listField("reporter", "Reporter", { type: "person", isChosen: true })];
+  backend.issues = [{ ...ISSUES[0], reporter: SAM }];
+  const form = {
+    ...EMPTY_CONTENT.form!,
+    fields: [{ id: "reporter", name: "Reporter", type: "person" as const, isRequired: false }],
+  };
+  backend.contents["1"] = { ...EMPTY_CONTENT, form };
+  const user = await renderApp();
+  await user.click(screen.getByRole("img", { name: "Sam Potter" }));
+  await user.click(await screen.findByRole("option", { name: "None" }));
+  await waitFor(() => expect(screen.queryByRole("img", { name: "Sam Potter" })).toBeNull());
+  expect(backend.requests).toMatchObject([["1", { field: "field", value: { id: "reporter", value: null } }]]);
+});
