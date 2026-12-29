@@ -2,7 +2,7 @@ use std::{
     collections::BTreeSet,
     fs::{self, File},
     io,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use jiff::Timestamp;
@@ -233,6 +233,8 @@ pub enum StoreError {
         "The local database was created by a newer version of Fettle. Update Fettle to open it."
     )]
     TooNew,
+    #[error("The copy of the local database could not be removed: {0}")]
+    Copy(io::Error),
     #[error("This issue is no longer saved in Fettle.")]
     UnknownIssue,
     #[cfg(debug_assertions)]
@@ -483,6 +485,7 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
     ] {
         db.execute(&format!("DELETE FROM {table}"), [])?;
     }
+    delete_copy(db)?;
     Ok(changed)
 }
 
@@ -618,11 +621,37 @@ fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<(), StoreError> {
     let pending = migrations
         .get(version as usize..)
         .ok_or(StoreError::TooNew)?;
+    if version > 0 {
+        copy_database(&transaction)?;
+    }
     for migration in pending {
         transaction.execute_batch(migration)?;
     }
     transaction.pragma_update(None, "user_version", migrations.len() as u32)?;
     Ok(transaction.commit()?)
+}
+
+/// Keeps the database as it is, for going back to the version of Fettle that made it. Whoever
+/// calls this holds the write lock, so that only one process does it.
+fn copy_database(db: &Connection) -> Result<(), StoreError> {
+    let Some(path) = db.path().filter(|path| !path.is_empty()) else {
+        return Ok(());
+    };
+    delete_copy(db)?;
+    // SQLite cannot copy within a transaction, but another connection can still read.
+    Connection::open(path)?.execute("VACUUM INTO ?1", [copy_path(path).to_string_lossy()])?;
+    Ok(())
+}
+
+fn delete_copy(db: &Connection) -> Result<(), StoreError> {
+    match fs::remove_file(copy_path(db.path().unwrap_or_default())) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(StoreError::Copy(error)),
+        _ => Ok(()),
+    }
+}
+
+fn copy_path(database: &str) -> PathBuf {
+    Path::new(database).with_extension("before-update.db")
 }
 
 fn user_version(db: &Connection) -> rusqlite::Result<u32> {
@@ -714,6 +743,45 @@ mod tests {
         migrate(&mut db, &MIGRATIONS[..4]).unwrap();
         db.execute_batch(V4_DATA).unwrap();
         (folder, path)
+    }
+
+    #[test]
+    fn upgrading_keeps_a_copy_that_the_older_version_can_open() {
+        let (_folder, path) = version_4();
+        let copy = path.with_file_name("fettle.before-update.db");
+
+        let mut store = Store::open(&path).unwrap();
+
+        let mut old = Connection::open(&copy).unwrap();
+        migrate(&mut old, &MIGRATIONS[..4]).unwrap();
+        let count = |table: &str| -> i64 {
+            old.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        assert_eq!((count("issues"), count("changes")), (2, 2));
+
+        // Only an upgrade replaces it.
+        let kept = fs::read(&copy).unwrap();
+        Store::open(&path).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), kept);
+        let mut db = Connection::open(&path).unwrap();
+        let next = [MIGRATIONS, &["CREATE TABLE later (id INTEGER)"]].concat();
+        migrate(&mut db, &next).unwrap();
+        let version = user_version(&Connection::open(&copy).unwrap()).unwrap();
+        assert_eq!(version as usize, MIGRATIONS.len());
+
+        // It contains issues, which must not stay after logging out.
+        store.leave_account().unwrap();
+        assert!(!copy.exists());
+    }
+
+    #[test]
+    fn a_new_database_needs_no_copy() {
+        let folder = tempfile::TempDir::new().unwrap();
+        Store::open(&folder.path().join("fettle.db")).unwrap();
+        assert!(!folder.path().join("fettle.before-update.db").exists());
     }
 
     #[test]
