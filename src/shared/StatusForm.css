@@ -29,3 +29,7 @@
 .status-form .long-text .editor {
   margin-top: 4px;
 }
+
+.status-form .discard {
+  margin-right: auto;
+}

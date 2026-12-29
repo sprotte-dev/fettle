@@ -464,6 +464,32 @@ test("lets the user change what was filled in for a status that Jira has refused
   ]);
 });
 
+test("keeps what a rejected status contains when there is an unfinished form as well", async () => {
+  const text = (id: string, name: string, content: string): FilledField => ({
+    id,
+    name,
+    type: "text",
+    value: { kind: "text", content },
+  });
+  const [notes, reviewer] = [text("11", "Notes", "Ok"), text("12", "Reviewer", "Robin")];
+  const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [notes, reviewer] } };
+  backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
+  backend.transitions = [];
+  const newer = { ...STATUSES[2], fields: [text("11", "Notes", "Newer")] };
+  backend.drafts[`status:${STATUSES[2].id} 2`] = { text: "", status: newer, before: null };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Reviewer: Robin" });
+  await user.click(screen.getByRole("button", { name: "Notes: Newer" }));
+  await user.keyboard("Tested{Enter}");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Notes: Tested" });
+  screen.getByRole("button", { name: "Reviewer: Robin" });
+});
+
 test("tries again when nothing is missing for a status any more", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();

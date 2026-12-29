@@ -475,12 +475,13 @@ pub enum DraftField {
     Summary,
     Description,
     Comment,
-    /// The ID of a field that Fettle only knows by its type.
+    /// The ID of a field that Fettle only knows by its type, or `status:` and the ID of a status
+    /// for its form.
     #[serde(untagged)]
     Field(String),
 }
 
-/// A text the user has not finished yet.
+/// A text or the form of a status that the user has not finished yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {
     /// Without formatting. Older versions of Fettle know only this.
@@ -491,7 +492,11 @@ pub struct Draft {
     /// Only for a comment in a service project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audience: Option<Audience>,
-    /// What the field contained when the user began to write. `None` for a comment.
+    /// Only for the form of a status, which has no text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<NewStatus>,
+    /// What the field contained when the user began to write. `None` for a comment. For the form of
+    /// a status, the rejected change that it started with.
     pub before: Option<Edit>,
 }
 

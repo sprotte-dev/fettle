@@ -104,6 +104,85 @@ test("asks for all fields that Jira requires", async () => {
   });
 });
 
+const FORM = { to: STATUSES[2], needsInput: false, hasUnknownForm: false, resolutions: [DONE], fields: [SEVERITY, NOTES] };
+
+async function openForm(user: Awaited<ReturnType<typeof renderApp>>) {
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  return within(await screen.findByRole("dialog", { name: "Change status of DEMO-2 to Done" }));
+}
+const closeForm = () => fireEvent(screen.getByRole("dialog", { name: /to Done$/ }), new Event("cancel"));
+
+test("brings back an unfinished form until the status has changed", async () => {
+  backend.transitions = [FORM];
+  backend.options = { [SEVERITY.id]: [{ id: "1", name: "Harmless" }] };
+  const user = await renderApp();
+
+  let form = await openForm(user);
+  expect(form.queryByRole("button", { name: "Discard" })).toBeNull();
+  await user.click(form.getByRole("button", { name: /^Resolution/ }));
+  await user.click(await screen.findByRole("option", { name: "Fixed" }));
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Wear gloves");
+  closeForm();
+  // It also has to survive a restart.
+  await waitFor(() => expect(backend.drafts["status:3 2"]?.status?.resolution).toEqual(DONE));
+
+  form = await openForm(user);
+  form.getByRole("button", { name: "Resolution: Fixed" });
+  expect(form.getByRole("textbox", { name: "Test notes" }).textContent).toBe("Wear gloves");
+  await user.click(form.getByRole("button", { name: /^Severity/ }));
+  await user.click(await screen.findByRole("option", { name: "Harmless" }));
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toHaveLength(1);
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+});
+
+test("empties an unfinished form", async () => {
+  backend.transitions = [FORM];
+  const user = await renderApp();
+
+  let form = await openForm(user);
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Wear gloves");
+  await user.click(form.getByRole("button", { name: "Discard" }));
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+
+  form = await openForm(user);
+  expect(form.getByRole("textbox", { name: "Test notes" }).textContent).toBe("");
+});
+
+test("leaves out what Jira does not ask for any more", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [NOTES] }];
+  const text = (content: string) => ({ kind: "text", content }) as const;
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: {
+      ...STATUSES[2],
+      resolution: DONE,
+      fields: [
+        { id: "12", name: "Severity", type: "text", value: text("High") },
+        // It has got another type since then.
+        { id: "13", name: "Test notes", type: "text", value: text("Old") },
+      ],
+    },
+    before: null,
+  };
+  const user = await renderApp();
+
+  const form = await openForm(user);
+  expect(form.queryByText(/Severity|Resolution/)).toBeNull();
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("New{Meta>}{Enter}{/Meta}");
+
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  const [[, edit]] = backend.requests as [string, Extract<Edit, { field: "status" }>][];
+  expect(edit.value.resolution).toBeUndefined();
+  expect(edit.value.fields).toMatchObject([{ id: "13", type: "longText" }]);
+});
+
 test("opens Jira for a status that needs more information", async () => {
   backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [], fields: [], hasUnknownForm: false }];
   const user = await renderApp();

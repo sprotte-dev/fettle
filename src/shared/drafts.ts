@@ -1,4 +1,4 @@
-// Texts the user has not finished yet. They survive closing the issue and the app.
+// Texts and forms the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
 import { createListeners } from "./listeners";
@@ -28,6 +28,12 @@ interface Entry {
 const UNREAD: State = {};
 /** Others come after them. */
 const FIRST: DraftField[] = ["comment", "description", "summary"];
+
+const STATUS_FORM = "status:";
+
+/** Names the unfinished form of a status. */
+export const statusForm = (statusId: string): DraftField => STATUS_FORM + statusId;
+const isStatusForm = (field: DraftField) => field.startsWith(STATUS_FORM);
 
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
@@ -71,10 +77,12 @@ export class Drafts {
     for (const field of await unfinishedFields(this.account, issueId)) this.read(issueId, field);
   }
 
+  /** The texts of the issue. The form of a status only returns when the user chooses it again. */
   unfinished(issueId: string) {
     const place = ({ field }: Entry) => FIRST.indexOf(field);
     return [...this.entries.values()]
       .filter((entry) => entry.issueId === issueId && entry.state.draft)
+      .filter(({ field }) => !isStatusForm(field))
       .sort((a, b) => place(b) - place(a))
       .map(({ field }) => field);
   }
@@ -88,6 +96,12 @@ export class Drafts {
     clearTimeout(entry.timer);
     if (draft) entry.timer = window.setTimeout(() => this.save(entry), PAUSE);
     else this.save(entry);
+  }
+
+  /** Removes a draft that may still be unread. */
+  async forget(issueId: string, field: DraftField) {
+    await this.read(issueId, field);
+    if (this.state(issueId, field).draft) this.change(issueId, field, null);
   }
 
   /**
@@ -121,7 +135,9 @@ export class Drafts {
   async flushAll() {
     await this.flush();
     const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
-    if (unsaved) throw `An unfinished ${unsaved.field} could not be saved: ${unsaved.state.error}`;
+    if (!unsaved) return;
+    const name = isStatusForm(unsaved.field) ? "status change" : unsaved.field;
+    throw `An unfinished ${name} could not be saved: ${unsaved.state.error}`;
   }
 
   private save(entry: Entry) {
