@@ -86,7 +86,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Shift+Y | Copy the link |
 | O | Open in Jira |
 
-The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Drag the edge of the sidebar to change its width, a double-click resets it. Tooltips show the keys.
 
 Descriptions and comments have formatting, which you can type like in Markdown or choose below the text:
 

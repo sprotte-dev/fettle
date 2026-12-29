@@ -1,6 +1,11 @@
 .sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
+  width: 200px;
+  min-width: 160px;
+  /* Leaves enough space for a list next to an open issue. */
+  max-width: clamp(200px, 100vw - 600px, 400px);
   min-height: 0;
   border-right: 1px solid var(--line);
   background: var(--chrome);
@@ -71,11 +76,37 @@
   text-overflow: ellipsis;
 }
 
+/* Mostly outside, where it does not cover the scrollbar. */
+.sidebar .edge {
+  position: absolute;
+  z-index: 1;
+  inset: 0 -5px 0 auto;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.sidebar .edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 2px;
+  width: 1px;
+}
+
+.sidebar .edge:is(:hover, :active)::after {
+  background: var(--muted);
+}
+
+/* The mouse can be ahead of the edge. */
+body:has(.sidebar .edge:active) {
+  cursor: col-resize;
+}
+
 @media (max-width: 760px) {
   .sidebar {
     z-index: 2;
     grid-area: 1 / 1;
     width: 220px;
+    max-width: 400px;
     box-shadow: 8px 0 24px rgb(0 0 0 / 0.18);
   }
 

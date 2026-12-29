@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
 import { App } from "./App";
 import {
@@ -83,6 +83,38 @@ test("hides the sidebar, and lays it over the list in a small window", async () 
   expect(screen.queryByRole("navigation")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show or hide the sidebar" }));
   screen.getByRole("navigation");
+});
+
+test("changes the width of the sidebar and remembers it", async () => {
+  // jsdom has no layout.
+  const offsetWidth = vi
+    .spyOn(HTMLElement.prototype, "offsetWidth", "get")
+    .mockImplementation(function (this: HTMLElement) {
+      return Math.min(parseInt(this.style.width) || 200, 400);
+    });
+  onTestFinished(() => offsetWidth.mockRestore());
+  Element.prototype.setPointerCapture = () => {};
+  const user = await renderApp();
+  const sidebar = () => screen.getByRole("navigation", { name: "Lists" });
+  const edge = () => sidebar().querySelector(".edge")!;
+  function drag(from: number, to: number) {
+    fireEvent.pointerDown(edge(), { clientX: from });
+    fireEvent.pointerMove(edge(), { clientX: to });
+    fireEvent.lostPointerCapture(edge());
+  }
+
+  drag(202, 302);
+  fireEvent.pointerMove(edge(), { clientX: 350 });
+  expect(sidebar().style.width).toBe("300px");
+  await user.keyboard("{Meta>}b{/Meta}");
+  await user.keyboard("{Meta>}b{/Meta}");
+  expect(sidebar().style.width).toBe("300px");
+
+  drag(300, 900);
+  expect(sidebar().style.width).toBe("400px");
+
+  fireEvent.doubleClick(edge());
+  expect(sidebar().style.width).toBe("");
 });
 
 test("closes the sidebar of a small window after choosing a list", async () => {
