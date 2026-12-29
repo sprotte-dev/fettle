@@ -90,6 +90,8 @@ export interface View {
   /** Whether Fettle starts with it. */
   isStart?: boolean;
   chooseSprint?: () => void;
+  /** Asks which columns of the board to show. */
+  chooseColumns?: () => void;
   preview?: () => void;
   filter?: () => void;
   /** Asks how to sort and group. */
@@ -324,6 +326,11 @@ const ALL = {
   chooseSprint: {
     name: "Choose sprint",
     prepare: ({ view }) => view?.chooseSprint,
+  },
+  chooseColumns: {
+    name: "Show or hide columns",
+    keys: ["h"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.chooseColumns),
   },
   preview: {
     name: "Preview",

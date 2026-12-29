@@ -52,6 +52,54 @@
   margin-left: auto;
 }
 
+/* Only the mouse needs it, so it stays out of sight until then. */
+.column .hide {
+  width: 20px;
+  height: 20px;
+  margin: 0 -6px 0 auto;
+  visibility: hidden;
+}
+
+.column .hint + .hide,
+.columns[data-dragging] .hide {
+  display: none;
+}
+
+:root[data-mouse] .column:hover .hide {
+  visibility: visible;
+}
+
+.hidden-columns {
+  flex: 0 0 170px;
+  overflow: hidden auto;
+}
+
+.hidden-columns h2 {
+  padding: 7px 8px 5px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.hidden-columns button {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.hidden-columns .name {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+/* All columns are hidden. */
+.columns > .message {
+  margin: auto;
+}
+
 .cards {
   flex: 1;
   padding: 0 6px;
@@ -183,11 +231,16 @@
   cursor: grabbing;
 }
 
-.column[data-drop="blocked"] {
+/* The names of the hidden columns are small enough to disappear below the card. */
+.columns:has(.hidden-columns [data-over]) ~ .ghost {
+  opacity: 0.5;
+}
+
+[data-column][data-drop="blocked"] {
   opacity: 0.4;
 }
 
-.column:is([data-drop="allowed"], [data-drop="browser"])[data-over] {
+[data-column]:is([data-drop="allowed"], [data-drop="browser"])[data-over] {
   background: var(--selected);
 }
 
@@ -206,6 +259,13 @@
 
 .board-note.problem span {
   flex: 1;
+}
+
+.toolbar .icon-button:has(.hidden-count) {
+  grid-auto-flow: column;
+  gap: 5px;
+  width: auto;
+  padding: 0 6px;
 }
 
 .toolbar .sprint {

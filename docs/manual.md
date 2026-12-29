@@ -15,7 +15,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Space | Preview the issue |
 | Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
 | ← → | On a board or dashboard: move between the columns |
-| Shift+← Shift+→ | On a board: move the card to the next column. On a dashboard: move the list. |
+| Shift+← Shift+→ | On a board: move the card to the next column that is not hidden. On a dashboard: move the list. |
 | Shift+↑ Shift+↓ | On a dashboard: move the list up or down |
 | M | On a dashboard: rename, resize, move or remove the list |
 | Shift+D | Add the list to a dashboard, or lists to the dashboard you are on |
@@ -34,6 +34,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | B | In a project: switch between list and board |
+| H | On a board: show or hide columns |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for a resolution when Jira requires one. |
@@ -89,6 +90,8 @@ In a service project, a comment is only for your team unless you choose "Custome
 Every project can be a list or a board, chosen at the top right, whether or not it has a board in Jira. This board has one column per status, V sorts it, and Fettle remembers the choice. The boards from Jira appear below their project in the sidebar.
 
 Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
+
+Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
 
 A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 

@@ -23,6 +23,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "saveFilter",
       "arrange",
       "switchLayout",
+      "chooseColumns",
       "addToDashboard",
     ],
   ],
