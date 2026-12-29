@@ -1,0 +1,133 @@
+name: Release
+
+# Builds the version in Cargo.toml and creates a draft. Publishing the draft is a click by hand.
+on: workflow_dispatch
+
+permissions: {}
+
+concurrency: release
+
+jobs:
+  build:
+    name: Build
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    # Two optimized builds, one for each kind of Mac, on three cores. A cache would be faster, but
+    # could contain what somebody else has put there.
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          scripts/release-notes.sh "$version"
+          if [[ $(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null) == false ]]; then
+            echo "$version is already published. Raise the version in Cargo.toml." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+      - run: rustup target add x86_64-apple-darwin
+      - run: bun install --frozen-lockfile
+      - run: >-
+          bunx tauri build --target universal-apple-darwin --bundles app,dmg
+          --config src-tauri/release.conf.json -- --locked
+        env:
+          # The data and the login of an installed Fettle, not those of a version in development.
+          FETTLE_APP_ID: dev.sprotte.fettle
+      - name: Pack
+        run: |
+          cd target/universal-apple-darwin/release/bundle
+          codesign --verify --deep --strict macos/Fettle.app
+          lipo macos/Fettle.app/Contents/MacOS/fettle -verify_arch arm64 x86_64
+          mkdir "$RUNNER_TEMP/app"
+          mv dmg/*.dmg "$RUNNER_TEMP/app/Fettle.dmg"
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/app/Fettle.app.tar.gz" -C macos Fettle.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app
+          path: ${{ runner.temp }}/app
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only this job gets the key. It runs none of the code that the app is made of and cannot write to
+  # the repository.
+  sign:
+    name: Sign the update
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app
+          path: app
+      - run: bunx tauri signer sign --app-version "$VERSION" app/Fettle.app.tar.gz
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Describe the release
+        run: |
+          mkdir texts
+          scripts/release-notes.sh "$VERSION" > notes.md
+          cat notes.md .github/first-start.md > texts/release.md
+          # An Intel Mac asks for its own entry, even if the file is the same.
+          jq -n --arg version "$VERSION" --rawfile notes notes.md \
+            --rawfile signature app/Fettle.app.tar.gz.sig \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Fettle.app.tar.gz" \
+            '{$version, $notes, platforms: ({$url, $signature} | {"darwin-aarch64": ., "darwin-x86_64": .})}' \
+            > texts/latest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: texts
+          path: texts
+          if-no-files-found: error
+          retention-days: 7
+
+  draft:
+    name: Create the draft
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # An earlier draft of the same version is out of date.
+          if [[ $(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null) == true ]]; then
+            gh release delete "v$VERSION" --yes
+          fi
+          # The tag only comes into being when the draft is published.
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Fettle $VERSION" \
+            --notes-file release.md Fettle.dmg Fettle.app.tar.gz latest.json

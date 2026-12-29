@@ -17,7 +17,7 @@ GitHub Actions runs the tests, format and lint checks and a debug build for ever
 
 ## Updates
 
-Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config`. The window has no permission for the updater itself.
+Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config src-tauri/release.conf.json`. The window has no permission for the updater itself.
 
 To try an update without a release, use a throwaway key, an identifier of its own and made-up data, never the installed app:
 
@@ -27,6 +27,15 @@ To try an update without a release, use a throwaway key, an identifier of its ow
 4. Put the older version into Applications and start it with `open --env FETTLE_DEMO=1`.
 
 Fettle asks once a day, and after a failure again within an hour. To make it ask again, delete the folder of the test identifier in `~/Library/WebKit`.
+
+## Releases
+
+1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update.
+2. After the merge, start the workflow "Release" (`.github/workflows/release.yml`) on `main`. When the app is built, GitHub asks for an approval, because the next job gets the key for updates.
+3. The result is a draft. Download `Fettle.dmg` from it with a browser and try it. If something is wrong, fix it and start the workflow again: it replaces the draft.
+4. Publish the draft. Only this creates the tag, and Fettle offers the update from then on.
+
+Never withdraw a published release: installed versions do not go back. Publish a better one instead.
 
 ## Speed
 
