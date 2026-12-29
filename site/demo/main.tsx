@@ -19,6 +19,7 @@ try {
   // A private window may not have any storage.
 }
 applyAppearance();
+document.documentElement.classList.toggle("framed", options.has("framed"));
 
 start();
 createRoot(document.getElementById("root")!).render(<App />);
