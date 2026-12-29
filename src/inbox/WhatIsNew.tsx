@@ -17,7 +17,7 @@ export function WhatIsNew({ events, onShowComment }: Props) {
     <section className="news" aria-label="New">
       <ul>
         {describe(events).map(({ person, who, text, created, commentId }) => (
-          <li key={text}>
+          <li key={`${person?.id} ${text}`}>
             <Avatar person={person} />
             <span className="what">
               <strong>{who}</strong>{" "}

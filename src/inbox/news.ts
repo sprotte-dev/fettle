@@ -86,9 +86,9 @@ function assigned(event: Of<"assigned">): Piece {
 
 /** Everyone has a sentence of their own, the latest last. */
 function enteredBy(events: Of<"entered">[]): Piece[] {
-  const names = new Set(events.map(({ author }) => nameOf(author)));
-  return [...names].flatMap((name) => {
-    const own = events.filter(({ author }) => nameOf(author) === name);
+  const people = new Set(events.map(({ author }) => author?.id));
+  return [...people].flatMap((id) => {
+    const own = events.filter(({ author }) => author?.id === id);
     const fields = list.format(new Set(own.map(({ field }) => field)));
     return lastOf(own, (event) => piece(event, `added you as ${fields}`));
   });

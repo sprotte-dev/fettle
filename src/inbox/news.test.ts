@@ -96,6 +96,8 @@ test("names the fields that a team has added like Jira does", () => {
   expect(say(entered("Reviewer"), by(1, { kind: "entered", field: "QA engineer" }))).toBe(
     "Sam Potter added you as Reviewer · Alex Mug added you as QA engineer",
   );
+  const namesake = { ...entered("QA engineer"), author: { id: "other", name: "Sam Potter" } };
+  expect(describe([entered("Reviewer"), namesake as NewsEvent])).toHaveLength(2);
   expect(say(changed("Planned for", null))).toBe("Sam Potter changed Planned for");
   const priority = by(0, { kind: "changed", field: "priority", from: "Low", to: "High" });
   expect(say(priority, changed("Severity", "Low"))).toBe(
