@@ -55,10 +55,14 @@ export function useSelection(
       last: ordered.length - 1,
     };
     const target = Math.min(Math.max(targets[to], 0), ordered.length - 1);
-    const issue = ordered[target];
-    if (issue) setSelection({ id: issue.id, index: target });
+    return select(target);
+  }
+
+  function select(index: number): Issue | undefined {
+    const issue = ordered[index];
+    if (issue) setSelection({ id: issue.id, index });
     return issue;
   }
 
-  return { selected, move };
+  return { selected, move, select };
 }

@@ -11,13 +11,16 @@ import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
-import { MemoryContext } from "../shared/saved";
+import { MemoryContext, useEdited } from "../shared/saved";
+import { ShownPicker } from "../shared/ShownPicker";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
 import { IssueList } from "./IssueList";
 import { shownState } from "./shownState";
+import { statusKey } from "./statusOrder";
+import { useCollapsed } from "./useCollapsed";
 import { useList } from "./useList";
 import { useSelection } from "./useSelection";
 
@@ -73,6 +76,8 @@ export function ListPage(props: Props) {
   const saved = error === undefined ? value : undefined;
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
   const arrangementPicker = useArrangementPicker(list, arranging);
+  const [collapsed, setCollapsed] = useCollapsed(list, arrangement.group);
+  const [isChoosingGroups, setChoosingGroups] = useState(false);
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
@@ -85,8 +90,12 @@ export function ListPage(props: Props) {
     () => arrange(matching, arrangement, rank, fields),
     [matching, arrangement, rank, fields],
   );
-  const ordered = useMemo(() => groups.flatMap((group) => group.issues), [groups]);
-  const { selected, move } = useSelection(id, ordered, filter, arrangement, openId);
+  /** Those that the keys reach. */
+  const ordered = useMemo(
+    () => groups.flatMap(({ key, issues }) => (collapsed.includes(key) ? [] : issues)),
+    [groups, collapsed],
+  );
+  const { selected, move, select } = useSelection(id, ordered, filter, arrangement, openId);
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
   const count = saved?.issues.length.toLocaleString("en");
@@ -97,7 +106,7 @@ export function ListPage(props: Props) {
     if (!isOpen && isLoaded) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
-  const hasNoMatch = isLoaded && ordered.length === 0;
+  const hasNoMatch = isLoaded && matching.length === 0;
   useEffect(() => {
     if (hasNoMatch) places.delete(`scroll:${id}`);
   }, [hasNoMatch, places, id]);
@@ -107,6 +116,27 @@ export function ListPage(props: Props) {
     () => ({ filter, arrangement, isPreviewing }),
     [filter, arrangement, isPreviewing],
   );
+
+  function toggleGroup(key: string) {
+    if (collapsed.includes(key)) return setCollapsed(collapsed.filter((other) => other !== key));
+    setCollapsed([...collapsed, key]);
+    const { issues } = groups.find((group) => group.key === key)!;
+    if (!selected || !issues.includes(selected)) return;
+    // The closest issue that is still there is next, first the one below.
+    const start = ordered.indexOf(issues[0]);
+    const end = start + issues.length;
+    select(end < ordered.length ? end : start - 1);
+  }
+
+  useEdited((issueId, edit) => {
+    if (edit.field !== "status" || arrangement.group !== "status") return;
+    const issue = matching.find(({ id }) => id === issueId);
+    if (!issue || !collapsed.includes(statusKey(edit.value))) return;
+    actions.shell.tell(
+      Promise.resolve(),
+      `${issue.key} is now in the collapsed group "${edit.value.name}"`,
+    );
+  });
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
@@ -127,6 +157,7 @@ export function ListPage(props: Props) {
     },
     arrange: arrangementPicker.open,
     switchLayout: onSwitchLayout,
+    chooseGroups: groups.some(({ title }) => title) ? () => setChoosingGroups(true) : undefined,
     savedFilter,
     unsaved: toSave,
     addToDashboard: () =>
@@ -171,7 +202,7 @@ export function ListPage(props: Props) {
         <Message title="Your issues could not be loaded" text={error} />
       ) : saved && saved.issues.length === 0 ? (
         <EmptyList {...{ list, sync, isWithoutProjects }} state={saved.state} />
-      ) : saved && ordered.length === 0 ? (
+      ) : hasNoMatch ? (
         <NoMatch filter={filter} />
       ) : (
         saved && (
@@ -181,6 +212,8 @@ export function ListPage(props: Props) {
             showsAssignee={list.kind !== "mine"}
             showsDue={arrangement.sort === "due"}
             groups={groups}
+            collapsed={collapsed}
+            onToggle={toggleGroup}
             selected={selected}
             place={selected && placeOf(selected, arrangement, rank, fields)}
             marked={marked}
@@ -208,6 +241,20 @@ export function ListPage(props: Props) {
         <HoverPreview issues={ordered} openId={openId} />
       )}
       {arrangementPicker.picker}
+      {isChoosingGroups && (
+        <ShownPicker
+          label="Collapse or expand groups"
+          allLabel="Expand all groups"
+          parts={groups.map(({ key, title = "", issues }) => ({
+            name: title,
+            count: issues.length,
+            isHidden: collapsed.includes(key),
+          }))}
+          onToggle={(index) => toggleGroup(groups[index].key)}
+          onShowAll={() => setCollapsed([])}
+          onClose={() => setChoosingGroups(false)}
+        />
+      )}
     </Page>
   );
 }

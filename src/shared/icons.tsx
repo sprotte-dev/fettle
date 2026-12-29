@@ -41,6 +41,12 @@ export const HideIcon = () => (
   </svg>
 );
 
+export const ChevronIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="m6 4 4 4-4 4" />
+  </svg>
+);
+
 export const PlusIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M8 3.5v9M3.5 8h9" />

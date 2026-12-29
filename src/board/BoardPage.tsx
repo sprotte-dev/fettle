@@ -35,10 +35,10 @@ import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
 import { allowedTransitions, StatusPicker, TransitionQuestions } from "../shared/statusPickers";
 import { useEdited } from "../shared/saved";
+import { ShownPicker } from "../shared/ShownPicker";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
-import { ColumnPicker } from "./ColumnPicker";
 import {
   fillColumns,
   findCard,
@@ -491,9 +491,15 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
       )}
       {arrangementPicker.picker}
       {isChoosingColumns && (
-        <ColumnPicker
+        <ShownPicker
+          label="Show or hide columns"
+          allLabel="Show all columns"
           anchor={columnsButton.current ?? undefined}
-          columns={columns}
+          parts={columns.map(({ column, issues, isHidden }) => ({
+            name: column.name,
+            count: issues.length,
+            isHidden,
+          }))}
           onToggle={toggleColumn}
           onShowAll={() => setHidden([])}
           onClose={() => setChoosingColumns(false)}
