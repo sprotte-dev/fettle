@@ -110,4 +110,7 @@ pub struct Sprint {
     pub name: String,
     /// Which issues of the board belong to it.
     pub issue_ids: Vec<String>,
+    /// The board limit left out some of this sprint's issues.
+    #[serde(default)]
+    pub is_shortened: bool,
 }

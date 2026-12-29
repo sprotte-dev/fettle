@@ -1,8 +1,6 @@
-// What the keys and the toolbar do to the text.
 import {
   autoJoin,
   chainCommands,
-  createParagraphNear,
   exitCode,
   lift,
   newlineInCode,
@@ -12,7 +10,7 @@ import {
 } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import { undoInputRule } from "prosemirror-inputrules";
-import type { MarkType, Node as EditorNode, NodeType } from "prosemirror-model";
+import type { Mark, MarkType, Node as EditorNode, NodeType } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import {
   EditorState,
@@ -106,7 +104,7 @@ const leaveTasks: Command = (state, dispatch) => {
 };
 
 /** Turns the selected paragraphs into tasks. */
-export const makeTasks = (state = "TODO"): Command =>
+const wrapTasks = (state: string): Command =>
   autoJoin(
     ({ selection: { $from, $to }, tr }, dispatch) => {
       const range = $from.blockRange($to);
@@ -115,6 +113,8 @@ export const makeTasks = (state = "TODO"): Command =>
       if (!lines.every(({ type }) => type === paragraph || type === heading)) return false;
       const items = lines.map(({ content }) => taskItem.create({ state }, content));
       tr.replaceWith(range.start, range.end, taskList.create(null, items));
+      // Lifting a middle item also copies the old list's ID. A later fix would clear Backspace undo.
+      normalizeIds(tr);
       tr.setSelection(TextSelection.create(tr.doc, $from.pos + 1, $to.pos + 1));
       dispatch?.(tr.scrollIntoView());
       return true;
@@ -122,12 +122,17 @@ export const makeTasks = (state = "TODO"): Command =>
     ["taskList"],
   );
 
-export const toggleTasks: Command = (state, dispatch) => {
-  const item = around(state.selection, taskItem, listItem);
-  if (!item) return makeTasks()(state, dispatch);
-  if (item.node.type === taskItem) return leaveTasks(state, dispatch);
-  return inOrder(liftListItem(listItem), toggleTasks)(state, dispatch);
-};
+export const makeTasks =
+  (taskState = "TODO"): Command =>
+  (state, dispatch) => {
+    if (around(state.selection, taskItem, listItem)?.node.type === listItem) {
+      return inOrder(liftListItem(listItem), makeTasks(taskState))(state, dispatch);
+    }
+    return wrapTasks(taskState)(state, dispatch);
+  };
+
+export const toggleTasks: Command = (state, dispatch) =>
+  around(state.selection, taskItem) ? leaveTasks(state, dispatch) : makeTasks()(state, dispatch);
 
 const sinkTasks: Command = autoJoin(
   (state, dispatch) => {
@@ -186,6 +191,17 @@ const toggleCode: Command = (state, dispatch) =>
     dispatch,
   );
 
+/** Only text carries editor marks back to Jira. Inline atoms keep their original marks. */
+export function linkText(tr: Transaction, from: number, to: number, mark: Mark) {
+  let hasText = false;
+  tr.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isText) return;
+    hasText = true;
+    tr.addMark(Math.max(from, pos), Math.min(to, pos + node.nodeSize), mark);
+  });
+  return hasText;
+}
+
 /** Adds the link to the selected text, or changes the one at the cursor. `null` removes it. */
 export const setLink =
   (url: string | null): Command =>
@@ -194,8 +210,9 @@ export const setLink =
     const tr = state.tr.removeMark(from, to, link);
     if (url) {
       if (from === to) tr.insertText(url, from);
-      tr.addMark(from, from === to ? from + url.length : to, link.create({ attrs: { href: url } }));
+      linkText(tr, from, from === to ? from + url.length : to, link.create({ attrs: { href: url } }));
     }
+    if (!tr.docChanged) return false;
     dispatch?.(tr);
     return true;
   };
@@ -229,14 +246,29 @@ function linksIn(parent: EditorNode) {
 
 /** What ends the sentence is not part of the address, unlike a bracket that opens in it. */
 function withoutPunctuation(address: string): string {
-  const count = (bracket: string) => address.split(bracket).length;
-  const isBehind =
-    /[.,;:!?'"]$/.test(address) || (address.endsWith(")") && count(")") > count("("));
-  return isBehind ? withoutPunctuation(address.slice(0, -1)) : address;
+  let extra = 0;
+  for (const char of address) {
+    if (char === ")") extra++;
+    if (char === "(") extra--;
+  }
+  let end = address.length;
+  while (end > 0) {
+    const char = address[end - 1];
+    if (char === ")" && extra > 0) extra--;
+    else if (!/[.,;:!?'"]/.test(char)) break;
+    end--;
+  }
+  return address.slice(0, end);
 }
 
-/** Turns an address in front of the cursor into a link, because Jira does not do it. */
-export const linkAddress: Command = ({ selection: { $from, empty }, tr }, dispatch) => {
+/** Blur and send leave the text after the cursor attached to the address. */
+export const linkAddress: Command = (state, dispatch) => {
+  if (/^\S/.test(state.selection.$from.nodeAfter?.text ?? "")) return false;
+  return linkBeforeBreak(state, dispatch);
+};
+
+/** A space or Enter will separate the address from any text after it. */
+export const linkBeforeBreak: Command = ({ selection: { $from, empty }, tr }, dispatch) => {
   if (!empty || $from.parent.type.spec.code || !$from.parent.isTextblock) return false;
   const text = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
   const end = /(?:^|[\s(\ufffc])(https?:\/\/[^\s\ufffc]+)$/.exec(text)?.[1];
@@ -355,7 +387,7 @@ const stayInList: Command = ({ selection }) => around(selection, listItem, taskI
 
 const formatKeys = Object.values<Format>(FORMATS).flatMap(({ key, command }) => {
   if (!key) return [];
-  const name = key.replace(/\+/g, "-").replace("mod", "Mod").replace("shift", "Shift");
+  const name = key.replace(/\+/g, "-");
   // Cmd+B must not close the sidebar only because code cannot be bold.
   const run: Command = (state, dispatch) => {
     command(state, dispatch);
@@ -376,7 +408,6 @@ export const KEYS: Record<string, Command> = {
       return parent.type === taskItem && parent.childCount === 0 && leaveTasks(state, dispatch);
     },
     splitListItem(listItem),
-    createParagraphNear,
   ),
   "Shift-Enter": chainCommands(newlineInCode, breakLine),
   Backspace: chainCommands(undoInputRule, backspace),
@@ -390,23 +421,27 @@ export const KEYS: Record<string, Command> = {
   ...Object.fromEntries(formatKeys),
 };
 
-/** Gives new tasks a number, which Jira requires, and takes it away from copies. */
+/** Gives new tasks a number, which Jira requires, and removes duplicate IDs from copied blocks. */
+function normalizeIds(tr: Transaction) {
+  const known = new Set<string>();
+  tr.doc.descendants(({ attrs }, pos) => {
+    const isTask = "localId" in attrs;
+    const extra = attrs.extra as Extra | null | undefined;
+    const id = (isTask ? attrs.localId : extra?.attrs?.localId) as string | null | undefined;
+    if (id && !known.has(id)) known.add(id);
+    else if (isTask && id !== null) tr.setNodeAttribute(pos, "localId", newId());
+    else if (id) {
+      const { localId, ...others } = extra!.attrs!;
+      tr.setNodeAttribute(pos, "extra", { ...extra, attrs: others });
+    }
+  });
+}
+
 export const numbering = new Plugin({
   appendTransaction(transactions, _, state) {
     if (!transactions.some(({ docChanged }) => docChanged)) return;
-    const known = new Set<string>();
     const { tr } = state;
-    state.doc.descendants(({ attrs }, pos) => {
-      const isTask = "localId" in attrs;
-      const extra = attrs.extra as Extra | null | undefined;
-      const id = (isTask ? attrs.localId : extra?.attrs?.localId) as string | null | undefined;
-      if (id && !known.has(id)) known.add(id);
-      else if (isTask && id !== null) tr.setNodeAttribute(pos, "localId", newId());
-      else if (id) {
-        const { localId, ...others } = extra!.attrs!;
-        tr.setNodeAttribute(pos, "extra", { ...extra, attrs: others });
-      }
-    });
+    normalizeIds(tr);
     return tr.docChanged ? tr : undefined;
   },
 });

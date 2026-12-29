@@ -5,9 +5,10 @@ use std::slice;
 use fettle_core::{
     change::{Edit, NewStatus},
     issue::Resolution,
+    jira::JiraError,
     list::{BoardKind, ListId, ListState},
     store::Changed,
-    sync::{Syncer, lookup},
+    sync::{SyncError, Syncer, lookup},
 };
 
 use crate::{
@@ -15,7 +16,7 @@ use crate::{
     in_sprint, sync,
 };
 
-fn project() -> ListId {
+pub(super) fn project() -> ListId {
     ListId::Project(PROJECT.to_string())
 }
 
@@ -37,7 +38,7 @@ fn issues(count: u64) -> Vec<FakeIssue> {
 }
 
 /// The user has chosen the project, but it is not loaded yet.
-async fn chosen(jira: FakeJira) -> (Setup, Syncer) {
+pub(super) async fn chosen(jira: FakeJira) -> (Setup, Syncer) {
     let setup = Setup::new(jira).await;
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
@@ -55,10 +56,10 @@ pub async fn load_all(syncer: &mut Syncer, visible: Option<&ListId>) -> Changed 
     syncer.take_changed()
 }
 
-/// Loads the first 400 of 900 issues, all but one of them new.
+/// Loads 400 new issues in addition to the one already saved.
 async fn load_first_part(setup: &Setup, syncer: &mut Syncer) {
     while ids(setup, &project()).len() < 400 {
-        syncer.load_next(&[]).await.unwrap();
+        assert!(syncer.load_next(&[]).await.unwrap());
     }
     assert_eq!(ids(setup, &project()).len(), 401);
 }
@@ -113,6 +114,85 @@ async fn a_chosen_project_loads_what_a_list_shows_and_details_on_demand() {
 }
 
 #[tokio::test]
+async fn a_list_issue_gets_details_at_the_version_that_confirms_an_edit() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(2),
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    setup
+        .store()
+        .change("2", Edit::Assignee(Some(crate::fake_jira::me())))
+        .unwrap();
+    setup.change(|jira| {
+        jira.issues[1].assignee = Some(crate::fake_jira::ME.into());
+        jira.issues[1].version += 1;
+        jira.issues[1].changed = true;
+    });
+    // The project refresh sees the edit while it is still waiting to be sent.
+    syncer.begin_round();
+    load_all(&mut syncer, Some(&project())).await;
+    let listed = setup.details("2");
+    assert_eq!(listed.details_from, None);
+
+    setup.change(|jira| jira.fails_to_search = true);
+    assert!(syncer.sync().await.is_err());
+
+    assert_eq!(setup.store().changes().unwrap().waiting, 0);
+    assert_eq!(ids(&setup, &ListId::Mine), ["2", "1"]);
+    let confirmed = setup.details("2");
+    assert_eq!(confirmed.issue.updated, listed.issue.updated);
+    assert_eq!(confirmed.details_from, Some(listed.issue.updated));
+    assert!(confirmed.transitions.is_some());
+}
+
+#[tokio::test]
+async fn a_list_issue_keeps_sent_comments_when_loading_details_fails() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(2),
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    assert_eq!(setup.details("2").details_from, None);
+
+    setup.change(|jira| {
+        jira.issues[1]
+            .comments
+            .push(serde_json::json!({ "body": "Earlier" }));
+    });
+    for (index, text) in ["First", "Second"].into_iter().enumerate() {
+        setup.change(|jira| {
+            jira.breaks_after_change = true;
+            jira.breaks_at = None;
+        });
+        setup
+            .store()
+            .change("2", Edit::Comment(text.into()))
+            .unwrap();
+        assert!(syncer.sync().await.is_err());
+
+        assert_eq!(setup.store().changes().unwrap().waiting, 0);
+        let details = setup.details("2");
+        assert_eq!(details.details_from, None);
+        assert_eq!(details.comment_count as usize, index + 1);
+        assert_eq!(details.comments.len(), index + 1);
+        assert_eq!(details.comments[index].id, format!("c{}", index + 1));
+        assert!(!details.comments[index].is_waiting);
+    }
+
+    setup.change(|jira| jira.breaks_at = None);
+    let loaded = syncer.login().unwrap().issue("2").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let details = setup.details("2");
+    assert_eq!(details.details_from, Some(details.issue.updated));
+    assert_eq!(details.comment_count, 3);
+    assert_eq!(details.comments.len(), 3);
+    assert_eq!(details.comments[0].id, "c0");
+}
+
+#[tokio::test]
 async fn a_large_project_continues_after_a_restart_and_lets_changes_through() {
     let (setup, mut syncer) = chosen(FakeJira {
         issues: issues(900),
@@ -132,7 +212,7 @@ async fn a_large_project_continues_after_a_restart_and_lets_changes_through() {
     sync(&mut restarted).await;
     setup.change(|_| {});
     while setup.jira().loaded.is_empty() {
-        restarted.load_next(&[]).await.unwrap();
+        assert!(restarted.load_next(&[]).await.unwrap());
     }
     // What is missing comes first.
     assert!(!setup.jira().loaded.contains(&"2".to_owned()));
@@ -164,10 +244,8 @@ async fn later_only_changed_issues_are_loaded_and_missing_ones_leave() {
     assert!(changed.issues.contains("2") && changed.issues.contains("4"));
     assert_eq!(ids(&setup, &project()), ["1", "2", "3"]);
     // Once per round is enough.
-    assert_eq!(
-        load_all(&mut syncer, Some(&project())).await,
-        Changed::default()
-    );
+    assert!(!syncer.load_next(&[project()]).await.unwrap());
+    assert_eq!(syncer.take_changed(), Changed::default());
 
     let changed = choose(&setup, false);
     assert!(changed.projects && changed.lists.contains(&project()));
@@ -302,12 +380,60 @@ async fn a_scrum_board_shows_its_running_sprints() {
     // This one was saved without its status changes until its sprint started.
     assert!(setup.details("2").transitions.is_some());
 
+    // Sprint 70 does not include the issues of sprint 7.
+    setup.change(|jira| jira.active_sprints = vec![70]);
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&board(5))).await;
+    assert!(ids(&setup, &board(5)).is_empty());
+
     // Between two sprints the board is empty.
     setup.change(|jira| jira.active_sprints.clear());
     sync(&mut syncer).await;
     load_all(&mut syncer, Some(&board(5))).await;
     assert!(ids(&setup, &board(5)).is_empty());
     assert_eq!(state(&setup, &board(5)).error, None);
+}
+
+#[tokio::test]
+async fn the_board_limit_prioritizes_other_columns_across_sprints_and_marks_omissions() {
+    let mut issues: Vec<_> = (1..=1000).map(|id| in_sprint(id, 7)).collect();
+    issues.push(FakeIssue {
+        status: "2".into(),
+        ..in_sprint(1001, 8)
+    });
+    issues.push(in_sprint(1002, 9));
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues,
+        boards: vec![(5, "scrum")],
+        active_sprints: vec![7, 8, 9, 10],
+        has_sprint_field: true,
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, Some(&board(5))).await;
+
+    let sprints = setup.store().board("5").unwrap().unwrap().sprints;
+    assert_eq!(ids(&setup, &board(5)).len(), 1000);
+    assert!(state(&setup, &board(5)).is_shortened);
+    assert_eq!(sprints[0].issue_ids.len(), 999);
+    assert!(sprints[0].is_shortened);
+    assert_eq!(sprints[1].issue_ids, ["1001"]);
+    assert!(!sprints[1].is_shortened);
+    assert!(sprints[2].issue_ids.is_empty() && sprints[2].is_shortened);
+    assert!(sprints[3].issue_ids.is_empty() && !sprints[3].is_shortened);
+
+    // Even the later columns can exceed the limit.
+    setup.change(|jira| {
+        for issue in &mut jira.issues[..1000] {
+            issue.status = "2".into();
+        }
+    });
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&board(5))).await;
+    let sprints = setup.store().board("5").unwrap().unwrap().sprints;
+    assert_eq!(sprints[0].issue_ids.len(), 1000);
+    assert!(!sprints[0].is_shortened);
+    assert!(sprints[1].issue_ids.is_empty() && sprints[1].is_shortened);
 }
 
 #[tokio::test]
@@ -445,9 +571,9 @@ async fn finds_and_opens_issues_that_are_not_saved() {
         let found = setup.store().show_found(found).unwrap();
         found.into_iter().map(|issue| issue.id).collect()
     };
-    // The simulated search finds everything, so only the order says something.
+    // Text search finds everything, including the direct match for DEMO-2.
     assert_eq!(found("tea").await, ["3", "1", "2"]);
-    assert_eq!(found("demo-2").await[0], "2");
+    assert_eq!(found("demo-2").await, ["2", "1", "3"]);
 
     let link = "https://example.atlassian.net/browse/DEMO-3?focusedCommentId=1";
     let key = lookup::key_of(link).unwrap();
@@ -503,15 +629,27 @@ async fn an_interrupted_project_continues_where_it_stopped() {
     load_first_part(&setup, &mut syncer).await;
 
     setup.change(|jira| jira.failing = Some(("issue/bulkfetch", 429)));
-    syncer.load_next(&[]).await.unwrap_err();
+    let error = syncer.load_next(&[]).await.unwrap_err();
+    assert!(matches!(
+        error,
+        SyncError::Jira(JiraError::RateLimited { .. })
+    ));
     setup.change(|jira| jira.failing = None);
     sync(&mut syncer).await;
     // The board on screen comes first.
+    assert!(syncer.load_next(&[board(5)]).await.unwrap());
+    assert!(state(&setup, &board(5)).is_loading);
+    // Requests from the failed batch can still reach Jira after the 429.
+    assert_eq!(ids(&setup, &project()).len(), 401);
     load_all(&mut syncer, Some(&board(5))).await;
 
+    assert!(state(&setup, &board(5)).synced.is_some());
     assert_eq!(ids(&setup, &project()).len(), 900);
     // The first part is not loaded again.
-    assert!(!setup.jira().loaded.contains(&"2".to_owned()));
+    for id in &setup.jira().loaded {
+        let id = id.parse::<u64>().unwrap();
+        assert!(!(2..=401).contains(&id), "reloaded issue {id}");
+    }
 }
 
 #[tokio::test]
@@ -529,7 +667,13 @@ async fn the_window_hears_about_changes_that_were_saved_before_an_error() {
         jira.failing = Some(("issue/bulkfetch", 429));
     });
     sync(&mut syncer).await;
-    while syncer.load_next(&[project()]).await.is_ok() {}
+    loop {
+        match syncer.load_next(&[project()]).await {
+            Ok(true) => continue,
+            Err(SyncError::Jira(JiraError::RateLimited { .. })) => break,
+            result => panic!("expected rate limiting, got {result:?}"),
+        }
+    }
 
     assert!(syncer.take_changed().issues.contains("3"));
 }
@@ -544,10 +688,12 @@ async fn labels_that_do_not_load_hold_nothing_up() {
     .await;
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
+    setup.store().save_labels(&["old".into()]).unwrap();
     assert!(load_all(&mut syncer, None).await.projects);
     choose(&setup, true);
     load_all(&mut syncer, None).await;
     assert_eq!(ids(&setup, &project()).len(), 2);
+    assert_eq!(setup.store().labels().unwrap(), ["old"]);
 
     setup.change(|jira| jira.failing = None);
     sync(&mut syncer).await;

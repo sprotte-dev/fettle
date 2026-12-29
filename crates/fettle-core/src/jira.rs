@@ -26,8 +26,9 @@ pub(crate) mod history;
 mod links;
 mod raw;
 pub(crate) mod search;
+#[cfg(test)]
+mod tests;
 
-/// What a list shows.
 const LIST_FIELDS: [&str; 13] = [
     "summary",
     "status",
@@ -45,7 +46,6 @@ const LIST_FIELDS: [&str; 13] = [
 ];
 /// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
 const COMMENT_OVERLAP: usize = 10;
-/// What only the page of an issue shows.
 const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest part that a web address can have between two dots.
@@ -79,7 +79,7 @@ pub enum JiraError {
     IncompleteResults,
     #[error("Attachments are turned off on this Jira site.")]
     AttachmentsOff,
-    #[error("This Jira site only accepts files of up to {} MB.", limit / 1_000_000)]
+    #[error("This Jira site only accepts files of up to {}.", file_limit(*.limit))]
     FileTooBig { limit: u64 },
     #[error("Jira sent no safe address for this file.")]
     NoSafeAddress,
@@ -192,15 +192,13 @@ impl JiraClient {
                 .query(&[("orderBy", "created"), ("maxResults", "100")])
                 .query(&[("startAt", start)]);
             let page: RawComments = self.send(request).await?;
-            let end = start + page.comments.len();
-            let is_last = page.comments.is_empty() || end >= page.total as usize;
+            let next = page.next_start(start);
             let new = page.comments.into_iter().map(Comment::from);
             comments.extend(new.filter(|comment| known.insert(comment.id.clone())));
-            if is_last {
+            let Some(next) = next else {
                 return Ok(comments);
-            }
-            // When someone deletes a comment meanwhile, the next ones move up.
-            start = end.saturating_sub(COMMENT_OVERLAP).max(start + 1);
+            };
+            start = next;
         }
     }
 
@@ -213,6 +211,9 @@ impl JiraClient {
     fn note_change(&self, issue_id: &str) {
         let mut changed = self.changed.lock().expect("no earlier note panicked");
         changed.retain(|(id, _)| id != issue_id);
+        if changed.len() == search::MAX_RECONCILED {
+            changed.remove(0);
+        }
         changed.push((issue_id.to_owned(), Instant::now()));
     }
 
@@ -250,6 +251,9 @@ impl JiraClient {
 
         Err(match status {
             StatusCode::UNAUTHORIZED => JiraError::LoginRejected,
+            StatusCode::REQUEST_TIMEOUT => {
+                JiraError::TimedOut(response.error_for_status_ref().expect_err("HTTP 408"))
+            }
             StatusCode::TOO_MANY_REQUESTS => JiraError::RateLimited {
                 retry_after: retry_after(response.headers()),
             },
@@ -277,6 +281,15 @@ impl JiraClient {
 
     pub(crate) fn host(&self) -> String {
         self.site.host_str().unwrap_or_default().to_owned()
+    }
+}
+
+impl<T> RawComments<T> {
+    fn next_start(&self, start: usize) -> Option<usize> {
+        let end = start + self.comments.len();
+        // When someone deletes a comment meanwhile, the next ones move up.
+        (!self.comments.is_empty() && end < self.total as usize)
+            .then(|| end.saturating_sub(COMMENT_OVERLAP).max(start + 1))
     }
 }
 
@@ -320,6 +333,18 @@ fn parse_site(input: &str) -> Result<Url, JiraError> {
     Ok(url)
 }
 
+fn file_limit(bytes: u64) -> String {
+    if bytes.is_multiple_of(1_000_000) {
+        format!("{} MB", bytes / 1_000_000)
+    } else if bytes.is_multiple_of(1_000) {
+        format!("{} kB", bytes / 1_000)
+    } else if bytes == 1 {
+        "1 byte".to_owned()
+    } else {
+        format!("{bytes} bytes")
+    }
+}
+
 fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?.parse().ok()?;
     Some(Duration::from_secs(seconds))
@@ -351,6 +376,11 @@ fn hint(status: StatusCode) -> &'static str {
     } else {
         "Check the site address and your Jira permissions."
     }
+}
+
+#[derive(Deserialize)]
+struct RawId {
+    id: String,
 }
 
 #[derive(Default, Deserialize)]

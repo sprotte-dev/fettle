@@ -4,7 +4,7 @@ import { history } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node as EditorNode } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
-import { KEYS, linkAddress, numbering } from "./commands";
+import { KEYS, linkBeforeBreak, numbering } from "./commands";
 import { inserting } from "./paste";
 import { typing } from "./rules";
 
@@ -12,11 +12,11 @@ import { typing } from "./rules";
 const linking = new Plugin({
   props: {
     handleTextInput({ state, dispatch }, _from, _to, text) {
-      if (/^\s$/.test(text)) linkAddress(state, dispatch);
+      if (/^\s$/.test(text)) linkBeforeBreak(state, dispatch);
       return false;
     },
     handleKeyDown({ state, dispatch }, { key }) {
-      if (key === "Enter") linkAddress(state, dispatch);
+      if (key === "Enter") linkBeforeBreak(state, dispatch);
       return false;
     },
   },

@@ -25,7 +25,16 @@
               "id": "7",
               "author": { "accountId": "alex", "displayName": "Alex Mug" },
               "created": "2026-12-27T08:00:00.000-0500",
-              "body": { "type": "doc", "version": 1, "content": [] }
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [{ "type": "text", "text": "Check the lid." }]
+                  }
+                ]
+              }
             }
           ]
         },

@@ -502,6 +502,12 @@ async fn remembers_what_is_read_also_after_another_account() {
     });
     next_round(&mut syncer).await;
 
+    assert!(
+        setup
+            .store()
+            .mark_events_for("another site", &["comment:c1".into()], true)
+            .is_err()
+    );
     let changed = setup
         .store()
         .mark_events(&["comment:c1".into()], true)

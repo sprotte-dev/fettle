@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
   findInJira,
@@ -33,7 +33,7 @@ interface Props {
 export function SearchDialog({ actions, projects = [], onClose }: Props) {
   const listId = useId();
   const window = useActions();
-  const [context] = useState(() => window.context());
+  const context = useSyncExternalStore(window.subscribe, window.current);
   const [query, setQuery] = useState("");
   /** Without an ID, whatever comes first is selected. */
   const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
@@ -73,7 +73,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     ? [{ id: "key", name: `Open ${key}`, key: undefined, choose: () => openFromJira(key) }, ...matches]
     : matches;
 
-  const saved = shown?.issues ?? NO_ISSUES;
+  const saved = error === undefined && shown ? shown.issues : NO_ISSUES;
   const more = useMemo(() => {
     const known = new Set(saved.map(({ id }) => id));
     return jira?.found?.filter(({ id }) => !known.has(id)) ?? NO_ISSUES;
@@ -160,9 +160,8 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
             ))}
           </div>
         )}
-        {error !== undefined ? (
-          <p role="alert">The search failed: {error}</p>
-        ) : shown && count === 0 ? (
+        {error !== undefined && <p role="alert">The search failed: {error}</p>}
+        {error === undefined && shown && count === 0 ? (
           <p className="muted">{isSearched ? "Nothing matches" : "No saved issue matches"}</p>
         ) : (
           <IssueList
@@ -211,7 +210,8 @@ function useOpening(onOpened: (issue: Issue) => void) {
     setOpening({ key });
     try {
       const issue = await readIssue(await openIssue(key));
-      if (awaited.current === key && issue) onOpened(issue);
+      if (!issue) throw `${key} is no longer saved. Try again.`;
+      if (awaited.current === key) onOpened(issue);
     } catch (error) {
       if (awaited.current !== key) return;
       awaited.current = undefined;

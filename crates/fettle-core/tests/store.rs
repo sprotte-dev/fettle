@@ -1,6 +1,10 @@
 //! Runs the store against a temporary database.
 
-use std::{collections::HashMap, thread};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Barrier,
+    thread,
+};
 
 use fettle_core::{
     change::{Draft, DraftField, Edit},
@@ -9,7 +13,7 @@ use fettle_core::{
         Person, Priority, Project, Status, StatusCategory,
     },
     list::{Board, BoardKind, ListId, ListState},
-    store::{Changed, Store, SyncState, Update},
+    store::{Changed, Store, StoreError, SyncState, Update},
 };
 use serde_json::json;
 use tempfile::TempDir;
@@ -156,14 +160,12 @@ fn reports_only_visible_changes() {
 
     let mut description_changed = kettle();
     description_changed.description = Some(json!({ "type": "doc", "content": [] }));
-    assert!(
-        !store
-            .apply(&update(&[description_changed, tea()]))
-            .unwrap()
-            .is_empty()
-    );
+    let only_kettle = BTreeSet::from(["1".to_owned()]);
+    let changed = store.apply(&update(&[description_changed, tea()])).unwrap();
+    assert_eq!(changed.issues, only_kettle);
 
-    assert!(!store.apply(&update(&[tea()])).unwrap().is_empty());
+    let removed = store.apply(&update(&[tea()])).unwrap();
+    assert_eq!(removed.issues, only_kettle);
 }
 
 #[test]
@@ -180,6 +182,67 @@ fn an_older_answer_never_replaces_a_newer_one() {
 
     assert!(changed.is_empty());
     assert_eq!(store.issue("1").unwrap(), Some(newer));
+}
+
+#[test]
+fn late_search_results_cannot_use_another_accounts_pictures_or_edits() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let mut found = kettle().issue;
+    found.assignee.as_mut().unwrap().picture = Some("old".into());
+    let mut other = update(&[kettle()]);
+    other.state.account = "work".into();
+    store.apply(&other).unwrap();
+    store.change("1", Edit::Summary("Work".into())).unwrap();
+
+    assert!(matches!(
+        store.show_found_for("demo", vec![found]),
+        Err(StoreError::NoAccount)
+    ));
+    assert_eq!(store.picture("me").unwrap(), None);
+    assert!(matches!(
+        store.show_found_for("demo", vec![kettle().issue]),
+        Err(StoreError::NoAccount)
+    ));
+    let shown = store.show_found_for("work", vec![kettle().issue]).unwrap();
+    assert_eq!(shown[0].summary, "Work");
+}
+
+#[test]
+fn pictures_follow_the_issue_version_including_equal_updates() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let pictured = |date: &str, address: &str| {
+        let mut details = issue("1", "DEMO-1", "Kettle", date);
+        details.issue.assignee.as_mut().unwrap().picture = Some(address.into());
+        details.comments.push(Comment {
+            id: "7".into(),
+            author: Some(Person {
+                id: "sam".into(),
+                name: "Sam".into(),
+                picture: Some(address.into()),
+            }),
+            created: details.issue.updated,
+            updated: None,
+            body: json!({}),
+            is_waiting: false,
+            is_internal: false,
+        });
+        details.comment_count = 1;
+        details
+    };
+    let latest = "2026-12-05T10:00:00Z";
+    store.apply(&update(&[pictured(latest, "new")])).unwrap();
+    let old = pictured("2026-12-01T10:00:00Z", "old");
+    assert!(store.save_issues(&[old]).unwrap().is_empty());
+    for id in ["me", "sam"] {
+        assert_eq!(store.picture(id).unwrap().unwrap().1, "new");
+    }
+    store.save_issues(&[pictured(latest, "updated")]).unwrap();
+    for id in ["me", "sam"] {
+        assert_eq!(store.picture(id).unwrap().unwrap().1, "updated");
+    }
 }
 
 #[test]
@@ -210,6 +273,8 @@ fn names_the_changed_issues_and_every_list_that_shows_them() {
     assert_eq!(loaded, changed(&[], &[&project]));
     state.synced = Some("2026-12-27T10:01:00Z".parse().unwrap());
     assert!(store.save_list_state(&project, &state).unwrap().is_empty());
+    assert_eq!(store.list(&project).unwrap().state, state);
+    assert_eq!(ids(&store, project), ["2"]);
 
     // The kettle disappears completely, the tea is still part of the project.
     assert_eq!(
@@ -265,11 +330,35 @@ fn an_issue_stays_as_long_as_something_needs_it() {
         .unwrap();
     store.save_list(&board, &[]).unwrap();
     assert!(store.issue("1").unwrap().is_none());
+    assert!(store.issue("2").unwrap().is_some());
+    assert_eq!(
+        store.draft_of("work", "2", DraftField::Comment).unwrap(),
+        None
+    );
     assert_eq!(store.draft("2", DraftField::Comment).unwrap(), Some(draft));
 
     store.save_draft("2", DraftField::Comment, None).unwrap();
     store.save_list(&board, &[]).unwrap();
     assert!(store.issue("2").unwrap().is_none());
+}
+
+#[test]
+fn missing_labels_and_priorities_are_empty_but_creation_choices_are_unloaded() {
+    let folder = TempDir::new().unwrap();
+    let store = open(&folder);
+    assert!(store.labels().unwrap().is_empty());
+    assert!(store.priorities().unwrap().is_empty());
+    assert_eq!(store.create_types("10").unwrap(), None);
+    assert_eq!(store.create_form("10", "1").unwrap(), None);
+
+    let high = Priority {
+        id: "2".into(),
+        name: "High".into(),
+    };
+    store.save_labels(&["tea".into()]).unwrap();
+    store.save_priorities(std::slice::from_ref(&high)).unwrap();
+    assert_eq!(store.labels().unwrap(), ["tea"]);
+    assert_eq!(store.priorities().unwrap(), [high]);
 }
 
 #[test]
@@ -283,6 +372,48 @@ fn an_issue_assigned_offline_joins_the_users_list() {
     store.change("1", Edit::Assignee(None)).unwrap();
 
     assert_eq!(ids(&store, ListId::Mine), ["2"]);
+}
+
+#[test]
+fn changes_to_an_issue_assigned_offline_refresh_mine_for_that_account() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut sync = update(&[someone_elses(tea())]);
+    sync.mine.clear();
+    sync.in_sprint.push("2".into());
+    store.apply(&sync).unwrap();
+    store.change("2", Edit::Assignee(Some(me()))).unwrap();
+
+    sync.issues[0].issue.summary = "More green tea".into();
+    let changed = store.save_issues(&sync.issues).unwrap();
+    assert!(changed.lists.contains(&ListId::Mine));
+    sync.issues[0].issue.summary = "More black tea".into();
+    assert!(store.apply(&sync).unwrap().lists.contains(&ListId::Mine));
+
+    sync.state.account = "work".into();
+    store.apply(&sync).unwrap();
+    sync.issues[0].issue.summary = "More tea".into();
+    assert!(!store.apply(&sync).unwrap().lists.contains(&ListId::Mine));
+}
+
+#[test]
+fn a_remote_assignment_refreshes_mine_while_a_comment_is_waiting() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[])).unwrap();
+    store.save_issues(&[someone_elses(tea())]).unwrap();
+    let project = ListId::Project("1".into());
+    store.save_list(&project, &strings(&["2"])).unwrap();
+    store.change("2", Edit::Comment("On it".into())).unwrap();
+    assert!(ids(&store, ListId::Mine).is_empty());
+
+    let changed = store.save_issues(&[tea()]).unwrap();
+    assert_eq!(ids(&store, ListId::Mine), ["2"]);
+    assert_eq!(changed.lists, BTreeSet::from([ListId::Mine, project]));
+
+    let changed = store.save_issues(&[someone_elses(tea())]).unwrap();
+    assert!(ids(&store, ListId::Mine).is_empty());
+    assert!(changed.lists.contains(&ListId::Mine));
 }
 
 #[test]
@@ -309,18 +440,43 @@ fn an_issue_without_details_keeps_the_saved_ones() {
     assert_eq!(store.issue("1").unwrap(), Some(expected));
 }
 
-#[test]
-fn another_account_starts_empty_but_keeps_what_the_user_made() {
-    let folder = TempDir::new().unwrap();
-    let mut store = open(&folder);
-    store.apply(&update(&[kettle()])).unwrap();
+fn choose_demo_project(store: &mut Store) -> Project {
     let project = Project {
         id: "1".into(),
         key: "DEMO".into(),
         name: "Demo".into(),
     };
     store.save_projects(std::slice::from_ref(&project)).unwrap();
-    store.choose_project("1", true).unwrap();
+    store.choose_project(&project.id, true).unwrap();
+    project
+}
+
+#[test]
+fn stale_window_cannot_queue_a_comment_on_the_other_sites_issue() {
+    let folder = TempDir::new().unwrap();
+    let mut window = open(&folder);
+    window.apply(&update(&[kettle()])).unwrap();
+    let mut other = update(&[issue("1", "BREW-1", "Other kettle", "2026-12-03T10:00:00Z")]);
+    other.state.account = "work".into();
+    open(&folder).apply(&other).unwrap();
+
+    let comment = Edit::Comment("Private to demo".into());
+    assert!(
+        window
+            .change_for("demo", "1", comment.clone(), None)
+            .is_err()
+    );
+    assert_eq!(window.changes().unwrap().waiting, 0);
+    window.change_for("work", "1", comment, None).unwrap();
+    assert_eq!(window.changes().unwrap().waiting, 1);
+}
+
+#[test]
+fn another_account_starts_empty_but_keeps_what_the_user_made() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let project = choose_demo_project(&mut store);
     let board = Board {
         id: "1".into(),
         name: "Demo board".into(),
@@ -373,13 +529,7 @@ fn the_board_of_a_project_goes_from_open_to_done() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);
     store.apply(&update(&[])).unwrap();
-    let project = Project {
-        id: "1".into(),
-        key: "DEMO".into(),
-        name: "Demo".into(),
-    };
-    store.save_projects(&[project]).unwrap();
-    store.choose_project("1", true).unwrap();
+    choose_demo_project(&mut store);
     let status = |id: &str, name, category| Status {
         id: id.into(),
         ..status(name, category)
@@ -416,13 +566,7 @@ fn a_status_set_offline_has_a_column_on_the_board_of_its_project() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);
     store.apply(&update(&[kettle()])).unwrap();
-    let project = Project {
-        id: "1".into(),
-        key: "DEMO".into(),
-        name: "Demo".into(),
-    };
-    store.save_projects(&[project]).unwrap();
-    store.choose_project("1", true).unwrap();
+    choose_demo_project(&mut store);
     let list = ListId::Project("1".into());
     store.save_list(&list, &strings(&["1"])).unwrap();
     let done = Status {
@@ -443,8 +587,9 @@ fn an_opened_issue_stays_until_fifty_others_were_opened() {
     let mut store = open(&folder);
     store.apply(&update(&[kettle(), tea()])).unwrap();
     store.keep_issue("1").unwrap();
-    store.keep_issue("2").unwrap();
-    store.keep_issue("1").unwrap();
+    let added = store.keep_issue("2").unwrap();
+    assert!(added.lists.contains(&ListId::Recent));
+    assert!(store.keep_issue("1").unwrap().is_empty());
     store.apply(&update(&[])).unwrap();
     assert_eq!(ids(&store, ListId::Recent), ["1", "2"]);
 
@@ -453,6 +598,7 @@ fn an_opened_issue_stays_until_fifty_others_were_opened() {
     }
     store.apply(&update(&[])).unwrap();
     assert_eq!(ids(&store, ListId::Recent), ["1"]);
+    assert!(store.issue("2").unwrap().is_none());
 }
 
 #[test]
@@ -472,6 +618,36 @@ fn the_search_knows_unsent_summaries() {
     assert_eq!(found("demo-1 kettle"), ["DEMO-1"]);
     assert!(found("whistle").is_empty());
     assert_eq!(store.id_of_key("DEMO-2").unwrap(), Some("2".into()));
+}
+
+#[test]
+fn offline_parent_changes_apply_before_the_parent_limit() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let parent = Parent {
+        id: "1".into(),
+        key: "DEMO-1".into(),
+        summary: kettle().issue.summary,
+    };
+    let mut issues = vec![kettle(), tea()];
+    for id in 100..200 {
+        issues.push(issue(
+            &id.to_string(),
+            &format!("DEMO-{id}"),
+            "Tea",
+            "2026-12-01T10:00:00Z",
+        ));
+    }
+    issues.last_mut().unwrap().issue.fields.parent = Some(parent.clone());
+    store.apply(&update(&issues)).unwrap();
+    store.change("2", Edit::Parent(Some(parent))).unwrap();
+    store.change("199", Edit::Parent(None)).unwrap();
+
+    let found = store.possible_parents("1", "").unwrap();
+    assert_eq!(found.len(), 100);
+    assert!(!found.iter().any(|issue| issue.id == "2"));
+    assert_eq!(found.last().unwrap().id, "199");
+    assert_eq!(found.last().unwrap().fields.parent, None);
 }
 
 #[test]
@@ -513,18 +689,27 @@ fn the_sync_and_the_window_can_save_at_the_same_time() {
     let folder = TempDir::new().unwrap();
     open(&folder).apply(&update(&[kettle(), tea()])).unwrap();
 
+    let leaking = issue("1", "DEMO-1", "Kettle leaks", "2026-12-03T10:00:00Z");
+    let stronger = issue("2", "DEMO-2", "Order stronger tea", "2026-12-03T11:00:00Z");
+    let writers = [(open(&folder), &leaking), (open(&folder), &stronger)];
+    let start = &Barrier::new(writers.len());
     thread::scope(|scope| {
-        for _ in 0..2 {
-            scope.spawn(|| {
-                let mut store = open(&folder);
+        for (mut store, latest) in writers {
+            scope.spawn(move || {
+                start.wait();
                 for _ in 0..100 {
                     store.keep_issue("1").unwrap();
                     store.keep_issue("2").unwrap();
                     store.save_issues(&[kettle(), tea()]).unwrap();
                 }
+                store.save_issues(std::slice::from_ref(latest)).unwrap();
             });
         }
     });
+
+    let store = open(&folder);
+    assert_eq!(store.issue("1").unwrap(), Some(leaking));
+    assert_eq!(store.issue("2").unwrap(), Some(stronger));
 }
 
 fn attachment(id: &str) -> Attachment {

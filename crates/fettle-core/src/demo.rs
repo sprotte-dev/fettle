@@ -1,7 +1,13 @@
 //! Made-up data for development, started with `bun run demo`. It needs no login and no network,
 //! and includes the cases that are hard to find in a real Jira.
 
-use std::{env, error::Error, fs, path::PathBuf};
+use std::{
+    env,
+    error::Error,
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use jiff::{SignedDuration, Timestamp, civil::date};
 use serde_json::{Value, json};
@@ -80,9 +86,21 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     let is_in = |details: &IssueDetails, key: &str| details.issue.key.starts_with(key);
     let number = |details: &IssueDetails| details.issue.id.parse::<usize>().unwrap_or_default();
 
-    store.apply(&Update {
+    let sprint = |id: &str, name: &str, rest: usize| Sprint {
+        id: id.into(),
+        name: name.into(),
+        is_shortened: false,
+        issue_ids: ids(&|details| {
+            is_in(details, "TEA") && number(details) < 120 && number(details) / 2 % 2 == rest
+        }),
+    };
+    let sprints = vec![sprint("1", "Earl Grey", 0), sprint("2", "Darjeeling", 1)];
+    let update = Update {
         mine: ids(&|details| details.issue.is_mine),
-        in_sprint: ids(&|details| is_in(details, "TEA") && number(details) < 60),
+        in_sprint: sprints
+            .iter()
+            .flat_map(|sprint| sprint.issue_ids.iter().cloned())
+            .collect(),
         issues: Vec::new(),
         state: SyncState {
             account: "demo".into(),
@@ -91,14 +109,14 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             synced: now,
             fully_synced: now,
         },
-    })?;
+    };
+    store.apply(&update)?;
 
     let projects = projects();
-    store.save_projects(&projects)?;
+    store.save_projects(&[&projects[..], &[project("4", "ATTIC", "Attic")]].concat())?;
     for project in &projects {
         store.choose_project(&project.id, true)?;
     }
-    store.save_projects(&[&projects[..], &[project("4", "ATTIC", "Attic")]].concat())?;
     store.save_priorities(&priorities())?;
     store.save_labels(&LABELS.map(str::to_owned))?;
     for project in &projects {
@@ -168,21 +186,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     store.save_list(&board("1"), &ids(&|details| is_in(details, "KITCHEN")))?;
     store.save_list_state(&board("1"), &synced)?;
 
-    let sprint = |id: &str, name: &str, rest: usize| Sprint {
-        id: id.into(),
-        name: name.into(),
-        issue_ids: ids(&|details| {
-            is_in(details, "TEA") && number(details) < 120 && number(details) / 2 % 2 == rest
-        }),
-    };
-    let sprints = vec![sprint("1", "Earl Grey", 0), sprint("2", "Darjeeling", 1)];
-    store.save_list(
-        &board("2"),
-        &sprints
-            .iter()
-            .flat_map(|sprint| sprint.issue_ids.clone())
-            .collect::<Vec<_>>(),
-    )?;
+    store.save_list(&board("2"), &update.in_sprint)?;
     store.save_list_state(&board("2"), &synced)?;
     store.save_board(&Board {
         id: "2".into(),
@@ -212,10 +216,6 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
-
-    for project in &projects {
-        store.save_people(&project.key, &people())?;
-    }
 
     let favourites = [
         filter("1", "Urgent in the kitchen"),
@@ -292,7 +292,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
 fn issue(number: usize, now: Timestamp) -> IssueDetails {
     let project = project_of(number);
-    let hours = i64::try_from(number * number / 40 + 1).unwrap_or_default();
+    let hours = (number * number / 40 + 1) as i64;
     let updated = now - SignedDuration::from_hours(hours);
     let is_mine = number % 5 == 2 || number % 7 == 1;
     let kind = [
@@ -331,8 +331,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                     key: format!("{}-{}", project.key, number % 2 + 2),
                     summary: "Open the tea room".into(),
                 }),
-                due: (number.is_multiple_of(5))
-                    .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
+                due: (number.is_multiple_of(5)).then(|| date(2027, 1, (number % 28 + 1) as i8)),
                 reporter: Some(people()[number % 3].clone()),
                 creator: None,
                 created: Some(updated - SignedDuration::from_hours(48)),
@@ -345,7 +344,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         // Issues of others are only saved in part.
         details_from: is_mine.then_some(updated),
         description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
-        transitions: is_mine.then(|| transitions(number, statuses().into())),
+        transitions: is_mine.then(|| transitions(number)),
         comments: if is_mine {
             comments(number, updated)
         } else {
@@ -362,7 +361,9 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
 
 /// Creates an issue like Jira would.
 pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), StoreError> {
-    let number = store.issues()?.len() + 1;
+    // The demo starts fresh with the app. Removing a project must never free up an ID.
+    static NEXT: AtomicUsize = AtomicUsize::new(ISSUE_COUNT + 1);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
     let now = Timestamp::now();
     let id = number.to_string();
     let key = format!("{}-{number}", new.project.key);
@@ -393,7 +394,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         details_from: Some(now),
         content: Some(Content::default()),
         description: new.description,
-        transitions: Some(transitions(number, statuses().into())),
+        transitions: Some(transitions(number)),
         comments: Vec::new(),
         comment_count: 0,
     };
@@ -461,7 +462,7 @@ fn status(number: usize) -> Status {
     statuses[number * 3 / 2 % statuses.len()].clone()
 }
 
-fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
+fn transitions(number: usize) -> Vec<Transition> {
     let transition = |to: Status| Transition {
         has_unknown_form: false,
         id: format!("to-{}", to.id),
@@ -480,19 +481,21 @@ fn transitions(number: usize, statuses: Vec<Status>) -> Vec<Transition> {
     };
     // Some issues cannot be finished right away.
     let is_allowed = |status: &Status| status.id != "4" || !number.is_multiple_of(4);
-    statuses
+    statuses()
         .into_iter()
         .filter(is_allowed)
         .map(transition)
         .collect()
 }
 
+fn paragraph(text: &str) -> Value {
+    json!({ "type": "paragraph", "content": [{ "type": "text", "text": text }] })
+}
+
 fn description(number: usize) -> Value {
     if number == SHOWCASE {
         return content::description();
     }
-    let text = |text: &str| json!({ "type": "text", "text": text });
-    let paragraph = |words: &str| json!({ "type": "paragraph", "content": [text(words)] });
     let mut content = vec![
         paragraph("It happens every morning, right when the first visitors arrive."),
         paragraph("The spare one is in the cupboard next to the window."),
@@ -617,16 +620,99 @@ fn people() -> [Person; 3] {
 
 #[cfg(test)]
 mod tests {
+    use crate::files::{MOST_BYTES, Size};
+
     use super::*;
 
-    #[test]
-    fn the_demo_covers_the_hard_cases() {
+    fn demo() -> (tempfile::TempDir, Store) {
         let folder = tempfile::TempDir::new().unwrap();
         let mut store = Store::open(&folder.path().join("fettle.db")).unwrap();
         fill(&mut store).unwrap();
+        (folder, store)
+    }
 
-        assert!(!store.list(&ListId::Sprint).unwrap().issues.is_empty());
+    #[test]
+    fn creation_after_removing_a_project_preserves_the_remaining_issues() {
+        let (_folder, mut store) = demo();
+        store.choose_project("1", false).unwrap();
+        let existing = store.issue("326").unwrap().unwrap();
+        let new = NewIssue {
+            project: projects()[1].clone(),
+            kind: create_types()[2].kind.clone(),
+            summary: "Order cups".into(),
+            description: None,
+            assignee: None,
+            priority: None,
+            labels: Vec::new(),
+            parent: None,
+            needs_reporter: false,
+        };
+        let (Creation::Created { id: Some(id), .. }, _) = create(&mut store, new).unwrap() else {
+            panic!("expected a new issue");
+        };
+        assert!(id.parse::<usize>().unwrap() > ISSUE_COUNT);
+        assert_eq!(store.issue("326").unwrap().unwrap(), existing);
+        assert_eq!(
+            store.issue(&id).unwrap().unwrap().issue.summary,
+            "Order cups"
+        );
+    }
+
+    #[test]
+    fn links_and_uploads_add_content_to_partial_issues() {
+        let (folder, mut store) = demo();
+        store
+            .save_media_ids("demo", "3", &Default::default())
+            .unwrap();
+        for id in ["3", "5", "6"] {
+            assert!(store.issue(id).unwrap().unwrap().content.is_none());
+        }
+        content::add_link(&mut store, "1", "3", "5").unwrap();
+        for (id, other) in [("3", "5"), ("5", "3")] {
+            let details = store.issue(id).unwrap().unwrap();
+            assert_eq!(details.content.unwrap().links[0].issue.id, other);
+            assert_eq!(details.details_from, None);
+        }
+
+        let cache = Cache::new(folder.path().join("files"));
+        let path = cache.unfinished().unwrap();
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MOST_BYTES + 1)
+            .unwrap();
+        let attach = |store: &mut Store| content::attach(store, &cache, "6", "menu.txt", &path);
+        assert!(matches!(
+            attach(&mut store),
+            Err(StoreError::DemoFileTooLarge)
+        ));
+        fs::write(&path, "tea").unwrap();
+        attach(&mut store).unwrap();
+        let (_, attachments) = store.attachments("6").unwrap();
+        assert_eq!(attachments.len(), 1);
+        let kept = cache.find("demo", &attachments[0].id, Size::Full).unwrap();
+        assert_eq!(fs::read(kept).unwrap(), b"tea");
+    }
+
+    #[test]
+    fn only_images_get_thumbnails() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let cache = Cache::new(folder.path().join("files"));
+        content::fill(&cache).unwrap();
+        for id in ["4", "5", "6"] {
+            assert!(cache.find("demo", id, Size::Full).is_some());
+            assert!(cache.find("demo", id, Size::Small).is_none());
+        }
+        assert!(cache.find("demo", "1", Size::Small).is_some());
+    }
+
+    #[test]
+    fn the_demo_covers_the_hard_cases() {
+        let (_folder, store) = demo();
+
+        let current = store.list(&ListId::Sprint).unwrap().issues;
+        assert_eq!(current.len(), 59);
         assert!(store.issue("8").unwrap().unwrap().issue.in_sprint);
+        assert!(store.issue("62").unwrap().unwrap().issue.in_sprint);
         let board = |id: &str| store.board(id).unwrap().unwrap();
         let state = |id| store.list(&id).unwrap().state;
         assert!(board("1").columns.unwrap()[0].status_ids.is_empty());
@@ -635,8 +721,8 @@ mod tests {
         assert!(state(ListId::Board("3".into())).error.is_some());
         assert!(state(ListId::Project("3".into())).is_loading);
         let failed = store.list_states().unwrap().into_iter();
-        let failed: Vec<_> = failed.filter(|(_, state)| state.error.is_some()).collect();
-        let failed: Vec<_> = failed.into_iter().map(|(list, _)| list).collect();
+        let failed = failed.filter(|(_, state)| state.error.is_some());
+        let failed: Vec<_> = failed.map(|(list, _)| list).collect();
         assert_eq!(failed.len(), 2);
         assert!(failed.contains(&ListId::Board("3".into())));
         assert!(failed.contains(&ListId::Filter("2".into())));
@@ -657,14 +743,12 @@ mod tests {
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));
-        assert_eq!(
-            store
-                .projects()
-                .unwrap()
+        let projects = store.projects().unwrap();
+        assert_eq!(projects.iter().filter(|choice| choice.is_chosen).count(), 3);
+        assert!(
+            projects
                 .iter()
-                .filter(|choice| choice.is_chosen)
-                .count(),
-            3
+                .any(|choice| choice.project.key == "ATTIC" && !choice.is_chosen)
         );
     }
 }

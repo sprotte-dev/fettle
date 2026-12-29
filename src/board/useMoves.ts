@@ -7,6 +7,7 @@ import {
   asksResolution,
   completeTransition,
 } from "../shared/pickers";
+import { useAccount } from "../shared/saved";
 import { waysInto } from "./columns";
 
 /** A card that is on its way to another column. The board already shows it there. */
@@ -33,6 +34,7 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
   const wanted = useRef(new Map<string, symbol>());
   /** By issue ID. Each settles when the change is saved and on the screen. */
   const saves = useRef(new Map<string, Promise<unknown>>());
+  const account = useAccount();
   const actions = useActions();
   const hasLeft = useRef(false);
   useEffect(() => {
@@ -100,7 +102,7 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
       if (await isOutdated()) return;
 
       show({ isSaving: true });
-      const save = applyTransition(issue, transition);
+      const save = applyTransition(account, issue, transition);
       saves.current.set(issue.id, save.catch(() => {}));
       await save.finally(() => saves.current.delete(issue.id));
     } catch (error) {

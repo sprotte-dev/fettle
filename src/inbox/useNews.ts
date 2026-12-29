@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { markEvents, type InboxItem, type NewsEvent } from "../backend";
+import { useAccount } from "../shared/saved";
 import { SETTLED } from "../shared/useIssue";
 
 interface Visit {
@@ -15,6 +16,7 @@ interface Visit {
  * user, but is still returned until they leave the issue. What they mark as unread stays unread.
  */
 export function useNews(issueId: string, item: InboxItem | undefined): NewsEvent[] {
+  const account = useAccount();
   const hasFocus = useSyncExternalStore(onFocusChange, () => document.hasFocus());
   const [last, setVisit] = useState<Visit>({ issueId, known: [], fresh: [] });
   const isSame = last.issueId === issueId;
@@ -37,7 +39,7 @@ export function useNews(issueId: string, item: InboxItem | undefined): NewsEvent
     if (ids.length === 0) return;
     for (const id of ids) marked.current.add(id);
     // They stay unread when the database cannot be written.
-    markEvents(ids, true).catch(() => {});
+    markEvents(account, ids, true).catch(() => {});
   });
   useEffect(() => {
     const { current } = marked;

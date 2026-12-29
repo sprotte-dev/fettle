@@ -218,6 +218,9 @@ const MIGRATIONS: &[&str] = &[
         event TEXT NOT NULL,
         PRIMARY KEY (account, id)
     ) STRICT",
+    // The old counter also marked a possible delivery before the first write.
+    "ALTER TABLE changes ADD COLUMN may_have_arrived INTEGER NOT NULL DEFAULT 0;
+    UPDATE changes SET may_have_arrived = 1, attempts = attempts - 1 WHERE attempts > 0",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -232,6 +235,9 @@ pub enum StoreError {
     TooNew,
     #[error("This issue is no longer saved in Fettle.")]
     UnknownIssue,
+    #[cfg(debug_assertions)]
+    #[error("The demo can only keep attachments up to 500 MB.")]
+    DemoFileTooLarge,
     #[error("This filter does not exist any more.")]
     UnknownView,
     #[error("This project is no longer in Jira.")]
@@ -289,14 +295,20 @@ impl Changed {
         if self.issues.is_empty() {
             return Ok(());
         }
+        // Mine considers every issue with a pending change. A new assignee can move it
+        // into or out of the list even without a list_issues row.
         let mut query = db.prepare(
             // The other order would read the issues of every list.
             "SELECT name FROM lists WHERE EXISTS (
                 SELECT 1 FROM json_each(?1) CROSS JOIN list_issues
                 ON list_id = lists.id AND issue_id = value
+            )
+            UNION ALL SELECT ?2 WHERE EXISTS (
+                SELECT 1 FROM changes JOIN sync USING (account)
+                WHERE rejection IS NULL AND issue_id IN (SELECT value FROM json_each(?1))
             )",
         )?;
-        let mut rows = query.query([json(&self.issues)])?;
+        let mut rows = query.query([json(&self.issues), json(&ListId::Mine)])?;
         while let Some(row) = rows.next()? {
             self.lists.insert(read_json(row, "name")?);
         }
@@ -381,8 +393,8 @@ impl Store {
         changed
             .issues
             .extend(remove_unused_issues(&transaction, account)?);
-        changed.add_lists(&transaction)?;
         save_sync_state(&transaction, &update.state)?;
+        changed.add_lists(&transaction)?;
         if update.state.synced == update.state.fully_synced {
             transaction.execute("DELETE FROM people", [])?;
         }
@@ -472,6 +484,25 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
         db.execute(&format!("DELETE FROM {table}"), [])?;
     }
     Ok(changed)
+}
+
+fn choice<T: DeserializeOwned>(db: &Connection, what: &str) -> Result<Option<T>, StoreError> {
+    let choice = db
+        .query_row(
+            "SELECT choices FROM choices WHERE what = ?1",
+            [what],
+            |row| read_json(row, "choices"),
+        )
+        .optional()?;
+    Ok(choice)
+}
+
+fn save_choices(db: &Connection, what: &str, choices: &impl Serialize) -> Result<(), StoreError> {
+    db.execute(
+        "INSERT OR REPLACE INTO choices (what, choices) VALUES (?1, ?2)",
+        [what, &json(choices)],
+    )?;
+    Ok(())
 }
 
 /// Reads a query with one column.
@@ -601,6 +632,7 @@ fn user_version(db: &Connection) -> rusqlite::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::change::Edit;
 
     const V1: &str = "CREATE TABLE notes (text TEXT)";
     const V2: &str = "ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0";
@@ -633,8 +665,17 @@ mod tests {
 
         assert!(migrate(&mut db, &[V1, V2, "not SQL"]).is_err());
 
+        assert_eq!(user_version(&db).unwrap(), 1);
+        let text: String = db
+            .query_row("SELECT text FROM notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(text, "keep me");
         assert!(db.prepare("SELECT pinned FROM notes").is_err());
         migrate(&mut db, &[V1, V2]).unwrap();
+        let pinned: i64 = db
+            .query_row("SELECT pinned FROM notes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(pinned, 0);
     }
 
     #[test]
@@ -666,19 +707,89 @@ mod tests {
              1, '{"reason":"No permission","isConflict":false}', 1798365500000);
     "#;
 
-    #[test]
-    fn version_4_keeps_its_issues_and_unsent_changes_without_a_connection() {
+    fn version_4() -> (tempfile::TempDir, std::path::PathBuf) {
         let folder = tempfile::TempDir::new().unwrap();
         let path = folder.path().join("fettle.db");
         let mut db = Connection::open(&path).unwrap();
         migrate(&mut db, &MIGRATIONS[..4]).unwrap();
         db.execute_batch(V4_DATA).unwrap();
-        drop(db);
+        (folder, path)
+    }
 
+    #[test]
+    fn upgrading_preserves_uncertain_delivery_across_restarts() {
+        for (version, attempts) in [(4, 1), (9, 3)] {
+            let (_folder, path) = version_4();
+            let mut db = Connection::open(&path).unwrap();
+            let previous = &MIGRATIONS[..version];
+            migrate(&mut db, previous).unwrap();
+            db.execute(
+                "UPDATE changes SET rejection = NULL, attempts = ?1 WHERE id = 2",
+                [attempts],
+            )
+            .unwrap();
+            db.execute("DELETE FROM changes WHERE id = 1", []).unwrap();
+            for _ in 0..2 {
+                let store = Store::open(&path).unwrap();
+                let pending = store.next_change("me example").unwrap().unwrap();
+                assert!(pending.may_have_arrived);
+                assert_eq!(pending.attempts, attempts - 1);
+                assert_eq!(pending.edit, Edit::Comment("Green tea".into()));
+            }
+            assert!(matches!(
+                migrate(&mut db, previous),
+                Err(StoreError::TooNew)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_failed_preflight_does_not_count_against_a_replacement() {
+        let (_folder, path) = version_4();
+        let mut store = Store::open(&path).unwrap();
+        let original = store.next_change("me example").unwrap().unwrap();
+        let mut status = store.issue("1").unwrap().unwrap().issue.status;
+        status.id = "3".into();
+        store
+            .change("1", crate::change::Edit::Status(status.into()))
+            .unwrap();
+        let latest = store.next_change("me example").unwrap().unwrap();
+        assert_eq!(latest.id, original.id);
+        assert_ne!(latest.revision, original.revision);
+
+        store.count_failure(&original).unwrap();
+        assert_eq!(store.next_change("me example").unwrap().unwrap(), latest);
+        store.count_failure(&latest).unwrap();
+        assert_eq!(
+            store.next_change("me example").unwrap().unwrap().attempts,
+            1
+        );
+    }
+
+    #[test]
+    fn stale_discard_leaves_the_other_accounts_rejection_alone() {
+        let (_folder, path) = version_4();
+        let mut store = Store::open(&path).unwrap();
+        let db = Connection::open(&path).unwrap();
+        db.execute("UPDATE sync SET account = 'work'", []).unwrap();
+        store.discard_change(2).unwrap();
+        db.execute("UPDATE sync SET account = 'me example'", [])
+            .unwrap();
+        assert_eq!(store.changes().unwrap().rejected.len(), 1);
+        store.discard_change(2).unwrap();
+        assert!(store.changes().unwrap().rejected.is_empty());
+    }
+
+    #[test]
+    fn version_4_keeps_its_issues_and_unsent_changes_without_a_connection() {
+        let (_folder, path) = version_4();
         let mut store = Store::open(&path).unwrap();
 
         let mine = store.list(&ListId::Mine).unwrap();
-        assert!(mine.state.synced.is_some());
+        assert_eq!(
+            mine.state.synced.unwrap().as_millisecond(),
+            1_798_365_600_000
+        );
         let [kettle] = &mine.issues[..] else {
             panic!("one issue is mine: {mine:?}");
         };
@@ -689,7 +800,10 @@ mod tests {
         assert_eq!(sprint.issues[0].key, "DEMO-2");
         let details = store.issue("1").unwrap().unwrap();
         assert_eq!(details.details_from, Some(details.issue.updated));
-        assert!(details.description.is_some());
+        assert_eq!(
+            details.description,
+            Some(serde_json::json!({ "type": "doc", "content": [] }))
+        );
         assert_eq!(store.issue("2").unwrap().unwrap().issue.priority, None);
 
         // The next sync loads everything, and both changes can still be sent.
@@ -699,10 +813,14 @@ mod tests {
         assert_eq!((changes.waiting, changes.rejected.len()), (1, 1));
         store.retry_change(2).unwrap();
         let change = store.next_change("me example").unwrap().unwrap();
+        assert_eq!(change.id, 1);
         assert!(store.begin_attempt(&change).unwrap());
         store
             .settle(&change, queue::Outcome::Applied(None))
             .unwrap();
         assert_eq!(store.changes().unwrap().waiting, 1);
+        let remaining = store.next_change("me example").unwrap().unwrap();
+        assert_eq!(remaining.id, 2);
+        assert_eq!(remaining.edit, Edit::Comment("Green tea".into()));
     }
 }

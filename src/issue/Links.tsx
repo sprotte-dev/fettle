@@ -6,7 +6,7 @@ import { CloseIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import { useChoosing } from "../shared/pickers";
 import { Popover, type Anchor } from "../shared/Popover";
-import { announce } from "../shared/saved";
+import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
 import "./Links.css";
@@ -19,7 +19,6 @@ interface Props {
   onRemoved: () => void;
 }
 
-/** The subtasks and every issue that is linked to this one. */
 export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved }: Props) {
   const { shell } = useActions();
   const [menu, setMenu] = useState<{ issue: LinkedIssue; linkId?: string; anchor: Anchor }>();
@@ -140,10 +139,11 @@ interface RemoveProps {
 }
 
 function RemoveLink({ issueId, link, anchor, onClose, onRemoved }: RemoveProps) {
+  const account = useAccount();
   const { error, isBusy, run } = useChoosing(onClose);
 
   async function remove(isOpen: () => boolean) {
-    await removeLink(issueId, link);
+    await removeLink(account, issueId, link);
     // The row disappears with this, and it cannot take the focus back.
     const wasOpen = isOpen();
     await announce({ issues: [issueId, link.issue.id], lists: [], projects: false });
@@ -156,7 +156,6 @@ function RemoveLink({ issueId, link, anchor, onClose, onRemoved }: RemoveProps) 
       className="confirm"
       anchor={anchor}
       size={{ width: 280, height: 160 }}
-      onKeyDown={() => {}}
       onClose={onClose}
     >
       <p>

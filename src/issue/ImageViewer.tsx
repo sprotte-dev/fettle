@@ -18,13 +18,7 @@ export function ImageViewer({ image, onSave, onOpenInJira, onClose }: Props) {
   const { url, name, attachment } = image;
   const [hasFailed, setFailed] = useState(false);
   return (
-    <Popover
-      label={name}
-      className="viewer"
-      size={{ width: 0, height: 0 }}
-      onKeyDown={() => {}}
-      onClose={onClose}
-    >
+    <Popover label={name} className="viewer" onClose={onClose}>
       <header>
         {/* The first button gets the focus. */}
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>

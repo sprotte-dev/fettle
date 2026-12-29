@@ -57,8 +57,8 @@ function cut(start: AdfNode, node: AdfNode): AdfNode | undefined {
       ? { ...node, text: node.text.slice(text.length) }
       : undefined;
   }
-  const { content: before = [] } = start;
-  const { content = [] } = node;
+  const before = joinTexts(start.content ?? []);
+  const content = joinTexts(node.content ?? []);
   if (before.length === 0) return node;
   const last = before.length - 1;
   if (content.length < before.length) return;
@@ -86,11 +86,10 @@ function normal({ attrs, marks, content, ...rest }: AdfNode): unknown {
 }
 
 function joinTexts(nodes: AdfNode[]) {
+  const style = (node: AdfNode) => meaning({ ...node, text: undefined });
   const joined: AdfNode[] = [];
   for (const node of nodes) {
     const last = joined[joined.length - 1];
-    const style = ({ marks, ...node }: AdfNode) =>
-      JSON.stringify(normal({ ...node, marks, text: undefined }));
     if (node.type !== "text" || typeof node.text !== "string") joined.push(node);
     else if (last?.type === "text" && style(last) === style(node)) {
       joined[joined.length - 1] = { ...last, text: `${last.text}${node.text}` };

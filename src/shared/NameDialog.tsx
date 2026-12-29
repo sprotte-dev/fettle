@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
 import { Popover } from "./Popover";
-import "./Sheet.css";
 
 interface Props {
   title: string;
@@ -44,7 +43,7 @@ export function NameDialog({ title, name = "", action, note, check, onSave, onCl
   }
 
   return (
-    <Popover label={title} className="sheet" isForm onClose={onClose}>
+    <Popover label={title} className="sheet" isForm onClose={() => !isBusy && onClose()}>
       <form className="question" onSubmit={save}>
         <h1>{title}</h1>
         <div className="field">
@@ -53,6 +52,7 @@ export function NameDialog({ title, name = "", action, note, check, onSave, onCl
             id="name"
             autoComplete="off"
             spellCheck={false}
+            readOnly={isBusy}
             value={text}
             onFocus={(event) => event.target.select()}
             onChange={(event) => {
@@ -68,7 +68,7 @@ export function NameDialog({ title, name = "", action, note, check, onSave, onCl
         )}
         {explanation && <p className="muted">{explanation}</p>}
         <div className="buttons">
-          <button type="button" onClick={onClose}>
+          <button type="button" disabled={isBusy} onClick={onClose}>
             Cancel
           </button>
           <button type="submit" className="primary" aria-disabled={isBusy || !typed}>

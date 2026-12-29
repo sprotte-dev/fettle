@@ -1,5 +1,5 @@
 import type { FilterChoice, ListId, ProjectChoice, SavedFilter, Source } from "../backend";
-import { isKnown, titleOf } from "../lists/names";
+import { titleOf } from "../lists/names";
 
 /** Where the lists of a dashboard come from. */
 export interface Sources {
@@ -24,11 +24,12 @@ export function findSource(source: Source, sources: Sources): SourceInfo | undef
     const savedFilter = filters.find(({ id }) => id === source.id);
     if (!savedFilter) return;
     const { list } = savedFilter.view;
-    const kind = `Filter on ${titleOf(list, projects, jiraFilters)}`;
+    const name = titleOf(list, projects, jiraFilters);
+    const kind = name === undefined ? undefined : `Filter on ${name}`;
     return { source, list, savedFilter, title: savedFilter.name, kind };
   }
-  if (!isKnown(source, projects, jiraFilters)) return;
   const title = titleOf(source, projects, jiraFilters);
+  if (title === undefined) return;
   return { source, list: source, title, kind: KINDS[source.kind] };
 }
 

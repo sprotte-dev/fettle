@@ -10,6 +10,7 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 jiff = { workspace = true }
 reqwest = { version = "0.13", features = ["json", "multipart", "query", "stream"] }
 rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }
+rustix = { version = "1", features = ["process"] }
 security-framework = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }

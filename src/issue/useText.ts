@@ -4,9 +4,8 @@ import { after, isSame } from "../editor/document";
 import { DraftsContext, useDraft } from "../shared/drafts";
 import { toDocument, toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
-import { announce } from "../shared/saved";
+import { announce, useAccount } from "../shared/saved";
 
-/** What a field contains. */
 interface Written {
   text: string;
   /** For the description and comments, whose text is only for showing it in one line. */
@@ -31,6 +30,7 @@ export function useText(
   field: DraftField,
   current: Written & { before: Edit | null },
 ) {
+  const account = useAccount();
   const drafts = use(DraftsContext);
   const { draft, error: draftError } = useDraft(issueId, field);
   const [saveError, setSaveError] = useState<string>();
@@ -60,7 +60,7 @@ export function useText(
   const save = (edit: Edit) =>
     drafts.send(issueId, field, async () => {
       try {
-        await changeIssue(issueId, edit, draft?.before ?? undefined);
+        await changeIssue(account, issueId, edit, draft?.before ?? undefined);
         setSaveError(undefined);
         if (field === "comment") {
           // The field is free for the next one at once.

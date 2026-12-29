@@ -1,4 +1,3 @@
-// Loaded by `Editor` when it is needed for the first time.
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { redo, undo, undoDepth } from "prosemirror-history";
 import "prosemirror-gapcursor/style/gapcursor.css";
@@ -37,11 +36,12 @@ export function RichEditor(props: EditorProps) {
   const { takesFocus, clicked } = props;
   const place = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<EditorView>();
-  const [state, setState] = useState<EditorState>();
+  const mounted = useRef<EditorView>(null);
+  const [editor, setEditor] = useState<{ view: EditorView; state: EditorState } | null>();
+  const { view, state } = editor ?? {};
+  const isUnsafe = editor === null;
   /** What the parent knows. */
   const known = useRef(value);
-  const [isUnsafe, setIsUnsafe] = useState(false);
   /** The parts that Fettle only passes on. React puts them where the editor wants them. */
   const [kept, setKept] = useState<ReadonlyMap<HTMLElement, ReactPortal>>(new Map());
   const [link, setLinkDialog] = useState<{ x: number; y: number }>();
@@ -66,7 +66,7 @@ export function RichEditor(props: EditorProps) {
   const update = useEffectEvent((view: EditorView, state: EditorState) => {
     const isChanged = !state.doc.eq(view.state.doc);
     view.updateState(state);
-    setState(state);
+    setEditor({ view, state });
     if (!isChanged) return;
     known.current = write(state.doc);
     props.onChange(known.current);
@@ -104,9 +104,33 @@ export function RichEditor(props: EditorProps) {
     props.onBlur?.();
   });
 
+  function destroy() {
+    mounted.current?.destroy();
+    mounted.current = null;
+  }
+  useLayoutEffect(() => destroy, []);
+
   useLayoutEffect(() => {
-    const doc = open(known.current);
-    if (!doc) return setIsUnsafe(true);
+    const current = mounted.current;
+    if (current && value === known.current) return;
+    const doc = open(value);
+    if (!doc) {
+      destroy();
+      setEditor(null);
+      setIsFocused(false);
+      setLinkDialog(undefined);
+      return;
+    }
+    if (current && isSame(value, known.current)) return;
+    known.current = value;
+    // Someone else has changed the text, or a part of it is sent.
+    if (current) {
+      const { doc: old, selection } = current.state;
+      const state = newState(doc, old.content.size - selection.to);
+      current.updateState(state);
+      setEditor({ view: current, state });
+      return;
+    }
     const view: EditorView = new EditorView(
       { mount: place.current! },
       {
@@ -115,9 +139,9 @@ export function RichEditor(props: EditorProps) {
         scrollThreshold: SCROLL_SPACE,
         scrollMargin: SCROLL_SPACE,
         dispatchTransaction: (tr) => update(view, view.state.apply(tr)),
-        handleKeyDown: (view, event) => onKeyDown(view, event),
+        handleKeyDown: onKeyDown,
         handleDOMEvents: {
-          blur: (view) => onBlur(view),
+          blur: onBlur,
           focus(view) {
             setIsFocused(true);
             // A dialog that is removed after giving the focus back takes the cursor with it, and
@@ -159,10 +183,9 @@ export function RichEditor(props: EditorProps) {
         },
       },
     );
-    setView(view);
-    setState(view.state);
-    return () => view.destroy();
-  }, []);
+    mounted.current = view;
+    setEditor({ view, state: view.state });
+  }, [value]);
 
   // Only now, all parts have their size.
   const takeFocus = useEffectEvent((view: EditorView) => {
@@ -177,21 +200,10 @@ export function RichEditor(props: EditorProps) {
     if (view && !view.isDestroyed) takeFocus(view);
   }, [view]);
 
-  // Someone else has changed the text, or a part of it is sent.
-  useLayoutEffect(() => {
-    if (!view || view.isDestroyed || isSame(value, known.current)) return;
-    const doc = open(value);
-    if (!doc) return setIsUnsafe(true);
-    const { doc: old, selection } = view.state;
-    known.current = value;
-    const next = newState(doc, old.content.size - selection.to);
-    view.updateState(next);
-    setState(next);
-  }, [view, value]);
-
   const isEmpty = state?.doc.childCount === 1 && state.doc.firstChild!.eq(EMPTY);
   useLayoutEffect(() => {
-    view?.setProps({
+    if (!view || view.isDestroyed) return;
+    view.setProps({
       editable: () => !isReadOnly,
       attributes: {
         class: "editor-text rich-text",
@@ -208,7 +220,7 @@ export function RichEditor(props: EditorProps) {
 
   // Without this, it would have the focus from before, but no cursor.
   useLayoutEffect(() => {
-    if (view && !isReadOnly && document.activeElement === view.dom) view.focus();
+    if (view && !view.isDestroyed && !isReadOnly && document.activeElement === view.dom) view.focus();
   }, [view, isReadOnly]);
 
   useImperativeHandle(

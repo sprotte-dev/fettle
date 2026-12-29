@@ -20,24 +20,53 @@ impl FakeJira {
     }
 
     pub(super) fn receive_file(&mut self, id: &str, request: &Request) -> ResponseTemplate {
+        assert_eq!(request.method, "POST");
         assert_eq!(request.headers["X-Atlassian-Token"], "no-check");
+        // Reqwest sends one file part. Only its headers are text.
+        let boundary = request.headers["Content-Type"]
+            .to_str()
+            .unwrap()
+            .strip_prefix("multipart/form-data; boundary=")
+            .unwrap();
+        let data = request
+            .body
+            .strip_prefix(format!("--{boundary}\r\n").as_bytes())
+            .unwrap()
+            .strip_suffix(format!("\r\n--{boundary}--\r\n").as_bytes())
+            .unwrap();
+        let end = data
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap();
+        let headers = std::str::from_utf8(&data[..end]).unwrap();
+        let file = &data[end + 4..];
+        let disposition = headers
+            .lines()
+            .find(|line| line.starts_with("Content-Disposition:"))
+            .unwrap();
+        let filename = disposition
+            .strip_prefix("Content-Disposition: form-data; name=\"file\"; filename=\"")
+            .unwrap()
+            .strip_suffix('"')
+            .unwrap()
+            .replace("\\\"", "\"")
+            .replace("\\\\", "\\");
+        let mime = headers
+            .lines()
+            .find_map(|line| line.strip_prefix("Content-Type: "))
+            .unwrap();
         if let Some(refusal) = self.refusal {
             return refused(refusal);
         }
-        let body = String::from_utf8_lossy(&request.body);
-        let part = |start: &str, end: &str| {
-            let (_, rest) = body.split_once(start).unwrap();
-            rest.split_once(end).unwrap().0.to_owned()
-        };
         let issue = self.issues.iter_mut().find(|i| i.id.to_string() == id);
         let issue = issue.unwrap();
         let fields = issue.fields.as_object_mut().unwrap();
         let attachments = fields.entry("attachment").or_insert(json!([]));
         attachments.as_array_mut().unwrap().push(json!({
             "id": "new",
-            "filename": part("filename=\"", "\""),
-            "mimeType": part("Content-Type: ", "\r\n"),
-            "size": part("\r\n\r\n", "\r\n--").len(),
+            "filename": filename,
+            "mimeType": mime,
+            "size": file.len(),
             "author": user(ME),
             "created": TIME,
         }));
@@ -51,10 +80,14 @@ impl FakeJira {
     }
 
     pub(super) fn answer_link(&mut self, path: &str, request: &Request) -> ResponseTemplate {
-        if path == "Type" {
+        let method = request.method.as_str();
+        if (method, path) == ("GET", "Type") {
             return ok(json!({ "issueLinkTypes": [link_type()] }));
         }
-        if let Some(id) = path.strip_prefix('/') {
+        if method == "DELETE"
+            && let Some(id) = path.strip_prefix('/')
+        {
+            assert!(!id.is_empty() && !id.contains('/'));
             if let Some(refusal) = self.refusal {
                 return ResponseTemplate::new(404)
                     .set_body_json(json!({ "errorMessages": [refusal] }));
@@ -75,6 +108,7 @@ impl FakeJira {
                     .set_body_json(json!({ "errorMessages": ["No such link"] }))
             };
         }
+        assert_eq!((method, path), ("POST", ""));
         self.new_links
             .push(serde_json::from_slice(&request.body).unwrap());
         ResponseTemplate::new(201)

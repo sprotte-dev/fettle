@@ -1,4 +1,3 @@
-// The order and the groups of a list.
 import type { Issue, ListId, Priority } from "../backend";
 import type { IssueGroup } from "./IssueList";
 
@@ -23,7 +22,6 @@ export type Rank = (priority: Priority) => number;
 /** How a page is arranged, and how the user changes that. */
 export interface Arranging {
   arrangement: Arrangement;
-  rank: Rank;
   onArrange: (arrangement: Arrangement) => void;
   /** Changes between rows and columns. Missing when the list cannot be a board. */
   onSwitchLayout?: () => void;
@@ -62,8 +60,8 @@ export function arrange(issues: Issue[], { sort, group }: Arrangement, rank: Ran
 }
 
 /** Names where the issue stands. It is different once an edit has moved the issue. */
-export function placeOf(issue: Issue, { sort, group }: Arrangement, rank: Rank) {
-  const { key } = groupOf(issue, group, rank);
+export function placeOf(issue: Issue, { sort, group, isBoard }: Arrangement, rank: Rank) {
+  const { key } = groupOf(issue, isBoard ? "none" : group, rank);
   return sort === "priority" || sort === "due" ? `${key} ${valueOf(issue, sort, rank)}` : key;
 }
 
@@ -109,7 +107,9 @@ function groupOf(issue: Issue, group: Grouping, rank: Rank): Omit<OrderedGroup, 
         ? { key: assignee.id, title: assignee.name, person: assignee, order: issue.isMine ? 0 : 1 }
         : { key: "", title: "Unassigned", person: null, order: 2 };
     case "priority":
-      if (priority) return { key: priority.name, title: priority.name, order: rank(priority) };
+      if (priority) {
+        return { key: `priority ${priority.name}`, title: priority.name, order: rank(priority) };
+      }
       return issue.isComplete
         ? { key: "", title: "No priority", order: Infinity }
         : { key: "unknown", title: "Priority not loaded yet", order: Infinity };

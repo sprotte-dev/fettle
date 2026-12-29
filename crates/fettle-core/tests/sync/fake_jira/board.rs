@@ -1,16 +1,13 @@
-//! How the simulated Jira describes its boards.
-
 use serde_json::json;
 use wiremock::{Request, ResponseTemplate};
 
-use super::{FakeJira, PROJECT, ok, page, refused};
+use super::{FakeJira, PROJECT, ok, page, param, refused};
 
 impl FakeJira {
     pub(super) fn answer_board(&self, path: &str, request: &Request) -> ResponseTemplate {
-        let mut parts = path.split('/').skip(1);
-        let Some(id) = parts.next() else {
-            let mut query = request.url.query_pairs();
-            let is_asked_for = query.any(|(_, value)| value == PROJECT.to_string());
+        assert_eq!(request.method, "GET");
+        if path.is_empty() {
+            let is_asked_for = param(request, "projectKeyOrId").unwrap() == PROJECT.to_string();
             let boards = self.boards.iter().filter(|_| is_asked_for);
             let boards: Vec<_> = boards
                 .map(|(id, kind)| {
@@ -23,6 +20,15 @@ impl FakeJira {
                 })
                 .collect();
             return page(json!(boards));
+        }
+        let (id, route) = path.strip_prefix('/').unwrap().split_once('/').unwrap();
+        let sprints_requested = match route {
+            "sprint" => {
+                assert_eq!(param(request, "state").as_deref(), Some("active"));
+                true
+            }
+            "configuration" => false,
+            _ => panic!("unexpected board path {path}"),
         };
         if self
             .forbidden_board
@@ -35,22 +41,22 @@ impl FakeJira {
             .iter()
             .find(|(board, _)| board.to_string() == id)
             .unwrap();
-        match parts.next() {
-            Some("sprint") if *kind == "kanban" => refused("The board has no sprints"),
-            Some("sprint") => {
-                let sprints = self.active_sprints.iter();
-                let sprints = sprints.map(|id| json!({ "id": id, "name": format!("Sprint {id}") }));
-                page(sprints.collect())
+        if sprints_requested {
+            if *kind == "kanban" {
+                return refused("The board has no sprints");
             }
-            _ => ok(json!({
-                "filter": { "id": id },
-                "columnConfig": { "columns": [
-                    { "name": "Backlog", "statuses": [] },
-                    { "name": "To do", "statuses": [{ "id": "1" }] },
-                    { "name": "Doing", "statuses": [{ "id": "2" }] },
-                    { "name": "Done", "statuses": [{ "id": "3" }] },
-                ] },
-            })),
+            let sprints = self.active_sprints.iter();
+            let sprints = sprints.map(|id| json!({ "id": id, "name": format!("Sprint {id}") }));
+            return page(sprints.collect());
         }
+        ok(json!({
+            "filter": { "id": id },
+            "columnConfig": { "columns": [
+                { "name": "Backlog", "statuses": [] },
+                { "name": "To do", "statuses": [{ "id": "1" }] },
+                { "name": "Doing", "statuses": [{ "id": "2" }] },
+                { "name": "Done", "statuses": [{ "id": "3" }] },
+            ] },
+        }))
     }
 }

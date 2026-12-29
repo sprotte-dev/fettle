@@ -138,7 +138,6 @@ impl JiraClient {
         Ok(raw.into_iter().map(sprint).collect())
     }
 
-    /// Loads every page of a list.
     pub(super) async fn pages<T: DeserializeOwned>(
         &self,
         path: &str,
@@ -192,14 +191,9 @@ struct RawLocation {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawSetup {
-    filter: RawFilter,
+    filter: super::RawId,
     sub_query: Option<RawSubQuery>,
     column_config: RawColumns,
-}
-
-#[derive(Deserialize)]
-struct RawFilter {
-    id: String,
 }
 
 #[derive(Deserialize)]
@@ -217,12 +211,7 @@ struct RawColumns {
 struct RawColumn {
     name: String,
     #[serde(default)]
-    statuses: Vec<RawColumnStatus>,
-}
-
-#[derive(Deserialize)]
-struct RawColumnStatus {
-    id: String,
+    statuses: Vec<super::RawId>,
 }
 
 #[derive(Deserialize)]

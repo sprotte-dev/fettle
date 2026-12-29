@@ -1,4 +1,4 @@
-// The only file that talks to Rust. See `src-tauri/src/commands.rs` for the other side.
+// The interface to the Rust commands. See `src-tauri/src/commands.rs` for the other side.
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -363,6 +363,7 @@ export interface Sprint {
   name: string;
   /** Which issues of the board belong to it. */
   issueIds: string[];
+  isShortened: boolean;
 }
 
 export interface RejectedChange {
@@ -442,7 +443,7 @@ export interface SyncStatus {
 
 export interface SyncEvent {
   status: SyncStatus;
-  /** What is different in the database now. Both are empty when nothing is. */
+  /** What is different in the database now. */
   changed: {
     /** The IDs of issues that are new, different, or no longer saved. */
     issues: string[];
@@ -453,7 +454,10 @@ export interface SyncEvent {
   };
 }
 
-/** A board keeps the order of Jira, the others start with the issue opened or updated last. */
+/**
+ * Boards and Jira filters keep Jira's order. Recent starts with the last issue opened.
+ * Other lists start with the last issue updated.
+ */
 export const readList = (list: ListId) => invoke<IssueList>("read_list", { list });
 
 /** The state of every list that Fettle knows, without its issues. */
@@ -466,11 +470,11 @@ export const showLists = (lists: ListId[]) => invoke<void>("show_lists", { lists
 export const readInbox = () => invoke<InboxItem[]>("read_inbox");
 
 /** Notes that the user has seen these events, or wants to see them again. */
-export const markEvents = (ids: string[], isRead: boolean) =>
-  invoke<void>("mark_events", { ids, isRead });
+export const markEvents = (account: string, ids: string[], isRead: boolean) =>
+  invoke<void>("mark_events", { account, ids, isRead });
 
 /** The notification that the user has clicked, only once. Without an issue, it was about several. */
-export const takeClick = () => invoke<{ issueId: string | null } | null>("take_click");
+export const takeClick = () => invoke<{ account: string; issueId: string | null } | null>("take_click");
 
 /** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */
 export const onNotification = (handle: () => void) => listen("notification", handle);
@@ -541,26 +545,28 @@ export const pictureUrl = (personId: string) => fileUrl({ person: personId });
  * The address of an image, which only works in an `img`. It fails when the image is not there or
  * when it is not certain which one is meant.
  */
-export const imageUrl = (issueId: string, image: ImageSource) =>
-  fileUrl({ issue: issueId, ...image });
+export const imageUrl = (account: string, issueId: string, image: ImageSource) =>
+  fileUrl({ account, issue: issueId, ...image });
 
 /**
  * Opens a file with its default app. Resolves to `false` when it could be a program, which is only
  * shown in the Finder.
  */
-export const openAttachment = (issueId: string, id: string) =>
-  invoke<boolean>("open_attachment", { issueId, id });
+export const openAttachment = (account: string, issueId: string, id: string) =>
+  invoke<boolean>("open_attachment", { account, issueId, id });
 
 /** Saves a file in the Downloads folder. */
-export const saveAttachment = (issueId: string, id: string) =>
-  invoke<string>("save_attachment", { issueId, id });
+export const saveAttachment = (account: string, issueId: string, id: string) =>
+  invoke<string>("save_attachment", { account, issueId, id });
 
 /** Large files go to Rust in parts, so that they never have to fit into memory. */
 const UPLOAD_PART = 4 * 1024 * 1024;
 
+export type UploadOutcome = { result: "attached" } | { result: "unconfirmed"; reason: string };
+
 /**
  * Attaches a file to an issue of this account. `onProgress` receives how much of it is sent, from 0
- * to 1.
+ * to 1. Rejects on a definite failure. Jira may already have an unconfirmed file.
  */
 export async function uploadFile(
   account: string,
@@ -585,7 +591,7 @@ export async function uploadFile(
     throw error;
   }
   const progress = new Channel<number>((sent) => onProgress(sent / (file.size || 1)));
-  await invoke("finish_upload", { id, onProgress: progress });
+  return invoke<UploadOutcome>("finish_upload", { id, onProgress: progress });
 }
 
 const readPart = (part: Blob) =>
@@ -597,11 +603,11 @@ const readPart = (part: Blob) =>
 export const linkTypes = () => invoke<LinkType[]>("link_types");
 
 /** `from` does to `to` what the type calls `outward`. Needs a connection. */
-export const addLink = (typeId: string, from: string, to: string) =>
-  invoke<void>("add_link", { typeId, from, to });
+export const addLink = (account: string, typeId: string, from: string, to: string) =>
+  invoke<void>("add_link", { account, typeId, from, to });
 
-export const removeLink = (issueId: string, { id, issue }: Link) =>
-  invoke<void>("remove_link", { issueId, otherId: issue.id, linkId: id });
+export const removeLink = (account: string, issueId: string, { id, issue }: Link) =>
+  invoke<void>("remove_link", { account, issueId, otherId: issue.id, linkId: id });
 
 /**
  * Notes that the user has opened the issue. It stays saved then, even when it leaves every list,
@@ -612,9 +618,9 @@ export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
 export const searchIssues = (query: string) =>
   invoke<Issue[]>("search_issues", { query });
 
-/** Everyone who can be assigned to the issue, the user first. */
+/** The user first, then everyone else who can be assigned. Empty without a synced account. */
 export const assignablePeople = (id: string) =>
-  invoke<[Person, ...Person[]]>("assignable_people", { id });
+  invoke<Person[]>("assignable_people", { id });
 
 /** Asks Jira for people who can see the issue. Needs a connection. */
 export const findPeople = (id: string, query: string) =>
@@ -644,11 +650,11 @@ export const listChanges = () => invoke<Changes>("list_changes");
  * Saves the edit at once. It reaches Jira in the background. `before` is what the field contained
  * when the user began to edit it, for fields that take a while.
  */
-export const changeIssue = (id: string, edit: Edit, before?: Edit) =>
-  invoke<void>("change_issue", { id, edit, before });
+export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
+  invoke<void>("change_issue", { account, id, edit, before });
 
-export const readDraft = (id: string, field: DraftField) =>
-  invoke<Draft | null>("read_draft", { id, field });
+export const readDraft = (account: string, id: string, field: DraftField) =>
+  invoke<Draft | null>("read_draft", { account, id, field });
 
 /** Keeps an unfinished text of this account, also after a restart. `null` removes it. */
 export const saveDraft = (account: string, id: string, field: DraftField, draft: Draft | null) =>
@@ -701,8 +707,8 @@ export const parentsInProject = (projectId: string, preferred: string[], query: 
  * Creates the issue in Jira. If this rejects, Jira does not have it. `isAgain` is for an issue that
  * Jira may have from the first time, so it is only sent if Jira still does not show it.
  */
-export const createIssue = (account: string, issue: NewIssue, isAgain: boolean) =>
-  invoke<Creation>("create_issue", { account, issue, isAgain });
+export const createIssue = (account: string, issue: NewIssue, isAgain: boolean, draft?: unknown) =>
+  invoke<Creation>("create_issue", { account, issue, isAgain, draft });
 
 /** Looks for an issue after a lost response. `null` when Jira does not show it (yet). */
 export const findCreatedIssue = (account: string) =>

@@ -2,6 +2,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
+import * as commands from "../backend";
+import * as pictures from "../shared/Avatar";
 import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
 import { App } from "./App";
 import {
@@ -20,10 +22,8 @@ import {
 useBackend();
 
 async function openOnlyResult(user: UserEvent, query: string) {
-  await user.keyboard("{Meta>}k{/Meta}");
-  await user.type(screen.getByRole("combobox"), query);
-  const dialog = screen.getByRole("dialog");
-  await waitFor(() => expect(within(dialog).getAllByRole("option")).toHaveLength(1));
+  const dialog = await search(user, query);
+  await waitFor(() => expect(dialog.getAllByRole("option")).toHaveLength(1));
   await user.keyboard("{Enter}");
 }
 
@@ -77,7 +77,7 @@ test("reads the projects again when the sync finds others", async () => {
   await screen.findByRole("button", { name: "Kitchen" });
 });
 
-test("hides the sidebar, and lays it over the list in a small window", async () => {
+test("toggles the sidebar in a wide window with Cmd+B and the toolbar button", async () => {
   const user = await renderApp();
   await user.keyboard("{Meta>}b{/Meta}");
   expect(screen.queryByRole("navigation")).toBeNull();
@@ -143,7 +143,7 @@ test("finds an issue with Cmd+K and opens it", async () => {
   await user.keyboard("{ArrowDown}{Enter}");
 
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Descale the kettle" })).toBeTruthy();
+  screen.getByRole("heading", { name: "Descale the kettle" });
 });
 
 test("says when no issue matches", async () => {
@@ -216,7 +216,79 @@ test("recovers after a failed search", async () => {
   );
 });
 
+test("shows the Jira result selected by Enter even if the local search fails", async () => {
+  backend.jira = [issue(70, "Broken mug", "toDo")];
+  const user = await renderApp();
+  const dialog = await search(user, "broken");
+  await dialog.findByText("The search failed: The disk is full");
+  await dialog.findByText("1 more in all of Jira");
+  expect(dialog.getByRole("option", { selected: true }).textContent).toContain("Broken mug");
+  await user.keyboard("{Enter}");
+  await screen.findByRole("article", { name: "DEMO-70" });
+});
+
+test("keeps actions usable and skips cached issues after a failed search refresh", async () => {
+  backend.issues = [...ISSUES, issue(70, "Assign a mug", "toDo")];
+  const user = await renderApp();
+  const dialog = await search(user, "assign");
+  await dialog.findByText("Assign a mug");
+  const read = vi.spyOn(commands, "searchIssues").mockRejectedValueOnce("Disk full");
+  onTestFinished(() => read.mockRestore());
+
+  await finishSync({ changed: { issues: ["70"] } });
+  await dialog.findByText("The search failed: Disk full");
+  expect(dialog.queryByText("Assign a mug")).toBeNull();
+  await user.keyboard("{ArrowDown}{Enter}");
+  await screen.findByRole("dialog", { name: "Assign DEMO-2" });
+});
+
+test("retries a key if its issue vanished before it could be read", async () => {
+  const user = await renderApp();
+  const dialog = await search(user, "demo-2");
+  const read = vi.spyOn(commands, "readIssue").mockResolvedValueOnce(null);
+  onTestFinished(() => read.mockRestore());
+
+  await user.keyboard("{Enter}");
+  await dialog.findByText("DEMO-2 is no longer saved. Try again.");
+  await user.keyboard("{Enter}");
+  await screen.findByRole("article", { name: "DEMO-2" });
+});
+
+test("keeps the newest sync status when an earlier inbox read finishes late", async () => {
+  await renderApp();
+  const retry = vi.spyOn(pictures, "retryPictures");
+  onTestFinished(() => retry.mockRestore());
+  let finish!: () => void;
+  backend.onReadInbox = () => new Promise<void>((resolve) => (finish = resolve));
+  await finishSync({ changed: { lists: [{ kind: "inbox" }] } });
+  await finishSync({ status: { lastSync: null, error: "Jira is offline." } });
+  await screen.findByText("Jira is offline.");
+  await act(async () => finish());
+
+  screen.getByText("Jira is offline.");
+  expect(retry).not.toHaveBeenCalled();
+});
+
+test("retries listening for syncs and reads changes missed before registration", async () => {
+  const listen = vi.spyOn(commands, "onSync").mockRejectedValueOnce("Listener unavailable");
+  onTestFinished(() => listen.mockRestore());
+  const user = userEvent.setup();
+  render(<App />);
+  await screen.findByText("Listener unavailable");
+
+  backend.projects = [project("1", "Kitchen", true)];
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Kitchen" });
+  await finishSync({ status: { lastSync: null, error: "Jira is offline." } });
+  await screen.findByText("Jira is offline.");
+});
+
 test("shows when the last sync was and why the latest one failed", async () => {
+  vi.setSystemTime(new Date(2026, 11, 29));
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  backend.status.lastSync = new Date(2026, 11, 1, 11).toISOString();
   await renderApp();
   await screen.findByText("Synced 1 Dec");
 
@@ -232,7 +304,7 @@ test("leaves Enter to a focused button", async () => {
   screen.getByRole("button", { name: /Search/ }).focus();
   await user.keyboard("{Enter}");
 
-  expect(screen.getByRole("dialog")).toBeTruthy();
+  screen.getByRole("dialog");
   expect(screen.queryByRole("article")).toBeNull();
 });
 
@@ -251,26 +323,17 @@ test("explains rejected changes one after another", async () => {
     waiting: 2,
     rejected: [
       {
-        id: 7,
-        issueId: "2",
-        issueKey: "DEMO-2",
-        edit: { field: "status", value: STATUSES[2] },
-        reason: "Someone else changed the status to To Do.",
+        ...rejection(
+          { field: "status", value: STATUSES[2] },
+          "Someone else changed the status to To Do.",
+        ),
         isConflict: true,
-        needsResolution: false,
-        hasArrived: false,
-        before: null,
       },
       {
+        ...rejection({ field: "comment", value: { body: plain("Hello") } }, "Jira says no."),
         id: 8,
         issueId: "3",
         issueKey: "DEMO-3",
-        edit: { field: "comment", value: { body: plain("Hello") } },
-        reason: "Jira says no.",
-        isConflict: false,
-        needsResolution: false,
-        hasArrived: false,
-        before: null,
       },
     ],
   };
@@ -306,6 +369,16 @@ const NEEDS_RESOLUTION = rejection(
   true,
 );
 
+test("counts rejected changes at logout and explains that they need attention", async () => {
+  backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
+  const user = await renderApp();
+  await user.keyboard("{Meta>},{/Meta}");
+  await user.click(await screen.findByRole("button", { name: "Log out" }));
+
+  const dialog = within(screen.getByRole("dialog", { name: "Log out?" }));
+  dialog.getByText(/1 change is not in Jira yet.*Rejected changes need your attention/);
+});
+
 test("asks for a resolution when Jira has refused a status without one", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   // Fettle did not know about it before.
@@ -338,7 +411,30 @@ test("offers Jira when there is no resolution to choose from", async () => {
   await screen.findByText(/Jira offers no resolution/);
   await user.click(screen.getByRole("button", { name: "Open in Jira" }));
 
-  await waitFor(() => expect(backend.opened).toHaveLength(1));
+  await waitFor(() =>
+    expect(backend.opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]),
+  );
+});
+
+test("offers Jira when a rejected status now needs more than a resolution", async () => {
+  backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
+  backend.onLoad = () => {
+    backend.transitions = [
+      {
+        to: STATUSES[2],
+        needsInput: true,
+        resolutions: [{ id: "10", name: "Fixed" }],
+        hasUnknownForm: false,
+      },
+    ];
+  };
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
+  await screen.findByText(/Jira requires additional fields/);
+  await user.click(screen.getByRole("button", { name: "Open in Jira" }));
+  expect(backend.opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]);
+  expect(backend.requests).toEqual([]);
 });
 
 test("turns a rejected text into a draft again instead of losing it", async () => {
@@ -438,6 +534,22 @@ test("chooses several projects with Cmd+P and leaves one that is no longer chose
   await waitFor(() => expect(document.activeElement?.role).toBe("listbox"));
 });
 
+test("keeps initially chosen projects first when the picker opens before they load", async () => {
+  const list = vi.spyOn(commands, "listProjects").mockImplementation(() => new Promise(() => {}));
+  onTestFinished(() => list.mockRestore());
+  const user = await renderApp();
+  await user.keyboard("{Meta>}p{/Meta}");
+  const dialog = within(screen.getByRole("dialog"));
+  list.mockRestore();
+  backend.projects = [project("1", "Attic", false), project("2", "Kitchen", true)];
+  await finishSync({ changed: { projects: true } });
+
+  const names = () => dialog.getAllByRole("option").map(({ textContent }) => textContent);
+  expect(names()).toEqual(["KitchenKITCHEN✓", "AtticATTIC"]);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(names()).toEqual(["KitchenKITCHEN", "AtticATTIC"]));
+});
+
 test("shows that a chosen project is loading, or why it cannot", async () => {
   backend.projects = [project("1", "Kitchen", true)];
   const NEW = { ...SYNCED, synced: null };
@@ -495,7 +607,6 @@ test("selects the first result of Jira, also when a sync comes before it", async
   const user = await renderApp();
   const dialog = await search(user, "mug");
   await dialog.findByText("No saved issue matches");
-  backend.issues = [...ISSUES];
   await finishSync({ changed: { issues: ["1"] } });
 
   await act(async () => answer());

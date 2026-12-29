@@ -39,7 +39,7 @@ const REQUESTS_AT_ONCE: usize = 4;
 pub(super) struct Lists {
     /// The account of the latest sync. Lists are only loaded for this one.
     pub(super) account: Option<String>,
-    /// The visible lists and everything that has failed get one try in every round.
+    /// Each round checks visible lists, retries pending choices and clears `forms_asked`.
     round_started: Option<Instant>,
     /// Projects, filters, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
@@ -114,8 +114,8 @@ impl Syncer {
     pub async fn load_next(&mut self, visible: &[ListId]) -> Result<bool, SyncError> {
         // Keeps other Fettle processes from switching the account before the answers are saved.
         let _lock = wait_for(self.store.lock_sync()).await?;
-        let state = self.store.sync_state()?;
-        if state.is_none() || state.map(|state| state.account) != self.lists.account {
+        let saved = self.check_saved_account()?;
+        if saved.is_none() || saved != self.lists.account {
             return Ok(false);
         }
 
@@ -338,23 +338,25 @@ impl Syncer {
             .waiting
             .len()
             .min(REQUESTS_AT_ONCE * IDS_PER_REQUEST);
-        let ids = loading.waiting[..count].to_vec();
-        let issues = load_blocks(&self.jira, &ids, with_transitions).await?;
+        let ids = &loading.waiting[..count];
+        let issues = load_blocks(&self.jira, ids, with_transitions).await?;
 
-        let loading = &mut self.lists.loading[index];
         // The user may have removed the list during the requests.
         if self.store.list_state(&loading.list)? != loading.previous {
             self.lists.loading.remove(index);
             return Ok(());
         }
-        self.changed.extend(self.store.save_issues(&issues)?);
+        if !issues.is_empty() {
+            self.changed.extend(self.store.save_issues(&issues)?);
+        }
         if loading.list == ListId::Recent {
             // The others know from a search which issues still exist.
-            let missing = not_in(&ids, &issues);
+            let missing = not_in(ids, &issues);
             if !missing.is_empty() {
                 self.changed.extend(self.store.forget_opened(&missing)?);
             }
         }
+        let loading = &mut self.lists.loading[index];
         loading.waiting.drain(..count);
         if loading.waiting.is_empty() {
             let Loading { list, state, .. } = self.lists.loading.remove(index);
@@ -464,15 +466,15 @@ async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents
     let mut contents = Contents::default();
     let mut jql = Vec::new();
     board.sprints.clear();
-    for (sprint, scope) in scopes {
-        let rest = MOST_ON_BOARD - contents.ids.len();
-        let found = cards(jira, &setup, &scope, rest).await?;
+    let cards = cards(jira, &setup, &scopes).await?;
+    for ((sprint, scope), found) in scopes.into_iter().zip(cards) {
         contents.is_shortened |= found.is_shortened;
         if let Some(ActiveSprint { id, name }) = sprint {
             board.sprints.push(Sprint {
                 id,
                 name,
                 issue_ids: found.issues.clone(),
+                is_shortened: found.is_shortened,
             });
         }
         contents.ids.extend(found.issues);
@@ -487,20 +489,16 @@ async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents
 async fn project_contents(jira: &JiraClient, id: &str) -> Result<Contents, JiraError> {
     let jql =
         format!("project = {id} AND (statusCategory != Done OR statusCategoryChangedDate >= -30d)");
-    let newest_first = format!("{jql} ORDER BY updated DESC");
-    let found = jira
-        .first_issue_ids(&newest_first, Some(MOST_IN_LIST))
-        .await?;
-    Ok(Contents {
-        ids: found.issues,
-        is_shortened: found.is_shortened,
-        jql: Some(jql),
-    })
+    ordered_list(jira, jql, "updated DESC").await
 }
 
 async fn filter_contents(jira: &JiraClient, filter: &Filter) -> Result<Contents, JiraError> {
     let jql = format!("filter = {}", filter.id);
     let order = filter.order().unwrap_or("updated DESC");
+    ordered_list(jira, jql, order).await
+}
+
+async fn ordered_list(jira: &JiraClient, jql: String, order: &str) -> Result<Contents, JiraError> {
     let found = jira
         .first_issue_ids(&format!("{jql} ORDER BY {order}"), Some(MOST_IN_LIST))
         .await?;
@@ -511,46 +509,54 @@ async fn filter_contents(jira: &JiraClient, filter: &Filter) -> Result<Contents,
     })
 }
 
-/// The issues of a board from top to bottom. If there are too many, the first column gets
-/// shorter, because it is the one where they pile up.
+/// Keep Jira's rank order when the board fits. Otherwise give the other columns of every
+/// sprint priority over the first column, where issues tend to pile up.
 async fn cards(
     jira: &JiraClient,
     setup: &BoardSetup,
-    scope: &str,
-    limit: usize,
-) -> Result<Found<String>, JiraError> {
-    let mut columns = setup
+    scopes: &[(Option<ActiveSprint>, String)],
+) -> Result<Vec<Found<String>>, JiraError> {
+    let columns: Vec<_> = setup
         .columns
         .iter()
+        .filter(|column| !column.status_ids.is_empty())
         .map(|column| column.status_ids.join(","))
-        .filter(|statuses| !statuses.is_empty());
-    let nothing = Found {
-        issues: Vec::new(),
-        is_shortened: limit == 0,
-    };
-    let (Some(first), true) = (columns.next(), limit > 0) else {
-        return Ok(nothing);
-    };
-    let others: Vec<String> = columns.collect();
-    let others = others.join(",");
-    let find = |statuses: String, limit: usize| {
-        let jql = format!("({scope}) AND status in ({statuses}) ORDER BY Rank ASC");
-        async move { jira.first_issue_ids(&jql, Some(limit)).await }
-    };
-
-    if others.is_empty() {
-        return find(first, limit).await;
-    }
-    let all = find(format!("{first},{others}"), limit).await?;
-    if !all.is_shortened {
+        .collect();
+    let all = ranked_cards(jira, scopes, &[columns.join(",")]).await?;
+    if columns.len() < 2 || !all.iter().any(|found| found.is_shortened) {
         return Ok(all);
     }
-    let mut cards = find(others, limit).await?;
-    let rest = limit - cards.issues.len();
-    if rest > 0 {
-        cards.issues.extend(find(first, rest).await?.issues);
+    let priority = [columns[1..].join(","), columns[0].clone()];
+    ranked_cards(jira, scopes, &priority).await
+}
+
+async fn ranked_cards(
+    jira: &JiraClient,
+    scopes: &[(Option<ActiveSprint>, String)],
+    groups: &[String],
+) -> Result<Vec<Found<String>>, JiraError> {
+    let mut remaining = MOST_ON_BOARD;
+    let mut cards: Vec<_> = scopes
+        .iter()
+        .map(|_| Found {
+            issues: Vec::new(),
+            is_shortened: false,
+        })
+        .collect();
+    for statuses in groups.iter().filter(|statuses| !statuses.is_empty()) {
+        for ((_, scope), cards) in scopes.iter().zip(&mut cards) {
+            if cards.is_shortened {
+                continue;
+            }
+            let jql = format!("({scope}) AND status in ({statuses}) ORDER BY Rank ASC");
+            // Even at the limit, distinguish an empty sprint from one with omitted cards.
+            let mut found = jira.first_issue_ids(&jql, Some(remaining.max(1))).await?;
+            cards.is_shortened |= found.is_shortened || found.issues.len() > remaining;
+            found.issues.truncate(remaining);
+            remaining -= found.issues.len();
+            cards.issues.extend(found.issues);
+        }
     }
-    cards.is_shortened = true;
     Ok(cards)
 }
 
@@ -587,7 +593,7 @@ pub(super) async fn load_blocks(
         let blocks = ids
             .chunks(IDS_PER_REQUEST)
             .map(|block| jira.list_issues(block, with_transitions));
-        issues.extend(try_join_all(blocks).await?.concat());
+        issues.extend(try_join_all(blocks).await?.into_iter().flatten());
     }
     Ok(issues)
 }

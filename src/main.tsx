@@ -12,6 +12,6 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-if (import.meta.env.VITE_MEASURE) {
+if (import.meta.env.VITE_MEASURE === "1") {
   import("./measure").then(({ measure }) => measure());
 }

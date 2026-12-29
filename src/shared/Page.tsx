@@ -16,7 +16,6 @@ interface Props {
   children: ReactNode;
 }
 
-/** A list or a board with its title bar. */
 export function Page({ title, subtitle, state, buttons, children }: Props) {
   return (
     <>

@@ -111,11 +111,12 @@ pub fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
 pub fn change_issue(
     store: State<LocalStore>,
     background: State<sync::Background>,
+    account: &str,
     id: &str,
     edit: Edit,
     before: Option<Edit>,
 ) -> Result<(), String> {
-    store.with(|store| store.change_from(id, edit, before))?;
+    store.with(|store| store.change_for(account, id, edit, before))?;
     background.issue_changed();
     Ok(())
 }
@@ -158,10 +159,11 @@ pub fn possible_parents(
 #[tauri::command(async)]
 pub fn read_draft(
     store: State<LocalStore>,
+    account: &str,
     id: &str,
     field: DraftField,
 ) -> Result<Option<Draft>, String> {
-    store.with(|store| store.draft(id, field))
+    store.with(|store| store.draft_of(account, id, field))
 }
 
 #[tauri::command(async)]

@@ -1,6 +1,6 @@
 //! Support for `bun run measure`: made-up issues and a way for the UI to print its results.
 
-use std::{env, path::PathBuf, thread, time::Duration};
+use std::{path::PathBuf, sync::OnceLock, thread, time::Duration};
 
 use fettle_core::{
     issue::{
@@ -16,7 +16,6 @@ use tauri::AppHandle;
 
 use crate::sync::publish;
 
-/// Half of them are assigned to the user.
 const ISSUE_COUNT: usize = 10_000;
 const MINE: usize = ISSUE_COUNT / 2;
 /// Fettle loads no more for a board.
@@ -27,12 +26,40 @@ const STATUSES: [(&str, StatusCategory); 3] = [
     ("Done", StatusCategory::Done),
 ];
 
-/// A temporary database, so the measurement never touches real issues.
+static DATABASE: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn run(app: tauri::App) {
+    let folder = tempfile::tempdir().expect("could not create the measurement folder");
+    DATABASE
+        .set(folder.path().join("fettle.db"))
+        .expect("one run per process");
+    // The usual app.run exits the process before the temporary folder can be removed.
+    let code = app.run_return(|_, _| {});
+    drop(folder);
+    std::process::exit(code);
+}
+
+pub fn database() -> PathBuf {
+    DATABASE.get().expect("the measurement has started").clone()
+}
+
+#[tauri::command]
+pub fn measure_mode() -> bool {
+    true
+}
+
 pub fn open_store() -> Result<Store, StoreError> {
     let mut store = Store::open(&database())?;
-    store.apply(&update(0))?;
-    add_project(&mut store)?;
+    seed(&mut store, &issues(0))?;
     Ok(store)
+}
+
+fn seed(store: &mut Store, issues: &[IssueDetails]) -> Result<(), StoreError> {
+    // The lists need an account, and a sync discards issues that are in no list yet.
+    store.apply(&update(Vec::new()))?;
+    add_project(store)?;
+    store.save_issues(issues)?;
+    Ok(())
 }
 
 /// A project with all other issues, and a board with some of them.
@@ -77,21 +104,16 @@ fn add_project(store: &mut Store) -> Result<(), StoreError> {
     Ok(())
 }
 
-pub fn database() -> PathBuf {
-    env::temp_dir().join("fettle-measure/fettle.db")
+fn issues(round: usize) -> Vec<IssueDetails> {
+    (1..=ISSUE_COUNT)
+        .map(|number| made_up_issue(number, round))
+        .collect()
 }
 
 /// A sync in which every issue changed.
-fn update(round: usize) -> Update {
-    let issues: Vec<_> = (1..=ISSUE_COUNT)
-        .map(|number| made_up_issue(number, round))
-        .collect();
+fn update(issues: Vec<IssueDetails>) -> Update {
     Update {
-        mine: issues
-            .iter()
-            .filter(|details| details.issue.is_mine)
-            .map(|details| details.issue.id.clone())
-            .collect(),
+        mine: (1..=MINE).map(|id| id.to_string()).collect(),
         in_sprint: Vec::new(),
         issues,
         state: SyncState {
@@ -107,15 +129,21 @@ fn update(round: usize) -> Update {
 /// Acts like a sync that changes all issues again and again, so that the UI can measure how
 /// smooth it stays meanwhile.
 #[tauri::command]
-pub fn change_issues(app: AppHandle) {
-    thread::spawn(move || {
-        let mut store = Store::open(&database()).expect("the database is open already");
+pub async fn change_issues(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut store = Store::open(&database())?;
         for round in 1..=10 {
-            let changed = store.apply(&update(round)).expect("the update is valid");
+            let changed = store.apply(&update(issues(round)))?;
             publish(&app, None, changed, None);
-            thread::sleep(Duration::from_millis(100));
+            if round < 10 {
+                thread::sleep(Duration::from_millis(100));
+            }
         }
-    });
+        Ok::<_, StoreError>(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
 }
 
 fn made_up_issue(number: usize, round: usize) -> IssueDetails {
@@ -186,7 +214,41 @@ fn demo_person() -> Person {
 }
 
 #[tauri::command]
-pub fn report(app: AppHandle, results: &str) {
-    println!("{results}");
-    app.exit(0);
+pub fn report(app: AppHandle, results: &str, failed: bool) {
+    if failed {
+        eprintln!("{results}");
+    } else {
+        println!("{results}");
+    }
+    app.exit(i32::from(failed));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fresh_store_keeps_issues_on_and_off_the_board() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("fettle.db");
+        let mut store = Store::open(&path).unwrap();
+        let sample = [MINE, MINE + 1, ISSUE_COUNT].map(|id| made_up_issue(id, 0));
+        seed(&mut store, &sample).unwrap();
+
+        let reader = Store::open(&path).unwrap();
+        let ids = |list| {
+            reader
+                .list(&list)
+                .unwrap()
+                .issues
+                .into_iter()
+                .map(|issue| issue.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(ListId::Mine), ["5000"]);
+        assert_eq!(ids(ListId::Board("1".into())), ["5001"]);
+        let project = ids(ListId::Project("1".into()));
+        assert_eq!(project.len(), 2);
+        assert!(project.iter().any(|id| id == "10000"));
+    }
 }

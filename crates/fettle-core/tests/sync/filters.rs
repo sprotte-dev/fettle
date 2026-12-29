@@ -100,7 +100,7 @@ async fn a_filter_that_is_gone_says_so_and_keeps_its_issues() {
         state(&setup, &list(100)).error.unwrap(),
         "This filter was deleted, or it is not shared with you any more."
     );
-    assert_eq!(ids(&setup, &list(100)).len(), 2);
+    assert_eq!(ids(&setup, &list(100)), ["1", "2"]);
 
     setup.change(|jira| jira.filters.push(deleted));
     sync(&mut syncer).await;

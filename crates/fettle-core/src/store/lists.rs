@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Serialize, de::DeserializeOwned};
 
 use super::{
-    Changed, Store, StoreError, issues::read_issues, json, queue, read_ids, read_json, sync_state,
+    Changed, Store, StoreError, choice, issues::read_issues, json, queue, read_ids, read_json,
+    save_choices, sync_state,
 };
 use crate::{
     change::{Draft, DraftField},
@@ -29,11 +29,12 @@ impl Store {
             });
         };
         let (list_id, list_state) = find_list(&snapshot, id)?.unzip();
+        let unsent = queue::unsent(&snapshot, &state.account)?;
         // Assigning an issue adds it to the user's list before Jira knows about it.
-        let changed: Vec<String> = match id {
-            ListId::Mine => queue::unsent(&snapshot, &state.account)?
-                .into_iter()
-                .map(|change| change.issue_id)
+        let changed: Vec<&str> = match id {
+            ListId::Mine => unsent
+                .iter()
+                .map(|change| change.issue_id.as_str())
                 .collect(),
             _ => Vec::new(),
         };
@@ -44,7 +45,8 @@ impl Store {
         };
         let mut issues = read_issues(
             &snapshot,
-            &state,
+            &unsent,
+            &state.user,
             &format!(
                 "FROM issues LEFT JOIN list_issues ON issue_id = issues.id AND list_id = ?1
                  WHERE issues.id IN (SELECT issue_id FROM list_issues WHERE list_id = ?1
@@ -101,12 +103,7 @@ impl Store {
 
     /// The IDs of a list, including issues that are not loaded yet.
     pub(crate) fn list_ids(&self, id: &ListId) -> Result<Vec<String>, StoreError> {
-        read_ids(
-            &self.db,
-            "SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
-             WHERE name = ?1 ORDER BY position",
-            [json(id)],
-        )
+        list_ids(&self.db, id)
     }
 
     /// The lists that Fettle keeps up to date besides those of the user: the chosen projects, and
@@ -174,9 +171,9 @@ impl Store {
     pub(crate) fn missing_issue_ids(&self, account: &str) -> Result<Vec<String>, StoreError> {
         read_ids(
             &self.db,
-            "SELECT issue_id FROM changes WHERE account = ?1 AND issue_id NOT IN (SELECT id FROM issues)
-             UNION
-             SELECT issue_id FROM drafts WHERE account = ?1 AND issue_id NOT IN (SELECT id FROM issues)",
+            "SELECT issue_id FROM changes WHERE account = ?1
+             UNION SELECT issue_id FROM drafts WHERE account = ?1
+             EXCEPT SELECT id FROM issues WHERE EXISTS (SELECT 1 FROM sync WHERE account = ?1)",
             [account],
         )
     }
@@ -391,51 +388,40 @@ impl Store {
 
     /// Every priority of the site, the highest first.
     pub fn priorities(&self) -> Result<Vec<Priority>, StoreError> {
-        self.choices("priorities")
+        Ok(choice(&self.db, "priorities")?.unwrap_or_default())
     }
 
     pub fn save_priorities(&self, priorities: &[Priority]) -> Result<(), StoreError> {
-        self.save_choices("priorities", &priorities)
+        save_choices(&self.db, "priorities", &priorities)
     }
 
     /// Every label of the site.
     pub fn labels(&self) -> Result<Vec<String>, StoreError> {
-        self.choices("labels")
+        Ok(choice(&self.db, "labels")?.unwrap_or_default())
     }
 
     pub fn save_labels(&self, labels: &[String]) -> Result<(), StoreError> {
-        self.save_choices("labels", &labels)
-    }
-
-    fn choices<T: DeserializeOwned>(&self, what: &str) -> Result<Vec<T>, StoreError> {
-        let choices = self
-            .db
-            .query_row(
-                "SELECT choices FROM choices WHERE what = ?1",
-                [what],
-                |row| read_json(row, "choices"),
-            )
-            .optional()?;
-        Ok(choices.unwrap_or_default())
-    }
-
-    fn save_choices(&self, what: &str, choices: &impl Serialize) -> Result<(), StoreError> {
-        self.db.execute(
-            "INSERT OR REPLACE INTO choices (what, choices) VALUES (?1, ?2)",
-            [what, &json(choices)],
-        )?;
-        Ok(())
+        save_choices(&self.db, "labels", &labels)
     }
 
     pub fn draft(&self, issue_id: &str, field: DraftField) -> Result<Option<Draft>, StoreError> {
         let Some(state) = self.sync_state()? else {
             return Ok(None);
         };
+        self.draft_of(&state.account, issue_id, field)
+    }
+
+    pub fn draft_of(
+        &self,
+        account: &str,
+        issue_id: &str,
+        field: DraftField,
+    ) -> Result<Option<Draft>, StoreError> {
         let draft = self
             .db
             .query_row(
                 "SELECT draft FROM drafts WHERE account = ?1 AND issue_id = ?2 AND field = ?3",
-                [&state.account, issue_id, &json(&field)],
+                [account, issue_id, &json(&field)],
                 |row| read_json(row, "draft"),
             )
             .optional()?;
@@ -552,18 +538,23 @@ pub(super) fn set_list_state(
             } == *state
     });
     db.execute(
-        "UPDATE lists SET state = ?2 WHERE id = ?1",
-        params![add_list(db, id)?, json(state)],
+        "INSERT INTO lists (name, state) VALUES (?1, ?2)
+         ON CONFLICT(name) DO UPDATE SET state = excluded.state",
+        [json(id), json(state)],
     )?;
     Ok(!is_same)
 }
 
-pub(super) fn add_to_list(db: &Connection, id: &ListId, issue_id: &str) -> Result<(), StoreError> {
-    db.execute(
+pub(super) fn add_to_list(
+    db: &Connection,
+    id: &ListId,
+    issue_id: &str,
+) -> Result<bool, StoreError> {
+    let inserted = db.execute(
         "INSERT OR IGNORE INTO list_issues (list_id, issue_id, position) VALUES (?1, ?2, 0)",
         params![add_list(db, id)?, issue_id],
     )?;
-    Ok(())
+    Ok(inserted > 0)
 }
 
 /// Returns whether issues were added, moved or removed.
@@ -589,15 +580,19 @@ pub(super) fn set_list(
     Ok(removed + saved > 0)
 }
 
-/// Puts the issue at the top of those that the user has opened. Reports only a new issue, because
-/// the list must not change its order while the user goes through it.
-pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreError> {
-    let mut ids: Vec<String> = read_ids(
+fn list_ids(db: &Connection, id: &ListId) -> Result<Vec<String>, StoreError> {
+    read_ids(
         db,
         "SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
          WHERE name = ?1 ORDER BY position",
-        [json(&ListId::Recent)],
-    )?;
+        [json(id)],
+    )
+}
+
+/// Puts the issue at the top of those that the user has opened. Reports only a new issue, because
+/// the list must not change its order while the user goes through it.
+pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreError> {
+    let mut ids = list_ids(db, &ListId::Recent)?;
     let is_new = !ids.iter().any(|id| id == issue_id);
     ids.retain(|id| id != issue_id);
     ids.insert(0, issue_id.to_owned());

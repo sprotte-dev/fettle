@@ -26,6 +26,7 @@ pub async fn add_link(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, Background>,
+    account: String,
     type_id: String,
     from: String,
     to: String,
@@ -36,7 +37,7 @@ pub async fn add_link(
         crate::sync::notify(&app, changed);
         return Ok(());
     }
-    let login = background.login_for(&store)?;
+    let login = background.login_for_account(&store, &account)?;
     let added = login.add_link(&type_id, &from, &to).await;
     added.map_err(|error| error.to_string())?;
     load_both(&app, &store, &login, [&from, &to]).await;
@@ -48,6 +49,7 @@ pub async fn remove_link(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, Background>,
+    account: String,
     issue_id: String,
     other_id: String,
     link_id: String,
@@ -62,7 +64,7 @@ pub async fn remove_link(
         crate::sync::notify(&app, changed);
         return Ok(());
     }
-    let login = background.login_for(&store)?;
+    let login = background.login_for_account(&store, &account)?;
     let removed = login.remove_link(&issue_id, &other_id, &link_id).await;
     removed.map_err(|error| error.to_string())?;
     load_both(&app, &store, &login, [&issue_id, &other_id]).await;

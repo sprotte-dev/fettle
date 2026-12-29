@@ -96,9 +96,8 @@ pub(super) struct RawKind {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawProject {
-    id: String,
-    key: String,
-    name: String,
+    #[serde(flatten)]
+    project: Project,
     project_type_key: Option<String>,
 }
 
@@ -136,8 +135,8 @@ struct RawFormField {
 
 /// One page of comments.
 #[derive(Deserialize)]
-pub(super) struct RawComments {
-    pub(super) comments: Vec<RawComment>,
+pub(super) struct RawComments<T = RawComment> {
+    pub(super) comments: Vec<T>,
     pub(super) total: u32,
 }
 
@@ -234,16 +233,6 @@ impl RawProject {
     fn has_customers(&self) -> Option<bool> {
         let kind = self.project_type_key.as_ref()?;
         Some(has_customers(kind))
-    }
-}
-
-impl From<RawProject> for Project {
-    fn from(raw: RawProject) -> Self {
-        Self {
-            id: raw.id,
-            key: raw.key,
-            name: raw.name,
-        }
     }
 }
 
@@ -396,7 +385,7 @@ impl From<RawIssue> for IssueDetails {
                     creator: fields.creator.map(Person::from),
                     created: fields.created,
                     has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
-                    project: fields.project.map(Project::from),
+                    project: fields.project.map(|raw| raw.project),
                 },
                 is_complete: true,
             },

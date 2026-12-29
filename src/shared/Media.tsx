@@ -1,5 +1,6 @@
 import { createContext, use, useState, type CSSProperties } from "react";
 import { imageUrl, type Attachment } from "../backend";
+import { useAccount } from "./saved";
 import { FileIcon } from "./icons";
 import type { AdfNode } from "./RichText";
 import { tip } from "./Tooltip";
@@ -31,6 +32,7 @@ const IMAGE_NAME = /\.(png|jpe?g|gif|webp|bmp|avif|heic)$/i;
 
 /** A file in a text. The document only has the ID of a service that Fettle cannot ask. */
 export function Media({ node }: { node: AdfNode }) {
+  const account = useAccount();
   const files = use(FilesContext);
   const { id, alt, width, height } = node.attrs ?? {};
   const name = String(alt || "Attachment");
@@ -43,7 +45,7 @@ export function Media({ node }: { node: AdfNode }) {
   const isCertain = withName.length === 1 && withName[0].mediaId === null;
   const file = known ?? (isCertain ? withName[0] : undefined);
   const isImage = file ? file.isImage : IMAGE_NAME.test(name) || Number(width) > 0;
-  const url = imageUrl(issueId, { media: String(id), name });
+  const url = imageUrl(account, issueId, { media: String(id), name });
   const image = { url, name: known?.name ?? name, attachment: known };
 
   if (isImage && node.type === "media") {

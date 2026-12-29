@@ -6,43 +6,32 @@ import { open, write } from "./adf";
 import { after, isSame, trim } from "./document";
 import everything from "./fixtures/everything.json";
 import fromJira from "./fixtures/from-jira.json";
+import { doc, text } from "./testing";
 
-const text = (text: string, ...marks: string[]): AdfNode => ({
-  type: "text",
-  text,
-  ...(marks.length > 0 && { marks: marks.map((type) => ({ type })) }),
-});
 const paragraph = (...content: AdfNode[]): AdfNode => ({ type: "paragraph", content });
-const doc = (...content: AdfNode[]): AdfNode => ({ type: "doc", version: 1, content });
 
 /** The same document without what the editor remembers about where it came from. */
 function rebuilt(document: AdfNode) {
-  const copy = (node: EditorNode): EditorNode =>
-    node.isText ? node.type.schema.text(node.text!, node.marks) : node.copy(node.content);
   const all = (node: EditorNode): EditorNode => {
-    if (node.isText || node.isLeaf) return copy(node);
+    if (node.isText) return node.type.schema.text(node.text!, node.marks);
     const { type, attrs, marks } = node;
     return type.create(attrs, node.content.content.map(all), marks);
   };
   return write(all(open(document)!));
 }
 
-const typesIn = (document: AdfNode) => {
-  const types: string[] = [];
-  open(document)!.descendants((node) => {
-    types.push(node.type.name);
-  });
-  return types;
-};
-
 test("edits everything that the editor can write itself", () => {
-  expect(typesIn(everything).filter((type) => type.startsWith("kept"))).toEqual([]);
-  expect(write(open(everything)!)).toBe(everything);
+  const doc = open(everything)!;
+  doc.descendants((node) => {
+    expect(node.type.name).not.toMatch(/^kept/);
+    for (const mark of node.marks) expect(mark.type.name).not.toBe("kept");
+  });
+  expect(write(doc)).toBe(everything);
   expect(isSame(rebuilt(everything), everything)).toBe(true);
 });
 
 test("keeps what it does not know, whatever else changes", () => {
-  const document = fromJira as AdfNode;
+  const document: AdfNode = fromJira;
   expect(write(open(document)!)).toBe(document);
   expect(isSame(rebuilt(document), document)).toBe(true);
 
@@ -55,7 +44,8 @@ test("keeps what it does not know, whatever else changes", () => {
   expect(content).toHaveLength(before.length);
   for (let index = 1; index < before.length - 1; index++)
     expect(content[index]).toBe(before[index]);
-  expect(content[0].content!.slice(1)).toEqual(before[0].content!.slice(1));
+  const [red, ...tail] = before[0].content!;
+  expect(content[0]).toEqual({ ...before[0], content: [{ ...red, text: "NewRed" }, ...tail] });
   expect(content[before.length - 1]).toEqual({
     ...before[before.length - 1],
     content: [text("The end!")],
@@ -146,4 +136,14 @@ test("leaves out empty lines around a comment", () => {
     doc(filled, paragraph(), filled),
   );
   expect(trim(doc(paragraph()))).toBeNull();
+});
+
+test("keeps only new typing when the editor joins equally styled pieces of a sent comment", () => {
+  const sent = doc(paragraph(text("a", "strong"), text("b", "strong")));
+  const state = EditorState.create({ doc: open(sent) });
+  const current = write(state.tr.insertText("c", 3).doc);
+  expect(after(sent, current)).toEqual(doc(paragraph(text("c", "strong"))));
+  expect(after(doc(paragraph(text("ab"))), doc(paragraph(text("a"), text("bc"))))).toEqual(
+    doc(paragraph(text("c"))),
+  );
 });

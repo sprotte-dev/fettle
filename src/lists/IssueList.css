@@ -1,5 +1,6 @@
 .list {
   overflow-y: auto;
+  container-type: inline-size;
 }
 
 /* The selected row already shows where the focus is. */
@@ -86,10 +87,6 @@
   padding: 4px 16px;
   border-top: 1px solid var(--line);
   font-size: 12px;
-}
-
-.list {
-  container-type: inline-size;
 }
 
 /* The open issue or a small window takes the space. */

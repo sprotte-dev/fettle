@@ -276,6 +276,23 @@ impl Search {
 
 /// Finds the key of an issue in a text, such as a link to its page.
 pub fn find_key(text: &str) -> Option<String> {
+    // Prefer a linked issue, skipping site names that can look like keys.
+    let mut key = None;
+    for token in text.split_whitespace() {
+        let mut parts = token.split("://");
+        let plain = parts.next().unwrap();
+        key = key.or_else(|| key_in(plain));
+        for link in parts {
+            let path = link.trim_start_matches(|c| !matches!(c, '/' | '?' | '#'));
+            if let Some(linked) = key_in(path) {
+                return Some(linked);
+            }
+        }
+    }
+    key
+}
+
+fn key_in(text: &str) -> Option<String> {
     let is_key = |word: &&str| {
         word.split_once('-').is_some_and(|(project, number)| {
             project.starts_with(|first: char| first.is_ascii_alphabetic())
@@ -284,11 +301,6 @@ pub fn find_key(text: &str) -> Option<String> {
                 && number.bytes().all(|digit| digit.is_ascii_digit())
         })
     };
-    // The name of the site can look like a key.
-    let path = text
-        .split_once("://")
-        .and_then(|(_, rest)| rest.split_once('/'));
-    let text = path.map_or(text, |(_, path)| path);
     text.split(|letter: char| !letter.is_ascii_alphanumeric() && !"-_".contains(letter))
         .find(is_key)
         .map(str::to_ascii_uppercase)
@@ -324,21 +336,46 @@ mod tests {
 
     #[test]
     fn finds_the_key_in_a_link() {
-        let key = |text| find_key(text);
         let link = "https://my-site.atlassian.net/jira/software/projects/TEA/boards/3?selectedIssue=TEA-12";
 
-        assert_eq!(key("tea-12"), Some("TEA-12".into()));
+        assert_eq!(find_key("tea-12"), Some("TEA-12".into()));
         assert_eq!(
-            key("https://a.atlassian.net/browse/A_1B-7#top"),
+            find_key("https://a.atlassian.net/browse/A_1B-7#top"),
             Some("A_1B-7".into())
         );
-        assert_eq!(key(link), Some("TEA-12".into()));
+        assert_eq!(find_key(link), Some("TEA-12".into()));
         assert_eq!(
-            key("https://team-2.atlassian.net/browse/TEA-12"),
+            find_key("https://team-2.atlassian.net/browse/TEA-12"),
             Some("TEA-12".into())
         );
-        assert_eq!(key("order tea"), None);
-        assert_eq!(key("well-known 12-3"), None);
+        assert_eq!(find_key("https://team-2.atlassian.net"), None);
+        assert_eq!(
+            find_key("https://team-2.atlassian.net?selectedIssue=TEA-12"),
+            Some("TEA-12".into())
+        );
+        assert_eq!(find_key("order tea"), None);
+        assert_eq!(find_key("well-known 12-3"), None);
+    }
+
+    #[test]
+    fn keeps_keys_around_bare_links_and_prefers_keys_in_the_link_itself() {
+        let site = "https://team-2.atlassian.net";
+        assert_eq!(
+            find_key(&format!("TEA-12 {site}")).as_deref(),
+            Some("TEA-12")
+        );
+        assert_eq!(
+            find_key(&format!("{site}\nTEA-12")).as_deref(),
+            Some("TEA-12")
+        );
+        assert_eq!(
+            find_key(&format!("{site} https://team-3.atlassian.net")),
+            None
+        );
+        assert_eq!(
+            find_key(&format!("TEA-12 {site}/browse/POT-7")).as_deref(),
+            Some("POT-7")
+        );
     }
 
     #[test]

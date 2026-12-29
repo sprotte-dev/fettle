@@ -1,25 +1,21 @@
-//! How the simulated Jira creates issues.
-
 use serde_json::{Value, json};
 use wiremock::{Request, ResponseTemplate};
 
-use super::{FakeIssue, FakeJira, PROJECT, mine, ok};
+use super::{FakeIssue, FakeJira, mine, ok, param};
 
 impl FakeJira {
     /// Two types on two pages. A bug needs a field that Fettle does not know.
     pub(super) fn answer_createmeta(&self, path: &str, request: &Request) -> ResponseTemplate {
-        let start = request.url.query_pairs().find(|(key, _)| key == "startAt");
-        let start: usize = start.unwrap().1.parse().unwrap();
-        let mut parts = path.split('/').skip(2);
-        let (name, all) = match parts.next() {
-            None => (
+        let start: usize = param(request, "startAt").unwrap().parse().unwrap();
+        let (name, all) = match path {
+            "10/issuetypes" => (
                 "issueTypes",
                 vec![
                     json!({ "id": "1", "name": "Bug", "subtask": false, "hierarchyLevel": 0 }),
                     json!({ "id": "2", "name": "Sub-task", "subtask": true, "hierarchyLevel": -1 }),
                 ],
             ),
-            Some(_) => (
+            "10/issuetypes/1" => (
                 "fields",
                 vec![
                     field("summary", true, json!({})),
@@ -38,6 +34,7 @@ impl FakeJira {
                     ),
                 ],
             ),
+            _ => panic!("unexpected create metadata path {path}"),
         };
         let page: Vec<_> = all.iter().skip(start).take(all.len().div_ceil(2)).collect();
         ok(json!({ name: page, "startAt": start, "total": all.len() }))
@@ -82,13 +79,18 @@ impl FakeJira {
 
     /// The latest issues of the user, with their marks. The user has created all of them.
     pub(super) fn search_created(&self, jql: &str) -> Value {
-        assert!(jql.starts_with(&format!("project = {PROJECT} ")), "{jql}");
+        let project: u64 = jql
+            .strip_prefix("project = ")
+            .and_then(|rest| rest.split_once(" AND creator = currentUser()"))
+            .and_then(|(id, _)| id.parse().ok())
+            .unwrap_or_else(|| panic!("unexpected creation search: {jql}"));
         if self.outdated.is_some() {
             return json!({ "issues": [], "isLast": true });
         }
         let issues: Vec<_> = self
             .issues
             .iter()
+            .filter(|issue| issue.project == project)
             .map(|issue| {
                 let mark = self.marks.iter().find(|(id, _)| *id == issue.id);
                 match mark {

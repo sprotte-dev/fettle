@@ -11,10 +11,18 @@ use crate::{
 };
 
 /// A change that fails this often is given up, because it blocks everything behind it.
-const MOST_ATTEMPTS: u32 = 5;
+const MOST_FAILURES: u32 = 5;
+
+fn last_failure(change: &Change) -> bool {
+    change.attempts >= MOST_FAILURES - 1
+}
 
 impl Syncer {
-    pub(super) async fn send_changes(&mut self, account: &str) -> Result<(), SyncError> {
+    pub(super) async fn send_changes(
+        &mut self,
+        account: &str,
+        user_id: &str,
+    ) -> Result<(), SyncError> {
         // After a switch to another account, the saved issues are still those of the old one.
         let is_saved_account = self
             .store
@@ -22,7 +30,7 @@ impl Syncer {
             .is_some_and(|state| state.account == account);
         while let Some(change) = self.store.next_change(account)? {
             let result = match &change.edit {
-                Edit::Comment(comment) => self.send_comment(&change, comment).await,
+                Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
                 _ => self.send_field(&change).await,
             };
             let outcome = match result {
@@ -34,7 +42,7 @@ impl Syncer {
                     message,
                 })) => rejected(message),
                 Err(SyncError::Jira(error)) if may_be_the_change(&error) => {
-                    if change.attempts < MOST_ATTEMPTS {
+                    if !last_failure(&change) {
                         self.store.count_failure(&change)?;
                         return Err(error.into());
                     }
@@ -62,18 +70,25 @@ impl Syncer {
         &mut self,
         change: &Change,
         comment: &NewComment,
+        user_id: &str,
     ) -> Result<Option<Outcome>, SyncError> {
         let id = &change.issue_id;
         let body = &comment.body;
         let mark = change.mark();
         // After a lost response, the comment may be there already.
-        if change.attempts > 0 {
-            match self.jira.find_comment(id, &mark).await? {
+        if change.may_have_arrived {
+            match self.jira.find_comment(id, &mark, user_id, comment).await? {
                 Some(Sent::Complete(comment)) => {
                     return Ok(Some(Outcome::Applied(Some(comment))));
                 }
                 Some(Sent::Unformatted(sent)) => {
                     return self.format_comment(change, &sent, body).await.map(Some);
+                }
+                Some(Sent::Ambiguous) => {
+                    return Ok(Some(unformatted(
+                        "This comment may already be in Jira. Check it there before retrying."
+                            .to_owned(),
+                    )));
                 }
                 None => {}
             }
@@ -120,7 +135,7 @@ impl Syncer {
             Ok(comment) => return Ok(Outcome::Applied(Some(comment))),
             Err(error) => error,
         };
-        let is_last = change.attempts >= MOST_ATTEMPTS && may_be_the_change(&error);
+        let is_last = last_failure(change) && may_be_the_change(&error);
         if !error.is_refusal() && !is_last {
             return Err(error.into());
         }
@@ -128,13 +143,7 @@ impl Syncer {
             "Your team can already read this comment in Jira, but without its formatting and \
              mentions. {error}"
         );
-        Ok(Outcome::Rejected {
-            rejection: Rejection {
-                has_arrived: true,
-                ..refusal(reason)
-            },
-            current: None,
-        })
+        Ok(unformatted(reason))
     }
 
     /// Asks Jira itself, because the issue may have moved to another project.
@@ -152,7 +161,7 @@ impl Syncer {
         let id = &change.issue_id;
         let current = self.jira.issue(id).await?;
         if change.edit.is_in(&current) {
-            return Ok(Some(Outcome::Applied(None)));
+            return Ok(Some(Outcome::Confirmed(Box::new(current))));
         }
         // Labels are only added and removed, so they never replace the change of someone else.
         if let Some(value) = change.edit.current(&current) {
@@ -188,6 +197,16 @@ impl Syncer {
             edit => self.jira.edit(id, edit).await?,
         }
         Ok(Some(Outcome::Applied(None)))
+    }
+}
+
+fn unformatted(reason: String) -> Outcome {
+    Outcome::Rejected {
+        rejection: Rejection {
+            has_arrived: true,
+            ..refusal(reason)
+        },
+        current: None,
     }
 }
 

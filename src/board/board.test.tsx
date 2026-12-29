@@ -61,7 +61,6 @@ beforeAll(() => {
 
 beforeEach(() => {
   columnBelow = undefined;
-  localStorage.clear();
   backend.issues = [...(backend.issues as Issue[]), TEA, POT, MUG, LOST];
   show(BOARD, ["11", "12", "13", "14"]);
 });
@@ -81,6 +80,13 @@ async function openBoard(waitForCards = true) {
   return user;
 }
 
+async function failBoardRead() {
+  const issues = backend.issues;
+  backend.issues = new Error("Cannot read board");
+  await finishSync({ changed: { lists: [LIST] } });
+  backend.issues = issues;
+}
+
 const column = (name: string) => screen.getByRole("group", { name });
 const keysIn = (name: string) =>
   within(column(name))
@@ -93,12 +99,16 @@ function grab(key: string) {
   fireEvent.pointerMove(card(key), { buttons: 1, clientX: 40, clientY: 10 });
 }
 
-/** Releasing the button also makes a click. */
-function drop(name: string | undefined) {
+function releaseOver(name: string | undefined) {
   columnBelow = name;
   fireEvent.pointerMove(window, { buttons: 1, clientX: 60, clientY: 10 });
   fireEvent.pointerUp(window, { clientX: 60, clientY: 10 });
-  fireEvent.click(screen.getByRole("listbox", { name: "Kitchen board" }));
+}
+
+/** Releasing the button also makes a click. */
+function drop(name: string | undefined) {
+  releaseOver(name);
+  expect(fireEvent.click(screen.getByRole("listbox", { name: "Kitchen board" }))).toBe(false);
 }
 
 test("sorts the issues into the columns and leaves out what is in none", async () => {
@@ -122,7 +132,7 @@ test("renders only the visible cards of a full board", async () => {
 
   screen.getByRole("group", { name: "Open, 1000" });
   expect(screen.getAllByRole("option").length).toBeLessThan(20);
-  screen.getByText("Only the first 1,000 issues, the first column is shortened");
+  screen.getByText("Only 1,000 issues are shown on this board.");
 });
 
 test("moves the selection inside a column and between columns", async () => {
@@ -138,6 +148,33 @@ test("moves the selection inside a column and between columns", async () => {
   expect(selected()).toContain("DEMO-13");
   await user.keyboard("{ArrowLeft}");
   expect(selected()).toContain("DEMO-11");
+});
+
+test("ignores card shortcuts while a local read error hides the board", async () => {
+  backend.transitions = [to(REVIEW)];
+  const user = await openBoard();
+  await failBoardRead();
+  await screen.findByText("The board could not be loaded");
+
+  await user.keyboard("{ArrowRight}{Shift>}{ArrowRight}{/Shift}p");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(backend.requests).toEqual([]);
+  await finishSync({ changed: { lists: [LIST] } });
+  expect(selected()).toContain("DEMO-11");
+});
+
+test("search cannot move a card hidden by a failed board refresh", async () => {
+  backend.transitions = [to(REVIEW)];
+  const user = await openBoard();
+  await user.keyboard("{Meta>}k{/Meta}");
+  await failBoardRead();
+  await screen.findByText("The board could not be loaded");
+
+  await user.paste("move right");
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
+  const search = within(screen.getByRole("dialog", { name: "Search" }));
+  expect(search.queryByText("Move card or list right")).toBeNull();
 });
 
 test("opens a card with Enter or a click, and the open issue follows the arrows", async () => {
@@ -177,6 +214,15 @@ test("filters the cards and previews the selected one", async () => {
   await user.keyboard("{Escape}{Escape}");
   expect(keysIn("Open, 2")).toHaveLength(2);
   expect(selected()).toContain("DEMO-12");
+});
+
+test("leaves a filter without matching cards by keyboard", async () => {
+  const user = await openBoard();
+  await user.keyboard("fcoffee{Escape}");
+  screen.getByText("No issue matches the filter");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("search")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("listbox"));
 });
 
 test("moves a card with Shift and the arrows", async () => {
@@ -324,6 +370,17 @@ test("shows changes from a sync only after the drag", async () => {
   expect(keysIn("Open, 1")).toEqual(["DEMO-12"]);
 });
 
+test("cancels the drop when a local read fails during a drag", async () => {
+  backend.transitions = [to(REVIEW)];
+  await openBoard();
+  grab("DEMO-11");
+  await failBoardRead();
+
+  releaseOver("Doing, 1");
+  await screen.findByText("The board could not be loaded");
+  expect(backend.requests).toEqual([]);
+});
+
 test("forgets a move that still waits for Jira when the user cancels", async () => {
   backend.notLoaded.add("11");
   backend.transitions = [to(REVIEW)];
@@ -456,10 +513,36 @@ const SCRUM: Board = {
   ...BOARD,
   kind: "scrum",
   sprints: [
-    { id: "1", name: "Earl Grey", issueIds: ["11"] },
-    { id: "2", name: "Darjeeling", issueIds: ["12", "13"] },
+    { id: "1", name: "Earl Grey", issueIds: ["11"], isShortened: false },
+    { id: "2", name: "Darjeeling", issueIds: ["12", "13"], isShortened: false },
   ],
 };
+
+test("distinguishes an omitted sprint from an empty one", async () => {
+  const [first, second] = SCRUM.sprints;
+  show(
+    { ...SCRUM, sprints: [first, { ...second, issueIds: [], isShortened: true }] },
+    ["11"],
+  );
+  backend.states = { "board:1": { ...SYNCED, isShortened: true } };
+  const user = await openBoard();
+  expect(screen.queryByRole("note")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Sprint: Earl Grey" }));
+  await user.click(screen.getByRole("option", { name: "Darjeeling" }));
+  screen.getByText("No cards loaded for this sprint");
+  expect(screen.getByRole("note").textContent).toContain("1,000");
+  expect(screen.queryByText("No issues in this sprint")).toBeNull();
+});
+
+test("keeps the board warning on older saved sprints without individual limits", async () => {
+  show({ ...SCRUM, sprints: [{ ...SCRUM.sprints[0], issueIds: [] }] }, []);
+  backend.states = { "board:1": { ...SYNCED, isShortened: true } };
+  await openBoard(false);
+
+  await screen.findByText("No cards loaded for this sprint");
+  screen.getByText("Only 1,000 issues are shown on this board.");
+});
 
 test("shows one of several sprints and remembers the choice", async () => {
   show(SCRUM, ["11", "12", "13"]);
@@ -508,10 +591,10 @@ const KITCHEN: Board = {
 };
 
 /** A project that has no board in Jira. */
-async function openProject() {
+async function openProject(ids = ["11", "12", "13"]) {
   backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
   backend.projectBoards = { "1": KITCHEN };
-  backend.lists = { "project:1": ["11", "12", "13"] };
+  backend.lists = { "project:1": ids };
   const user = await renderApp();
   await user.click(await screen.findByRole("button", { name: "Kitchen" }));
   await screen.findByRole("button", { name: "Board", pressed: false });
@@ -543,14 +626,12 @@ test("changes the status on the board of a project", async () => {
   await screen.findByRole("group", { name: "To Do, 2" });
 
   grab("DEMO-11");
-  columnBelow = "Done, 0";
-  fireEvent.pointerMove(window, { buttons: 1, clientX: 60, clientY: 10 });
-  fireEvent.pointerUp(window, { clientX: 60, clientY: 10 });
+  releaseOver("Done, 0");
 
   await waitFor(() => expect(keysIn("Done, 1")).toEqual(["DEMO-11"]));
 });
 
-test("finishes a move after the user has switched to the list", async () => {
+async function startPendingMove() {
   backend.notLoaded.add("11");
   let answer = () => {};
   backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
@@ -561,6 +642,11 @@ test("finishes a move after the user has switched to the list", async () => {
   // The list started with the issue in review.
   await user.keyboard("{ArrowLeft}{Shift>}{ArrowRight}{/Shift}");
   await waitFor(() => expect(backend.loaded).toEqual(["11"]));
+  return { user, answer };
+}
+
+test("finishes a move after the user has switched to the list", async () => {
+  const { user, answer } = await startPendingMove();
   await user.keyboard("b");
   await screen.findByRole("button", { name: "Board", pressed: false });
   await act(async () => answer());
@@ -571,22 +657,40 @@ test("finishes a move after the user has switched to the list", async () => {
 });
 
 test("says when a move cannot be finished without the board", async () => {
-  backend.notLoaded.add("11");
   backend.transitions = [to(STATUSES[1], { resolutions: [FIXED] })];
-  let answer = () => {};
-  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
-  const user = await openProject();
-  await user.keyboard("b");
-  await screen.findByRole("group", { name: "To Do, 2" });
-
-  // The list started with the issue in review.
-  await user.keyboard("{ArrowLeft}{Shift>}{ArrowRight}{/Shift}");
-  await waitFor(() => expect(backend.loaded).toEqual(["11"]));
+  const { user, answer } = await startPendingMove();
   await user.keyboard("{Meta>}1{/Meta}");
   await act(async () => answer());
 
   await screen.findByText(/DEMO-11 did not move to "In Progress"/);
   expect(backend.requests).toEqual([]);
+});
+
+test("keeps a selected card in sight after its priority moves it down the column", async () => {
+  const many = Array.from({ length: 80 }, (_, i) => issue(i + 100, "Tea", "toDo"));
+  backend.issues = many;
+  localStorage.setItem("arrangement:project:1", JSON.stringify({ sort: "priority", group: "none" }));
+  const user = await openProject(many.map(({ id }) => id));
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 80" });
+  expect(selected()).toContain("DEMO-100");
+
+  await user.keyboard("p");
+  await user.click(await screen.findByRole("option", { name: "Low" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(selected()).toContain("Low"));
+  expect(selected()).toContain("DEMO-100");
+
+  // Reading the same priority again leaves the user where they scrolled.
+  const cards = () => column("To Do, 80").querySelector(".cards")!;
+  fireEvent.scroll(cards(), { target: { scrollTop: 1600 } });
+  backend.issues = (backend.issues as Issue[]).map((issue) => ({ ...issue }));
+  await finishSync({ changed: { lists: [{ kind: "project", id: "1" }] } });
+  expect(cards().scrollTop).toBe(1600);
+  await user.keyboard("{Meta>}1{/Meta}");
+  await user.click(screen.getByRole("button", { name: "Kitchen" }));
+  await screen.findByRole("group", { name: "To Do, 80" });
+  expect(cards().scrollTop).toBe(1600);
 });
 
 test("sorts the board of a project and comes back to it as a board", async () => {

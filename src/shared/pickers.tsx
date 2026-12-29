@@ -18,7 +18,7 @@ import { Avatar } from "./Avatar";
 import { DayPicker } from "./DayPicker";
 import { findChoices, Picker, type Choice } from "./Picker";
 import type { Anchor } from "./Popover";
-import { saveEdit, useSaved } from "./saved";
+import { saveEdit, useAccount, useSaved } from "./saved";
 import { StatusIcon } from "./StatusIcon";
 
 interface Props {
@@ -53,7 +53,8 @@ interface StatusProps extends Props {
 export function StatusPicker(props: StatusProps) {
   const { issue, anchor, onClose, statusIds } = props;
   const [chosen, setChosen] = useState<Transition>();
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () => {
     const transitions = await allowedTransitions(issue.id);
     return transitions
@@ -70,7 +71,7 @@ export function StatusPicker(props: StatusProps) {
   async function choose(transition: Transition, isOpen: () => boolean) {
     const known = await completeTransition(issue.id, transition);
     if (!isOpen()) return;
-    if (!asksResolution(known)) return applyTransition(issue, known);
+    if (!asksResolution(known)) return applyTransition(account, issue, known);
     setChosen(known);
     return "stay";
   }
@@ -83,6 +84,7 @@ export function StatusPicker(props: StatusProps) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="Jira allows no other status for this issue"
+      onQuery={clearError}
       isBusy={isBusy}
       onChoose={(transition) => run((isOpen) => choose(transition, isOpen))}
       onClose={onClose}
@@ -104,8 +106,8 @@ export const asksResolution = ({ needsInput, resolutions }: Transition) =>
   !needsInput && resolutions.length > 0;
 
 /** Changes the status, or opens Jira when it needs to know more. */
-export const applyTransition = ({ id }: Issue, { to, needsInput }: Transition) =>
-  needsInput ? openInJira(id) : saveEdit(id, { field: "status", value: to });
+export const applyTransition = (account: string, { id }: Issue, { to, needsInput }: Transition) =>
+  needsInput ? openInJira(id) : saveEdit(account, id, { field: "status", value: to });
 
 /** Changes the status together with the resolution that Jira requires for it. */
 export function ResolutionPicker({
@@ -114,7 +116,8 @@ export function ResolutionPicker({
   anchor,
   onClose,
 }: Props & { transition: Transition }) {
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   return (
     <Picker
       label={`Resolution for ${to.name}`}
@@ -126,8 +129,9 @@ export function ResolutionPicker({
       }))}
       error={error}
       empty=""
+      onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(resolution) => run(() => saveEdit(issue.id, { field: "status", value: { ...to, resolution } }))}
+      onChoose={(resolution) => run(() => saveEdit(account, issue.id, { field: "status", value: { ...to, resolution } }))}
       onClose={onClose}
     />
   );
@@ -141,9 +145,11 @@ export const personChoice = (person: Person) => ({
 });
 
 export function PersonPicker({ issue, anchor, onClose }: Props) {
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () => {
     const [user, ...others] = await assignablePeople(issue.id);
+    if (!user) return [];
     return [
       { ...personChoice(user), hint: "You" },
       { id: "", label: "Unassigned", icon: <Avatar person={null} />, value: null },
@@ -158,15 +164,17 @@ export function PersonPicker({ issue, anchor, onClose }: Props) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="Nobody else can be assigned"
+      onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(person) => run(() => saveEdit(issue.id, { field: "assignee", value: person }))}
+      onChoose={(person) => run(() => saveEdit(account, issue.id, { field: "assignee", value: person }))}
       onClose={onClose}
     />
   );
 }
 
 export function PriorityPicker({ issue, anchor, onClose }: Props) {
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () =>
     (await listPriorities())
       .filter(({ id }) => id !== issue.priority?.id)
@@ -180,8 +188,9 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
       choices={loaded.choices}
       error={loaded.error ?? error}
       empty="There are no other priorities"
+      onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(priority) => run(() => saveEdit(issue.id, { field: "priority", value: priority }))}
+      onChoose={(priority) => run(() => saveEdit(account, issue.id, { field: "priority", value: priority }))}
       onClose={onClose}
     />
   );
@@ -189,6 +198,7 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
 
 /** Every choice counts at once. */
 export function LabelsPicker({ issue, anchor, onClose }: Props) {
+  const account = useAccount();
   const [chosen, setChosen] = useState(issue.labels);
   const [saveError, setSaveError] = useState<string>();
 
@@ -200,7 +210,7 @@ export function LabelsPicker({ issue, anchor, onClose }: Props) {
     setSaveError(undefined);
     try {
       const value = isAdded ? { added: [label], removed: [] } : { added: [], removed: [label] };
-      await saveEdit(issue.id, { field: "labels", value });
+      await saveEdit(account, issue.id, { field: "labels", value });
     } catch (error) {
       setChosen((labels) => change(labels, !isAdded));
       setSaveError(String(error));
@@ -213,6 +223,7 @@ export function LabelsPicker({ issue, anchor, onClose }: Props) {
       anchor={anchor}
       chosen={chosen}
       error={saveError}
+      onQuery={() => setSaveError(undefined)}
       onToggle={toggle}
       onClose={onClose}
     />
@@ -225,6 +236,7 @@ interface LabelChoicesProps {
   chosen: string[];
   /** Why the last choice could not be saved. */
   error?: string;
+  onQuery?: () => void;
   onToggle: (label: string) => void;
   onClose: () => void;
 }
@@ -260,6 +272,7 @@ export function LabelChoices(props: LabelChoicesProps) {
       anchor={anchor}
       choices={choices}
       find={find}
+      onQuery={props.onQuery}
       error={loaded.error ?? error}
       empty="Type to add the first label"
       onChoose={onToggle}
@@ -269,6 +282,7 @@ export function LabelChoices(props: LabelChoicesProps) {
 }
 
 export function DuePicker({ issue, anchor, onClose }: Props) {
+  const account = useAccount();
   const { error, run } = useChoosing(onClose);
   return (
     <DayPicker
@@ -276,7 +290,7 @@ export function DuePicker({ issue, anchor, onClose }: Props) {
       value={issue.due}
       anchor={anchor}
       error={error}
-      onChoose={(day) => run(() => saveEdit(issue.id, { field: "due", value: day }))}
+      onChoose={(day) => run(() => saveEdit(account, issue.id, { field: "due", value: day }))}
       onClose={onClose}
     />
   );
@@ -284,7 +298,8 @@ export function DuePicker({ issue, anchor, onClose }: Props) {
 
 /** Searches the saved issues of the same project. */
 export function ParentPicker({ issue, anchor, onClose }: Props) {
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   return (
     <ParentChoices
       label={`Change parent of ${issue.key}`}
@@ -294,10 +309,11 @@ export function ParentPicker({ issue, anchor, onClose }: Props) {
       // A subtask cannot be without one.
       canRemove={!issue.kind?.isSubtask}
       error={error}
+      onQuery={clearError}
       isBusy={isBusy}
       onChoose={(parent) => {
         const value = parent && { id: parent.id, key: parent.key, summary: parent.summary };
-        run(() => saveEdit(issue.id, { field: "parent", value }));
+        run(() => saveEdit(account, issue.id, { field: "parent", value }));
       }}
       onClose={onClose}
     />
@@ -311,6 +327,7 @@ interface ParentChoicesProps {
   current: Parent | null;
   canRemove: boolean;
   error?: string;
+  onQuery?: () => void;
   isBusy?: boolean;
   onChoose: (parent: Issue | null) => void;
   onClose: () => void;
@@ -319,14 +336,7 @@ interface ParentChoicesProps {
 export function ParentChoices(props: ParentChoicesProps) {
   const { label, anchor, search, current, error, isBusy, onChoose, onClose } = props;
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
-  const { value: found, error: searchError } = useSaved({
-    key: query,
-    read: async () => ({ query, issues: await search(query) }),
-    isAffected: ({ issues }) => issues.length > 0,
-  });
-  // The last results stay until the next ones are there, so that the list does not flicker.
-  if (found && found !== shown) setShown(found);
+  const { shown, error: searchError } = useIssueChoices(query, () => search(query));
 
   const parents = shown?.issues
     .filter(({ id }) => id !== current?.id)
@@ -348,7 +358,10 @@ export function ParentChoices(props: ParentChoicesProps) {
           : parents
       }
       find={() => parents}
-      onQuery={setQuery}
+      onQuery={(query) => {
+        props.onQuery?.();
+        setQuery(query);
+      }}
       error={searchError ?? error}
       empty="No saved issue of this project fits"
       isBusy={isBusy}
@@ -384,6 +397,18 @@ async function loadTransitions(id: string) {
   return transitions;
 }
 
+export function useIssueChoices(query: string, read: () => Promise<Issue[]>) {
+  const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
+  const { value: found, error } = useSaved({
+    key: query,
+    read: async () => ({ query, issues: await read() }),
+    isAffected: ({ issues }) => issues.length > 0,
+  });
+  // The last results stay until the next ones are there, so that the list does not flicker.
+  if (found && found !== shown) setShown(found);
+  return { shown, error };
+}
+
 /** Loads the choices once, when the picker opens. */
 export function useChoices<T>(load: () => Promise<Choice<T>[]>) {
   const [choices, setChoices] = useState<Choice<T>[]>();
@@ -410,6 +435,7 @@ export function useChoosing(onClose: () => void) {
   /** `choose` asks `isOpen` after waiting for Jira, because the user can press Esc meanwhile. */
   async function run(choose: (isOpen: () => boolean) => Promise<"stay" | void>) {
     if (isBusy) return;
+    setError(undefined);
     setBusy(true);
     try {
       const next = await choose(() => isOpen.current);
@@ -419,5 +445,5 @@ export function useChoosing(onClose: () => void) {
     }
     setBusy(false);
   }
-  return { error, isBusy, run };
+  return { error, isBusy, run, clearError: () => setError(undefined) };
 }

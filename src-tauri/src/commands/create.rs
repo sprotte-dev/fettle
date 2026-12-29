@@ -3,7 +3,7 @@ use fettle_core::demo;
 use fettle_core::{
     create::{CreateForm, CreateType, Creation, NewIssue, Unfinished},
     issue::{Issue, Person, Project},
-    sync::{create::Answer, lookup::Login},
+    sync::create::Answer,
 };
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -85,15 +85,14 @@ pub async fn people_in_project(
     background: State<'_, sync::Background>,
     project: Project,
 ) -> Result<Vec<Person>, String> {
-    let saved = || store.with(|store| store.people_in_project(&project.key));
-    if let Some(people) = saved()? {
+    if let Some(people) = store.with(|store| store.people_in_project(&project.key))? {
         return Ok(people);
     }
     // The sync only loads them for projects with saved issues.
-    let people = background.login()?.assignable_people(&project.key).await;
+    let login = background.login_for(&store)?;
+    let people = login.assignable_people(&project.key).await;
     let people = people.map_err(|error| error.to_string())?;
-    store.with(|store| store.save_people(&project.key, &people))?;
-    Ok(saved()?.unwrap_or_default())
+    store.with(|store| store.save_people_for(login.account(), &project.key, people))
 }
 
 #[tauri::command(async)]
@@ -116,6 +115,7 @@ pub async fn create_issue(
     account: String,
     issue: NewIssue,
     is_again: bool,
+    draft: Option<Value>,
 ) -> Result<Creation, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
@@ -123,12 +123,14 @@ pub async fn create_issue(
         sync::notify(&app, changed);
         return Ok(creation);
     }
-    let login = login_of(&background, &account)?;
+    let login = background.login_for_account(&store, &account)?;
     let open = store.with(|store| store.attempt(&account))?;
     let answer = if let Some(attempt) = open.filter(|_| is_again) {
         login.create_again(&issue, &attempt).await
     } else {
-        let attempt = store.with(|store| store.begin_creation(&account, &issue.project.id))?;
+        let attempt = store.with(|store| {
+            store.begin_creation_with_draft(&account, &issue.project.id, draft.as_ref())
+        })?;
         let answer = login.create(&issue, &attempt).await;
         if answer.is_err() {
             store.with(|store| store.forget_attempt(&account))?;
@@ -147,7 +149,7 @@ pub async fn find_created_issue(
     background: State<'_, sync::Background>,
     account: String,
 ) -> Result<Option<Creation>, String> {
-    let login = login_of(&background, &account)?;
+    let login = background.login_for_account(&store, &account)?;
     let Some(attempt) = store.with(|store| store.attempt(&account))? else {
         return Ok(None);
     };
@@ -165,15 +167,6 @@ pub fn forget_attempt(store: State<LocalStore>, account: &str) -> Result<(), Str
 #[tauri::command(async)]
 pub fn project_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
     store.with(|store| store.project_url(id))
-}
-
-/// The login, as long as it belongs to the account the window has written the issue for.
-fn login_of(background: &sync::Background, account: &str) -> Result<Login, String> {
-    let login = background.login()?;
-    if login.account() != account {
-        return Err("Fettle has switched to another account.".to_owned());
-    }
-    Ok(login)
 }
 
 fn finish(

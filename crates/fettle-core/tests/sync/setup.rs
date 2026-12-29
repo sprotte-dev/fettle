@@ -7,7 +7,10 @@ use fettle_core::{
     change::{Draft, DraftField, Edit},
     credentials::{Credentials, CredentialsError, Vault},
     list::ListId,
-    sync::account::{CheckedLogin, LoginField, LoginProblem, log_out},
+    sync::{
+        SyncError,
+        account::{CheckedLogin, LoginField, LoginProblem, log_out},
+    },
 };
 use serde_json::json;
 
@@ -51,7 +54,7 @@ async fn problem(site: &str) -> LoginProblem {
     result.err().expect("this login does not work")
 }
 
-fn draft() -> Draft {
+pub(super) fn draft() -> Draft {
     Draft {
         text: "Not finished".into(),
         document: None,
@@ -66,7 +69,6 @@ async fn a_working_login_is_saved_without_spaces_and_with_the_address_of_the_sit
     let vault = TestVault::default();
 
     let login = check(&setup).await.unwrap();
-    assert!(vault.load().unwrap().is_none());
     login.log_in(&mut setup.store(), &vault).unwrap();
 
     let saved = vault.load().unwrap().unwrap();
@@ -110,6 +112,45 @@ async fn a_token_in_the_wrong_field_does_not_show_up_in_the_message() {
 }
 
 #[tokio::test]
+async fn switching_accounts_counts_each_change_once_while_sync_rejects_it() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    sync(&mut setup.syncer()).await;
+    let mut store = setup.store();
+    store
+        .change("1", Edit::Summary("Order tea".into()))
+        .unwrap();
+    store.change("1", Edit::Comment("Please".into())).unwrap();
+    setup.change(|jira| jira.user = Some(SAM));
+    let second = check(&setup).await.unwrap();
+
+    let writer = setup.connection();
+    let rejecting = std::thread::spawn(move || {
+        for _ in 0..100 {
+            writer
+                .execute(
+                    r#"UPDATE changes SET rejection = CASE WHEN rejection IS NULL
+                       THEN '{"reason":"No permission","isConflict":false}' END"#,
+                    [],
+                )
+                .unwrap();
+        }
+    });
+    for _ in 0..100 {
+        let changes = store.changes().unwrap();
+        assert_eq!(changes.waiting + changes.rejected.len(), 2);
+        assert_eq!(second.changes_left_behind(&store).unwrap(), 2);
+    }
+    rejecting.join().unwrap();
+
+    setup
+        .connection()
+        .execute("UPDATE changes SET edit = '{}', rejection = NULL", [])
+        .unwrap();
+    assert!(store.changes().is_err());
+    assert!(second.changes_left_behind(&store).is_err());
+}
+
+#[tokio::test]
 async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
     let vault = TestVault::default();
@@ -147,9 +188,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     // The window can still be saving the last text of the first account.
     let late = Draft {
         text: "Finished".into(),
-        document: None,
-        audience: None,
-        before: None,
+        ..draft()
     };
     store
         .save_draft_of(&account, "1", DraftField::Comment, Some(&late))
@@ -185,16 +224,67 @@ async fn logging_in_again_keeps_the_saved_issues() {
 }
 
 #[tokio::test]
+async fn two_processes_can_start_with_the_same_login_and_an_empty_store() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let mut desktop = setup.syncer();
+    setup.syncer().sync().await.unwrap();
+    desktop.sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["1"]);
+}
+
+#[tokio::test]
+async fn a_running_sync_cannot_restore_an_account_changed_by_another_process() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let vault = TestVault::default();
+    let mut before_first_sync = setup.syncer();
+    let mut desktop = setup.syncer();
+    sync(&mut desktop).await;
+    let mut loading_lists = setup.syncer();
+    sync(&mut loading_lists).await;
+    let mut store = setup.store();
+    store.change("1", Edit::Comment("Private".into())).unwrap();
+    let mut starting = setup.syncer();
+
+    setup.change(|jira| jira.user = Some(SAM));
+    let second = check(&setup).await.unwrap();
+    second.log_in(&mut store, &vault).unwrap();
+    // The credentials the desktop still holds continue to work for the first user.
+    setup.change(|jira| jira.user = None);
+    let requests = setup.requests_to("/rest/api/3/myself").await;
+    assert!(matches!(
+        loading_lists.load_next(&[]).await,
+        Err(SyncError::LoginChanged)
+    ));
+    assert!(loading_lists.login().is_none());
+    for old in [&mut desktop, &mut starting] {
+        assert!(matches!(old.sync().await, Err(SyncError::LoginChanged)));
+        assert!(old.login().is_none());
+    }
+    assert_eq!(setup.requests_to("/rest/api/3/myself").await, requests);
+    assert!(matches!(
+        before_first_sync.sync().await,
+        Err(SyncError::LoginChanged)
+    ));
+    assert_eq!(store.sync_state().unwrap().unwrap().user.id, SAM);
+    assert!(setup.jira().issues[0].comments.is_empty());
+    assert!(setup.saved_ids().is_empty());
+}
+
+#[tokio::test]
 async fn logging_out_clears_what_came_from_jira_and_keeps_what_the_user_made() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
     let vault = TestVault::default();
     let login = check(&setup).await.unwrap();
     login.log_in(&mut setup.store(), &vault).unwrap();
-    sync(&mut setup.syncer()).await;
+    let mut desktop = setup.syncer();
+    sync(&mut desktop).await;
     let edit = Edit::Comment("Later".into());
     setup.store().change("1", edit).unwrap();
 
     log_out(&mut setup.store(), &vault).unwrap();
+    assert!(matches!(desktop.sync().await, Err(SyncError::LoginChanged)));
+    assert!(desktop.login().is_none());
+    assert!(setup.jira().issues[0].comments.is_empty());
     assert!(vault.load().unwrap().is_none());
     assert_eq!(setup.store().sync_state().unwrap(), None);
     assert!(setup.saved_ids().is_empty());

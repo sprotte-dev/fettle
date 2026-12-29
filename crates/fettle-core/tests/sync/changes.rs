@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use fettle_core::{
-    change::{Audience, Changes, Draft, DraftField, Edit, LabelChange, NewComment},
+    change::{Audience, Changes, DraftField, Edit, LabelChange, NewComment},
     issue::{Issue, Parent, Priority},
     list::ListId,
     sync::Syncer,
@@ -83,12 +83,7 @@ async fn an_offline_change_shows_at_once_survives_a_restart_and_reaches_jira_lat
 #[tokio::test]
 async fn a_sent_change_stays_visible_while_the_search_lags_behind() {
     let (setup, mut syncer) = synced().await;
-    setup.change(|jira| {
-        jira.outdated = Some(jira.issues.clone());
-        for issue in jira.outdated.iter_mut().flatten() {
-            issue.changed = true;
-        }
-    });
+    setup.change(crate::stale_search);
 
     change(&setup, Edit::Status(status("2").into()));
     change(&setup, comment("On it"));
@@ -176,6 +171,57 @@ async fn a_lost_response_does_not_repeat_the_change() {
     assert_eq!(jira.issues[0].comments.len(), 2);
     assert_eq!(jira.issues[0].status, "2");
     assert_eq!(jira.issues[0].assignee, None);
+    assert_eq!(jira.issues[0].version, 4);
+}
+
+#[tokio::test]
+async fn recovering_a_comment_already_loaded_keeps_jiras_issue_version() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, comment("Only once"));
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+
+    let loaded = syncer.login().unwrap().issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let updated = setup.details("1").issue.updated;
+    setup.change(|jira| {
+        jira.loses_responses = false;
+        // A renamed status does not move the issue's update time.
+        jira.issues[0].fields["status"] = json!({
+            "id": "1", "name": "Open", "statusCategory": { "key": "new" }
+        });
+    });
+    syncer.sync().await.unwrap();
+
+    let details = setup.details("1");
+    assert_eq!(details.issue.updated, updated);
+    assert_eq!(details.details_from, Some(updated));
+    assert_eq!(details.issue.status.name, "Open");
+    assert_eq!(details.comment_count, 1);
+    assert_eq!(details.comments.len(), 1);
+    assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn formatting_replaces_the_cached_internal_comment_even_if_the_reload_fails() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only once", Audience::Team));
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+    let loaded = syncer.login().unwrap().issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    setup.change(|jira| {
+        jira.loses_responses = false;
+        jira.breaks_after_change = true;
+    });
+    assert!(syncer.sync().await.is_err());
+
+    let details = setup.details("1");
+    assert_eq!(changes(&setup), Changes::default());
+    assert_eq!(details.comment_count, 1);
+    assert_eq!(details.comments.len(), 1);
+    assert_eq!(details.comments[0].body, NewComment::from("Only once").body);
+    assert!(details.comments[0].is_internal);
 }
 
 #[tokio::test]
@@ -241,6 +287,7 @@ async fn only_the_latest_of_several_unsent_changes_counts() {
     change(&setup, Edit::Status(status("2").into()));
     change(&setup, Edit::Status(status("3").into()));
     assert_eq!(changes(&setup).waiting, 1);
+    assert_eq!(first(&setup).status, status("3"));
 
     // Going back to what Jira has leaves nothing to send.
     let way_back = setup.details("1").transitions;
@@ -248,7 +295,7 @@ async fn only_the_latest_of_several_unsent_changes_counts() {
         way_back
             .iter()
             .flatten()
-            .any(|transition| transition.to == status("1"))
+            .any(|transition| transition.id.is_empty() && transition.to == status("1"))
     );
     change(&setup, Edit::Status(status("1").into()));
     assert_eq!(changes(&setup), Changes::default());
@@ -301,12 +348,40 @@ async fn a_change_of_a_deleted_issue_is_rejected() {
 #[tokio::test]
 async fn offers_people_offline_with_the_user_first() {
     let (setup, mut syncer) = synced().await;
+    let names = || {
+        let people = setup.store().assignable_people("1").unwrap();
+        people
+            .into_iter()
+            .map(|person| person.name)
+            .collect::<Vec<_>>()
+    };
     syncer.load_people().await.unwrap();
+    assert_eq!(names(), ["Demo Person", "Sam Potter"]);
 
-    let people = setup.store().assignable_people("1").unwrap();
+    setup.change(|jira| {
+        jira.user = Some(SAM);
+        jira.issues[0].assignee = Some(SAM.into());
+    });
+    syncer.sync().await.unwrap();
+    syncer.load_people().await.unwrap();
+    assert_eq!(names(), ["Sam Potter", "Demo Person"]);
+}
 
-    let names: Vec<_> = people.iter().map(|person| &person.name).collect();
-    assert_eq!(names, ["Demo Person", "Sam Potter"]);
+#[tokio::test]
+async fn finds_a_lost_comment_after_a_hundred_older_comments() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| {
+        jira.issues[0].comments = vec![json!({ "body": "Older" }); 100];
+        jira.loses_responses = true;
+    });
+    change(&setup, comment("Only once"));
+    assert!(syncer.sync().await.is_err());
+
+    setup.change(|jira| jira.loses_responses = false);
+    syncer.sync().await.unwrap();
+
+    assert_eq!(setup.jira().issues[0].comments.len(), 101);
+    assert_eq!(changes(&setup), Changes::default());
 }
 
 #[tokio::test]
@@ -341,13 +416,31 @@ async fn a_change_that_always_fails_does_not_block_the_others_forever() {
         .change("2", Edit::Status(status("3").into()))
         .unwrap();
 
-    let mut failures = 0;
-    while syncer.sync().await.is_err() {
-        failures += 1;
+    for _ in 1..5 {
+        assert!(syncer.sync().await.is_err());
     }
+    syncer.sync().await.unwrap();
 
-    assert_eq!(failures, 5);
+    assert_eq!(setup.requests_to("/rest/api/3/issue/1").await, 5);
     assert_eq!(setup.jira().issues[1].status, "3");
+    assert!(rejection(&setup).0.contains("HTTP 500"));
+}
+
+#[tokio::test]
+async fn a_failed_write_has_the_same_five_request_budget_as_a_failed_preflight() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.failing = Some(("issue/1/transitions", 500)));
+    change(&setup, Edit::Status(status("3").into()));
+
+    for _ in 1..5 {
+        assert!(syncer.sync().await.is_err());
+    }
+    syncer.sync().await.unwrap();
+
+    assert_eq!(
+        setup.requests_to("/rest/api/3/issue/1/transitions").await,
+        5
+    );
     assert!(rejection(&setup).0.contains("HTTP 500"));
 }
 
@@ -404,12 +497,21 @@ async fn every_field_reaches_jira_and_shows_at_once() {
     assert_eq!(changes(&setup), Changes::default());
     let mut sent = setup.details("1");
     assert!(sent.issue.updated > details.issue.updated);
+    assert_eq!(sent.details_from, Some(sent.issue.updated));
     sent.issue.updated = details.issue.updated;
     sent.details_from = details.details_from;
     assert_eq!(sent, details);
-    let jira = setup.jira();
-    assert_eq!(jira.issues[0].fields["duedate"], "2027-01-31");
-    assert_eq!(jira.issues[0].fields["description"], text);
+    assert_eq!(setup.jira().issues[0].fields["duedate"], "2027-01-31");
+    assert_eq!(setup.jira().issues[0].fields["description"], text);
+
+    change(&setup, Edit::Priority(None));
+    change(&setup, Edit::Parent(None));
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    let cleared = setup.details("1").issue;
+    assert_eq!(cleared.priority, None);
+    assert_eq!(cleared.fields.parent, None);
 }
 
 #[tokio::test]
@@ -508,12 +610,7 @@ async fn a_rejected_text_stays_until_the_user_decides() {
 #[tokio::test]
 async fn an_issue_with_a_draft_or_rejection_returns_with_its_account() {
     let (setup, mut syncer) = synced().await;
-    let draft = Draft {
-        text: "Not finished".into(),
-        document: None,
-        audience: None,
-        before: None,
-    };
+    let draft = crate::setup::draft();
     let field = DraftField::Comment;
     setup.store().save_draft("2", field, Some(&draft)).unwrap();
     setup.change(|jira| {
@@ -539,6 +636,74 @@ async fn an_issue_with_a_draft_or_rejection_returns_with_its_account() {
     assert_eq!(setup.saved_ids(), ["1", "2"]);
     assert_eq!(setup.store().draft("2", field).unwrap(), Some(draft));
     assert_eq!(rejection(&setup).0, "Too long");
+}
+
+#[tokio::test]
+async fn another_accounts_cached_ids_do_not_hide_drafts_or_rejections() {
+    let (setup, mut syncer) = synced().await;
+    let draft = crate::setup::draft();
+    setup
+        .store()
+        .save_draft("2", DraftField::Comment, Some(&draft))
+        .unwrap();
+    setup.change(|jira| jira.refusal = Some("Too long"));
+    change(&setup, Edit::Summary("First try".into()));
+    syncer.sync().await.unwrap();
+
+    setup.change(|jira| {
+        jira.user = Some(SAM);
+        for issue in &mut jira.issues {
+            issue.assignee = Some(SAM.into());
+        }
+    });
+    setup.syncer().sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["1", "2"]);
+
+    setup.change(|jira| {
+        jira.user = None;
+        for issue in &mut jira.issues {
+            issue.assignee = None;
+            issue.summary = "Recovered";
+        }
+    });
+    setup.syncer().sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["1", "2"]);
+    assert!(
+        setup
+            .saved()
+            .iter()
+            .all(|issue| issue.summary == "Recovered")
+    );
+    assert_eq!(rejection(&setup).0, "Too long");
+    assert_eq!(
+        setup.store().draft("2", DraftField::Comment).unwrap(),
+        Some(draft)
+    );
+}
+
+#[tokio::test]
+async fn late_people_and_pictures_cannot_follow_an_account_switch() {
+    let (setup, mut syncer) = synced().await;
+    let login = syncer.login().unwrap();
+    let mut person = me();
+    person.id = "old".into();
+    person.picture = Some("https://pictures.example/old".into());
+
+    setup.change(|jira| {
+        jira.user = Some(SAM);
+        jira.issues[0].assignee = Some(SAM.into());
+    });
+    setup.syncer().sync().await.unwrap();
+
+    let mut store = setup.store();
+    assert!(
+        store
+            .save_people_for(login.account(), "DEMO", vec![person])
+            .is_err()
+    );
+    syncer.load_people().await.unwrap();
+    assert_eq!(store.people_in_project("DEMO").unwrap(), None);
+    assert_eq!(store.picture("old").unwrap(), None);
 }
 
 #[tokio::test]
@@ -610,17 +775,49 @@ async fn customers_see_a_comment_only_when_the_user_says_so() {
 
 #[tokio::test]
 async fn asks_for_the_project_when_the_issue_does_not_name_its_type() {
-    let (setup, mut syncer) = synced().await;
-    setup.change(|jira| {
-        jira.issues[0].fields = json!({ "project": { "id": "10", "key": "DEMO", "name": "Demo" } });
-        // Fettle does not know this type, so it assumes that customers are around.
-        jira.project_type = Some("customer_service");
-    });
-    change(&setup, comment("Only for us"));
+    // Unknown project types might have customers.
+    for (kind, internal) in [("customer_service", true), ("software", false)] {
+        let (setup, mut syncer) = synced().await;
+        setup.change(|jira| {
+            jira.issues[0].fields = json!({
+                "project": { "id": "10", "key": "DEMO", "name": "Demo" }
+            });
+            jira.project_type = Some(kind);
+        });
+        change(&setup, comment("On it"));
+        syncer.sync().await.unwrap();
+        assert_eq!(
+            setup.details("1").comments[0].is_internal,
+            internal,
+            "{kind}"
+        );
+    }
+}
 
-    syncer.sync().await.unwrap();
+#[tokio::test]
+async fn a_lost_response_keeps_sams_comment_and_author() {
+    for audience in [Audience::Team, Audience::Customers] {
+        let setup = Setup::with_issues(vec![mine(1)]).await;
+        setup.change(|jira| {
+            jira.user = Some(SAM);
+            jira.issues[0].assignee = Some(SAM.into());
+        });
+        let mut syncer = setup.syncer();
+        crate::sync(&mut syncer).await;
+        change(&setup, for_audience("Only once", audience));
+        setup.change(|jira| jira.loses_responses = true);
+        assert!(syncer.sync().await.is_err());
 
-    assert!(setup.details("1").comments[0].is_internal);
+        setup.change(|jira| jira.loses_responses = false);
+        syncer.sync().await.unwrap();
+
+        assert_eq!(changes(&setup), Changes::default());
+        assert_eq!(setup.jira().issues[0].comments.len(), 1);
+        let comments = setup.details("1").comments;
+        assert_eq!(comments[0].author, Some(sam()));
+        assert_eq!(comments[0].body, NewComment::from("Only once").body);
+        assert_eq!(comments[0].is_internal, audience == Audience::Team);
+    }
 }
 
 #[tokio::test]
@@ -639,11 +836,43 @@ async fn a_lost_response_does_not_repeat_an_internal_comment() {
 
     let details = setup.details("1");
     assert_eq!(details.comments.len(), 1);
-    let Edit::Comment(sent) = comment("Only once") else {
-        unreachable!()
-    };
+    let sent = NewComment::from("Only once");
     assert_eq!(details.comments[0].body, sent.body);
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn recovers_an_internal_card_sent_before_or_after_an_upgrade() {
+    for legacy in [true, false] {
+        let (setup, mut syncer) = synced().await;
+        let url = "https://tea.example";
+        let mut sent = NewComment::from("See ");
+        sent.audience = Some(Audience::Team);
+        let card = json!({"type": "inlineCard", "attrs": {"url": url}});
+        sent.body["content"][0]["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(card);
+        change(&setup, Edit::Comment(sent.clone()));
+        setup.change(|jira| jira.loses_responses = true);
+        assert!(syncer.sync().await.is_err());
+        setup.change(|jira| {
+            jira.loses_responses = false;
+            let text = &mut jira.issues[0].comments[0]["body"]["content"][0];
+            assert!(text.as_str().unwrap().contains(url));
+            if legacy {
+                *text = json!(text.as_str().unwrap().replace(url, ""));
+            }
+        });
+
+        syncer.sync().await.unwrap();
+
+        assert_eq!(changes(&setup), Changes::default());
+        let jira = setup.jira();
+        assert_eq!(jira.issues[0].comments.len(), 1);
+        assert_eq!(jira.issues[0].comments[0]["body"], sent.body);
+        assert_eq!(jira.issues[0].version, 2);
+    }
 }
 
 #[tokio::test]
@@ -692,8 +921,12 @@ async fn says_what_has_arrived_when_jira_keeps_failing() {
     change(&setup, for_audience("Only for us", Audience::Team));
     setup.change(|jira| jira.formatting_error = Some(500));
 
-    while syncer.sync().await.is_err() {}
+    for _ in 1..5 {
+        assert!(syncer.sync().await.is_err());
+    }
+    syncer.sync().await.unwrap();
 
+    assert_eq!(setup.requests_to("/rest/api/3/issue/1/comment/c0").await, 5);
     let rejection = &changes(&setup).rejected[0].rejection;
     assert!(rejection.has_arrived);
     assert!(rejection.reason.contains("can already read"));
@@ -743,9 +976,7 @@ async fn sends_a_comment_that_an_older_version_has_saved() {
             [account],
         )
         .unwrap();
-    let Edit::Comment(expected) = comment("Green tea\nplease") else {
-        unreachable!()
-    };
+    let expected = NewComment::from("Green tea\nplease");
     assert_eq!(setup.details("1").comments[0].body, expected.body);
 
     syncer.sync().await.unwrap();
@@ -754,4 +985,69 @@ async fn sends_a_comment_that_an_older_version_has_saved() {
     let mark = &setup.jira().issues[0].comments[0]["properties"][0]["value"]["id"];
     assert!(mark.as_str().unwrap().starts_with("1798365500000-"));
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn recovers_a_comment_after_a_hundred_newer_replies() {
+    for audience in [Audience::Team, Audience::Customers] {
+        let (setup, mut syncer) = synced().await;
+        change(&setup, for_audience("Only once", audience));
+        setup.change(|jira| jira.loses_responses = true);
+        assert!(syncer.sync().await.is_err());
+        setup.change(|jira| {
+            jira.loses_responses = false;
+            let replies = (0..100).map(|_| json!({"by": SAM, "body": NewComment::from("Hi").body}));
+            jira.issues[0].comments.extend(replies);
+        });
+
+        syncer.sync().await.unwrap();
+
+        assert_eq!(changes(&setup), Changes::default());
+        let jira = setup.jira();
+        let issue = &jira.issues[0];
+        assert_eq!(issue.comments.len(), 101);
+        assert_eq!(
+            issue.comments[0]["body"],
+            NewComment::from("Only once").body
+        );
+        assert_eq!(
+            issue.version,
+            if audience == Audience::Team { 2 } else { 1 }
+        );
+    }
+}
+
+#[tokio::test]
+async fn never_overwrites_or_reposts_ambiguous_internal_comments() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only once", Audience::Team));
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+    setup.change(|jira| {
+        jira.loses_responses = false;
+        let comments = &mut jira.issues[0].comments;
+        comments.push(comments[0].clone());
+    });
+
+    syncer.sync().await.unwrap();
+
+    assert!(changes(&setup).rejected[0].rejection.has_arrived);
+    assert_eq!(setup.jira().issues[0].version, 1);
+}
+
+#[tokio::test]
+async fn request_timeouts_do_not_exhaust_the_comment_retry_budget() {
+    let (setup, mut syncer) = synced().await;
+    change(&setup, for_audience("Only once", Audience::Team));
+    setup.change(|jira| jira.formatting_error = Some(408));
+    for _ in 0..6 {
+        assert!(syncer.sync().await.is_err());
+        assert_eq!(changes(&setup).waiting, 1);
+    }
+
+    setup.change(|jira| jira.formatting_error = None);
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
 }

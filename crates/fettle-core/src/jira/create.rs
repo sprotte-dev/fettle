@@ -5,7 +5,7 @@ use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ErrorBody, JiraClient, JiraError, hint, raw::RawKind};
+use super::{ErrorBody, JiraClient, JiraError, hint, raw::RawKind, search};
 use crate::{
     create::{Attempt, CreateField, CreateForm, CreateType, NewIssue},
     issue::Priority,
@@ -15,12 +15,9 @@ use crate::{
 const PAGE_SIZE: usize = 200;
 /// The property that marks issues from Fettle.
 const ISSUE_MARK: &str = "dev.sprotte.fettle";
-/// More than one user creates while Fettle does not know about the first one.
-const MOST_CREATED: usize = 100;
 /// The clocks of Jira's servers can differ a little.
 const OVERLAP_MINUTES: i64 = 5;
 
-/// How Jira has answered.
 pub(crate) enum Sent {
     Created { id: String, key: String },
     Refused(ErrorBody),
@@ -132,19 +129,29 @@ impl JiraClient {
             attempt.project_id,
             minutes.max(0) + OVERLAP_MINUTES,
         );
-        let request = self.get("/rest/api/3/search/jql").query(&[
-            ("jql", jql.as_str()),
-            ("fields", "summary"),
-            ("properties", ISSUE_MARK),
-            ("maxResults", &MOST_CREATED.to_string()),
-        ]);
-        let found: MarkedIssues = self.send(request).await?;
-        let mut issues = found.issues.into_iter();
-        let issue = issues.find(|issue| issue.properties[ISSUE_MARK]["id"] == attempt.mark);
-        Ok(issue.map(|issue| {
-            self.note_change(&issue.id);
-            issue.id
-        }))
+        let mut token: Option<String> = None;
+        loop {
+            let request = self
+                .get("/rest/api/3/search/jql")
+                .query(&[
+                    ("jql", jql.as_str()),
+                    ("fields", "summary"),
+                    ("properties", ISSUE_MARK),
+                ])
+                .query(&[("maxResults", search::PAGE_SIZE)])
+                .query(&[("nextPageToken", token.as_deref())]);
+            let page: search::SearchPage<MarkedIssue> = self.send(request).await?;
+            for issue in &page.issues {
+                if issue.properties[ISSUE_MARK]["id"] == attempt.mark {
+                    self.note_change(&issue.id);
+                    return Ok(Some(issue.id.clone()));
+                }
+            }
+            token = page.next_token(token)?;
+            if token.is_none() {
+                return Ok(None);
+            }
+        }
     }
 }
 
@@ -253,11 +260,6 @@ struct RawField {
 struct RawCreated {
     id: String,
     key: String,
-}
-
-#[derive(Deserialize)]
-struct MarkedIssues {
-    issues: Vec<MarkedIssue>,
 }
 
 #[derive(Deserialize)]

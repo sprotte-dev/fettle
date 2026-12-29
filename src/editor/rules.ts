@@ -1,4 +1,3 @@
-// What turns into formatting while the user types, like in Markdown.
 import {
   InputRule,
   inputRules,
@@ -7,11 +6,10 @@ import {
 } from "prosemirror-inputrules";
 import type { MarkType } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
-import { around, follow, makeCode, makeTasks, toggleTasks } from "./commands";
+import { follow, linkText, makeCode, makeTasks } from "./commands";
 import { safeUrl, schema } from "./schema";
 
-const { blockquote, bulletList, heading, listItem, orderedList, paragraph, rule } =
-  schema.nodes;
+const { blockquote, bulletList, heading, orderedList, paragraph, rule } = schema.nodes;
 const { code, em, link, strike, strong } = schema.marks;
 
 /**
@@ -46,20 +44,19 @@ const codeRule = new InputRule(/^```([\w+#-]*)\s$/, (state, [, language], start,
 );
 
 const taskRule = new InputRule(/^\[([ xX]?)\]\s$/, (state, match, start, end) => {
-  const command = around(state.selection, listItem)
-    ? toggleTasks
-    : makeTasks(match[1].trim() ? "DONE" : "TODO");
+  const command = makeTasks(match[1].trim() ? "DONE" : "TODO");
   return follow(state.tr.delete(start, end), command);
 });
 
 const linkRule = new InputRule(
-  /\[([^[\]]+)\]\(([^\s()]+)\)$/,
+  /\[([^[\]]+)\]\(([^\s()\ufffc]+)\)$/,
   (state, [, text, url], start, end) => {
     const href = safeUrl(url);
     if (!href) return null;
     const tr = state.tr.delete(start + 1 + text.length, end).delete(start, start + 1);
     const mark = link.create({ attrs: { href } });
-    return tr.addMark(start, start + text.length, mark).removeStoredMark(link);
+    if (!linkText(tr, start, start + text.length, mark)) return null;
+    return tr.removeStoredMark(link);
   },
   { inCodeMark: false },
 );

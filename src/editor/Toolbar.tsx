@@ -1,7 +1,7 @@
 import type { Command, EditorState } from "prosemirror-state";
 import type { ReactNode } from "react";
 import { LinkIcon } from "../shared/icons";
-import { keyLabel } from "../shared/keys";
+import { isComposing, keyLabel } from "../shared/keys";
 import { around, FORMATS, linkAt, type Format } from "./commands";
 import { schema } from "./schema";
 
@@ -56,6 +56,7 @@ export function Toolbar({ state, run, onLink, focus }: Props) {
           value={code.node.attrs.language ?? ""}
           onChange={(event) => setLanguage(event.target.value)}
           onKeyDown={(event) => {
+            if (isComposing(event.nativeEvent)) return;
             if (event.key !== "Enter" && event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { addLink, findInJira, linkTypes, openIssue, searchIssues, type Issue, type Link } from "../backend";
 import { Picker, type Choice } from "../shared/Picker";
-import { useChoices, useChoosing } from "../shared/pickers";
+import { useChoices, useChoosing, useIssueChoices } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
-import { announce, useSaved } from "../shared/saved";
+import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
 import { findKey, SHORTEST_QUERY, useJira } from "../shell/jira";
 
@@ -56,19 +56,13 @@ export function LinkPicker(props: Props) {
 /** Finds saved issues first and then those that only Jira has, like the search does. */
 function OtherIssuePicker(props: Props & { relation: Relation }) {
   const { issue, links, anchor, relation, onClose } = props;
-  const { error, isBusy, run } = useChoosing(onClose);
+  const account = useAccount();
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
   const key = findKey(query, []);
   // Nothing contains a whole link.
   const text = key && query.includes("://") ? key : query.trim();
-  const { value: found, error: searchError } = useSaved({
-    key: query,
-    read: async () => ({ query, issues: await searchIssues(text) }),
-    isAffected: ({ issues }) => issues.length > 0,
-  });
-  // The last results stay until the next ones are there, so that the list does not flicker.
-  if (found && found !== shown) setShown(found);
+  const { shown, error: searchError } = useIssueChoices(query, () => searchIssues(text));
   const jira = useJira(text, findInJira);
 
   const linked = links.filter((link) => link.relation === relation.name);
@@ -91,12 +85,13 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
   const isSearching = text.length >= SHORTEST_QUERY && !jira;
   const isLoaded = shown !== undefined && (choices.length > 0 || !isSearching);
 
-  async function link(other: { key: string; id?: string }) {
+  async function link(other: { key: string; id?: string }, isOpen: () => boolean) {
     const { typeId, isInward } = relation;
     const otherId = other.id ?? (await openIssue(other.key));
+    if (!isOpen()) return;
     if (otherId === issue.id) throw "An issue cannot be linked to itself.";
     const [from, to] = isInward ? [otherId, issue.id] : [issue.id, otherId];
-    await addLink(typeId, from, to);
+    await addLink(account, typeId, from, to);
     await announce({ issues: [issue.id, otherId], lists: [], projects: false });
   }
 
@@ -107,13 +102,16 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
       width={400}
       choices={isLoaded ? choices : undefined}
       find={() => (isLoaded ? choices : undefined)}
-      onQuery={setQuery}
+      onQuery={(query) => {
+        clearError();
+        setQuery(query);
+      }}
       error={searchError ?? error ?? (choices.length === 0 ? jira?.error : undefined)}
       empty="No other issue is saved. Type to search all of Jira"
       isBusy={isBusy}
       onChoose={(other) => {
         // The results may still belong to what was typed before.
-        if (shown?.query === query) run(() => link(other));
+        if (shown?.query === query) run((isOpen) => link(other, isOpen));
       }}
       onClose={onClose}
     />

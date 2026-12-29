@@ -3,28 +3,46 @@ import { createParagraphNear } from "prosemirror-commands";
 import { Slice } from "prosemirror-model";
 import { NodeSelection, Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { toDocument, toText } from "../shared/plainText";
+import { fromLines, toText } from "../shared/plainText";
 import { open, writePart } from "./adf";
-import { safeUrl, schema } from "./schema";
+import { linkText } from "./commands";
+import { rememberCopy, safeUrl, schema } from "./schema";
 
 const { keptNested, keptTop } = schema.nodes;
+// ProseMirror serializes drags through transformCopied before it sets view.dragging.
+const startingDrag = new WeakSet<EditorView>();
 
 export const inserting = new Plugin({
   props: {
+    transformCopied(slice, view) {
+      return rememberCopy(slice, startingDrag.delete(view) ? "drag" : "clipboard");
+    },
     transformPastedHTML: withLists,
     clipboardTextParser: (text) =>
-      Slice.maxOpen(open(toDocument(text.replace(/\r\n?/g, "\n")))!.content),
+      Slice.maxOpen(open(fromLines(text.replace(/\r\n?/g, "\n")))!.content),
     clipboardTextSerializer: ({ content }) => toText(writePart(content)),
     handlePaste(view, _, { content }) {
       leaveKept(view);
-      return pasteAddress(view, content.textBetween(0, content.size, "\n").trim());
+      if (content.childCount !== 1) return false;
+      let node = content.firstChild!;
+      if (node.type === schema.nodes.paragraph && !node.attrs.extra && node.childCount === 1) {
+        node = node.firstChild!;
+      }
+      if (!node.text || node.marks.length) return false;
+      return pasteAddress(view, node.text.trim());
     },
     handleTextInput(view) {
       leaveKept(view);
       return false;
     },
-    // Input methods and dictation write without a key.
     handleDOMEvents: {
+      dragstart(view, event) {
+        if (event.dataTransfer && !event.defaultPrevented) startingDrag.add(view);
+      },
+      dragend() {
+        rememberCopy(Slice.empty, "drag");
+      },
+      // Input methods and dictation write without a key.
       compositionstart: leaveKept,
       beforeinput(view, { inputType }) {
         if (inputType.startsWith("insert")) leaveKept(view);
@@ -33,7 +51,7 @@ export const inserting = new Plugin({
   },
 });
 
-/** Writing goes on below a selected part that only Jira can restore, instead of replacing it. */
+/** Writing must not replace a selected block that only Jira can restore. */
 function leaveKept({ state, dispatch }: EditorView) {
   const { selection } = state;
   if (!(selection instanceof NodeSelection)) return;
@@ -46,8 +64,8 @@ function pasteAddress({ state, dispatch }: EditorView, text: string) {
   if (!href || $from.parent.type.spec.code) return false;
   const link = schema.mark("link", { attrs: { href } });
   const tr = empty ? state.tr.replaceSelectionWith(schema.text(text, [link]), false) : state.tr;
-  if (!empty) tr.addMark(from, to, link);
-  dispatch(tr.scrollIntoView());
+  if (!empty) linkText(tr, from, to, link);
+  if (tr.docChanged) dispatch(tr.scrollIntoView());
   return true;
 }
 
@@ -56,30 +74,32 @@ export function withLists(html: string) {
   if (!html.includes("mso-list")) return html;
   const page = new DOMParser().parseFromString(html, "text/html");
   /** The lists that are open at this point, from the outermost to the innermost. */
-  let open: Element[] = [];
+  const open: { level: number; list: Element }[] = [];
   const innermost = () => open[open.length - 1];
   let last: Element | null = null;
   for (const line of page.querySelectorAll("[style*='mso-list']")) {
-    const level = /mso-list:[^;]*\blevel(\d)/.exec(line.getAttribute("style")!)?.[1];
+    const style = line.getAttribute("style")!;
+    const level = Number(/mso-list:[^;]*\blevel([1-9])(?=\s|;|$)/.exec(style)?.[1]);
     if (!level) continue;
     const marker = line.querySelector("[style*='mso-list:Ignore' i]");
     const tag = /^\s*\(?[\da-z]+[.)]/i.test(marker?.textContent ?? "") ? "ol" : "ul";
     marker?.remove();
 
-    if (line.previousElementSibling !== last) open = [];
-    open.length = Math.min(open.length, +level);
-    if (open.length === +level && innermost().localName !== tag) open.pop();
+    if (line.previousElementSibling !== last) open.length = 0;
+    // A copied sublist can start at any level or skip levels.
+    while (open.length && innermost().level > level) open.pop();
+    if (innermost()?.level === level && innermost().list.localName !== tag) open.pop();
     const item = page.createElement("li");
-    if (open.length < +level) {
+    if (innermost()?.level !== level) {
       const list = page.createElement(tag);
       if (open.length === 0) line.before(list);
-      else innermost().lastElementChild!.append(list);
-      open.push(list);
+      else innermost().list.lastElementChild!.append(list);
+      open.push({ level, list });
     }
-    innermost().append(item);
+    innermost().list.append(item);
     item.append(...line.childNodes);
     line.remove();
-    last = open[0];
+    last = open[0].list;
   }
   return page.body.innerHTML;
 }

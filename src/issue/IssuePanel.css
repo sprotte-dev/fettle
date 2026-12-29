@@ -223,7 +223,6 @@
   color: var(--text);
 }
 
-/* Not there until the row is in use. */
 .content-section li:not(:hover, :focus-within) > .quiet {
   opacity: 0;
 }

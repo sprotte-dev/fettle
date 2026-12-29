@@ -20,13 +20,7 @@ useBackend();
 test("groups issues by status with work in progress first", async () => {
   await renderApp();
 
-  const rows = screen.getAllByRole("option").map((row) => row.textContent);
-  expect(rows.map((row) => row?.match(/DEMO-\d/)?.[0])).toEqual([
-    "DEMO-2",
-    "DEMO-4",
-    "DEMO-3",
-    "DEMO-1",
-  ]);
+  expect(shownIssues()).toEqual(["2", "4", "3", "1"]);
   expect(screen.getByText("In Progress").textContent).toBe("In Progress 2");
 });
 
@@ -116,7 +110,7 @@ test("comes back to where the list was scrolled to", async () => {
   await screen.findByText("No current sprint");
   await user.keyboard("{Meta>}1{/Meta}");
 
-  await waitFor(() => expect(within(list()).getAllByText(/^DEMO-1\d\d$/).length).toBeTruthy());
+  await waitFor(() => within(list()).getAllByText(/^DEMO-1\d\d$/));
 });
 
 test("explains why there are no issues", async () => {
@@ -136,10 +130,12 @@ test("explains why there are no issues", async () => {
 
 test("says why a list could not be loaded, also when it still shows issues", async () => {
   backend.states = { mine: { ...SYNCED, error: "Jira is busy" } };
-  await renderApp();
+  const user = await renderApp();
 
   const [header] = screen.getAllByRole("banner");
-  expect(within(header).getByRole("img", { name: "Jira is busy" })).toBeTruthy();
+  within(header).getByRole("img", { name: "Jira is busy" });
+  await user.keyboard("p");
+  await screen.findByRole("dialog", { name: "Change priority of DEMO-2" });
 });
 
 test("shows issues that the CLI fetched when the window gets focus", async () => {
@@ -158,6 +154,19 @@ test("shows why the issues could not be read", async () => {
   render(<App />);
 
   await screen.findByText("The local database could not be used");
+});
+
+test("ignores issue shortcuts while a local read error hides the list", async () => {
+  const user = await renderApp();
+  backend.issues = new Error("Cannot read list");
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  await screen.findByText("Your issues could not be loaded");
+  backend.issues = ISSUES;
+
+  await user.keyboard("jp");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  expect(selected()).toContain("DEMO-2");
 });
 
 test("changes a field with a click in the row, without opening the issue", async () => {
@@ -250,6 +259,15 @@ test("says when the filter hides everything", async () => {
   expect(screen.getAllByRole("option")).toHaveLength(4);
 });
 
+test.each(["Escape", "Enter", "ArrowDown"])("leaves a filter without matches with %s", async (key) => {
+  const user = await renderApp();
+  await user.keyboard(`fcoffee{${key}}`);
+  screen.getByText("No issue matches the filter");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("search")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("listbox"));
+});
+
 test("previews the selected issue with Space and follows the selection", async () => {
   const user = await renderApp();
 
@@ -271,8 +289,8 @@ test("keeps the selected issue in sight when the filter changes", async () => {
   await user.keyboard("f");
   await user.keyboard("kettle");
   expect(screen.getAllByRole("option")).toHaveLength(1);
-  await user.keyboard("{Escape}");
-  if (screen.queryByRole("search")) await user.keyboard("{Escape}");
+  await user.keyboard("{Escape}{Escape}");
+  expect(screen.queryByRole("search")).toBeNull();
 
   await waitFor(() => expect(selected()).toContain("DEMO-150"));
 });
@@ -364,6 +382,16 @@ test("closes the preview when a sync removes the issue from under the mouse", as
   await finishSync({ changed: { lists: [{ kind: "mine" }] } });
   expect(screen.queryByText("Descale the kettle")).toBeNull();
   expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("offers priorities in the filter in the order of the site", async () => {
+  backend.priorities = [{ id: "9", name: "Urgent" }, { id: "1", name: "Normal" }];
+  backend.issues = ISSUES.map((issue, index) => ({ ...issue, priority: backend.priorities[index % 2] }));
+  const user = await renderApp();
+  await user.keyboard("f");
+  await user.click(screen.getByRole("button", { name: "Priority" }));
+  const options = within(screen.getByRole("dialog")).getAllByRole("option");
+  expect(options.map((option) => option.textContent)).toEqual(["Urgent", "Normal"]);
 });
 
 test("comes back to a list sorted by priority where it was left", async () => {

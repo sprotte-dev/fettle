@@ -51,13 +51,32 @@ export function useMentions(
   const [found, setFound] = useState<{ query: string; people: Person[] }>();
   const [selection, setSelection] = useState({ query: "", index: 0 });
   const [style, setStyle] = useState<CSSProperties>();
+  const scope = people?.scope;
+  const [previous, setPrevious] = useState(scope);
+  if (scope !== previous) {
+    setPrevious(scope);
+    setSaved([]);
+    setFound(undefined);
+    setSelection({ query: "", index: 0 });
+    setClosed(undefined);
+  }
 
   const isOpen = query !== undefined;
   const loadSaved = useEffectEvent(() => people?.saved() ?? Promise.resolve([]));
   useEffect(() => {
+    if (!isOpen) return;
+    let isOutdated = false;
     // Without them, there are still those from Jira.
-    if (isOpen) loadSaved().then(setSaved, () => {});
-  }, [isOpen]);
+    loadSaved().then(
+      (people) => {
+        if (!isOutdated) setSaved(people);
+      },
+      () => {},
+    );
+    return () => {
+      isOutdated = true;
+    };
+  }, [isOpen, scope]);
 
   const find = useEffectEvent((query: string) => people?.find(query) ?? Promise.resolve([]));
   useEffect(() => {
@@ -72,7 +91,7 @@ export function useMentions(
       isOutdated = true;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, scope]);
 
   const matches = query === undefined ? [] : choose(query, saved, found);
   const index = selection.query === query ? Math.min(selection.index, matches.length - 1) : 0;
