@@ -6,7 +6,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::issue::{Kind, Parent, Person, Priority, Project};
+use crate::{
+    fields::{FilledField, FormField, Options},
+    issue::{Kind, Parent, Person, Priority, Project},
+};
 
 /// A type of issue that the user can create in a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +22,7 @@ pub struct CreateType {
     pub level: Option<i32>,
 }
 
-/// The fields that Fettle can fill in. Jira gives them the same names.
+/// The fields that have their own place in Fettle. Jira gives them the same names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CreateField {
@@ -40,6 +43,10 @@ pub struct CreateForm {
     pub required: Vec<CreateField>,
     /// The priorities of this project. Empty when Jira does not list them.
     pub priorities: Vec<Priority>,
+    /// All other fields that Fettle can fill in. It only knows them by their type.
+    pub others: Vec<FormField>,
+    /// What the user can choose for `others`, if Jira lists it.
+    pub options: Options,
     /// The names of required fields that Fettle cannot fill in.
     pub unsupported: Vec<String>,
     /// Jira wants to be told that the user is the reporter.
@@ -59,6 +66,9 @@ pub struct NewIssue {
     pub priority: Option<Priority>,
     pub labels: Vec<String>,
     pub parent: Option<Parent>,
+    /// The values of `CreateForm::others`.
+    #[serde(default)]
+    pub fields: Vec<FilledField>,
     /// See `CreateForm`.
     pub needs_reporter: bool,
 }

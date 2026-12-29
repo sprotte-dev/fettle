@@ -23,6 +23,19 @@ pub struct Field {
     pub kind: FieldType,
 }
 
+/// The ID that this field has on every site.
+pub(crate) const DUE: &str = "duedate";
+
+impl Field {
+    pub(crate) fn due(name: String) -> Self {
+        Self {
+            id: DUE.into(),
+            name,
+            kind: FieldType::Date,
+        }
+    }
+}
+
 /// A field that contains something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilledField {

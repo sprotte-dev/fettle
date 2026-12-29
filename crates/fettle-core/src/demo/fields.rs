@@ -1,12 +1,16 @@
 //! Made-up fields of all types. The two projects have different ones, like in a real Jira.
 
-use jiff::{SignedDuration, Timestamp, civil::date};
+use jiff::{
+    SignedDuration, Timestamp,
+    civil::{Date, date},
+};
 use serde_json::json;
 
 use super::{me, paragraph, people, project_of};
 use crate::{
     fields::{
-        Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, sort,
+        Choice, DUE, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField,
+        Options, sort,
     },
     issue::{Person, Project},
 };
@@ -62,6 +66,33 @@ pub(super) fn form(project: &Project) -> Form {
         is_general: false,
         options: Some(options.collect()),
     }
+}
+
+/// What a new issue of this type can have. Only bugs need a severity.
+pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options) {
+    let form = form(project);
+    let due = FormField {
+        field: Field::due("Due date".into()),
+        is_required: false,
+    };
+    let mut fields: Vec<_> = form.fields.into_iter().chain([due]).collect();
+    for field in &mut fields {
+        field.is_required &= kind == "Bug";
+    }
+    (fields, form.options.unwrap_or_default())
+}
+
+/// The due date has its own place in an issue.
+pub(super) fn split_due(fields: Vec<FilledField>) -> (Option<Date>, Vec<FilledField>) {
+    let (due, mut others): (Vec<_>, Vec<_>) = fields
+        .into_iter()
+        .partition(|filled| filled.field.id == DUE);
+    sort(&mut others);
+    let due = due.first().and_then(|due| match due.value {
+        FieldValue::Date(date) => Some(date),
+        _ => None,
+    });
+    (due, others)
 }
 
 /// Also those that Jira would only find in a search.

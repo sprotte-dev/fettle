@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::{
-    Store, StoreError, choice, issues::issue_in_jira, json, read_ids, read_json, save_choices,
+    Store, StoreError, choice, create, issues::issue_in_jira, json, read_ids, read_json,
+    save_choices,
 };
 use crate::{
     fields::{FieldOption, Form, Options},
@@ -31,24 +32,23 @@ impl Store {
     ) -> Result<Option<Vec<FieldOption>>, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
         let issue = issue_in_jira(&snapshot, issue_id)?.ok_or(StoreError::UnknownIssue)?;
-        let Some(form) = form_of(&issue.issue) else {
+        let (Some(form), Some(project)) = (form_of(&issue.issue), &issue.issue.fields.project)
+        else {
             return Ok(None);
         };
-        let in_form: Option<Vec<FieldOption>> = snapshot
-            .query_row(
-                "SELECT value AS options FROM choices, json_each(choices, '$.options')
-                 WHERE what = ?1 AND key = ?2",
-                [&form, field_id],
-                |row| read_json(row, "options"),
-            )
-            .optional()?;
-        if in_form.is_some() {
-            return Ok(in_form);
-        }
-        let Some(found) = found_for(&issue.issue, field_id) else {
-            return Ok(None);
-        };
-        choice(&snapshot, &found)
+        options(&snapshot, &form, &project.id, field_id)
+    }
+
+    /// Like `field_options`, for a new issue.
+    pub fn options_for_new(
+        &self,
+        project_id: &str,
+        type_id: &str,
+        field_id: &str,
+    ) -> Result<Option<Vec<FieldOption>>, StoreError> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let form = create::form_of(project_id, type_id);
+        options(&snapshot, &form, project_id, field_id)
     }
 
     /// Remembers what a search without words has found, unless the user has switched to another
@@ -56,14 +56,11 @@ impl Store {
     pub fn save_field_options(
         &mut self,
         account: &str,
-        issue: &Issue,
+        project_id: &str,
         field_id: &str,
         options: &[FieldOption],
     ) -> Result<(), StoreError> {
-        let Some(found) = found_for(issue, field_id) else {
-            return Ok(());
-        };
-        self.save_choice(account, &found, &options)
+        self.save_choice(account, &found_for(project_id, field_id), &options)
     }
 
     /// One issue of the user or the current sprint for every project and type whose form is not
@@ -127,7 +124,27 @@ fn form_of(issue: &Issue) -> Option<String> {
     Some(format!("edit form {} {}", project.id, kind.id))
 }
 
-fn found_for(issue: &Issue, field_id: &str) -> Option<String> {
-    let project = issue.fields.project.as_ref()?;
-    Some(format!("field options {} {field_id}", project.id))
+/// The options in the form, or what a search has found.
+fn options(
+    db: &Connection,
+    form: &str,
+    project_id: &str,
+    field_id: &str,
+) -> Result<Option<Vec<FieldOption>>, StoreError> {
+    let in_form = db
+        .query_row(
+            "SELECT value AS options FROM choices, json_each(choices, '$.options')
+             WHERE what = ?1 AND key = ?2",
+            [form, field_id],
+            |row| read_json(row, "options"),
+        )
+        .optional()?;
+    match in_form {
+        Some(options) => Ok(Some(options)),
+        None => choice(db, &found_for(project_id, field_id)),
+    }
+}
+
+fn found_for(project_id: &str, field_id: &str) -> String {
+    format!("field options {project_id} {field_id}")
 }

@@ -27,6 +27,9 @@ impl FakeJira {
                     field("environment", false, json!({})),
                     field("customfield_1", true, json!({ "hasDefaultValue": true })),
                     field("customfield_2", true, json!({})),
+                    custom("customfield_3", "select", true),
+                    custom("customfield_4", "multiuserpicker", false),
+                    field("duedate", false, json!({})),
                     field(
                         "priority",
                         false,
@@ -106,6 +109,17 @@ impl FakeJira {
             .collect();
         json!({ "issues": issues, "isLast": true })
     }
+}
+
+fn custom(id: &str, kind: &str, required: bool) -> Value {
+    let kind = format!("com.atlassian.jira.plugin.system.customfieldtypes:{kind}");
+    let options = json!([{ "id": "1", "value": "Option 1" }]);
+    let others = json!({
+        "schema": { "type": "any", "custom": kind },
+        "operations": ["set"],
+        "allowedValues": options,
+    });
+    field(id, required, others)
 }
 
 fn field(id: &str, required: bool, others: Value) -> Value {

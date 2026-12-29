@@ -8,6 +8,9 @@ import {
   saveNewIssue,
   unfinishedIssue,
   type Creation,
+  type Field,
+  type FieldValue,
+  type FilledField,
   type Kind,
   type NewIssue,
   type Parent,
@@ -34,6 +37,8 @@ export interface Draft {
   labels: string[];
   /** Its type decides which types the new issue can have. */
   parent: (Parent & { kind: Kind | null }) | null;
+  /** Everything else, also what the chosen type does not have. */
+  fields: FilledField[];
 }
 
 interface State {
@@ -62,7 +67,8 @@ export const hasContent = (draft: Draft | null | undefined) =>
         !isBlank(draft.description) ||
         draft.labels.length ||
         draft.assignee ||
-        draft.priority),
+        draft.priority ||
+        draft.fields.length),
   );
 
 export const blank = (project: Project | null, parent: Draft["parent"] = null): Draft => ({
@@ -74,15 +80,22 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
   priority: null,
   labels: [],
   parent,
+  fields: [],
 });
 
-/** Older versions saved the description as plain text. */
-function restore(saved: unknown) {
-  const draft = saved as Draft | null;
-  return draft && typeof draft.description === "string"
-    ? { ...draft, description: toDocument(draft.description) }
-    : draft;
+/** Older versions saved the description as plain text and knew no other fields. */
+function restore(saved: unknown): Draft | null {
+  if (!saved) return null;
+  const { description, fields = [], ...draft } = saved as Draft;
+  return {
+    ...draft,
+    description: typeof description === "string" ? toDocument(description) : description,
+    fields,
+  };
 }
+
+export const valueOf = (fields: FilledField[], id: string) =>
+  fields.find((field) => field.id === id)?.value;
 
 /** Knows the latest input at once and brings it to the database shortly after, like `Drafts`. */
 export class NewIssueStore {
@@ -128,10 +141,11 @@ export class NewIssueStore {
     if (!hasContent(this.state.draft)) this.show({ draft, problem: undefined, problems: {} });
   }
 
-  change(change: Partial<Draft>) {
+  /** `changed` are the fields whose problems are out of date now. */
+  change(change: Partial<Draft>, changed = Object.keys(change)) {
     const { draft, phase, problems } = this.state;
     if (!draft || phase !== "editing") return;
-    const left = Object.entries(problems).filter(([field]) => !(field in change));
+    const left = Object.entries(problems).filter(([field]) => !changed.includes(field));
     this.isSaved = false;
     this.show({
       draft: { ...draft, ...change },
@@ -141,6 +155,17 @@ export class NewIssueStore {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.save(), PAUSE);
   }
+
+  /** Changes one of the `fields`. `update` gets its value, and `null` empties it. */
+  changeField = (
+    { id, name, type }: Field,
+    update: (value: FieldValue | undefined) => FieldValue | null,
+  ) => {
+    const fields = this.state.draft?.fields ?? [];
+    const value = update(valueOf(fields, id));
+    const others = fields.filter((field) => field.id !== id);
+    this.change({ fields: value ? [...others, { id, name, type, value }] : others }, [id]);
+  };
 
   /** What has to be different before the issue can be sent. */
   complain(problems: Record<string, string>) {
