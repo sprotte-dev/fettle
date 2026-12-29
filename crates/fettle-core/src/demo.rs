@@ -28,6 +28,7 @@ use crate::{
 };
 
 pub mod content;
+mod fields;
 mod inbox;
 
 const SUMMARIES: [&str; 12] = [
@@ -367,6 +368,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
     let now = Timestamp::now();
     let id = number.to_string();
     let key = format!("{}-{number}", new.project.key);
+    let form = fields::form(&new.project);
     let details = IssueDetails {
         issue: Issue {
             id: id.clone(),
@@ -392,7 +394,11 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             is_complete: true,
         },
         details_from: Some(now),
-        content: Some(Content::default()),
+        content: Some(Content {
+            fields: Some(Vec::new()),
+            form: Some(form),
+            ..Default::default()
+        }),
         description: new.description,
         transitions: Some(transitions(number)),
         comments: Vec::new(),

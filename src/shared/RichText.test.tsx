@@ -67,6 +67,16 @@ test("keeps the text of unknown nodes", () => {
   expect(html({ type: "somethingNew", content: [text("Still readable")] })).toBe("Still readable");
 });
 
+test("survives attributes that cannot become text", () => {
+  const broken = { toString: null };
+  const attrs = { text: broken, shortName: broken, href: broken };
+  const linked = { type: "text", text: "Tea", marks: [{ type: "link", attrs }] };
+
+  html({ type: "mention", attrs }, { type: "emoji", attrs }, linked);
+
+  expect(document.body.textContent).toBe("@unknownTea");
+});
+
 test("opens web links in the browser", () => {
   const opened: unknown[] = [];
   mockIPC((command, payload) => opened.push([command, payload]));

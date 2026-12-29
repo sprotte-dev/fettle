@@ -2,6 +2,8 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::fields::{FilledField, Form};
+
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -109,6 +111,12 @@ pub struct Content {
     pub attachments: Vec<Attachment>,
     pub links: Vec<Link>,
     pub subtasks: Vec<LinkedIssue>,
+    /// All fields that are filled and have no place of their own, see `fields`. `None` when they
+    /// are not loaded.
+    pub fields: Option<Vec<FilledField>>,
+    /// What the user can change of these fields. `None` when it is not loaded, because Jira only
+    /// says so about single issues.
+    pub form: Option<Form>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

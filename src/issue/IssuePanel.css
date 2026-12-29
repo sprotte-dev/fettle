@@ -79,7 +79,8 @@
 
 .issue-content dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  /* A team can give its fields long names. */
+  grid-template-columns: fit-content(40%) 1fr;
   gap: 2px 12px;
   margin: 16px 0 24px;
 }
@@ -90,6 +91,7 @@
 
 .issue-content :is(dt, dd) {
   line-height: 26px;
+  overflow-wrap: anywhere;
 }
 
 .issue-content dd {
@@ -97,13 +99,24 @@
   padding-left: 8px;
 }
 
-.issue-content dd button {
+.issue-content .plain-text {
+  white-space: pre-line;
+}
+
+.issue-content .more-fields {
+  margin: -20px 0 20px -8px;
+}
+
+.issue-content :is(dd button, .values) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 6px;
-  max-width: 100%;
   min-height: 26px;
+}
+
+.issue-content dd button {
+  max-width: 100%;
   margin-left: -8px;
   line-height: 20px;
   color: var(--text);
