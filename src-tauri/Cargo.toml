@@ -1,6 +1,6 @@
 [package]
 name = "fettle"
-version = "0.1.0"
+version.workspace = true
 description = "A fast, keyboard-driven Mac client for Jira Cloud"
 authors = ["Tony David Sprotte"]
 edition = "2024"

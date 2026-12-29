@@ -168,6 +168,8 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     store.save_view(None, "Late", &view).unwrap();
     let dashboards = json!([{ "id": "1", "name": "Today", "columns": [] }]);
     store.save_dashboards(&account, &dashboards).unwrap();
+    let order = json!([{ "name": "Done", "category": "done", "ids": ["3"] }]);
+    store.save_status_order(&account, &order).unwrap();
     assert_eq!(first.changes_left_behind(&store).unwrap(), 0);
 
     setup.change(|jira| jira.user = Some(SAM));
@@ -181,6 +183,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
         assert_eq!(store.changes().unwrap().waiting, 0);
         assert!(store.views().unwrap().is_empty());
         assert_eq!(store.dashboards().unwrap(), None);
+        assert_eq!(store.status_order().unwrap(), None);
         assert_eq!(store.draft("1", DraftField::Comment).unwrap(), None);
         sync(&mut setup.syncer()).await;
     }
@@ -200,6 +203,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     assert_eq!(store.changes().unwrap().waiting, 1);
     assert_eq!(store.views().unwrap()[0].name, "Late");
     assert_eq!(store.dashboards().unwrap(), Some(dashboards));
+    assert_eq!(store.status_order().unwrap(), Some(order));
     assert_eq!(store.draft("1", DraftField::Comment).unwrap(), Some(late));
     sync(&mut setup.syncer()).await;
     assert_eq!(

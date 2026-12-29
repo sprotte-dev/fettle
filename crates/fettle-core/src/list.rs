@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::issue::{Issue, Project};
+use crate::issue::{Issue, Project, StatusCategory};
 
 /// A list of issues that Fettle keeps up to date.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -113,4 +113,15 @@ pub struct Sprint {
     /// The board limit left out some of this sprint's issues.
     #[serde(default)]
     pub is_shortened: bool,
+}
+
+/// Every status with this name and category counts as the same one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KnownStatus {
+    pub name: String,
+    pub category: StatusCategory,
+    /// Where it stands in the workflow. Differs from the category for a backlog that Jira counts as
+    /// in progress.
+    pub stage: StatusCategory,
+    pub ids: Vec<String>,
 }

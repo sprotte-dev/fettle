@@ -55,6 +55,8 @@ export interface Shell {
   showDashboardMenu: (dashboard: Dashboard, anchor: Anchor) => void;
   /** Asks for the dashboard. `hasUnsaved` says that the user sees something else than is added. */
   addToDashboard: (source: Source, hasUnsaved: boolean) => void;
+  /** Asks for the order of the statuses. */
+  arrangeStatuses: (anchor?: Anchor) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
@@ -346,6 +348,10 @@ const ALL = {
     name: "Sort and group",
     keys: ["v"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.arrange),
+  },
+  arrangeStatuses: {
+    name: "Arrange statuses",
+    prepare: ({ shell }) => () => shell.arrangeStatuses(),
   },
   switchLayout: {
     name: "Switch between list and board",

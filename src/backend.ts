@@ -16,6 +16,18 @@ export interface Status {
   category: StatusCategory;
 }
 
+/** Every status with this name and category counts as the same one. */
+export interface KnownStatus {
+  name: string;
+  category: StatusCategory;
+  /**
+   * Where it stands in the workflow. Differs from the category for a backlog that Jira counts as in
+   * progress.
+   */
+  stage: StatusCategory;
+  ids: string[];
+}
+
 export interface Person {
   id: string;
   name: string;
@@ -711,6 +723,16 @@ export const assignablePeople = (id: string) =>
 /** Asks Jira for people who can see the issue. Needs a connection. */
 export const findPeople = (id: string, query: string) =>
   invoke<Person[]>("find_people", { id, query });
+
+/** Every status that an issue can have, from open to done. */
+export const listStatuses = () => invoke<KnownStatus[]>("list_statuses");
+
+/** `null` when the user has never chosen one. */
+export const readStatusOrder = () => invoke<KnownStatus[] | null>("read_status_order");
+
+/** An empty one stands for the default. */
+export const saveStatusOrder = (account: string, order: KnownStatus[]) =>
+  invoke<void>("save_status_order", { account, order });
 
 /** Every priority of the site, the highest first. */
 export const listPriorities = () => invoke<Priority[]>("list_priorities");
