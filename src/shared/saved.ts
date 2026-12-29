@@ -33,9 +33,12 @@ export function useEdited(handle: (issueId: string, edit: Edit) => void) {
   }, []);
 }
 
-/** Saves the edit and shows it everywhere. Rejects with a message for the user. */
-export async function saveEdit(account: string, issueId: string, edit: Edit) {
-  await changeIssue(account, issueId, edit);
+/**
+ * Saves the edit and shows it everywhere. Rejects with a message for the user. `before` is what the
+ * field contained when the user began to change it, for fields that take a while.
+ */
+export async function saveEdit(account: string, issueId: string, edit: Edit, before?: Edit) {
+  await changeIssue(account, issueId, edit, before);
   await announce("all");
   for (const listener of editListeners) listener(issueId, edit);
 }

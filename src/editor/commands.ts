@@ -21,7 +21,8 @@ import {
   type Transaction,
 } from "prosemirror-state";
 import { liftTarget } from "prosemirror-transform";
-import { newId, safeUrl, schema, type Extra } from "./schema";
+import { safeUrl } from "../shared/urls";
+import { newId, schema, type Extra } from "./schema";
 
 const {
   blockquote,

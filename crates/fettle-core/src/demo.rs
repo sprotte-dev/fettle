@@ -17,6 +17,7 @@ use crate::{
     app,
     change::{Edit, Rejection, document},
     create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
+    fields::{FilledField, ListValues},
     files::Cache,
     issue::{
         Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
@@ -273,6 +274,10 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
+    store.save_site_fields(&fields::of_site())?;
+    for id in fields::CHOSEN {
+        choose_field(store, id, true)?;
+    }
     inbox::fill(store, &issues, now)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
@@ -280,7 +285,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     let rejection = Rejection {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,
-        needs_resolution: false,
+        is_incomplete: false,
         has_arrived: false,
     };
     let current = None;
@@ -288,6 +293,25 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     store.change("2", Edit::Comment("The green one is empty.".into()))?;
     store.change("4", Edit::Summary("Label all tea tins".into()))?;
     Ok(())
+}
+
+/// Also loads what only Jira knows, like the next sync would.
+pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Changed, StoreError> {
+    let changed = store.choose_field(id, is_chosen)?;
+    let issues = store.issues()?;
+    let ids: Vec<_> = issues.iter().map(|issue| issue.id.clone()).collect();
+    let complete = store.complete_ids(&ids, &store.fields_to_load()?, false)?;
+    let mut values = Vec::new();
+    for issue in issues {
+        if complete.contains(&issue.id) {
+            continue;
+        }
+        let filled = fields::filled(issue.id.parse().unwrap_or_default(), issue.updated);
+        let field = filled.into_iter().find(|filled| filled.field.id == id);
+        values.push((issue.id, field.map(|FilledField { value, .. }| value)));
+    }
+    store.save_list_values(id, &values)?;
+    Ok(changed)
 }
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
@@ -339,6 +363,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
                 project: Some(project),
+                others: ListValues::new(),
             },
             is_complete: true,
         },
@@ -369,6 +394,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
     let id = number.to_string();
     let key = format!("{}-{number}", new.project.key);
     let form = fields::form(&new.project);
+    let (due, others) = fields::split_due(new.fields);
     let details = IssueDetails {
         issue: Issue {
             id: id.clone(),
@@ -384,18 +410,19 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 kind: Some(new.kind),
                 labels: new.labels,
                 parent: new.parent,
-                due: None,
+                due,
                 reporter: Some(me()),
                 creator: Some(me()),
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
                 project: Some(new.project),
+                others: ListValues::new(),
             },
             is_complete: true,
         },
         details_from: Some(now),
         content: Some(Content {
-            fields: Some(Vec::new()),
+            fields: Some(others),
             form: Some(form),
             ..Default::default()
         }),
@@ -430,7 +457,10 @@ fn create_types() -> Vec<CreateType> {
 fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
     use CreateField::{Assignee, Description, Labels, Parent, Priority, Summary};
     let name = kind.kind.name.as_str();
+    let (others, options) = fields::for_new(project, name);
     CreateForm {
+        others,
+        options,
         fields: match name {
             "Epic" => vec![Summary, Description, Assignee],
             _ => vec![Summary, Description, Assignee, Priority, Labels, Parent],
@@ -439,7 +469,7 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
         priorities: priorities(),
         // Fettle cannot create these.
         unsupported: match (name, project.key.as_str()) {
-            ("Bug", "TEA") => vec!["Severity".into()],
+            ("Epic", "TEA") => vec!["Affected devices".into()],
             _ => Vec::new(),
         },
         needs_reporter: false,
@@ -472,8 +502,12 @@ fn transitions(number: usize) -> Vec<Transition> {
     let transition = |to: Status| Transition {
         has_unknown_form: false,
         id: format!("to-{}", to.id),
-        // Reviews need a form that only Jira has.
-        needs_input: to.id == "3" && number.is_multiple_of(3),
+        needs_input: false,
+        fields: match to.id.as_str() {
+            "3" => fields::for_review(number),
+            _ => Vec::new(),
+        },
+        options: Default::default(),
         resolutions: match to.category {
             StatusCategory::Done => ["Done", "Won't do", "Duplicate"]
                 .map(|name| Resolution {
@@ -651,6 +685,7 @@ mod tests {
             priority: None,
             labels: Vec::new(),
             parent: None,
+            fields: Vec::new(),
             needs_reporter: false,
         };
         let (Creation::Created { id: Some(id), .. }, _) = create(&mut store, new).unwrap() else {

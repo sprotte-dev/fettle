@@ -1,20 +1,27 @@
 import { use, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Issue } from "../backend";
 import type { Rank } from "../lists/arrange";
-import { ACTIONS, isActionKey } from "./actions";
+import { ACTIONS, isActionKey, useActions } from "./actions";
 import { Avatar } from "./Avatar";
 import {
+  chosenIn,
   FILTER_FIELDS,
+  fieldNameKey,
   filterOptions,
+  goneFrom,
+  idOf,
   isFiltering,
   nameKey,
-  NONE,
   NO_FILTER,
+  withChosen,
   type Filter,
+  type Filterable,
   type FilterField,
   type FilterOption,
 } from "./filter";
+import { PlusIcon } from "./icons";
 import { isComposing } from "./keys";
+import { useListFields, valueIn } from "./listFields";
 import { Picker } from "./Picker";
 import { MemoryContext } from "./saved";
 import { StatusIcon } from "./StatusIcon";
@@ -28,6 +35,8 @@ const NAMES: Record<FilterField, string> = {
   type: "Type",
   label: "Label",
 };
+
+const nameOf = (field: Filterable) => (typeof field === "string" ? NAMES[field] : field.name);
 
 interface Props {
   /** All issues, including those the filter hides. They decide what can be chosen. */
@@ -44,7 +53,25 @@ interface Props {
 
 /** Narrows down a list or board, see `filterIssues`. */
 export function FilterBar({ issues, rank, filter, onChange, onLeave, onSave, textField }: Props) {
-  const [picker, setPicker] = useState<{ field: FilterField; anchor: Element }>();
+  const [picker, setPicker] = useState<{ field: Filterable; anchor: Element }>();
+  const { shell } = useActions();
+  const { names } = use(MemoryContext);
+  const chosen = useListFields();
+  /** Another project can have other fields. */
+  const filled = useMemo(
+    () => chosen.filter(({ id }) => issues.some((issue) => valueIn(issue, id))),
+    [chosen, issues],
+  );
+  const fields: Filterable[] = [
+    ...FILTER_FIELDS,
+    ...chosen.filter((field) => filled.includes(field) || chosenIn(filter, field).length > 0),
+  ];
+
+  function change(field: Filterable, values: string[]) {
+    // Saved with the filter, for when the field is not in lists any more.
+    if (typeof field === "object") names.set(fieldNameKey(field.id), field.name);
+    onChange(withChosen(filter, field, values));
+  }
 
   function onKeyDown(event: KeyboardEvent) {
     if (isComposing(event.nativeEvent)) return;
@@ -69,18 +96,42 @@ export function FilterBar({ issues, rank, filter, onChange, onLeave, onSave, tex
         onChange={(event) => onChange({ ...filter, text: event.target.value })}
         onKeyDown={onKeyDown}
       />
-      {FILTER_FIELDS.map((field) => (
+      {fields.map((field) => (
         <button
-          key={field}
+          key={idOf(field)}
           type="button"
           aria-haspopup="dialog"
-          aria-pressed={filter[field].length > 0}
+          aria-pressed={chosenIn(filter, field).length > 0}
           onClick={(event) => setPicker({ field, anchor: event.currentTarget })}
         >
-          {NAMES[field]}{" "}
-          {filter[field].length > 0 && <Chosen issues={issues} field={field} filter={filter} />}
+          {nameOf(field)}{" "}
+          {chosenIn(filter, field).length > 0 && (
+            <Chosen issues={issues} field={field} filter={filter} />
+          )}
         </button>
       ))}
+      {goneFrom(filter, chosen).map((id) => (
+        <button
+          key={id}
+          type="button"
+          aria-haspopup="dialog"
+          aria-pressed
+          {...tip("Not in your lists any more. Choose it again to use this filter.")}
+          onClick={(event) => shell.chooseFields(event.currentTarget)}
+        >
+          {names.get(fieldNameKey(id)) ?? "Unknown field"} <strong>missing</strong>
+        </button>
+      ))}
+      <button
+        type="button"
+        className="icon-button"
+        aria-haspopup="dialog"
+        aria-label={ACTIONS.fields.name}
+        {...tip(ACTIONS.fields.name)}
+        onClick={(event) => shell.chooseFields(event.currentTarget)}
+      >
+        <PlusIcon />
+      </button>
       {isFiltering(filter) && (
         <button type="button" onClick={() => onChange(NO_FILTER)}>
           Clear
@@ -96,8 +147,8 @@ export function FilterBar({ issues, rank, filter, onChange, onLeave, onSave, tex
           {...picker}
           issues={issues}
           rank={rank}
-          chosen={filter[picker.field]}
-          onChange={(values) => onChange({ ...filter, [picker.field]: values })}
+          chosen={chosenIn(filter, picker.field)}
+          onChange={(values) => change(picker.field, values)}
           onClose={() => setPicker(undefined)}
         />
       )}
@@ -107,7 +158,7 @@ export function FilterBar({ issues, rank, filter, onChange, onLeave, onSave, tex
 
 interface ChosenProps {
   issues: Issue[];
-  field: FilterField;
+  field: Filterable;
   filter: Filter;
 }
 
@@ -115,10 +166,10 @@ interface ChosenProps {
 function Chosen({ issues, field, filter }: ChosenProps) {
   const options = useMemo(() => filterOptions(issues, field), [issues, field]);
   const { names } = use(MemoryContext);
-  const [first, ...others] = filter[field];
+  const [first, ...others] = chosenIn(filter, field);
   const name =
     options.find(({ value }) => value === first)?.name ??
-    names.get(nameKey(field, first)) ??
+    names.get(nameKey(idOf(field), first)) ??
     first;
   return (
     <strong>
@@ -131,7 +182,7 @@ function Chosen({ issues, field, filter }: ChosenProps) {
 interface PickerProps {
   issues: Issue[];
   rank: Rank;
-  field: FilterField;
+  field: Filterable;
   anchor: Element;
   chosen: string[];
   onChange: (values: string[]) => void;
@@ -146,27 +197,27 @@ function FilterPicker({ issues, rank, field, anchor, chosen, onChange, onClose }
     .filter((value) => !found.some((option) => option.value === value))
     .map((value): FilterOption => ({
       value,
-      name: names.get(nameKey(field, value)) ?? value,
+      name: names.get(nameKey(idOf(field), value)) ?? value,
     }));
   const options = [...found, ...gone];
 
   function toggle({ value, name }: FilterOption) {
-    names.set(nameKey(field, value), name);
+    names.set(nameKey(idOf(field), value), name);
     onChange(
       chosen.includes(value) ? chosen.filter((other) => other !== value) : [...chosen, value],
     );
   }
   return (
     <Picker
-      label={NAMES[field]}
+      label={nameOf(field)}
       anchor={anchor}
       choices={options.map((option) => ({
         id: option.value,
         label: option.name,
         icon: option.category ? (
           <StatusIcon status={{ name: option.name, category: option.category }} />
-        ) : field === "assignee" ? (
-          <Avatar person={option.value === NONE ? null : { id: option.value, name: option.name }} />
+        ) : option.person !== undefined ? (
+          <Avatar person={option.person} />
         ) : undefined,
         isChosen: chosen.includes(option.value),
         value: option,

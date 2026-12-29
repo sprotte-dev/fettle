@@ -5,7 +5,8 @@ import { ArrangeIcon } from "../shared/icons";
 import { Picker, type Choice } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
 import { ActionButton } from "../shared/Tooltip";
-import type { Arrangement, Arranging, Grouping, Sort } from "./arrange";
+import { byField, type Arrangement, type Arranging, type Grouping, type Sort } from "./arrange";
+import { isGroupable, useListFields } from "../shared/listFields";
 
 const SORTS: [Sort, string][] = [
   ["opened", "Sort by last opened"],
@@ -21,7 +22,6 @@ const GROUPINGS: [Grouping, string][] = [
   ["status", "Group by status"],
   ["assignee", "Group by assignee"],
   ["priority", "Group by priority"],
-  ["none", "No groups"],
 ];
 
 interface Props {
@@ -62,16 +62,29 @@ export function useArrangementPicker(list: ListId, arranging: Arranging | undefi
 function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Props) {
   const { shell } = useActions();
   const isByStatus = arrangement.isBoard || arrangement.group === "status";
-  const choices: Choice<Partial<Arrangement> | "statuses">[] = [
-    ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind).map(
-      ([sort, label]) => ({
-        id: `sort-${sort}`,
-        label,
-        isChosen: sort === arrangement.sort,
-        value: { sort },
-      }),
-    ),
-    ...(arrangement.isBoard ? [] : GROUPINGS).map(([group, label]) => ({
+  const fields = useListFields();
+  const sorts: [Sort, string][] = [
+    ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind),
+    // Every list can be sorted by due date anyway.
+    ...fields
+      .filter(({ id }) => id !== "duedate")
+      .map((field): [Sort, string] => [byField(field), `Sort by ${field.name}`]),
+  ];
+  const groupings: [Grouping, string][] = [
+    ...GROUPINGS,
+    ...fields
+      .filter(isGroupable)
+      .map((field): [Grouping, string] => [byField(field), `Group by ${field.name}`]),
+    ["none", "No groups"],
+  ];
+  const choices: Choice<Partial<Arrangement> | "statuses" | "fields">[] = [
+    ...sorts.map(([sort, label]) => ({
+      id: `sort-${sort}`,
+      label,
+      isChosen: sort === arrangement.sort,
+      value: { sort },
+    })),
+    ...(arrangement.isBoard ? [] : groupings).map(([group, label]) => ({
       id: `group-${group}`,
       label,
       isChosen: group === arrangement.group,
@@ -80,6 +93,7 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
     ...(isByStatus
       ? [{ id: "statuses", label: ACTIONS.arrangeStatuses.name, value: "statuses" as const }]
       : []),
+    { id: "fields", label: ACTIONS.fields.name, value: "fields" },
   ];
   return (
     <Picker
@@ -91,6 +105,10 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
         if (change === "statuses") {
           onClose();
           return shell.arrangeStatuses(anchor);
+        }
+        if (change === "fields") {
+          onClose();
+          return shell.chooseFields(anchor);
         }
         const next = { ...arrangement, ...change };
         // A new order starts with its first issue, and this one is not new.

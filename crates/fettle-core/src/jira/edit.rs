@@ -7,12 +7,16 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    JiraClient, JiraError,
+    JiraClient, JiraError, fields,
     raw::{RawComment, RawComments, has_customers},
 };
 use crate::{
-    change::{Audience, Edit, LabelChange, NewComment, legacy_plain_text, plain_text},
-    issue::{Comment, Person, Resolution},
+    change::{
+        Audience, Edit, EntriesEdit, FieldEdit, LabelChange, NewComment, NewStatus,
+        legacy_plain_text, plain_text,
+    },
+    fields::{Choice, FilledField},
+    issue::{Comment, Person},
 };
 
 /// The property that marks comments from Fettle.
@@ -28,16 +32,28 @@ pub(crate) enum Sent {
     Ambiguous,
 }
 
+/// Leaves everything else in the field as it is.
+fn additions<T>(added: &[T], removed: &[T], write: impl Fn(&T) -> Value) -> Vec<Value> {
+    let add = added.iter().map(|entry| json!({ "add": write(entry) }));
+    let remove = removed
+        .iter()
+        .map(|entry| json!({ "remove": write(entry) }));
+    add.chain(remove).collect()
+}
+
 impl JiraClient {
     pub async fn change_status(
         &self,
         issue_id: &str,
         transition_id: &str,
-        resolution: Option<&Resolution>,
+        new: &NewStatus,
     ) -> Result<(), JiraError> {
         let mut body = json!({ "transition": { "id": transition_id } });
-        if let Some(resolution) = resolution {
-            body["fields"] = json!({ "resolution": { "id": resolution.id } });
+        if let Some(resolution) = &new.resolution {
+            body["fields"]["resolution"] = json!({ "id": resolution.id });
+        }
+        for FilledField { field, value } in &new.fields {
+            body["fields"][&field.id] = fields::write(field.kind, Some(value));
         }
         self.change(Method::POST, issue_id, "/transitions", &body)
             .await?;
@@ -51,10 +67,10 @@ impl JiraClient {
         Ok(())
     }
 
-    /// Changes one of the fields that Jira edits directly. The status, the assignee and comments
-    /// have requests of their own.
+    /// Changes one of the fields. The status and comments have requests of their own.
     pub(crate) async fn edit(&self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
         let body = match edit {
+            Edit::Assignee(assignee) => return self.assign(issue_id, assignee.as_ref()).await,
             Edit::Summary(summary) => json!({ "fields": { "summary": summary } }),
             Edit::Description(text) => json!({ "fields": { "description": text } }),
             Edit::Priority(priority) => {
@@ -63,11 +79,23 @@ impl JiraClient {
             Edit::Due(due) => json!({ "fields": { "duedate": due } }),
             Edit::Parent(parent) => json!({ "fields": { "parent": by_id(parent, |p| &p.id) } }),
             Edit::Labels(LabelChange { added, removed }) => {
-                let add = added.iter().map(|label| json!({ "add": label }));
-                let remove = removed.iter().map(|label| json!({ "remove": label }));
-                json!({ "update": { "labels": add.chain(remove).collect::<Vec<_>>() } })
+                let label = |label: &String| json!(label);
+                json!({ "update": { "labels": additions(added, removed, label) } })
             }
-            Edit::Status(_) | Edit::Assignee(_) | Edit::Comment(_) => {
+            Edit::Field(FieldEdit { field, value }) => {
+                let value = fields::write(field.kind, value.as_ref());
+                json!({ "fields": { (field.id.as_str()): value } })
+            }
+            Edit::Entries(EntriesEdit {
+                field,
+                added,
+                removed,
+            }) => {
+                let entry = |entry: &Choice| fields::write_entry(field.kind, entry);
+                let changes = additions(added, removed, entry);
+                json!({ "update": { (field.id.as_str()): changes } })
+            }
+            Edit::Status(_) | Edit::Comment(_) => {
                 unreachable!("these have requests of their own")
             }
         };

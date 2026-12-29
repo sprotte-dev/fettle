@@ -128,7 +128,7 @@
     grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 18px 56px;
   }
 
-  .tile .row .priority,
+  .tile .row :is(.others, .priority),
   .tile .row .person > :last-child {
     display: none;
   }

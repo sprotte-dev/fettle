@@ -5,9 +5,16 @@ use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{ErrorBody, JiraClient, JiraError, hint, raw::RawKind, search};
+use super::{
+    ErrorBody, JiraClient, JiraError,
+    fields::{FieldMeta, sort_form, write},
+    hint,
+    raw::RawKind,
+    search,
+};
 use crate::{
     create::{Attempt, CreateField, CreateForm, CreateType, NewIssue},
+    fields::{DUE, Field, FieldType, FilledField, FormField},
     issue::Priority,
 };
 
@@ -179,14 +186,16 @@ fn fields(new: &NewIssue, user_id: &str) -> Value {
     if new.needs_reporter {
         fields["reporter"] = json!({ "id": user_id });
     }
+    for FilledField { field, value } in &new.fields {
+        fields[&field.id] = write(field.kind, Some(value));
+    }
     fields
 }
 
 fn form(raw: Vec<RawField>) -> CreateForm {
     let mut form = CreateForm::default();
     for field in raw {
-        let is_required = field.required && !field.has_default_value;
-        // Everything Fettle does not know is only a problem when Jira insists on it.
+        let is_required = field.meta.required && !field.has_default_value;
         let known = match field.field_id.as_str() {
             "summary" => CreateField::Summary,
             "description" => CreateField::Description,
@@ -200,15 +209,31 @@ fn form(raw: Vec<RawField>) -> CreateForm {
                 form.needs_reporter = is_required;
                 continue;
             }
+            // It has its own place in an issue, but not in a new one.
+            DUE => {
+                form.others.push(FormField {
+                    field: Field::due(field.meta.name),
+                    is_required,
+                });
+                continue;
+            }
             _ => {
-                if is_required {
-                    form.unsupported.push(field.name);
+                let name = field.meta.name.clone();
+                match field.meta.read(field.field_id, &["set"], &mut form.options) {
+                    Some(other) if other.field.kind != FieldType::Other => {
+                        form.others.push(FormField {
+                            is_required,
+                            ..other
+                        });
+                    }
+                    // Only a problem when Jira insists on it.
+                    _ => form.unsupported.extend(is_required.then_some(name)),
                 }
                 continue;
             }
         };
         if known == CreateField::Priority {
-            let values = field.allowed_values.into_iter();
+            let values = field.meta.allowed_values.into_iter();
             form.priorities = values
                 .filter_map(|value| serde_json::from_value(value).ok())
                 .collect::<Vec<Priority>>();
@@ -218,6 +243,7 @@ fn form(raw: Vec<RawField>) -> CreateForm {
             form.required.push(known);
         }
     }
+    sort_form(&mut form.others);
     form
 }
 
@@ -248,12 +274,10 @@ struct FieldPage {
 #[serde(rename_all = "camelCase")]
 struct RawField {
     field_id: String,
-    name: String,
-    required: bool,
     #[serde(default)]
     has_default_value: bool,
-    #[serde(default)]
-    allowed_values: Vec<Value>,
+    #[serde(flatten)]
+    meta: FieldMeta,
 }
 
 #[derive(Deserialize)]

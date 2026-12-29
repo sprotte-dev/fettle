@@ -46,7 +46,11 @@ export function Fields({ issue, content }: { issue: Issue; content: Content | nu
             None
           </FieldRow>
         )}
-        <FieldRows fields={used.filter(({ value }) => value.kind !== "longText")} />
+        <FieldRows
+          issue={issue}
+          fields={used.filter(({ value }) => value.kind !== "longText")}
+          form={content?.form}
+        />
         {kind && <Fact name="Type">{kind.name}</Fact>}
         {project && <Fact name="Project">{project.name}</Fact>}
         {issue.isComplete && (
@@ -56,7 +60,7 @@ export function Fields({ issue, content }: { issue: Issue; content: Content | nu
         )}
         {issue.created && <Fact name="Created">{fullDate(issue.created)}</Fact>}
         <Fact name="Updated">{fullDate(issue.updated)}</Fact>
-        {showsAll && <FieldRows fields={others} />}
+        {showsAll && <FieldRows issue={issue} fields={others} form={content?.form} />}
       </dl>
       {others.length > 0 && (
         <p className="more-fields">
@@ -102,7 +106,7 @@ function Parent({ issue }: { issue: Issue }) {
   const { key, summary } = issue.parent!;
   return (
     <Fact name="Parent">
-      <div className="parent" data-field="parent">
+      <div className="with-edit" data-field="parent">
         <button
           type="button"
           {...tip("Open parent", "openParent")}

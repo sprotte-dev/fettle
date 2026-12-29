@@ -159,6 +159,7 @@ async fn loads_all_pages_of_a_search() {
                             name: "Demo".into()
                         }),
                         has_customers: None,
+                        others: Default::default(),
                     },
                     is_complete: true,
                 },
@@ -170,6 +171,8 @@ async fn loads_all_pages_of_a_search() {
                         to: status("5", "Done", StatusCategory::Done),
                         needs_input: false,
                         resolutions: Vec::new(),
+                        fields: Vec::new(),
+                        options: Default::default(),
                         has_unknown_form: false,
                     },
                     Transition {
@@ -177,6 +180,8 @@ async fn loads_all_pages_of_a_search() {
                         to: status("1", "To Do", StatusCategory::ToDo),
                         needs_input: false,
                         resolutions: Vec::new(),
+                        fields: Vec::new(),
+                        options: Default::default(),
                         has_unknown_form: true,
                     },
                 ]),

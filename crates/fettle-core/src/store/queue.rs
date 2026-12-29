@@ -327,9 +327,18 @@ fn add(
     else {
         return Err(StoreError::UnknownIssue);
     };
-    let new = Change {
+    let unsent = unsent(db, &account)?;
+    // The user already sees what they have filled in for a status, and can change it again.
+    let mut shown = details.clone();
+    if !matches!(edit, Edit::Status(_)) {
+        let here = unsent.iter().filter(|other| other.issue_id == issue_id);
+        for change in here.filter(|other| matches!(other.edit, Edit::Status(_))) {
+            change.edit.apply_to_details(&mut shown);
+        }
+    }
+    let mut new = Change {
         id: 0,
-        before: before.or_else(|| edit.current(&details)),
+        before: before.or_else(|| edit.current(&shown)),
         account,
         issue_id: details.issue.id,
         issue_key: details.issue.key,
@@ -352,19 +361,30 @@ fn add(
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
-    let earlier = unsent(db, &new.account)?
+    let earlier = unsent
         .into_iter()
         .rfind(|change| change.is_about_the_same(&new));
     let before = match earlier {
         // Jira never sees the earlier edit, only the latest one.
         Some(earlier) if !earlier.may_have_arrived => {
-            if new.edit.is_same_value(earlier.before.as_ref()) {
+            // What the user has filled in for the earlier status still belongs into the issue.
+            if let (Edit::Status(new), Edit::Status(earlier)) = (&mut new.edit, earlier.edit) {
+                new.keep(earlier.fields);
+            }
+            let before = match (earlier.before, new.before) {
+                (Some(Edit::Status(mut earlier)), Some(Edit::Status(new))) => {
+                    earlier.keep(new.fields);
+                    Some(Edit::Status(earlier))
+                }
+                (earlier, _) => earlier,
+            };
+            if new.edit.is_same_value(before.as_ref()) {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
                 db.execute(
-                    "UPDATE changes SET edit = ?2, revision = revision + 1, attempts = 0
+                    "UPDATE changes SET edit = ?2, before = ?3, revision = revision + 1, attempts = 0
                      WHERE id = ?1",
-                    params![earlier.id, json(&new.edit)],
+                    params![earlier.id, json(&new.edit), before.as_ref().map(json)],
                 )?;
             }
             return Ok(());

@@ -53,7 +53,7 @@ export function Message({ title, text, action }: MessageProps) {
       {text && <p>{text}</p>}
       {action && (
         <button type="button" onClick={() => actions.run(action)}>
-          {ACTIONS[action].name} <kbd>{actionKey(ACTIONS[action])}</kbd>
+          {ACTIONS[action].name} {ACTIONS[action].keys && <kbd>{actionKey(ACTIONS[action])}</kbd>}
         </button>
       )}
     </div>

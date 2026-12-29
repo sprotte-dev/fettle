@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Rank } from "../lists/arrange";
-import type { Issue } from "../backend";
-import { filterIssues, filterOptions, NO_FILTER, type Filter } from "./filter";
+import type { Issue, ListField } from "../backend";
+import { filterIssues, filterOptions, isSameFilter, NO_FILTER, withChosen, type Filter } from "./filter";
 
 const BASE: Issue = {
   id: "1",
@@ -21,6 +21,7 @@ const BASE: Issue = {
   project: null,
   isComplete: true,
   hasCustomers: false,
+  others: {},
 };
 
 const KETTLE: Issue = {
@@ -97,4 +98,64 @@ test("offers each value once, statuses and priorities in their own order", () =>
   expect(names("priority")).toEqual(["No priority", "Highest", "High"]);
   expect(names("assignee")).toEqual(["Unassigned", "Sam Potter"]);
   expect(names("label")).toEqual(["No label", "kitchen", "urgent"]);
+});
+
+const field = (id: string, name: string, type: ListField["type"]): ListField => ({
+  id,
+  name,
+  type,
+  projectId: null,
+  isChosen: true,
+});
+const REVIEWER = field("7", "Reviewer", "people");
+const QA = field("8", "QA engineer", "person");
+const POINTS = field("9", "Story points", "number");
+const TESTED = field("10", "Tested on", "date");
+const TEA = field("11", "Kind of tea", "cascade");
+const FIELDS = [REVIEWER, QA, POINTS, TESTED, TEA];
+const [SAM, KIM] = ["Sam", "Kim"].map((name) => ({ id: name.toLowerCase(), name }));
+const WITH_FIELDS: Issue[] = [
+  {
+    ...BASE,
+    others: {
+      7: { kind: "people", content: [SAM, KIM] },
+      8: null,
+      9: { kind: "number", content: 10 },
+      10: { kind: "date", content: "2027-01-31" },
+      11: { kind: "choices", content: ["Green", "Sencha"].map((name) => ({ id: name, name })) },
+    },
+  },
+  {
+    ...KETTLE,
+    others: { 7: null, 8: null, 9: { kind: "number", content: 2 }, 10: null, 11: null },
+  },
+  // Its fields are not loaded yet.
+  POT,
+];
+const foundBy = (others: Filter["others"], fields = FIELDS) =>
+  filterIssues(WITH_FIELDS, { ...NO_FILTER, others }, fields).map(({ id }) => id);
+
+test("filters by the fields that the user has chosen for lists", () => {
+  expect(foundBy({ 7: ["kim"] })).toEqual(["1"]);
+  expect(foundBy({ 7: [""] })).toEqual(["2"]);
+  expect(foundBy({ 7: ["", "sam"], 9: ["2"] })).toEqual(["2"]);
+});
+
+test("finds nothing by a field that lists do not have any more", () => {
+  expect(foundBy({ 7: ["kim"] }, [QA])).toEqual([]);
+});
+
+test("offers what the chosen fields contain", () => {
+  const names = (field: ListField) => filterOptions(WITH_FIELDS, field).map(({ name }) => name);
+  expect(names(REVIEWER)).toEqual(["No Reviewer", "Kim", "Sam"]);
+  expect(names(QA)).toEqual(["No QA engineer"]);
+  expect(names(POINTS)).toEqual(["2", "10"]);
+  expect(names(TESTED)).toEqual(["No Tested on", "With Tested on"]);
+  expect(names(TEA)).toEqual(["No Kind of tea", "Green › Sencha"]);
+});
+
+test("forgets a field without chosen values", () => {
+  const chosen = withChosen(NO_FILTER, REVIEWER, ["sam"]);
+  expect(isSameFilter(chosen, NO_FILTER)).toBe(false);
+  expect(withChosen(chosen, REVIEWER, [])).toEqual(NO_FILTER);
 });

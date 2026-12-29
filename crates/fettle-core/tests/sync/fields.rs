@@ -1,10 +1,14 @@
 //! Fields that a team has added, from a simulated Jira.
 
-use fettle_core::fields::{FieldValue, FilledField};
-use serde_json::json;
+use fettle_core::{
+    change::{Changes, Edit, EntriesEdit, FieldEdit},
+    fields::{Choice, Field, FieldType, FieldValue, FilledField},
+    issue::Person,
+};
+use serde_json::{Value, json};
 
 use crate::{
-    fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine, sam},
+    fake_jira::{FakeIssue, FakeJira, ME, SAM, Setup, me, mine, sam},
     sync,
 };
 
@@ -68,4 +72,195 @@ async fn loads_the_fields_of_issues_that_an_older_version_has_saved() {
     sync(&mut syncer).await;
 
     assert_eq!(filled(&setup).unwrap().len(), 1);
+}
+
+async fn with_reviewers() -> Setup {
+    let kind = json!({ "id": "1", "name": "Task", "subtask": false });
+    let project = json!({ "id": "10", "key": "DEMO", "name": "Demo" });
+    Setup::new(FakeJira {
+        issues: vec![FakeIssue {
+            fields: json!({
+                "issuetype": kind, "project": project,
+                "customfield_7": [{ "accountId": SAM, "displayName": "Sam Potter" }],
+                "customfield_8": { "id": "2", "value": "Option 2" },
+            }),
+            ..mine(1)
+        }],
+        custom_fields: vec![
+            ("customfield_7", "Reviewers", "multiuserpicker"),
+            ("customfield_8", "Severity", "select"),
+        ],
+        ..Default::default()
+    })
+    .await
+}
+
+fn reviewers(added: &[Person], removed: &[Person]) -> Edit {
+    let entries = |people: &[Person]| people.iter().cloned().map(Choice::from).collect();
+    Edit::Entries(EntriesEdit {
+        field: Field {
+            id: "customfield_7".into(),
+            name: "Reviewers".into(),
+            kind: FieldType::People,
+        },
+        added: entries(added),
+        removed: entries(removed),
+    })
+}
+
+fn severity(id: Option<&str>) -> Edit {
+    let choice = |id: &str| Choice {
+        id: id.into(),
+        name: format!("Option {id}"),
+    };
+    Edit::Field(FieldEdit {
+        field: Field {
+            id: "customfield_8".into(),
+            name: "Severity".into(),
+            kind: FieldType::Choice,
+        },
+        value: id.map(|id| FieldValue::Choices(vec![choice(id)])),
+    })
+}
+
+fn value(setup: &Setup, id: &str) -> Option<FieldValue> {
+    let mut fields = filled(setup).unwrap().into_iter();
+    fields
+        .find(|filled| filled.field.id == id)
+        .map(|filled| filled.value)
+}
+
+fn in_jira(setup: &Setup, id: &str) -> Value {
+    setup.jira().issues[0].fields[id].clone()
+}
+
+#[tokio::test]
+async fn an_added_reviewer_shows_at_once_and_keeps_those_of_others() {
+    let setup = with_reviewers().await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+
+    setup.store().change("1", reviewers(&[me()], &[])).unwrap();
+    let both = Some(FieldValue::People(vec![sam(), me()]));
+    let named = |value: Option<FieldValue>| value.map(|value| format!("{value:?}"));
+    assert_eq!(named(value(&setup, "customfield_7")), named(both));
+
+    // Someone else has replaced Sam meanwhile.
+    setup.change(|jira| {
+        jira.issues[0].fields["customfield_7"] = json!([{ "accountId": "alex" }]);
+    });
+    syncer.sync().await.unwrap();
+
+    let people = in_jira(&setup, "customfield_7");
+    assert_eq!(people.as_array().unwrap().len(), 2);
+    assert_eq!(people[1]["accountId"], ME);
+    assert_eq!(setup.store().changes().unwrap(), Changes::default());
+
+    setup.store().change("1", reviewers(&[], &[me()])).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(
+        in_jira(&setup, "customfield_7").as_array().unwrap().len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_chosen_value_never_silently_replaces_the_one_of_someone_else() {
+    let setup = with_reviewers().await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+
+    setup.store().change("1", severity(Some("3"))).unwrap();
+    setup.store().change("1", severity(Some("1"))).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup, "customfield_8")["id"], "1");
+
+    setup.store().change("1", severity(None)).unwrap();
+    assert_eq!(value(&setup, "customfield_8"), None);
+    setup.change(|jira| {
+        jira.issues[0].fields["customfield_8"] = json!({ "id": "4", "value": "Option 4" });
+    });
+    syncer.sync().await.unwrap();
+
+    let changes = setup.store().changes().unwrap();
+    let rejection = &changes.rejected[0].rejection;
+    assert!(rejection.is_conflict);
+    assert_eq!(
+        rejection.reason,
+        "Someone else changed Severity to Option 4."
+    );
+    setup.store().retry_change(changes.rejected[0].id).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup, "customfield_8"), Value::Null);
+    assert_eq!(value(&setup, "customfield_8"), None);
+}
+
+#[tokio::test]
+async fn an_issue_that_was_never_opened_knows_its_fields_from_others_like_it() {
+    let setup = with_reviewers().await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    assert_eq!(
+        setup.store().field_options("1", "customfield_8").unwrap(),
+        None
+    );
+
+    syncer.begin_round();
+    while syncer.load_next(&[]).await.unwrap() {}
+    let asked = setup.requests_to("/rest/api/3/issue/1").await;
+    syncer.begin_round();
+    while syncer.load_next(&[]).await.unwrap() {}
+    assert_eq!(setup.requests_to("/rest/api/3/issue/1").await, asked);
+
+    setup.change(|jira| {
+        jira.issues.push(FakeIssue {
+            id: 2,
+            ..jira.issues[0].clone()
+        });
+        jira.issues[1].changed = true;
+    });
+    sync(&mut syncer).await;
+    let content = setup.details("2").content.unwrap();
+    let form = content.form.unwrap();
+    assert!(form.is_general);
+    assert_eq!(form.fields.len(), 2);
+    let options = setup.store().field_options("2", "customfield_8").unwrap();
+    assert_eq!(options.unwrap()[0].choice.name, "Option 1");
+}
+
+#[tokio::test]
+async fn issues_that_nobody_can_change_do_not_hide_the_fields_of_others() {
+    let setup = with_reviewers().await;
+    setup.change(|jira| {
+        let issue = |id| FakeIssue {
+            id,
+            ..jira.issues[0].clone()
+        };
+        jira.issues = (1..=5).map(issue).collect();
+        jira.locked = vec![1, 2, 3, 4, 5];
+    });
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let asked = async || {
+        let mut asked = 0;
+        for id in 1..=5 {
+            asked += setup.requests_to(&format!("/rest/api/3/issue/{id}")).await;
+        }
+        asked
+    };
+    assert_eq!(asked().await, 0);
+    for _ in 0..2 {
+        syncer.begin_round();
+        while syncer.load_next(&[]).await.unwrap() {}
+        assert_eq!(asked().await, 3);
+    }
+
+    // One of the first two that a new start of Fettle asks for.
+    let mut syncer = setup.syncer();
+    syncer.sync().await.unwrap();
+    setup.change(|jira| jira.locked = vec![1, 3, 4, 5]);
+    syncer.begin_round();
+    while syncer.load_next(&[]).await.unwrap() {}
+    assert!(setup.details("1").content.unwrap().form.is_some());
 }

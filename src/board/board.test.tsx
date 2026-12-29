@@ -47,6 +47,7 @@ const to = (status: Status, more = {}) => ({
   to: status,
   needsInput: false,
   resolutions: [],
+  fields: [],
   hasUnknownForm: false,
   ...more,
 });

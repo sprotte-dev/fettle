@@ -6,8 +6,9 @@ import {
 } from "prosemirror-inputrules";
 import type { MarkType } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
+import { safeUrl } from "../shared/urls";
 import { follow, linkText, makeCode, makeTasks } from "./commands";
-import { safeUrl, schema } from "./schema";
+import { schema } from "./schema";
 
 const { blockquote, bulletList, heading, orderedList, paragraph, rule } = schema.nodes;
 const { code, em, link, strike, strong } = schema.marks;

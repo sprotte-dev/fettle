@@ -2,6 +2,7 @@
 
 use fettle_core::{
     create::{Attempt, CreateField, Creation, NewIssue},
+    fields::{Choice, Field, FieldType, FieldValue, FilledField},
     issue::{Kind, Priority, Project},
     list::ListId,
     store::StoreError,
@@ -47,6 +48,7 @@ fn new_issue() -> NewIssue {
         priority: None,
         labels: Vec::new(),
         parent: None,
+        fields: Vec::new(),
         needs_reporter: false,
     }
 }
@@ -104,8 +106,72 @@ async fn finds_out_what_jira_asks_for() {
     assert_eq!(form.fields, [Summary, Labels, Description, PriorityField]);
     assert_eq!(form.required, [Summary, Description]);
     assert_eq!(form.unsupported, ["Name of customfield_2"]);
+    let others: Vec<_> = form
+        .others
+        .iter()
+        .map(|other| (&*other.field.id, other.field.kind, other.is_required))
+        .collect();
+    assert_eq!(
+        others,
+        [
+            ("customfield_3", FieldType::Choice, true),
+            ("customfield_4", FieldType::People, false),
+            ("duedate", FieldType::Date, false),
+        ]
+    );
+    assert_eq!(form.options["customfield_3"][0].choice.name, "Option 1");
     assert_eq!(form.priorities[0].name, "High");
     assert!(form.needs_reporter);
+}
+
+#[tokio::test]
+async fn sends_other_fields_in_the_format_of_their_type() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    let filled = |id: &str, kind, value| FilledField {
+        field: Field {
+            id: id.into(),
+            name: id.into(),
+            kind,
+        },
+        value,
+    };
+    let severity = Choice {
+        id: "1".into(),
+        name: "Option 1".into(),
+    };
+    let new = NewIssue {
+        fields: vec![
+            filled(
+                "customfield_3",
+                FieldType::Choice,
+                FieldValue::Choices(vec![severity]),
+            ),
+            filled(
+                "customfield_4",
+                FieldType::People,
+                FieldValue::People(vec![me(), sam()]),
+            ),
+            filled(
+                "duedate",
+                FieldType::Date,
+                FieldValue::Date("2027-01-31".parse().unwrap()),
+            ),
+        ],
+        ..new_issue()
+    };
+    assert!(matches!(
+        create(&setup, &login, &new).await,
+        Creation::Created { .. }
+    ));
+
+    let mut sent = json!(null);
+    setup.change(|jira| sent = jira.created[0]["fields"].clone());
+    assert_eq!(sent["customfield_3"], json!({ "id": "1" }));
+    assert_eq!(
+        sent["customfield_4"],
+        json!([{ "accountId": me().id }, { "accountId": sam().id }])
+    );
+    assert_eq!(sent["duedate"], "2027-01-31");
 }
 
 #[tokio::test]
@@ -124,8 +190,28 @@ async fn remembers_types_and_forms_until_the_account_changes() {
         .unwrap();
 
     assert_eq!(setup.store().create_types("10").unwrap(), Some(types));
-    assert_eq!(setup.store().create_form("10", "1").unwrap(), Some(form));
+    assert_eq!(
+        setup.store().create_form("10", "1").unwrap().as_ref(),
+        Some(&form)
+    );
     assert_eq!(setup.store().create_form("10", "2").unwrap(), None);
+    let severity = |kind| {
+        let store = setup.store();
+        store.options_for_new("10", kind, "customfield_3").unwrap()
+    };
+    assert_eq!(severity("1").unwrap()[0].choice.name, "Option 1");
+    assert_eq!(severity("2"), None);
+    let found = &form.options["customfield_3"];
+    store
+        .save_field_options(login.account(), "10", "customfield_3", found)
+        .unwrap();
+    assert_eq!(severity("2").as_ref(), Some(found));
+
+    // An older version did not know most fields.
+    let older = "UPDATE choices SET choices = json_remove(choices, '$.others', '$.options')
+                 WHERE what LIKE '%form%'";
+    assert_eq!(setup.connection().execute(older, []).unwrap(), 1);
+    assert_eq!(store.create_form("10", "1").unwrap(), None);
 
     setup.change(|jira| jira.user = Some("sam"));
     crate::sync(&mut setup.syncer()).await;

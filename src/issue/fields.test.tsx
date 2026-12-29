@@ -11,6 +11,7 @@ const filled = (field: Field, value: FieldValue): FilledField => ({ ...field, va
 const form = (...fields: Field[]) => ({
   fields: fields.map((field) => ({ ...field, isRequired: false })),
   canEdit: true,
+  isGeneral: false,
 });
 
 const REVIEWER = field("customfield_7", "Reviewer", "people");
@@ -47,7 +48,7 @@ test("shows fields with their name in Jira and long texts below", async () => {
       }),
       filled(NOTES, { kind: "longText", content: plain("Mind the steam") }),
     ],
-    form: { fields: [], canEdit: false },
+    form: { fields: [], canEdit: false, isGeneral: false },
   });
 
   expect(valueOf("Reviewer")?.textContent).toBe(`${ME.name}${SAM.name}`);
@@ -112,7 +113,7 @@ test("hides nothing that the user only must not change", async () => {
   backend.contents["4"] = {
     ...EMPTY_CONTENT,
     fields: [filled(SEVERITY, HARMLESS)],
-    form: { fields: [], canEdit: false },
+    form: { fields: [], canEdit: false, isGeneral: false },
   };
   await user.keyboard("j");
   await screen.findByText("Severity");

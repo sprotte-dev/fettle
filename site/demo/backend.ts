@@ -15,6 +15,7 @@ import type {
   Issue,
   IssueDetails,
   KnownStatus,
+  ListField,
   ListId,
   ListState,
   NewIssue,
@@ -31,6 +32,7 @@ import {
   ISSUES,
   KINDS,
   LABELS,
+  LIST_FIELDS,
   LISTS,
   ME,
   NEWS,
@@ -55,6 +57,7 @@ const SESSION: Session = {
 let issues: IssueDetails[] = ISSUES.map(detailsOf);
 const lists: Record<string, string[]> = { ...LISTS };
 const chosen = new Set(PROJECTS.map(({ id }) => id));
+let listFields: ListField[] = LIST_FIELDS;
 const drafts: Record<string, Draft> = {};
 const savedFilters: SavedFilter[] = [
   {
@@ -62,7 +65,7 @@ const savedFilters: SavedFilter[] = [
     name: "Bugs in the kettle",
     view: {
       list: { kind: "project", id: "2" },
-      filter: { text: "", status: [], assignee: [], priority: [], type: ["Bug"], label: [] },
+      filter: { text: "", status: [], assignee: [], priority: [], type: ["Bug"], label: [], others: {} },
       arrangement: { sort: "priority", group: "status" },
       names: {},
     },
@@ -201,11 +204,12 @@ function create({ project, kind, ...fields }: NewIssue) {
       project,
       isComplete: true,
       hasCustomers: false,
+      others: {},
       detailsFrom: now,
       transitions: issues[0].transitions,
       comments: [],
       commentCount: 0,
-      content: { attachments: [], links: [], subtasks: [] },
+      content: { attachments: [], links: [], subtasks: [], fields: [], form: null },
     },
     ...issues,
   ];
@@ -224,6 +228,7 @@ const FORM: CreateForm = {
   fields: NEW_FIELDS,
   required: ["summary"],
   priorities: PRIORITIES,
+  others: [],
   unsupported: [],
   needsReporter: false,
 };
@@ -287,6 +292,13 @@ function answer(command: string, payload: Payload): unknown {
     case "choose_project":
       if (payload.isChosen) chosen.add(id);
       else chosen.delete(id);
+      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
+    case "list_fields":
+      return listFields;
+    case "choose_field":
+      listFields = listFields.map((field) =>
+        field.id === id ? { ...field, isChosen: payload.isChosen } : field,
+      );
       return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
     case "list_filters":
       return [{ id: "1", name: "Most urgent", isChosen: true }];
@@ -404,7 +416,7 @@ export const controls = {
         before: { field: "status", value: before },
         reason: "Someone else changed the status to In review.",
         isConflict: true,
-        needsResolution: false,
+        isIncomplete: false,
         hasArrived: false,
       },
     ];

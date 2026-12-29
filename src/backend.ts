@@ -87,6 +87,11 @@ export interface Issue {
   isComplete: boolean;
   /** Whether customers can read comments, see `Audience`. `null` when Fettle does not know. */
   hasCustomers: boolean | null;
+  /**
+   * What the fields contain that the user has chosen for lists, by ID. `null` when a field is empty,
+   * and missing while it is not loaded. See `valueIn`.
+   */
+  others: Record<string, FieldValue | null>;
 }
 
 export interface IssueDetails extends Issue {
@@ -126,6 +131,13 @@ export interface Field {
   type: FieldType;
 }
 
+/** A field of the site that lists can show, sort and filter by. */
+export interface ListField extends Field {
+  /** Only the issues of this project have it. `null` when it is not limited to one. */
+  projectId: string | null;
+  isChosen: boolean;
+}
+
 export interface FilledField extends Field {
   value: FieldValue;
 }
@@ -135,6 +147,11 @@ export interface Form {
   fields: FormField[];
   /** Whether there is anything to change at all, also in fields that have their own place. */
   canEdit: boolean;
+  /**
+   * Belongs to another issue of the same project and type, which can have other rules. `loadIssue`
+   * loads the one of the issue itself.
+   */
+  isGeneral: boolean;
 }
 
 export interface FormField extends Field {
@@ -186,6 +203,12 @@ export interface Choice {
   name: string;
 }
 
+/** What the user can choose for a field. */
+export interface FieldOption extends Choice {
+  /** Only in a cascade. */
+  below?: Choice[];
+}
+
 /** Like "2d 4h". */
 export interface TimeTracking {
   estimate: string | null;
@@ -226,13 +249,15 @@ export interface LinkType {
 
 export interface Transition {
   to: Status;
-  /** Jira requires more than a resolution, which only works in the browser. */
+  /** Jira requires something that Fettle cannot fill in, which only works in the browser. */
   needsInput: boolean;
   /** Jira requires one of these to be sent along. Empty when it does not ask for a resolution. */
   resolutions: Resolution[];
+  /** What else Jira requires and the issue does not have yet. */
+  fields: FormField[];
   /**
    * Jira shows a form whose fields are not known yet. `loadIssue` finds out, after that
-   * `needsInput` and `resolutions` can be trusted.
+   * everything else can be trusted.
    */
   hasUnknownForm: boolean;
 }
@@ -257,8 +282,14 @@ export interface NewComment {
   audience?: Audience;
 }
 
+/** `resolution` and `fields` are for what the `Transition` requires. */
+export interface NewStatus extends Status {
+  resolution?: Resolution;
+  fields?: FilledField[];
+}
+
 export type Edit =
-  | { field: "status"; value: Status & { resolution?: Resolution } }
+  | { field: "status"; value: NewStatus }
   | { field: "assignee"; value: Person | null }
   | { field: "comment"; value: NewComment }
   | { field: "summary"; value: string }
@@ -267,10 +298,14 @@ export type Edit =
   /** Only what the user has changed, so that labels added by others stay. */
   | { field: "labels"; value: { added: string[]; removed: string[] } }
   | { field: "due"; value: string | null }
-  | { field: "parent"; value: Parent | null };
+  | { field: "parent"; value: Parent | null }
+  /** A field that Fettle only knows by its type. `null` empties it. */
+  | { field: "field"; value: Field & { value: FieldValue | null } }
+  /** The same for a field with several values. Only what the user has changed, like for labels. */
+  | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
-/** The fields that take a while to write. */
-export type DraftField = "summary" | "description" | "comment";
+/** "summary", "description", "comment" or the ID of a field with a long text. */
+export type DraftField = string;
 
 /** A text the user has not finished yet. */
 export interface Draft {
@@ -475,8 +510,8 @@ export interface RejectedChange {
   reason: string;
   /** Someone else changed the same field, so trying again would replace their change. */
   isConflict: boolean;
-  /** Jira only accepts this status together with a resolution, see `Transition`. */
-  needsResolution: boolean;
+  /** Jira only accepts this status together with a resolution or fields, see `Transition`. */
+  isIncomplete: boolean;
   /** Jira has the comment already, but without its formatting. Another one would repeat it. */
   hasArrived: boolean;
 }
@@ -496,7 +531,7 @@ export interface CreateType extends Kind {
   level: number | null;
 }
 
-/** The fields of a new issue that Fettle can fill in. */
+/** The fields of a new issue that have a place of their own. */
 export type CreateField = "summary" | "description" | "assignee" | "priority" | "labels" | "parent";
 
 /** What Jira asks for when the user creates an issue of a certain type in a project. */
@@ -506,6 +541,8 @@ export interface CreateForm {
   required: CreateField[];
   /** The priorities of this project. Empty when Jira does not list them. */
   priorities: Priority[];
+  /** Everything else that Fettle can fill in, by name. */
+  others: FormField[];
   /** The names of required fields that Fettle cannot fill in. */
   unsupported: string[];
   /** Has to be sent along with the issue. */
@@ -522,6 +559,8 @@ export interface NewIssue {
   priority: Priority | null;
   labels: string[];
   parent: Parent | null;
+  /** All others that have a value. */
+  fields: FilledField[];
   needsReporter: boolean;
 }
 
@@ -548,7 +587,7 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects, boards or filters to choose from are different. */
+    /** Whether the projects, boards, filters or fields to choose from are different. */
     projects: boolean;
   };
 }
@@ -590,6 +629,13 @@ export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
+
+/** All fields of the site that lists can show, by name. */
+export const listFields = () => invoke<ListField[]>("list_fields");
+
+/** Shows a field in lists and on boards, or removes it. */
+export const chooseField = (id: string, isChosen: boolean) =>
+  invoke<void>("choose_field", { id, isChosen });
 
 /** The favourites from Jira and the chosen filters, by name. */
 export const listFilters = () => invoke<FilterChoice[]>("list_filters");
@@ -742,6 +788,17 @@ export const readStatusOrder = () => invoke<KnownStatus[] | null>("read_status_o
 export const saveStatusOrder = (account: string, order: KnownStatus[]) =>
   invoke<void>("save_status_order", { account, order });
 
+/**
+ * What the user can choose for a field of the issue, as Fettle remembers it. `null` until it was
+ * loaded once.
+ */
+export const fieldOptions = (id: string, fieldId: string) =>
+  invoke<FieldOption[] | null>("field_options", { id, fieldId });
+
+/** Asks Jira for them. The query only matters for fields with too many of them to load. */
+export const findFieldOptions = (id: string, { id: fieldId, name, type }: Field, query: string) =>
+  invoke<FieldOption[]>("find_field_options", { id, field: { id: fieldId, name, type }, query });
+
 /** Every priority of the site, the highest first. */
 export const listPriorities = () => invoke<Priority[]>("list_priorities");
 
@@ -768,6 +825,10 @@ export const listChanges = () => invoke<Changes>("list_changes");
  */
 export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
   invoke<void>("change_issue", { account, id, edit, before });
+
+/** The fields of the issue with an unfinished text, whether or not the issue still has them. */
+export const unfinishedFields = (account: string, id: string) =>
+  invoke<DraftField[]>("unfinished_fields", { account, id });
 
 export const readDraft = (account: string, id: string, field: DraftField) =>
   invoke<Draft | null>("read_draft", { account, id, field });
@@ -811,6 +872,28 @@ export const loadCreateForm = (projectId: string, typeId: string) =>
 /** Everyone who can work on the project, the user first. */
 export const peopleInProject = (project: Project) =>
   invoke<Person[]>("people_in_project", { project });
+
+/** Asks Jira for people who can see the issues of the project. */
+export const findPeopleInProject = (project: Project, query: string) =>
+  invoke<Person[]>("find_people_in_project", { project, query });
+
+/** Like `fieldOptions`, for a new issue. */
+export const optionsForNew = (projectId: string, typeId: string, fieldId: string) =>
+  invoke<FieldOption[] | null>("options_for_new", { projectId, typeId, fieldId });
+
+/** Like `findFieldOptions`, for a new issue. */
+export const findOptionsForNew = (
+  projectId: string,
+  typeId: string,
+  { id, name, type }: Field,
+  query: string,
+) =>
+  invoke<FieldOption[]>("find_options_for_new", {
+    projectId,
+    typeId,
+    field: { id, name, type },
+    query,
+  });
 
 /**
  * Saved issues of the project that a new one can belong to, at most 100. Those of the preferred

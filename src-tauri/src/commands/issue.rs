@@ -2,6 +2,7 @@
 use fettle_core::demo;
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
+    fields::{Field, FieldOption},
     issue::{Comment, Issue, IssueDetails, Person, Priority},
     sync::lookup::Login,
 };
@@ -97,6 +98,52 @@ pub async fn find_people(
     Ok(people)
 }
 
+/// What the user can choose for a field, as Fettle remembers it. `None` until it was loaded once.
+#[tauri::command(async)]
+pub fn field_options(
+    store: State<LocalStore>,
+    id: &str,
+    field_id: &str,
+) -> Result<Option<Vec<FieldOption>>, String> {
+    store.with(|store| store.field_options(id, field_id))
+}
+
+/// Asks Jira what the user can choose for a field.
+#[tauri::command]
+pub async fn find_field_options(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+    field: Field,
+    query: String,
+) -> Result<Vec<FieldOption>, String> {
+    let saved = |store: &LocalStore| {
+        let options = store.with(|store| store.field_options(&id, &field.id))?;
+        Ok(options.unwrap_or_default())
+    };
+    if is_demo() {
+        return saved(&store);
+    }
+    let login = background.login_for(&store)?;
+    let Some(details) = store.with(|store| store.issue(&id))? else {
+        return Ok(Vec::new());
+    };
+    let project = details.issue.fields.project.as_ref();
+    let project_id = project.map_or("", |project| &project.id);
+    let found = login.find_options(project_id, &field, &query).await;
+    let Some(options) = found.map_err(|error| error.to_string())? else {
+        load(&app, &store, &login, &id).await?;
+        return saved(&store);
+    };
+    if query.is_empty() {
+        store.with(|store| {
+            store.save_field_options(login.account(), project_id, &field.id, &options)
+        })?;
+    }
+    Ok(options)
+}
+
 #[tauri::command(async)]
 pub fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
     store.with(|store| store.issue_url(id))
@@ -157,13 +204,22 @@ pub fn possible_parents(
 }
 
 #[tauri::command(async)]
+pub fn unfinished_fields(
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+) -> Result<Vec<DraftField>, String> {
+    store.with(|store| store.unfinished_fields(account, id))
+}
+
+#[tauri::command(async)]
 pub fn read_draft(
     store: State<LocalStore>,
     account: &str,
     id: &str,
     field: DraftField,
 ) -> Result<Option<Draft>, String> {
-    store.with(|store| store.draft_of(account, id, field))
+    store.with(|store| store.draft_of(account, id, &field))
 }
 
 #[tauri::command(async)]
@@ -174,5 +230,5 @@ pub fn save_draft(
     field: DraftField,
     draft: Option<Draft>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_draft_of(account, id, field, draft.as_ref()))
+    store.with(|store| store.save_draft_of(account, id, &field, draft.as_ref()))
 }

@@ -1,6 +1,15 @@
-import { use, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import {
+  listFields,
   listFilters,
   listProjects,
   listSavedFilters,
@@ -17,6 +26,7 @@ import {
   type Dashboard,
   type Issue,
   type KnownStatus,
+  type ListField,
   type NewVersion,
   type Session,
 } from "../backend";
@@ -53,7 +63,6 @@ import {
   goToDashboard,
   goToFilter,
   type ActionId,
-  type Field,
   type Shell,
 } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
@@ -66,10 +75,11 @@ import {
 } from "../shared/drafts";
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
+import { ListFieldsContext } from "../shared/listFields";
 import { TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
-import { FieldPicker } from "../shared/pickers";
+import { FieldPicker, type Picked } from "../shared/FieldPicker";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
@@ -78,6 +88,7 @@ import {
   MemoryContext,
   useChanged,
   useSaved,
+  useUnchanged,
 } from "../shared/saved";
 import { Saver } from "../shared/saver";
 import { Tooltip } from "../shared/Tooltip";
@@ -86,6 +97,7 @@ import { FilterDialog, type FilterTask } from "./FilterDialogs";
 import { FirstProjects } from "./FirstProjects";
 import { Footer } from "./Footer";
 import { JiraFilterPicker } from "./JiraFilterPicker";
+import { ListFieldsPicker, withDistinctNames } from "./ListFieldsPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import { Shortcuts } from "./Shortcuts";
@@ -240,11 +252,12 @@ function Window({ savers, session, isNew }: Props) {
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
+  const [fieldDialog, setFieldDialog] = useState<{ anchor?: Anchor }>();
   /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
   const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
-  const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
+  const [picker, setPicker] = useState<Picked>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
   const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
@@ -288,7 +301,12 @@ function Window({ savers, session, isNew }: Props) {
         if (takesFocus || narrow().matches) actions.parts.panel?.focus();
       },
       closeIssue: () => setRoute((route) => ({ ...route, issueId: undefined })),
-      pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
+      pick(field, issue, anchor) {
+        if (typeof field === "object" && field.type === "longText") {
+          return actions.parts.panel?.editField?.(field.id);
+        }
+        setPicker({ field, issue, anchor: anchor ?? findField(issue, field) });
+      },
       create: (parent) => setCreating({ parent }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done) =>
@@ -314,6 +332,7 @@ function Window({ savers, session, isNew }: Props) {
       addToDashboard: (source, hasUnsaved) =>
         setDashboardTask({ kind: "add", source, hasUnsaved }),
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
+      chooseFields: (anchor) => setFieldDialog({ anchor }),
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
@@ -343,6 +362,11 @@ function Window({ savers, session, isNew }: Props) {
     read: listFilters,
     isAffected: (changed) => changed.projects,
   });
+  const siteFields = useSaved({
+    key: "listFields",
+    read: listFields,
+    isAffected: (changed) => changed.projects,
+  });
   const { value: allFilters } = useSaved({
     key: "savedFilters",
     read: () => readSavedFilters(memory),
@@ -370,6 +394,10 @@ function Window({ savers, session, isNew }: Props) {
   }
   const statusOrder = useStatusOrder(savers.statusOrder, actions.shell.tell);
   const rank = useRank(statusOrder.order);
+  // Missing while they are read. Rows without them would change right after.
+  const readFields = siteFields.value ?? (siteFields.error === undefined ? undefined : []);
+  const chosenFields = readFields?.filter(({ isChosen }) => isChosen);
+  const fields = useUnchanged(chosenFields && withDistinctNames(chosenFields, allProjects));
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
     [allProjects],
@@ -465,9 +493,9 @@ function Window({ savers, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (dialog || filterTask || dashboardTask || statusDialog) return;
+    if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
     if (document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, filterTask, dashboardTask, statusDialog, actions]);
+  }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
     return (
@@ -483,7 +511,7 @@ function Window({ savers, session, isNew }: Props) {
       </main>
     );
   }
-  if (!isListening || !rank) return null;
+  if (!isListening || !rank || !fields) return null;
 
   const title = placeName ?? "";
   const shared = { title, openId: issueId, marked: menu?.issue, sync };
@@ -544,7 +572,7 @@ function Window({ savers, session, isNew }: Props) {
   const isCovered = isNarrow && issueId !== undefined;
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
-    <ActionsContext value={actions}>
+    <Contexts actions={actions} fields={fields}>
       <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
         {isSidebarShown && (
           <Sidebar
@@ -675,6 +703,16 @@ function Window({ savers, session, isNew }: Props) {
           onClose={() => setDashboardTask(undefined)}
         />
       )}
+      {fieldDialog && (
+        <ListFieldsPicker
+          {...fieldDialog}
+          fields={siteFields.value}
+          loadError={siteFields.error}
+          projects={allProjects}
+          sync={sync}
+          onClose={() => setFieldDialog(undefined)}
+        />
+      )}
       {statusDialog && statusOrder.order && (
         <StatusOrderDialog
           {...statusDialog}
@@ -696,9 +734,21 @@ function Window({ savers, session, isNew }: Props) {
         onClose={() => setCreating(undefined)}
       />
       <Tooltip />
-    </ActionsContext>
+    </Contexts>
   );
 }
+
+interface ContextProps {
+  actions: Actions;
+  fields: ListField[];
+  children: ReactNode;
+}
+
+const Contexts = ({ actions, fields, children }: ContextProps) => (
+  <ActionsContext value={actions}>
+    <ListFieldsContext value={fields}>{children}</ListFieldsContext>
+  </ActionsContext>
+);
 
 /** The right-click menu of a dashboard. */
 const itemsFor = (dashboard: Dashboard, startId: string | undefined, shell: Shell) => [
@@ -770,12 +820,14 @@ function onWidthChange(handle: () => void) {
  * Where the window shows a field of the issue. The open issue comes before its row or card. On a
  * dashboard, it can have several rows, and the selected one comes first.
  */
-function findField(issue: Issue, field: Field) {
+function findField(issue: Issue, field: Picked["field"]) {
+  if (field === "any") return;
+  const id = typeof field === "object" ? field.id : field;
   const order = (place: Element) => ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
   const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].sort(
     (a, b) => order(a) - order(b),
   );
   const isVisible = (element: Element) => element.getClientRects().length > 0;
-  const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${field}"]`)]);
+  const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${id}"]`)]);
   return fields.find(isVisible) ?? places.find(isVisible);
 }

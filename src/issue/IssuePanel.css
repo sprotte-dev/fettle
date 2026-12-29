@@ -132,27 +132,28 @@
   overflow-wrap: anywhere;
 }
 
-.parent {
+/* A value that opens something, with a button to change it. */
+.with-edit {
   display: flex;
 }
 
-.issue-content .parent button {
+.issue-content .with-edit button {
   flex-wrap: nowrap;
   min-width: 0;
   white-space: nowrap;
 }
 
-.issue-content .parent button:first-child > :last-child {
+.issue-content .with-edit button:first-child > :last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.issue-content .parent button:last-child {
+.issue-content .with-edit button:last-child {
   flex-shrink: 0;
   margin-left: 0;
 }
 
-.parent svg {
+.with-edit svg {
   width: 14px;
   height: 14px;
   fill: none;

@@ -109,7 +109,7 @@ impl FakeJira {
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => for_list(issue, with_transitions, self.asks_for_resolution),
+                _ => for_list(issue, with_transitions, &self.form_of_done()),
             })
             .collect();
         let next = matches.next().map(|_| (start + most).to_string());
@@ -118,7 +118,7 @@ impl FakeJira {
         }
         let mut answer =
             json!({ "issues": found, "isLast": next.is_none(), "nextPageToken": next });
-        self.describe_fields(request, &mut answer);
+        self.describe_fields(|name| expands(request, name), &mut answer);
         answer
     }
 
@@ -161,18 +161,22 @@ impl FakeJira {
         self.loaded
             .extend(ids.iter().map(|id| id.as_str().unwrap().to_owned()));
         let requested = body["fields"].as_array().unwrap();
-        let with_transitions = body["expand"][0] == "transitions";
+        let expand = body["expand"].as_array().unwrap();
+        let expands = |name: &str| expand.iter().any(|expanded| expanded == name);
+        let with_transitions = expands("transitions");
         let issues = self.issues.iter();
         let found: Vec<_> = issues
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
-                let mut body = for_list(issue, with_transitions, self.asks_for_resolution);
+                let mut body = for_list(issue, with_transitions, &self.form_of_done());
                 let fields = body["fields"].as_object_mut().unwrap();
                 fields.retain(|name, _| requested.iter().any(|field| field == name));
                 body
             })
             .collect();
-        json!({ "issues": found })
+        let mut answer = json!({ "issues": found });
+        self.describe_fields(expands, &mut answer);
+        answer
     }
 }
 
@@ -200,8 +204,8 @@ fn has_status(jql: &str, status: &str) -> bool {
 }
 
 /// Unlike a request for a single issue, this does not explain the forms of status changes.
-fn for_list(issue: &FakeIssue, with_transitions: bool, asks_for_resolution: bool) -> Value {
-    let mut body = full(issue, asks_for_resolution);
+fn for_list(issue: &FakeIssue, with_transitions: bool, form_of_done: &Value) -> Value {
+    let mut body = full(issue, form_of_done);
     if !with_transitions {
         body.as_object_mut().unwrap().remove("transitions");
     }

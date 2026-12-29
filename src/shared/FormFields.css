@@ -1,0 +1,10 @@
+/* A field that is still empty although Jira requires it. */
+.required {
+  margin-left: 2px;
+  color: var(--patina);
+}
+
+.long-text h3 {
+  font-size: inherit;
+  font-weight: normal;
+}

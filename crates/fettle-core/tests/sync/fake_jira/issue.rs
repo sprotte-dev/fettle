@@ -22,6 +22,7 @@ impl FakeJira {
         let id = id.strip_prefix("DEMO-").unwrap_or(id);
         let method = request.method.as_str();
         let has_customers = self.has_customers;
+        let form_of_done = self.form_of_done();
         let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
@@ -41,7 +42,7 @@ impl FakeJira {
             assert_eq!(suffix, "");
             assert!(expands(request, "transitions"));
             assert!(expands(request, "transitions.fields"));
-            let mut body = full(issue, self.asks_for_resolution);
+            let mut body = full(issue, &form_of_done);
             // Jira always names the project.
             let project = &mut body["fields"]["project"];
             if project.is_null() {
@@ -56,7 +57,11 @@ impl FakeJira {
             if let Some(transitions) = body["transitions"].as_array_mut() {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
             }
-            self.describe_fields(request, &mut body);
+            let is_locked = self.locked.contains(&issue.id);
+            self.describe_fields(|name| expands(request, name), &mut body);
+            if is_locked {
+                body["editmeta"]["fields"] = json!({});
+            }
             return ok(body);
         }
         let write = match (method, suffix) {
@@ -137,7 +142,7 @@ impl FakeJira {
                 answer = ok(comments(issue, false)["comments"][index].clone());
             }
             Write::Edit => {
-                assert!(body["fields"].is_object() || body["update"]["labels"].is_array());
+                assert!(body["fields"].is_object() || body["update"].is_object());
                 let fields = issue.fields.as_object_mut().unwrap();
                 fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
                 // Fettle sends only the ID, Jira answers with the rest.
@@ -148,12 +153,31 @@ impl FakeJira {
                     parent["key"] = format!("DEMO-{}", parent["id"].as_str().unwrap()).into();
                     parent["fields"] = json!({ "summary": "Kettle does not whistle" });
                 }
-                for change in body["update"]["labels"].as_array().into_iter().flatten() {
-                    let labels = fields.entry("labels").or_insert(json!([]));
-                    let labels = labels.as_array_mut().unwrap();
-                    labels.retain(|label| *label != change["remove"]);
-                    labels.extend(change.get("add").cloned());
+                for (id, changes) in body["update"].as_object().into_iter().flatten() {
+                    let values = fields.entry(id).or_insert(json!([]));
+                    if values.is_null() {
+                        *values = json!([]);
+                    }
+                    let values = values.as_array_mut().unwrap();
+                    for change in changes.as_array().unwrap() {
+                        let is_meant = |value: &Value| match change.get("remove") {
+                            Some(Value::Object(remove)) => {
+                                remove.iter().all(|(key, id)| value[key] == *id)
+                            }
+                            Some(remove) => value == remove,
+                            None => false,
+                        };
+                        values.retain(|value| !is_meant(value));
+                        values.extend(change.get("add").cloned());
+                    }
                 }
+            }
+        }
+        for (id, ..) in &self.custom_fields {
+            match issue.fields.get_mut(*id) {
+                Some(Value::Array(values)) => values.iter_mut().for_each(complete),
+                Some(value) => complete(value),
+                None => {}
             }
         }
         issue.changed = true;
@@ -169,19 +193,37 @@ impl FakeJira {
     }
 }
 
-pub(super) fn full(issue: &FakeIssue, asks_for_resolution: bool) -> Value {
+/// Fettle sends only the ID of a person or an option, Jira answers with the rest.
+fn complete(value: &mut Value) {
+    if let Some(id) = value["accountId"].as_str() {
+        *value = user(id);
+    } else if value["id"].is_string() {
+        value["value"] = format!("Option {}", value["id"].as_str().unwrap()).into();
+    }
+}
+
+impl FakeJira {
+    /// What finishing an issue shows. `null` when it does not ask for anything.
+    pub(super) fn form_of_done(&self) -> Value {
+        let mut form = self.asks_for_fields.clone();
+        if self.asks_for_resolution {
+            form["resolution"] = json!({
+                "required": true,
+                "allowedValues": [{ "id": "7", "name": "Fixed" }],
+            });
+            form["comment"] = json!({ "required": false });
+        }
+        form
+    }
+}
+
+pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
     let transitions: Vec<_> = STATUSES
         .iter()
         .map(|(id, ..)| {
-            let has_screen = asks_for_resolution && *id == "3";
+            let has_screen = *id == "3" && !form_of_done.is_null();
             let fields = if has_screen {
-                json!({
-                    "resolution": {
-                        "required": true,
-                        "allowedValues": [{ "id": "7", "name": "Fixed" }],
-                    },
-                    "comment": { "required": false },
-                })
+                form_of_done.clone()
             } else {
                 json!({})
             };

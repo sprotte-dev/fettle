@@ -20,18 +20,20 @@ import type {
 import { placeOf, sortIssues, type Arranging, type Rank } from "../lists/arrange";
 import { useArrangementPicker } from "../lists/ArrangementPicker";
 import { shownState } from "../lists/shownState";
+import { NoMatch } from "../lists/ListPage";
 import { useList } from "../lists/useList";
-import { useActions, useProvide, type Field, type Side } from "../shared/actions";
+import { useActions, usePickField, useProvide, type Side } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ColumnsIcon, DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
+import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
-import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
+import { allowedTransitions, StatusPicker, TransitionQuestions } from "../shared/statusPickers";
 import { useEdited } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
@@ -86,14 +88,16 @@ const NO_COLUMNS: Column[] = [];
 export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank, arranging }: Props) {
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
+  const fields = useListFields();
+  const pickField = usePickField();
   const { value: saved, error: listError } = useList(list);
   const { board: savedBoard, error: boardError } = useBoard(list, rank);
   const error = listError ?? boardError;
   const arrangement = arranging?.arrangement;
   const savedIssues = useMemo(() => {
     const issues = saved?.issues ?? NO_ISSUES;
-    return arrangement ? sortIssues(issues, arrangement.sort, rank) : issues;
-  }, [saved, arrangement, rank]);
+    return arrangement ? sortIssues(issues, arrangement.sort, rank, fields) : issues;
+  }, [saved, arrangement, rank, fields]);
   /** Why a card could not be moved. */
   const [problem, setProblem] = useState<string>();
   const { moves: currentMoves, start, cancel } = useMoves(savedIssues, setProblem);
@@ -127,11 +131,11 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     () =>
       fillColumns(
         allColumns,
-        filterIssues(inSprint, filter ?? NO_FILTER),
+        filterIssues(inSprint, filter ?? NO_FILTER, fields),
         new Map(moves.map(({ issue, column }) => [issue.id, column])),
         hidden,
       ),
-    [allColumns, inSprint, filter, moves, hidden],
+    [allColumns, inSprint, filter, fields, moves, hidden],
   );
   const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId, moves);
   const isOpen = openId !== undefined;
@@ -149,7 +153,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     if (!isOpen && isLoaded) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
-  const place = selected && arrangement && placeOf(selected, arrangement, rank);
+  const place = selected && arrangement && placeOf(selected, arrangement, rank, fields);
   /** After any of these changes, the selected card can be anywhere. */
   const reveal = useMemo(
     () => ({ filter, arrangement, isPreviewing, place }),
@@ -317,7 +321,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     const issue = find(event);
     if (!issue) return;
     const field = (event.target as Element).closest("[data-field]");
-    if (field) actions.run(field.getAttribute("data-field") as Field, issue, field);
+    if (field) pickField(field.getAttribute("data-field")!, issue, field);
     else actions.shell.open(issue, false);
   }
 
@@ -346,14 +350,10 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
       if (sprint && isShortened && sprint.issueIds.length === 0) {
         return <Message title="No cards loaded for this sprint" />;
       }
-      return (
-        <Message
-          title={
-            filter && isFiltering(filter)
-              ? "No issue matches the filter"
-              : `No issues ${sprint ? "in this sprint" : "on this board"}`
-          }
-        />
+      return filter && isFiltering(filter) ? (
+        <NoMatch filter={filter} />
+      ) : (
+        <Message title={`No issues ${sprint ? "in this sprint" : "on this board"}`} />
       );
     }
     return (
@@ -528,7 +528,7 @@ function MoveQuestion({
   ...props
 }: CardMove & { anchor: Element | undefined; onClose: () => void }) {
   if (question === "status") return <StatusPicker {...props} statusIds={column.statusIds} />;
-  return question && <ResolutionPicker {...props} transition={question} />;
+  return question && <TransitionQuestions {...props} transition={question} />;
 }
 
 function Unloaded({ state, sync }: { state: ListState; sync: SyncStatus | undefined }) {

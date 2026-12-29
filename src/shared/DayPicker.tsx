@@ -5,6 +5,7 @@ import { Popover, type Anchor } from "./Popover";
 import "./DayPicker.css";
 
 const SIZE = { width: 248, height: 340 };
+const SIZE_WITH_TIME = { width: 248, height: 372 };
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
 const inRange = (day: string) => day.length === 10 && !day.startsWith("0000");
@@ -20,8 +21,14 @@ const SIDEWAYS: typeof MOVES = { ArrowLeft: { days: -1 }, ArrowRight: { days: 1 
 
 interface Props {
   label: string;
+  /** What the day is for, like "due date". */
+  name: string;
   /** The day it has now, like "2027-01-31". */
   value: string | null;
+  /** The time that belongs to the day, like "14:30". */
+  time?: { value: string; onChange: (time: string) => void };
+  /** Whether there has to be a day. */
+  isRequired?: boolean;
   anchor?: Anchor;
   /** Why the last choice could not be saved. */
   error?: string;
@@ -31,7 +38,8 @@ interface Props {
 }
 
 /** A month to click on. Typing a day works as well, see `parseDay`. */
-export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Props) {
+export function DayPicker(props: Props) {
+  const { label, name, value, time, isRequired, anchor, error, onChoose, onClose } = props;
   const today = toDay(new Date());
   const [day, setDay] = useState(value ?? today);
   const [query, setQuery] = useState("");
@@ -48,10 +56,12 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
 
   function onKeyDown(event: KeyboardEvent) {
     if (isComposing(event.nativeEvent) || !(event.target instanceof HTMLInputElement)) return;
-    const by = MOVES[event.key] ?? (query ? undefined : SIDEWAYS[event.key]);
+    // The arrow keys change the time as well.
+    const isDay = event.target.type === "text";
+    const by = isDay ? (MOVES[event.key] ?? (query ? undefined : SIDEWAYS[event.key])) : undefined;
     if (by) move(by);
     else if (event.key !== "Enter") return;
-    else if (chosen !== undefined) onChoose(chosen);
+    else if (chosen !== undefined && !(chosen === null && isRequired)) onChoose(chosen);
     event.preventDefault();
     // Otherwise the window would handle the same key again.
     event.stopPropagation();
@@ -62,7 +72,7 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
       label={label}
       className="palette day-picker"
       anchor={anchor}
-      size={SIZE}
+      size={time ? SIZE_WITH_TIME : SIZE}
       onKeyDown={onKeyDown}
       onClose={onClose}
     >
@@ -79,9 +89,19 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
           (chosen === undefined
             ? "Fettle does not know this day"
             : chosen === null
-              ? "No due date"
+              ? `No ${name}`
               : longDay(chosen))}
       </p>
+      {time && (
+        <label className="time">
+          Time{" "}
+          <input
+            type="time"
+            value={time.value}
+            onChange={(event) => time.onChange(event.target.value)}
+          />
+        </label>
+      )}
       <header onMouseDown={keepFocus}>
         <strong>{month.format(toDate(shown))}</strong>
         <button type="button" aria-label="Previous month" onClick={() => move({ months: -1 })}>
@@ -115,9 +135,9 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
           );
         })}
       </div>
-      {value !== null && (
+      {value !== null && !isRequired && (
         <button type="button" className="clear" onClick={() => onChoose(null)}>
-          Remove due date
+          Remove {name}
         </button>
       )}
     </Popover>

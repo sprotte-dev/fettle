@@ -9,7 +9,7 @@ use super::{
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    save_choices, save_setting, setting, sync_state,
+    read_json, save_choices, save_setting, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -162,7 +162,13 @@ impl Store {
         project_id: &str,
         type_id: &str,
     ) -> Result<Option<CreateForm>, StoreError> {
-        choice(&self.db, &form_of(project_id, type_id))
+        // What older versions have saved lacks most fields.
+        let form = self.db.query_row(
+            "SELECT choices FROM choices WHERE what = ?1 AND choices -> '$.others' IS NOT NULL",
+            [form_of(project_id, type_id)],
+            |row| read_json(row, "choices"),
+        );
+        Ok(form.optional()?)
     }
 
     pub fn save_create_form(
@@ -176,7 +182,7 @@ impl Store {
     }
 
     /// Saves what was loaded with this account, unless the user has switched to another.
-    fn save_choice(
+    pub(super) fn save_choice(
         &mut self,
         account: &str,
         what: &str,
@@ -231,6 +237,6 @@ fn types_of(project_id: &str) -> String {
     format!("create types {project_id}")
 }
 
-fn form_of(project_id: &str, type_id: &str) -> String {
+pub(super) fn form_of(project_id: &str, type_id: &str) -> String {
     format!("create form {project_id} {type_id}")
 }

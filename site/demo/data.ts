@@ -5,9 +5,11 @@ import type {
   Comment,
   Content,
   Dashboard,
+  FieldType,
   Issue,
   IssueDetails,
   Kind,
+  ListField,
   NewsEvent,
   Person,
   Priority,
@@ -42,6 +44,19 @@ const SHOP: Project = { id: "1", key: "SHOP", name: "Online shop" };
 const KTL: Project = { id: "2", key: "KTL", name: "Smart kettle" };
 const ROOM: Project = { id: "3", key: "ROOM", name: "Tea room" };
 export const PROJECTS = [SHOP, KTL, ROOM];
+
+const listField = (id: string, name: string, type: FieldType): ListField => ({
+  id,
+  name,
+  type,
+  projectId: null,
+  isChosen: false,
+});
+export const LIST_FIELDS = [
+  listField("duedate", "Due date", "date"),
+  listField("parent", "Parent", "choice"),
+  listField("reporter", "Reporter", "person"),
+];
 
 const HOUR = 3_600_000;
 const now = Date.now();
@@ -131,6 +146,7 @@ export const ISSUES: Issue[] = ROWS.map(
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
       hasCustomers: false,
+      others: {},
     };
   },
 );
@@ -153,7 +169,7 @@ export const BOARDS: Board[] = [
       { name: "Done", statusIds: ["4"] },
     ],
     sprints: [
-      { id: "1", name: "Earl Grey", issueIds: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic") },
+      { id: "1", name: "Earl Grey", isShortened: false, issueIds: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic") },
     ],
   },
   {
@@ -307,6 +323,8 @@ export function contentOf(issue: Issue): Content {
             { id: "l2", relation: "relates to", issue: linked("SHOP-150") },
           ]
         : [],
+    fields: [],
+    form: null,
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(
       ({ key }) => linked(key),
     ),
@@ -320,6 +338,7 @@ const TRANSITIONS: Transition[] = Object.values(STATUSES).map((to) => ({
     to.category === "done"
       ? ["Done", "Won't do", "Duplicate"].map((name) => ({ id: name, name }))
       : [],
+  fields: [],
   hasUnknownForm: false,
 }));
 

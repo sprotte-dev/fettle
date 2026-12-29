@@ -1,13 +1,14 @@
 import { use, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import type { Issue, ListId, ListState, SavedFilter, SyncStatus } from "../backend";
-import { useActions, useProvide } from "../shared/actions";
-import { filterIssues, isFiltering, NO_FILTER } from "../shared/filter";
+import { useActions, usePickField, useProvide } from "../shared/actions";
+import { filterIssues, goneFrom, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
+import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
@@ -66,6 +67,8 @@ export function ListPage(props: Props) {
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { places } = use(MemoryContext);
+  const fields = useListFields();
+  const pickField = usePickField();
   const { value, error } = useList(list);
   const saved = error === undefined ? value : undefined;
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
@@ -75,10 +78,13 @@ export function ListPage(props: Props) {
   const filterField = useRef<HTMLInputElement>(null);
 
   const matching = useMemo(
-    () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER),
-    [saved, filter],
+    () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER, fields),
+    [saved, filter, fields],
   );
-  const groups = useMemo(() => arrange(matching, arrangement, rank), [matching, arrangement, rank]);
+  const groups = useMemo(
+    () => arrange(matching, arrangement, rank, fields),
+    [matching, arrangement, rank, fields],
+  );
   const ordered = useMemo(() => groups.flatMap((group) => group.issues), [groups]);
   const { selected, move } = useSelection(id, ordered, filter, arrangement, openId);
   const isOpen = openId !== undefined;
@@ -166,7 +172,7 @@ export function ListPage(props: Props) {
       ) : saved && saved.issues.length === 0 ? (
         <EmptyList {...{ list, sync, isWithoutProjects }} state={saved.state} />
       ) : saved && ordered.length === 0 ? (
-        <Message title="No issue matches the filter" />
+        <NoMatch filter={filter} />
       ) : (
         saved && (
           <IssueList
@@ -176,10 +182,10 @@ export function ListPage(props: Props) {
             showsDue={arrangement.sort === "due"}
             groups={groups}
             selected={selected}
-            place={selected && placeOf(selected, arrangement, rank)}
+            place={selected && placeOf(selected, arrangement, rank, fields)}
             marked={marked}
             onOpen={(issue) => actions.shell.open(issue, false)}
-            onPick={(field, issue, anchor) => actions.run(field, issue, anchor)}
+            onPick={pickField}
             onMenu={actions.shell.showMenu}
             scroller={scroller}
             offset={places.get(`scroll:${id}`) as number | undefined}
@@ -203,6 +209,18 @@ export function ListPage(props: Props) {
       )}
       {arrangementPicker.picker}
     </Page>
+  );
+}
+
+export function NoMatch({ filter = NO_FILTER }: { filter?: Filter }) {
+  return goneFrom(filter, useListFields()).length > 0 ? (
+    <Message
+      title="A field of this filter is missing"
+      text="It is not one of the fields for your lists any more."
+      action="fields"
+    />
+  ) : (
+    <Message title="No issue matches the filter" />
   );
 }
 

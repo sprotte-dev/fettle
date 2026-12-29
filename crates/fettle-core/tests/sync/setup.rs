@@ -194,7 +194,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
         ..draft()
     };
     store
-        .save_draft_of(&account, "1", DraftField::Comment, Some(&late))
+        .save_draft_of(&account, "1", &DraftField::Comment, Some(&late))
         .unwrap();
     assert_eq!(store.draft("1", DraftField::Comment).unwrap(), None);
 

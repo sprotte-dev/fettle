@@ -4,9 +4,9 @@ import { useActions } from "../shared/actions";
 import {
   allowedTransitions,
   applyTransition,
-  asksResolution,
   completeTransition,
-} from "../shared/pickers";
+  hasQuestions,
+} from "../shared/statusPickers";
 import { useAccount } from "../shared/saved";
 import { waysInto } from "./columns";
 
@@ -14,7 +14,7 @@ import { waysInto } from "./columns";
 export interface CardMove {
   issue: Issue;
   column: Column;
-  /** What only the user can answer: one of several statuses, or the resolution. */
+  /** What only the user can answer: one of several statuses, or what the new one requires. */
   question?: "status" | Transition;
   /** It is too late to cancel. */
   isSaving?: boolean;
@@ -98,7 +98,7 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
       if (ways.length > 1) return ask("status");
       const transition = await completeTransition(issue.id, ways[0]);
       if (!isWanted()) return;
-      if (asksResolution(transition)) return ask(transition);
+      if (hasQuestions(transition)) return ask(transition);
       if (await isOutdated()) return;
 
       show({ isSaving: true });

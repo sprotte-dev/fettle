@@ -108,6 +108,22 @@
   border: 1px solid var(--line);
 }
 
+.create .values .more {
+  border-color: transparent;
+}
+
+.create .long-text {
+  margin-top: 12px;
+}
+
+.create .long-text .editor {
+  margin-top: 0;
+}
+
+.create .long-text .editor-text {
+  min-height: 40px;
+}
+
 .create p {
   margin-top: 8px;
 }

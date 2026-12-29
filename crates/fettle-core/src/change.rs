@@ -1,6 +1,6 @@
 //! Changes the user makes in Fettle, from the key press until Jira has them.
 
-use std::{mem::discriminant, ops::Deref};
+use std::{collections::BTreeSet, mem::discriminant, ops::Deref};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     emojis::emoji_text,
+    fields::{Choice, DUE, Field, FieldValue, FilledField, NO_TIME, sort},
     issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
 };
 
@@ -26,6 +27,27 @@ pub enum Edit {
     Labels(LabelChange),
     Due(Option<Date>),
     Parent(Option<Parent>),
+    /// A field that Fettle only knows by its type.
+    Field(FieldEdit),
+    /// The same for a field that can contain several values.
+    Entries(EntriesEdit),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldEdit {
+    #[serde(flatten)]
+    pub field: Field,
+    /// `None` empties the field.
+    pub value: Option<FieldValue>,
+}
+
+/// Only what the user has changed, like for labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntriesEdit {
+    #[serde(flatten)]
+    pub field: Field,
+    pub added: Vec<Choice>,
+    pub removed: Vec<Choice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,6 +57,29 @@ pub struct NewStatus {
     /// Needed when the transition lists resolutions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
+    /// What the user has filled in because a transition requires it. It reaches Jira even if the
+    /// status is reached without it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<FilledField>,
+}
+
+impl NewStatus {
+    /// Adds those fields that this one does not have.
+    pub(crate) fn keep(&mut self, others: Vec<FilledField>) {
+        for other in others {
+            if self.value_of(&other.field.id).is_none() {
+                self.fields.push(other);
+            }
+        }
+    }
+
+    pub(crate) fn value_of(&self, field_id: &str) -> Option<&FieldValue> {
+        let filled = self
+            .fields
+            .iter()
+            .find(|filled| filled.field.id == field_id)?;
+        Some(&filled.value)
+    }
 }
 
 impl From<Status> for NewStatus {
@@ -42,6 +87,7 @@ impl From<Status> for NewStatus {
         Self {
             status,
             resolution: None,
+            fields: Vec::new(),
         }
     }
 }
@@ -109,27 +155,70 @@ pub struct LabelChange {
     pub removed: Vec<String>,
 }
 
+/// The same without a change of the status.
+impl From<&FilledField> for Edit {
+    fn from(FilledField { field, value }: &FilledField) -> Self {
+        let mut entries = value.entries().into_iter();
+        match (field.id.as_str(), value) {
+            ("assignee", FieldValue::People(people)) => Self::Assignee(people.first().cloned()),
+            ("priority", FieldValue::Choices(_)) => Self::Priority(
+                entries
+                    .next()
+                    .map(|Choice { id, name }| Priority { id, name }),
+            ),
+            ("labels", FieldValue::Choices(_)) => Self::Labels(LabelChange {
+                added: entries.map(|label| label.id).collect(),
+                removed: Vec::new(),
+            }),
+            ("description", FieldValue::LongText(text)) => Self::Description(Some(text.clone())),
+            (DUE, FieldValue::Date(due)) => Self::Due(Some(*due)),
+            _ => Self::Field(FieldEdit {
+                field: field.clone(),
+                value: Some(value.clone()),
+            }),
+        }
+    }
+}
+
 impl Edit {
-    /// What the issue has now in the field this edit is about. `None` for comments and labels,
-    /// which replace nothing.
+    /// What the issue has now in the field this edit is about. `None` for edits that replace
+    /// nothing, such as comments and labels.
     pub(crate) fn current(&self, details: &IssueDetails) -> Option<Self> {
         let issue = &details.issue;
         Some(match self {
-            Self::Status(_) => Self::Status(issue.status.clone().into()),
+            Self::Status(new) => {
+                let fields = new.fields.iter().filter_map(|FilledField { field, .. }| {
+                    Some(FilledField {
+                        field: field.clone(),
+                        value: details.value_of(&field.id)?,
+                    })
+                });
+                Self::Status(NewStatus {
+                    fields: fields.collect(),
+                    ..issue.status.clone().into()
+                })
+            }
             Self::Assignee(_) => Self::Assignee(issue.assignee.clone()),
             Self::Summary(_) => Self::Summary(issue.summary.clone()),
             Self::Description(_) => Self::Description(details.description.clone()),
             Self::Priority(_) => Self::Priority(issue.priority.clone()),
             Self::Due(_) => Self::Due(issue.fields.due),
             Self::Parent(_) => Self::Parent(issue.fields.parent.clone()),
-            Self::Comment(_) | Self::Labels(_) => return None,
+            Self::Field(FieldEdit { field, .. }) => Self::Field(FieldEdit {
+                field: field.clone(),
+                value: details.other_value(&field.id).cloned(),
+            }),
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
         })
     }
 
     fn is_same_field(&self, other: &Self) -> bool {
         match self {
             // Every one of them stands for itself.
-            Self::Comment(_) | Self::Labels(_) => false,
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => false,
+            Self::Field(edit) => {
+                matches!(other, Self::Field(other) if edit.field.id == other.field.id)
+            }
             _ => discriminant(self) == discriminant(other),
         }
     }
@@ -137,7 +226,13 @@ impl Edit {
     /// Compares by ID, because names can be renamed at any time.
     pub(crate) fn is_same_value(&self, other: Option<&Self>) -> bool {
         match (self, other) {
-            (Self::Status(a), Some(Self::Status(b))) => a.id == b.id,
+            (Self::Status(a), Some(Self::Status(b))) => {
+                let mut fields = a.fields.iter();
+                a.id == b.id
+                    && fields.all(|FilledField { field, value }| {
+                        is_same_content(Some(value), b.value_of(&field.id))
+                    })
+            }
             (Self::Assignee(a), Some(Self::Assignee(b))) => {
                 a.as_ref().map(|person| &person.id) == b.as_ref().map(|person| &person.id)
             }
@@ -152,6 +247,9 @@ impl Edit {
                 a.as_ref().map(essence) == b.as_ref().map(essence)
             }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
+            (Self::Field(a), Some(Self::Field(b))) => {
+                a.field.id == b.field.id && is_same_content(a.value.as_ref(), b.value.as_ref())
+            }
             _ => false,
         }
     }
@@ -164,22 +262,38 @@ impl Edit {
                 added.iter().all(|label| labels.contains(label))
                     && !removed.iter().any(|label| labels.contains(label))
             }
+            Self::Entries(EntriesEdit {
+                field,
+                added,
+                removed,
+            }) => {
+                let entries = entries_in(details, field);
+                added.iter().all(|entry| contains(&entries, entry))
+                    && !removed.iter().any(|entry| contains(&entries, entry))
+            }
             _ => self.is_same_value(self.current(details).as_ref()),
         }
     }
 
     /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
     pub(crate) fn is_text(&self) -> bool {
-        matches!(
-            self,
-            Self::Summary(_) | Self::Description(_) | Self::Comment(_)
-        )
+        match self {
+            Self::Summary(_) | Self::Description(_) | Self::Comment(_) => true,
+            Self::Field(edit) => edit.value.as_ref().is_some_and(FieldValue::is_text),
+            Self::Status(new) => new.fields.iter().any(|filled| filled.value.is_text()),
+            _ => false,
+        }
     }
 
-    /// Shows the edit on the issue. The description and comments are not part of it.
+    /// Shows the edit on the issue, as far as lists know it.
     pub(crate) fn apply_to(&self, issue: &mut Issue) {
         match self {
-            Self::Status(new) => issue.status = new.status.clone(),
+            Self::Status(new) => {
+                issue.status = new.status.clone();
+                for filled in &new.fields {
+                    Self::from(filled).apply_to(issue);
+                }
+            }
             Self::Assignee(assignee) => issue.assignee = assignee.clone(),
             Self::Summary(summary) => issue.summary = summary.clone(),
             Self::Priority(priority) => issue.priority = priority.clone(),
@@ -190,16 +304,106 @@ impl Edit {
                 labels.retain(|label| !removed.contains(label) && !added.contains(label));
                 labels.extend(added.iter().cloned());
             }
+            Self::Field(FieldEdit { field, value }) => {
+                if let Some(known) = issue.fields.others.get_mut(&field.id) {
+                    known.clone_from(value);
+                }
+            }
+            Self::Entries(edit) => {
+                if let Some(known) = issue.fields.others.get_mut(&edit.field.id) {
+                    *known = edit.apply_to(known.as_ref());
+                }
+            }
             Self::Comment(_) | Self::Description(_) => {}
         }
     }
 
-    /// Like `apply_to`, with the description. Comments need more than the edit.
+    /// Like `apply_to`, with everything that only the page of the issue shows. Comments need more
+    /// than the edit.
     pub(crate) fn apply_to_details(&self, details: &mut IssueDetails) {
         self.apply_to(&mut details.issue);
-        if let Self::Description(description) = self {
-            details.description = description.clone();
+        match self {
+            Self::Description(description) => details.description = description.clone(),
+            Self::Field(FieldEdit { field, value }) => set_value(details, field, value.clone()),
+            Self::Status(new) => {
+                for filled in &new.fields {
+                    Self::from(filled).apply_to_details(details);
+                }
+            }
+            Self::Entries(edit) => {
+                let value = edit.apply_to(details.other_value(&edit.field.id));
+                set_value(details, &edit.field, value);
+            }
+            _ => {}
         }
+    }
+}
+
+impl EntriesEdit {
+    fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
+        let mut entries = value.map_or_else(Vec::new, FieldValue::entries);
+        entries.retain(|entry| !contains(&self.removed, entry) && !contains(&self.added, entry));
+        entries.extend(self.added.iter().cloned());
+        FieldValue::from_entries(self.field.kind, entries)
+    }
+}
+
+fn entries_in(details: &IssueDetails, field: &Field) -> Vec<Choice> {
+    details
+        .other_value(&field.id)
+        .map_or_else(Vec::new, FieldValue::entries)
+}
+
+fn contains(entries: &[Choice], entry: &Choice) -> bool {
+    entries.iter().any(|other| other.id == entry.id)
+}
+
+/// Does nothing while the fields are not loaded. Otherwise it would look as if they were.
+fn set_value(details: &mut IssueDetails, field: &Field, value: Option<FieldValue>) {
+    let content = details.content.as_mut();
+    let Some(fields) = content.and_then(|content| content.fields.as_mut()) else {
+        return;
+    };
+    fields.retain(|filled| filled.field.id != field.id);
+    fields.extend(value.map(|value| FilledField {
+        field: field.clone(),
+        value,
+    }));
+    sort(fields);
+}
+
+pub(crate) fn is_same_content(a: Option<&FieldValue>, b: Option<&FieldValue>) -> bool {
+    let (Some(a), Some(b)) = (a, b) else {
+        return a.is_none() && b.is_none();
+    };
+    // Jira does not keep the order.
+    let ids = |value: &FieldValue| -> BTreeSet<String> {
+        value.entries().into_iter().map(|entry| entry.id).collect()
+    };
+    match (a, b) {
+        (FieldValue::People(_), FieldValue::People(_))
+        | (FieldValue::Choices(_), FieldValue::Choices(_)) => ids(a) == ids(b),
+        (FieldValue::LongText(a), FieldValue::LongText(b)) => essence(a) == essence(b),
+        // The window sends 1 where Jira has sent 1.0.
+        (FieldValue::Number(a), FieldValue::Number(b)) => a.as_f64() == b.as_f64(),
+        // Nobody can change how much time was spent this way.
+        (
+            FieldValue::TimeTracking {
+                estimate: estimate_a,
+                remaining: remaining_a,
+                ..
+            },
+            FieldValue::TimeTracking {
+                estimate: estimate_b,
+                remaining: remaining_b,
+                ..
+            },
+        ) => {
+            // An estimate that was cleared is missing in Jira afterwards.
+            let time = |time: &Option<String>| time.clone().filter(|time| time != NO_TIME);
+            (time(estimate_a), time(remaining_a)) == (time(estimate_b), time(remaining_b))
+        }
+        _ => a == b,
     }
 }
 
@@ -243,9 +447,9 @@ pub struct Rejection {
     pub reason: String,
     /// Someone else changed the same field, so trying again would replace their change.
     pub is_conflict: bool,
-    /// The status change only works together with a resolution.
-    #[serde(default)]
-    pub needs_resolution: bool,
+    /// Jira requires more for this status than the user has filled in.
+    #[serde(default, alias = "needsResolution")]
+    pub is_incomplete: bool,
     /// Jira has the comment already, but without its formatting. Another one would repeat it.
     #[serde(default)]
     pub has_arrived: bool,
@@ -265,12 +469,15 @@ pub struct RejectedChange {
 }
 
 /// The fields that take a while to write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DraftField {
     Summary,
     Description,
     Comment,
+    /// The ID of a field that Fettle only knows by its type.
+    #[serde(untagged)]
+    Field(String),
 }
 
 /// A text the user has not finished yet.
@@ -419,6 +626,15 @@ fn is_nothing(value: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_the_field_of_a_draft_by_key_or_id() {
+        let read = |json: &str| serde_json::from_str::<DraftField>(json).unwrap();
+        assert_eq!(read(r#""summary""#), DraftField::Summary);
+        let field = DraftField::Field("customfield_106".into());
+        assert_eq!(read(r#""customfield_106""#), field);
+        assert_eq!(serde_json::to_value(field).unwrap(), "customfield_106");
+    }
 
     #[test]
     fn turns_plain_text_into_paragraphs_and_lines() {

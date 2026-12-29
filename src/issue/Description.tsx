@@ -1,16 +1,15 @@
-import { useState, type RefObject } from "react";
-import type { IssueDetails } from "../backend";
+import { useState, type ReactNode, type RefObject } from "react";
+import type { DraftField, Edit, IssueDetails } from "../backend";
 import { isBlank } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
-import { RichText } from "../shared/RichText";
+import { RichText, type AdfNode } from "../shared/RichText";
 import { hasSelection, Unsaved } from "./TextField";
 import { useText, withText } from "./useText";
 
 interface Props {
   details: IssueDetails;
   people: People;
-  isLoading: boolean;
   isEditing: boolean;
   onEdit: () => void;
   /** Closes the text field and gives the focus back to the page. */
@@ -18,16 +17,59 @@ interface Props {
   field: RefObject<EditorHandle | null>;
 }
 
-/** An outdated description must not be edited, because nobody has seen the latest one. */
+interface LongTextProps extends Props {
+  /** What the text field is called. */
+  label: string;
+  draft: DraftField;
+  text: AdfNode | null;
+  toEdit: (text: AdfNode | null) => Edit;
+  canEdit: boolean;
+  /** Shown instead of an empty text. */
+  empty?: ReactNode;
+}
+
+/** An outdated text must not be edited, because nobody has seen the latest one. */
 export const isCurrent = ({ detailsFrom, updated }: IssueDetails) => detailsFrom === updated;
 
-export function Description(props: Props) {
-  const { details, people, isLoading, isEditing, onEdit, onLeave, field } = props;
+export function Description({ isLoading, ...props }: Props & { isLoading: boolean }) {
+  const { details, onEdit } = props;
+  const canEdit = isCurrent(details);
+  return (
+    <LongText
+      {...props}
+      label="Description"
+      draft="description"
+      text={details.description}
+      toEdit={(value) => ({ field: "description", value })}
+      canEdit={canEdit}
+      empty={
+        canEdit ? (
+          <button type="button" className="add-text" onClick={onEdit}>
+            Add a description <kbd>{actionKey(ACTIONS.description)}</kbd>
+          </button>
+        ) : details.detailsFrom !== null ? (
+          <p className="muted">No description</p>
+        ) : (
+          isLoading && (
+            <p className="muted" role="status">
+              Loading
+            </p>
+          )
+        )
+      }
+    />
+  );
+}
+
+/** A text with formatting. A click on it opens the editor. */
+export function LongText(props: LongTextProps) {
+  const { details, people, isEditing, onEdit, onLeave, field, label, draft, toEdit, canEdit } =
+    props;
   const actions = useActions();
   const [clicked, setClicked] = useState<{ x: number; y: number }>();
-  const description = useText(details.id, "description", {
-    ...withText(details.description),
-    before: { field: "description", value: details.description },
+  const written = useText(details.id, draft, {
+    ...withText(props.text),
+    before: toEdit(props.text),
   });
 
   function leave() {
@@ -37,23 +79,22 @@ export function Description(props: Props) {
 
   async function save() {
     const editor = field.current;
-    const edit = { field: "description", value: description.document } as const;
-    if (description.isChanged && !(await description.save(edit))) return;
+    if (written.isChanged && !(await written.save(toEdit(written.document)))) return;
     if (field.current === editor) leave();
   }
 
-  if (isEditing && description.isRead) {
+  if (isEditing && written.isRead) {
     return (
       <div className="text-form">
         <Editor
           ref={field}
-          label="Description"
-          value={description.document}
-          onChange={(document) => description.change(withText(document))}
+          label={label}
+          value={written.document}
+          onChange={(document) => written.change(withText(document))}
           people={people}
           onSend={save}
           onCancel={leave}
-          onBlur={description.flush}
+          onBlur={written.flush}
           takesFocus
           clicked={clicked}
           fallback={
@@ -65,7 +106,7 @@ export function Description(props: Props) {
             </p>
           }
         >
-          {description.error !== undefined && <p role="alert">{description.error}</p>}
+          {written.error !== undefined && <p role="alert">{written.error}</p>}
           <button type="button" onClick={save}>
             Save <kbd>{actionKey(ACTIONS.send)}</kbd>
           </button>
@@ -77,14 +118,13 @@ export function Description(props: Props) {
     );
   }
 
-  const canEdit = isCurrent(details);
   return (
     <>
-      {description.isChanged && (
-        <Unsaved text={description.text} onContinue={onEdit} onDiscard={description.discard} />
+      {written.isChanged && (
+        <Unsaved text={written.text} onContinue={onEdit} onDiscard={written.discard} />
       )}
-      {isEditing && description.error !== undefined && <p role="alert">{description.error}</p>}
-      {details.description && !isBlank(details.description) ? (
+      {isEditing && written.error !== undefined && <p role="alert">{written.error}</p>}
+      {props.text && !isBlank(props.text) ? (
         <div
           className={canEdit ? "rich-text editable" : "rich-text"}
           onClick={({ clientX: x, clientY: y }) => {
@@ -93,20 +133,10 @@ export function Description(props: Props) {
             onEdit();
           }}
         >
-          <RichText node={details.description} />
+          <RichText node={props.text} />
         </div>
-      ) : canEdit ? (
-        <button type="button" className="add-text" onClick={onEdit}>
-          Add a description <kbd>{actionKey(ACTIONS.description)}</kbd>
-        </button>
-      ) : details.detailsFrom !== null ? (
-        <p className="muted">No description</p>
       ) : (
-        isLoading && (
-          <p className="muted" role="status">
-            Loading
-          </p>
-        )
+        props.empty
       )}
     </>
   );

@@ -22,9 +22,11 @@ use crate::{
 };
 
 mod create;
+mod fields;
 mod filters;
 pub(crate) mod inbox;
 mod issues;
+mod list_fields;
 mod lists;
 mod pictures;
 pub(crate) mod queue;
@@ -270,7 +272,7 @@ pub struct Changed {
     pub issues: BTreeSet<String>,
     /// Lists with other issues, another state, or one of the changed issues.
     pub lists: BTreeSet<ListId>,
-    /// Whether the projects, boards or filters to choose from are different.
+    /// Whether the projects, boards, filters or fields to choose from are different.
     pub projects: bool,
 }
 
@@ -470,15 +472,20 @@ impl Store {
     }
 }
 
+fn all_lists(db: &Connection) -> Result<BTreeSet<ListId>, StoreError> {
+    let lists = db
+        .prepare("SELECT name FROM lists")?
+        .query_map([], |row| read_json(row, "name"))?
+        .collect::<Result<_, _>>()?;
+    Ok(lists)
+}
+
 /// Clears what was loaded with another account, because two sites can use the same issue IDs. The
 /// user's changes, drafts, filters and chosen projects stay for when they return.
 fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
     let changed = Changed {
         issues: read_ids(db, "SELECT id FROM issues", [])?,
-        lists: db
-            .prepare("SELECT name FROM lists")?
-            .query_map([], |row| read_json(row, "name"))?
-            .collect::<Result<_, _>>()?,
+        lists: all_lists(db)?,
         projects: true,
     };
     for table in [
@@ -509,7 +516,9 @@ fn choice<T: DeserializeOwned>(db: &Connection, what: &str) -> Result<Option<T>,
 
 fn save_choices(db: &Connection, what: &str, choices: &impl Serialize) -> Result<(), StoreError> {
     db.execute(
-        "INSERT OR REPLACE INTO choices (what, choices) VALUES (?1, ?2)",
+        "INSERT INTO choices (what, choices) VALUES (?1, ?2)
+         ON CONFLICT (what) DO UPDATE SET choices = excluded.choices
+         WHERE choices.choices != excluded.choices",
         [what, &json(choices)],
     )?;
     Ok(())

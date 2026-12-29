@@ -1,15 +1,24 @@
 //! Reads fields that Fettle only knows by their type. Whatever a field contains, this never fails:
 //! an app can put anything into its fields, and the issue has to open anyway.
 
-use std::{collections::HashMap, slice};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    slice,
+};
 
+use futures_util::future::try_join_all;
 use jiff::Timestamp;
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use super::raw::RawUser;
+use super::{
+    JiraClient, JiraError, REQUESTS_AT_ONCE, board::SprintEntry, raw::RawUser, unless_refused,
+};
 use crate::{
-    fields::{Choice, Field, FieldType, FieldValue, FilledField, Form, FormField, sort},
+    fields::{
+        Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, NO_TIME,
+        Options, own_kind, sort,
+    },
     issue::Person,
 };
 
@@ -69,31 +78,270 @@ pub(super) struct EditMeta {
     fields: HashMap<String, FieldMeta>,
 }
 
+/// What Jira tells about a field of a form.
 #[derive(Deserialize)]
-struct FieldMeta {
+#[serde(rename_all = "camelCase")]
+pub(super) struct FieldMeta {
     #[serde(default)]
-    required: bool,
+    pub(super) required: bool,
     #[serde(default)]
-    name: String,
+    pub(super) name: String,
     #[serde(default)]
     schema: Schema,
+    #[serde(default)]
+    operations: Vec<String>,
+    #[serde(default)]
+    pub(super) allowed_values: Vec<Value>,
+}
+
+impl FieldMeta {
+    /// Adds what the user can choose to the `options`, if Jira lists it. `None` for fields that
+    /// Fettle leaves out. One that Jira does not let Fettle change is of the type `Other`.
+    /// `several` are the operations for fields with several entries.
+    pub(super) fn read(
+        self,
+        id: String,
+        several: &[&str],
+        options: &mut Options,
+    ) -> Option<FormField> {
+        let kind = self.schema.kind()?;
+        Some(self.read_as(kind, id, several, options))
+    }
+
+    /// Like `read`, for a field that must not be left out. That includes fields that have their own
+    /// place everywhere else.
+    pub(super) fn read_required(self, id: String, options: &mut Options) -> FormField {
+        let kind = own_kind(&id).or_else(|| self.schema.kind());
+        self.read_as(kind.unwrap_or(FieldType::Other), id, &["set"], options)
+    }
+
+    fn read_as(
+        self,
+        kind: FieldType,
+        id: String,
+        several: &[&str],
+        options: &mut Options,
+    ) -> FormField {
+        let mut field = Field {
+            id,
+            name: self.name,
+            kind,
+        };
+        let can = |operation: &&str| self.operations.iter().any(|known| known == operation);
+        let needed = if field.kind.has_several() {
+            several
+        } else {
+            &["set"]
+        };
+        if !needed.iter().all(can) {
+            field.kind = FieldType::Other;
+        }
+        if field.kind != FieldType::Other && !self.allowed_values.is_empty() {
+            let allowed = self.allowed_values.iter().filter_map(option).collect();
+            options.insert(field.id.clone(), allowed);
+        }
+        FormField {
+            field,
+            is_required: self.required,
+        }
+    }
+}
+
+pub(super) fn sort_form(fields: &mut [FormField]) {
+    fields.sort_by_cached_key(|FormField { field, .. }| {
+        (field.name.to_lowercase(), field.id.clone())
+    });
 }
 
 impl EditMeta {
     pub(super) fn read(self) -> Form {
         let can_edit = !self.fields.is_empty();
-        let fields = self.fields.into_iter().filter_map(|(id, meta)| {
-            Some(FormField {
-                field: meta.schema.field(id, &meta.name)?,
-                is_required: meta.required,
-            })
-        });
+        let mut options = BTreeMap::new();
+        let fields = self
+            .fields
+            .into_iter()
+            .filter_map(|(id, meta)| meta.read(id, &["add", "remove"], &mut options));
         let mut fields: Vec<_> = fields.collect();
-        fields.sort_by_cached_key(|FormField { field, .. }| {
-            (field.name.to_lowercase(), field.id.clone())
-        });
-        Form { fields, can_edit }
+        sort_form(&mut fields);
+        Form {
+            fields,
+            can_edit,
+            is_general: false,
+            options: Some(options),
+        }
     }
+}
+
+/// `None` for one that nobody should choose any more.
+fn option(value: &Value) -> Option<FieldOption> {
+    if value["archived"] == true || value["disabled"] == true {
+        return None;
+    }
+    let below = value["children"].as_array().into_iter().flatten();
+    Some(FieldOption {
+        choice: choice(value)?,
+        below: below
+            .filter_map(option)
+            .map(|option| option.choice)
+            .collect(),
+    })
+}
+
+/// How Jira expects the value of a field.
+pub(super) fn write(kind: FieldType, value: Option<&FieldValue>) -> Value {
+    if kind == FieldType::TimeTracking {
+        return write_times(value);
+    }
+    match value {
+        None | Some(FieldValue::Unreadable) => Value::Null,
+        Some(FieldValue::Text(text) | FieldValue::Url(text)) => json!(text),
+        Some(FieldValue::LongText(document)) => document.clone(),
+        Some(FieldValue::Number(number)) => json!(number),
+        Some(FieldValue::Date(date)) => json!(date),
+        Some(FieldValue::Time(time)) => json!(time),
+        Some(value) => match (kind, &value.entries()[..]) {
+            (_, []) => Value::Null,
+            (_, entries) if kind.has_several() => entries
+                .iter()
+                .map(|entry| write_entry(kind, entry))
+                .collect(),
+            (FieldType::Cascade, [above, below, ..]) => {
+                json!({ "id": above.id, "child": { "id": below.id } })
+            }
+            (_, [entry, ..]) => write_entry(kind, entry),
+        },
+    }
+}
+
+pub(super) fn write_entry(kind: FieldType, entry: &Choice) -> Value {
+    let id = &entry.id;
+    match kind {
+        FieldType::Person | FieldType::People => json!({ "accountId": id }),
+        FieldType::Group | FieldType::Groups => json!({ "groupId": id }),
+        FieldType::Labels | FieldType::Team => json!(id),
+        FieldType::Sprint => id.parse::<u64>().map_or_else(|_| json!(id), Value::from),
+        _ => json!({ "id": id }),
+    }
+}
+
+/// Jira ignores everything that would leave an estimate empty.
+fn write_times(value: Option<&FieldValue>) -> Value {
+    let Some(FieldValue::TimeTracking {
+        estimate,
+        remaining,
+        ..
+    }) = value
+    else {
+        return json!({ "originalEstimate": NO_TIME, "remainingEstimate": NO_TIME });
+    };
+    let times = [
+        ("originalEstimate", estimate),
+        ("remainingEstimate", remaining),
+    ];
+    let times = times.into_iter().filter_map(|(name, time)| {
+        let time = time.as_ref()?;
+        Some((name.to_owned(), json!(time)))
+    });
+    Value::Object(times.collect())
+}
+
+/// The most boards whose sprints are worth the wait.
+const MOST_BOARDS: usize = 20;
+
+impl JiraClient {
+    /// What the user can choose for a field whose form does not list it. `None` for all others.
+    pub(crate) async fn find_options(
+        &self,
+        project_id: &str,
+        field: &Field,
+        query: &str,
+    ) -> Result<Option<Vec<FieldOption>>, JiraError> {
+        let found = match field.kind {
+            FieldType::Labels | FieldType::Team => self.suggestions(&field.id, query).await?,
+            FieldType::Group | FieldType::Groups => self.groups(query).await?,
+            FieldType::Sprint => self.open_sprints(project_id).await?,
+            _ => return Ok(None),
+        };
+        Ok(Some(found.into_iter().map(FieldOption::from).collect()))
+    }
+
+    /// What Jira itself suggests while someone writes a search.
+    async fn suggestions(&self, field_id: &str, query: &str) -> Result<Vec<Choice>, JiraError> {
+        let name = match field_id.strip_prefix("customfield_") {
+            Some(number) => &format!("cf[{number}]"),
+            None => field_id,
+        };
+        let request = self
+            .get("/rest/api/3/jql/autocompletedata/suggestions")
+            .query(&[("fieldName", name), ("fieldValue", query)]);
+        let found: RawSuggestions = self.send(request).await?;
+        let suggestion = |raw: RawSuggestion| Choice {
+            name: without_markup(&raw.display_name),
+            id: raw.value,
+        };
+        Ok(found.results.into_iter().map(suggestion).collect())
+    }
+
+    async fn groups(&self, query: &str) -> Result<Vec<Choice>, JiraError> {
+        let request = self
+            .get("/rest/api/3/groups/picker")
+            .query(&[("query", query), ("maxResults", "100")]);
+        let found: RawGroups = self.send(request).await?;
+        Ok(found.groups.iter().filter_map(choice).collect())
+    }
+
+    /// Those of all boards of the project. An issue can also be in a sprint of another project, but
+    /// nobody looks for that here.
+    async fn open_sprints(&self, project_id: &str) -> Result<Vec<Choice>, JiraError> {
+        let mut boards = self.scrum_boards(project_id).await?;
+        boards.truncate(MOST_BOARDS);
+        let mut found = Vec::new();
+        for boards in boards.chunks(REQUESTS_AT_ONCE) {
+            let requests = boards.iter().map(async |board| {
+                // Some boards only turn out to have no sprints when asked for them.
+                unless_refused(self.sprints_of(board, "active,future").await)
+            });
+            found.extend(try_join_all(requests).await?);
+        }
+        let mut known = HashSet::new();
+        let sprints = found.into_iter().flatten().flatten();
+        Ok(sprints
+            .filter(|sprint| known.insert(sprint.id.clone()))
+            .map(|SprintEntry { id, name }| Choice { id, name })
+            .collect())
+    }
+}
+
+#[derive(Deserialize)]
+struct RawSuggestions {
+    results: Vec<RawSuggestion>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSuggestion {
+    value: String,
+    display_name: String,
+}
+
+#[derive(Deserialize)]
+struct RawGroups {
+    groups: Vec<Value>,
+}
+
+/// Jira marks what was typed in bold.
+fn without_markup(name: &str) -> String {
+    [
+        ("<b>", ""),
+        ("</b>", ""),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(name.to_owned(), |name, (from, to)| name.replace(from, to))
 }
 
 #[derive(Default, Deserialize)]
@@ -114,7 +362,7 @@ impl Schema {
         })
     }
 
-    fn kind(&self) -> Option<FieldType> {
+    pub(super) fn kind(&self) -> Option<FieldType> {
         let Some(custom) = &self.custom else {
             // All other fields that Jira has built in have their own place, or say nothing.
             return Some(match self.system.as_deref()? {
@@ -372,7 +620,10 @@ fn time_goal(value: &Value) -> Option<FieldValue> {
 }
 
 fn time_tracking(value: &Value) -> Option<FieldValue> {
-    let time = |name: &str| value[name].as_str().map(str::to_owned);
+    let time = |name: &str| {
+        let time = value[name].as_str().filter(|time| *time != NO_TIME);
+        time.map(str::to_owned)
+    };
     let (estimate, remaining, spent) = (
         time("originalEstimate"),
         time("remainingEstimate"),
@@ -566,6 +817,98 @@ mod tests {
         assert_eq!(read(period), text("2027-01-01 to 2027-01-31"));
         assert_eq!(read(json!(true)), text("Yes"));
         assert_eq!(read(json!("Blocked (2)")), text("Blocked (2)"));
+    }
+
+    #[test]
+    fn writes_every_type_like_jira_expects_it() {
+        let one = |id: &str| Some(choices(&[(id, "Tea")]));
+        let time = "2027-01-31T09:00:00Z".parse().unwrap();
+        let times = |estimate: Option<&str>, remaining: Option<&str>| {
+            Some(FieldValue::TimeTracking {
+                estimate: estimate.map(str::to_owned),
+                remaining: remaining.map(str::to_owned),
+                spent: Some("4h".into()),
+            })
+        };
+        for (kind, value, expected) in [
+            (FieldType::Text, None, json!(null)),
+            (
+                FieldType::DateTime,
+                Some(FieldValue::Time(time)),
+                json!("2027-01-31T09:00:00Z"),
+            ),
+            (
+                FieldType::Person,
+                Some(FieldValue::People(vec![sam()])),
+                json!({ "accountId": "sam" }),
+            ),
+            (FieldType::Choice, one("7"), json!({ "id": "7" })),
+            (FieldType::Cascade, one("7"), json!({ "id": "7" })),
+            (
+                FieldType::Cascade,
+                Some(choices(&[("7", "Tea"), ("8", "Green")])),
+                json!({ "id": "7", "child": { "id": "8" } }),
+            ),
+            (FieldType::Group, one("g1"), json!({ "groupId": "g1" })),
+            (FieldType::Team, one("t1"), json!("t1")),
+            (FieldType::Sprint, one("12"), json!(12)),
+            (
+                FieldType::TimeTracking,
+                times(Some("2d"), None),
+                json!({ "originalEstimate": "2d" }),
+            ),
+            (
+                FieldType::TimeTracking,
+                None,
+                json!({ "originalEstimate": "0m", "remainingEstimate": "0m" }),
+            ),
+        ] {
+            assert_eq!(write(kind, value.as_ref()), expected, "{kind:?} {value:?}");
+        }
+    }
+
+    #[test]
+    fn a_form_only_offers_what_works() {
+        let kind = |name: &str| json!({ "type": "any", "custom": format!("{JIRA}{name}") });
+        let meta: EditMeta = serde_json::from_value(json!({ "fields": {
+            "customfield_1": {
+                "name": "Rooms", "schema": kind("multiselect"), "operations": ["set", "add", "remove"],
+                "allowedValues": [{ "id": "1", "value": "Kitchen" }, { "id": "2", "value": "Attic", "disabled": true }],
+            },
+            "customfield_2": { "name": "Tags", "schema": kind("labels"), "operations": ["set"] },
+            "customfield_3": {
+                "name": "Kind of tea", "schema": kind("cascadingselect"), "operations": ["set"], "required": true,
+                "allowedValues": [{ "id": "1", "value": "Green", "children": [{ "id": "2", "value": "Sencha" }] }],
+            },
+        } }))
+        .unwrap();
+        let form = meta.read();
+        let kinds: Vec<_> = form
+            .fields
+            .iter()
+            .map(|field| (&*field.field.name, field.field.kind))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                ("Kind of tea", FieldType::Cascade),
+                ("Rooms", FieldType::Choices),
+                ("Tags", FieldType::Other),
+            ]
+        );
+        assert!(form.fields[0].is_required);
+        let options = form.options.unwrap();
+        assert_eq!(options["customfield_1"].len(), 1);
+        assert_eq!(options["customfield_3"][0].below[0].name, "Sencha");
+        assert!(!options.contains_key("customfield_2"));
+    }
+
+    #[test]
+    fn suggestions_lose_the_marks_of_the_search() {
+        assert_eq!(
+            without_markup("<b>Tea</b> &amp; &lt;milk&gt;"),
+            "Tea & <milk>"
+        );
     }
 
     #[test]

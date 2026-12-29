@@ -4,7 +4,7 @@ Everything Fettle can do. The short version is in the [README](../README.md).
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
 
-The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards and the order of the statuses belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards, the order of the statuses and the fields of your lists belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
 
 ## Keys
 
@@ -30,14 +30,14 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Cmd+B | Show or hide the sidebar |
 | ? | Show all keys |
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
-| F | Filter the list by text, status, assignee, priority, type or label |
+| F | Filter the list by text, status, assignee, priority, type, label or one of your fields |
 | Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | B | In a project: switch between list and board |
 | H | On a board: show or hide columns |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
-| S | Change the status. Fettle asks for a resolution when Jira requires one. |
+| S | Change the status. Fettle asks for the resolution and the fields that Jira requires for it. |
 | A | Assign to someone |
 | P | Change the priority |
 | L | Choose labels or add new ones |
@@ -91,7 +91,9 @@ Every project can be a list or a board, chosen at the top right, whether or not 
 
 Lists that are grouped by status start with what is begun, then come the open issues and the done ones. Among those, the statuses follow the columns of the boards from Jira that you have opened, and the others their age. To choose another order, press V and then "Arrange statuses", which Cmd+K finds as well. Drag a status, or select it and press Shift+↑ or Shift+↓. "Reset" goes back to the default. The order belongs to Fettle and changes nothing in Jira. It is the same for all lists, for the statuses in the filter and for the boards of projects, except that these boards always lead from open to done. A new status appears next to similar ones, and one that is gone for a while keeps its place.
 
-Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
+Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. If Jira requires a resolution or other fields for the new status, Fettle asks for them too. Only what Fettle cannot fill in opens in Jira. What you have filled in is never lost: it is saved even if you choose another status before the next sync, or if someone else sets the same one first. If someone else has filled in one of these fields, Fettle keeps their value and asks you. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
+
+Lists can also show the fields of your Jira, such as a reviewer or story points. Press V and then "Choose fields for lists", click the plus in the filter, or find it with Cmd+K. The chosen fields appear in every row and on every card where they are filled, a click changes them, and you can filter, sort and group by them. To always have the issues that you review at hand, filter a project by the reviewer and save the filter. The choice is the same for all lists. Fettle only loads chosen fields with its lists, so a few of them keep it fast. After you choose one, the values of issues that you have never opened arrive with the next sync. Long texts and the fields of other apps are only on the page of an issue. If a saved filter uses a field that you have removed, Fettle says so instead of showing too much.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
 
@@ -107,15 +109,17 @@ People appear with their picture from Jira, or with their initials until it is l
 
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 
-An issue also shows every other field that is filled in Jira, under its name there: the fields that your team has added, such as a reviewer, and those of Jira itself, such as components or the time tracking. People come first, long texts below the description. "Show more fields" adds the empty ones and those that you cannot fill in this issue: Jira gives some fields a default value even in projects that do not use them. Changing these fields still happens in Jira. Some fields of other apps can only be shown there, and a click on them opens the issue. Fields that are only there for Jira itself, such as the position on a board, do not appear.
+An issue also shows every other field that is filled in Jira, under its name there: the fields that your team has added, such as a reviewer, and those of Jira itself, such as components or the time tracking. People come first, long texts below the description. "Show more fields" adds the empty ones and those that you cannot fill in this issue: Jira gives some fields a default value even in projects that do not use them. Some fields of other apps can only be shown there, and a click on them opens the issue. Fields that are only there for Jira itself, such as the position on a board, do not appear.
+
+Click a value to change it, or press Shift+F and type the name of the field, which works in lists and on boards as well. In a field with several values, such as reviewers or components, every click adds or removes one, and what others add in the meantime stays. Emptying a text removes the value. Fettle offers the choices that Jira allows for the issue and remembers them for work without a connection. Labels, groups, teams and people that it does not know yet need one. A value that you are not allowed to change, or that Fettle cannot change safely, is no button.
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
 
-A new issue shows the fields that Jira offers for its project and type. Its description has the same formatting and mentions as a comment. If a type requires something Fettle cannot fill in, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
+A new issue shows the fields that Jira offers for its project and type. Its description has the same formatting and mentions as a comment. Fields that Jira requires have a star, and "More fields" has all others, such as components, a due date or fields that your team has added. If a type requires something Fettle cannot fill in, such as a field of another app, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
 
 ## Changes
 
-Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, choose the resolution that Jira asks for, or dismiss the message.
+Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, fill in what Jira asks for, or dismiss the message.
 
 ## Command-line program
 
@@ -156,4 +160,4 @@ To go back, quit Fettle and install the older version. If it opens your data, yo
 1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist.
 2. Rename `fettle.before-update.db` to `fettle.db`.
 
-The copy is as old as the update. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at the time of the update are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.
+The copy is from the last update that tried to change the database, which can be several versions ago. Only versions that know its format can open it. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at that time are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.
