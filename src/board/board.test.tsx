@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, expect, test } from "vitest";
 import type { Board, Issue, ListId, Status } from "../backend";
 import {
@@ -9,6 +9,7 @@ import {
   makeNarrow,
   renderApp,
   selected,
+  SESSION,
   STATUSES,
   SYNCED,
   useBackend,
@@ -55,7 +56,9 @@ let columnBelow: string | undefined;
 
 beforeAll(() => {
   document.elementFromPoint = () =>
-    columnBelow === undefined ? null : screen.getByRole("group", { name: columnBelow });
+    columnBelow === undefined
+      ? null
+      : document.querySelector(`[data-column][aria-label="${columnBelow}"]`);
   Element.prototype.setPointerCapture = () => {};
 });
 
@@ -714,4 +717,203 @@ test("sorts the board of a project and comes back to it as a board", async () =>
   await waitFor(() => expect(screen.queryByRole("button", { name: "Board" })).toBeNull());
   await user.click(screen.getByRole("button", { name: "Kitchen" }));
   await screen.findByRole("group", { name: "To Do, 2" });
+});
+
+const REVIEWS: Board = {
+  ...BOARD,
+  columns: [
+    { name: "Open", statusIds: ["1"] },
+    { name: "Doing", statusIds: ["2"] },
+    { name: "Review", statusIds: ["4"] },
+    { name: "Finished", statusIds: ["3"] },
+  ],
+};
+
+const shownColumns = () =>
+  screen
+    .getAllByRole("group")
+    .filter((group) => group.dataset.column)
+    .map((group) => group.getAttribute("aria-label"));
+const hide = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Hide ${name}` }));
+
+/** What Jira has changed appears after a sync. */
+async function changeColumns(columns: Board["columns"]) {
+  backend.boards = [{ ...REVIEWS, columns }];
+  await finishSync({ changed: { lists: [LIST] } });
+}
+
+test("hides columns with the keyboard and remembers it for the board", async () => {
+  const user = await openBoard();
+
+  await user.keyboard("hdoing{Enter}");
+  expect(shownColumns()).toEqual(["Open, 2", "Finished, 0"]);
+  const dialog = screen.getByRole("dialog", { name: "Show or hide columns" });
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  screen.getByText("1 hidden");
+  // There is no card further to the right.
+  await user.keyboard("{ArrowRight}");
+  expect(selected()).toContain("DEMO-11");
+
+  cleanup();
+  await openBoard();
+  expect(shownColumns()).toEqual(["Open, 2", "Finished, 0"]);
+  cleanup();
+  backend.session = { ...SESSION, account: "other example.atlassian.net" };
+  await openBoard();
+  expect(shownColumns()).toEqual(["Open, 2", "Doing, 1", "Finished, 0"]);
+});
+
+test("selects another card when its column is hidden, and brings the column back", async () => {
+  const user = await openBoard();
+  await user.keyboard("{ArrowRight} ");
+  await screen.findByRole("complementary", { name: "Preview of DEMO-13" });
+
+  hide("Doing");
+  expect(selected()).toContain("DEMO-11");
+  await screen.findByRole("complementary", { name: "Preview of DEMO-11" });
+  expect(document.activeElement).toBe(screen.getByRole("listbox", { name: "Kitchen board" }));
+
+  await user.click(screen.getByRole("button", { name: "Show Doing, 1" }));
+  expect(shownColumns()).toEqual(["Open, 2", "Doing, 1", "Finished, 0"]);
+  expect(selected()).toContain("DEMO-11");
+  expect(screen.queryByRole("group", { name: "Hidden columns" })).toBeNull();
+});
+
+test("finds the way back when all columns are hidden", async () => {
+  const user = await openBoard();
+  for (const name of ["Open", "Doing", "Finished"]) hide(name);
+  screen.getByText("All columns are hidden");
+  await user.keyboard("{ArrowDown}{ArrowRight}{Shift>}{ArrowRight}{/Shift}{Enter} ");
+  expect(screen.queryByRole("article")).toBeNull();
+
+  await user.keyboard("hall{Enter}");
+  expect(shownColumns()).toEqual(["Open, 2", "Doing, 1", "Finished, 0"]);
+  // The last card that was selected.
+  expect(selected()).toContain("DEMO-13");
+});
+
+test("keeps the open issue when its column is hidden", async () => {
+  const user = await openBoard();
+  await user.click(card("DEMO-13"));
+  await screen.findByRole("heading", { name: "Find the mug" });
+  hide("Doing");
+  screen.getByRole("heading", { name: "Find the mug" });
+
+  await user.keyboard("j");
+  await screen.findByRole("heading", { name: "Order tea" });
+});
+
+test("moves a card past a hidden column with the keys", async () => {
+  backend.transitions = STATUSES.map((status) => to(status));
+  const user = await openBoard();
+  hide("Doing");
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+  await waitFor(() => expect(keysIn("Finished, 1")).toEqual(["DEMO-11"]));
+  expect(backend.requests).toEqual([["11", { field: "status", value: STATUSES[2] }]]);
+});
+
+test("drops a card on a hidden column and says where it is", async () => {
+  backend.transitions = [to(STATUSES[2])];
+  await openBoard();
+  hide("Doing");
+  hide("Finished");
+
+  grab("DEMO-12");
+  const row = (name: string) => screen.getByRole("button", { name });
+  await waitFor(() => expect(row("Show Doing, 1").dataset.drop).toBe("blocked"));
+  drop("Show Finished, 0");
+
+  await screen.findByText('DEMO-12 is now in the hidden column "Finished"');
+  row("Show Finished, 1");
+  expect(keysIn("Open, 1")).toEqual(["DEMO-11"]);
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
+test("selects a card again that comes back from a hidden column", async () => {
+  backend.transitions = [to(STATUSES[2], { resolutions: [FIXED] })];
+  await openBoard();
+  hide("Finished");
+
+  grab("DEMO-11");
+  drop("Show Finished, 0");
+  const dialog = await screen.findByRole("dialog", { name: "Resolution for Done" });
+  expect(card("DEMO-12").getAttribute("aria-selected")).toBe("true");
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(keysIn("Open, 2")).toHaveLength(2);
+  expect(selected()).toContain("DEMO-11");
+});
+
+test("says where a card is after its status leads to a hidden column", async () => {
+  const user = await openBoard();
+  hide("Finished");
+
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: "Done" });
+  await user.keyboard("done{Enter}");
+
+  await screen.findByText('DEMO-11 is now in the hidden column "Finished"');
+  expect(selected()).toContain("DEMO-12");
+});
+
+test("shows a match of the filter that is in a hidden column", async () => {
+  const user = await openBoard();
+  hide("Doing");
+  await user.keyboard("fmug{Enter}");
+  screen.getByRole("button", { name: "Show Doing, 1" });
+  expect(shownColumns()).toEqual(["Open, 0", "Finished, 0"]);
+});
+
+test("keeps the choice when the columns change in Jira", async () => {
+  show(REVIEWS, ["11", "12", "13", "14"]);
+  await openBoard();
+  hide("Review");
+  hide("Finished");
+
+  // One has a new name, "Doing" is gone and "Blocked" is new.
+  await changeColumns([
+    { name: "Open", statusIds: ["1"] },
+    { name: "Checking", statusIds: ["4"] },
+    { name: "Blocked", statusIds: ["6"] },
+    { name: "Finished", statusIds: ["3"] },
+  ]);
+  screen.getByRole("button", { name: "Show Checking, 1" });
+  screen.getByRole("button", { name: "Show Finished, 0" });
+  expect(shownColumns()).toEqual(["Open, 2", "Blocked, 0"]);
+});
+
+test("keeps the choice while a column is missing or has other statuses", async () => {
+  show(REVIEWS, ["11", "12", "13", "14"]);
+  await openBoard();
+  hide("Review");
+
+  await changeColumns(REVIEWS.columns!.slice(0, 2));
+  expect(shownColumns()).toEqual(["Open, 2", "Doing, 0"]);
+  await changeColumns([
+    { name: "Doing", statusIds: ["2"] },
+    { name: "Review", statusIds: ["4", "7"] },
+  ]);
+  expect(shownColumns()).toEqual(["Doing, 0"]);
+  // Little by little, everything about it changes.
+  for (const review of [
+    { name: "Checking", statusIds: ["4", "7"] },
+    { name: "Checking", statusIds: ["8"] },
+    { name: "Review", statusIds: ["8"] },
+    { name: "Review", statusIds: ["4"] },
+  ]) {
+    await changeColumns([{ name: "Open", statusIds: ["1"] }, review]);
+    expect(shownColumns()).toEqual(["Open, 2"]);
+  }
+  // A column that takes over the status of a hidden one stays.
+  await changeColumns([{ name: "Doing", statusIds: ["2", "4"] }]);
+  expect(shownColumns()).toEqual(["Doing, 1"]);
+});
+
+test("hides a column on the board of a project", async () => {
+  const user = await openProject();
+  await user.keyboard("b");
+  await screen.findByRole("group", { name: "To Do, 2" });
+  hide("Done");
+  expect(shownColumns()).toEqual(["To Do, 2", "In Progress, 0", "In Review, 1"]);
 });

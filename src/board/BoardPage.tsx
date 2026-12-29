@@ -9,6 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import type {
   Board,
+  Column,
   Issue,
   ListId,
   ListState,
@@ -24,19 +25,30 @@ import { useActions, useProvide, type Field, type Side } from "../shared/actions
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
-import { DashboardIcon, FilterIcon } from "../shared/icons";
+import { ColumnsIcon, DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
 import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
+import { useEdited } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
-import { fillColumns, findCard, nextFilled, waysInto, type Position } from "./columns";
+import { ColumnPicker } from "./ColumnPicker";
+import {
+  fillColumns,
+  findCard,
+  nextFilled,
+  nextVisible,
+  waysInto,
+  type Position,
+} from "./columns";
+import { HiddenColumns } from "./HiddenColumns";
 import { useBoard, useSprint } from "./useBoard";
 import { useCardSelection } from "./useCardSelection";
+import { useHiddenColumns } from "./useHiddenColumns";
 import { useDrag } from "../shared/useDrag";
 import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
@@ -69,6 +81,7 @@ interface Drag {
 }
 
 const NO_ISSUES: Issue[] = [];
+const NO_COLUMNS: Column[] = [];
 
 export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank, arranging }: Props) {
   const id = pageKey(list, savedFilter?.id);
@@ -94,11 +107,13 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
   const [isPreviewing, setPreviewing] = useState(false);
   const [isChoosingSprint, setChoosingSprint] = useState(false);
+  const [isChoosingColumns, setChoosingColumns] = useState(false);
   const arrangementPicker = useArrangementPicker(list, arranging);
   const scroller = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
   const sprintButton = useRef<HTMLButtonElement>(null);
+  const columnsButton = useRef<HTMLSpanElement>(null);
 
   const { sprint, choose: chooseSprint } = useSprint(board);
   const inSprint = useMemo(() => {
@@ -106,19 +121,23 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     const ids = new Set(sprint?.issueIds);
     return issues.filter((issue) => ids.has(issue.id));
   }, [board, sprint, issues]);
+  const allColumns = board?.columns ?? NO_COLUMNS;
+  const [hidden, setHidden] = useHiddenColumns(list, allColumns);
   const columns = useMemo(
     () =>
       fillColumns(
-        board?.columns ?? [],
+        allColumns,
         filterIssues(inSprint, filter ?? NO_FILTER),
         new Map(moves.map(({ issue, column }) => [issue.id, column])),
+        hidden,
       ),
-    [board, inSprint, filter, moves],
+    [allColumns, inSprint, filter, moves, hidden],
   );
-  const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId);
+  const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId, moves);
   const isOpen = openId !== undefined;
   const toSave = unsaved(arrangement);
-  const hasCards = selected !== undefined;
+  const hasCards = columns.some(({ issues }) => issues.length > 0);
+  const hiddenCount = columns.filter(({ isHidden }) => isHidden).length;
   // Older saved boards only recorded the limit for the board as a whole.
   const isShortened = sprint && board?.sprints.some((item) => item.isShortened)
     ? sprint.isShortened
@@ -210,6 +229,26 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     goTo({ column, index: indexBeside(position.index, from, to) });
   }
 
+  function toggleColumn(index: number) {
+    const { column, isHidden } = columns[index];
+    if (!isHidden) return setHidden([...hidden, column]);
+    flushSync(() => setHidden(hidden.filter((other) => other !== column)));
+    // It can be far away from where the user has clicked.
+    const shown = document.getElementById(columnId(index))?.parentElement;
+    shown?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  useEdited((issueId, edit) => {
+    if (edit.field !== "status") return;
+    const issue = inSprint.find(({ id }) => id === issueId);
+    const target = columns.find(({ column }) => column.statusIds.includes(edit.value.id));
+    if (!issue || !target?.isHidden) return;
+    actions.shell.tell(
+      Promise.resolve(),
+      `${issue.key} is now in the hidden column "${target.column.name}"`,
+    );
+  });
+
   const waiting = moves.find(isWaiting);
   function leave() {
     if (waiting) return cancel(waiting.issue.id);
@@ -241,10 +280,11 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
       const home = homeOf(issue);
       const current = savedIssues.find(({ id }) => id === issue.id);
       if (home === undefined || !current) return;
-      const target = home + (side === "left" ? -1 : 1);
-      return target in columns ? () => move(current, target) : undefined;
+      const target = nextVisible(columns, home, side);
+      return target === undefined ? undefined : () => move(current, target);
     },
     chooseSprint: hasSprints ? () => setChoosingSprint(true) : undefined,
+    chooseColumns: columns.length > 0 ? () => setChoosingColumns(true) : undefined,
     preview: selected && (() => setPreviewing(!isPreviewing)),
     filter: () => {
       flushSync(() => setFilter(filter ?? NO_FILTER));
@@ -267,6 +307,12 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
   }
 
   function onClick(event: MouseEvent) {
+    const button = (event.target as Element).closest("[data-toggle-column]");
+    if (button) {
+      toggleColumn(Number(button.closest("[data-column]")!.getAttribute("data-column")));
+      // The button is gone.
+      return scroller.current?.focus();
+    }
     const issue = find(event);
     if (!issue) return;
     const field = (event.target as Element).closest("[data-field]");
@@ -316,29 +362,36 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
         className="columns"
         role="listbox"
         aria-label={title}
-        aria-activedescendant={rowId(id, selected.id)}
+        aria-activedescendant={selected && rowId(id, selected.id)}
         tabIndex={0}
         data-dragging={drag && ""}
         data-by-status={arranging && ""}
         onClick={onClick}
         onContextMenu={onContextMenu}
       >
-        {columns.map(({ column, issues }, index) => (
-          <BoardColumn
-            key={columnId(index)}
-            boardId={id}
-            id={columnId(index)}
-            index={index}
-            name={column.name}
-            issues={issues}
-            selectedId={position?.column === index ? selected.id : undefined}
-            markedId={marked?.id}
-            draggedId={drag?.issue.id}
-            moves={moves}
-            drop={dropOn(index)}
-            reveal={reveal}
-          />
-        ))}
+        {columns.map(
+          ({ column, issues, isHidden }, index) =>
+            !isHidden && (
+              <BoardColumn
+                key={columnId(index)}
+                boardId={id}
+                id={columnId(index)}
+                index={index}
+                name={column.name}
+                issues={issues}
+                selectedId={position?.column === index ? selected?.id : undefined}
+                markedId={marked?.id}
+                draggedId={drag?.issue.id}
+                moves={moves}
+                drop={dropOn(index)}
+                reveal={reveal}
+              />
+            ),
+        )}
+        {hiddenCount === columns.length && (
+          <Message title="All columns are hidden" action="chooseColumns" />
+        )}
+        {hiddenCount > 0 && <HiddenColumns columns={columns} dropOn={dropOn} />}
       </div>
     );
   }
@@ -370,6 +423,14 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
             <FilterIcon />
           </ActionButton>
           {arrangementPicker.button}
+          {columns.length > 0 && (
+            <span ref={columnsButton}>
+              <ActionButton action="chooseColumns">
+                <ColumnsIcon />
+                {hiddenCount > 0 && <span className="hidden-count">{hiddenCount} hidden</span>}
+              </ActionButton>
+            </span>
+          )}
           <ActionButton action="addToDashboard">
             <DashboardIcon />
           </ActionButton>
@@ -428,6 +489,15 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
         />
       )}
       {arrangementPicker.picker}
+      {isChoosingColumns && (
+        <ColumnPicker
+          anchor={columnsButton.current ?? undefined}
+          columns={columns}
+          onToggle={toggleColumn}
+          onShowAll={() => setHidden([])}
+          onClose={() => setChoosingColumns(false)}
+        />
+      )}
       {isChoosingSprint && board && (
         <Picker
           label="Choose sprint"

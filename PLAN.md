@@ -241,6 +241,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 **After trying it out**
 
 - [x] A board for every project, with one column per status (column `projects.statuses`). Jira offers boards to other apps only for software projects.
+- [x] Hide columns of a board (`src/board/useHiddenColumns.ts`), because the work Jira has more of them than needed. The choice is kept per account and board in the window's storage, like the order of a list, so the database stays the same.
 
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 
@@ -372,5 +373,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | The inbox has one row per issue and leaves out what the user does | Jira's own notifications have one entry per event, which nobody can follow |
 | 2026-12-29 | A list on a dashboard shows its first 5, 10 or 20 issues and does not scroll itself | A page with lists that scroll on their own catches the mouse wheel all the time |
 | 2026-12-29 | Only mentions and new assignments interrupt | Everything else can wait for the next look at Fettle |
+| 2026-12-29 | Hidden columns are listed at the end of the board, and Shift+arrows skip them | They stay easy to find and to drop a card on, and a card never disappears because of a key that only moves it sideways |
+| 2026-12-29 | A hidden column is recognized by its name and statuses | Jira gives columns no ID. When in doubt, the column is visible. |
 | 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |
 | 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |

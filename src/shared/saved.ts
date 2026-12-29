@@ -19,10 +19,25 @@ export async function announce(changed: Changed) {
 export const announceLocal = (local: Local) =>
   announce({ issues: [], lists: [], projects: false, local });
 
+const editListeners = new Set<(issueId: string, edit: Edit) => void>();
+
+/** Runs after the user has edited an issue anywhere in the window. */
+export function useEdited(handle: (issueId: string, edit: Edit) => void) {
+  const listener = useEffectEvent(handle);
+  useEffect(() => {
+    const listen = (issueId: string, edit: Edit) => listener(issueId, edit);
+    editListeners.add(listen);
+    return () => {
+      editListeners.delete(listen);
+    };
+  }, []);
+}
+
 /** Saves the edit and shows it everywhere. Rejects with a message for the user. */
 export async function saveEdit(account: string, issueId: string, edit: Edit) {
   await changeIssue(account, issueId, edit);
   await announce("all");
+  for (const listener of editListeners) listener(issueId, edit);
 }
 
 export function useChanged(handle: (changed: Changed) => unknown) {

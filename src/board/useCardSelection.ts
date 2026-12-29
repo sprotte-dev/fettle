@@ -2,16 +2,19 @@ import { useState } from "react";
 import type { Issue } from "../backend";
 import { useRemembered } from "../shared/saved";
 import { findCard, nextFilled, type FilledColumn, type Position } from "./columns";
+import type { CardMove } from "./useMoves";
 
 /**
  * The selected card of a board. It stays when others appear above it or when it moves to another
- * column. When it disappears, the one that takes its place is next. An issue that the user opens is
- * selected as well.
+ * column. When it disappears or its column is hidden, the one that takes its place is next. An issue
+ * that the user opens is selected as well. A card in `moves` can still come back from a hidden column
+ * and is selected again then.
  */
 export function useCardSelection(
   key: string,
   columns: FilledColumn[],
   openId: string | undefined,
+  moves: CardMove[],
 ) {
   const [saved, setPlace] = useRemembered<{ id?: string; column?: number; index: number }>(
     `selection:${key}`,
@@ -32,6 +35,7 @@ export function useCardSelection(
   if (
     position &&
     selected &&
+    !moves.some(({ issue }) => issue.id === place.id) &&
     (selected.id !== place.id || position.column !== place.column || position.index !== place.index)
   ) {
     setPlace({ ...position, id: selected.id });
@@ -52,7 +56,8 @@ export function useCardSelection(
 }
 
 function closestCard(columns: FilledColumn[], { column, index }: Position): Position | undefined {
-  const count = columns[column]?.issues.length ?? 0;
+  const place = columns[column];
+  const count = place && !place.isHidden ? place.issues.length : 0;
   if (count > 0) return { column, index: Math.min(index, count - 1) };
   const other =
     nextFilled(columns, column, "right") ??
