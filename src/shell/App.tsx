@@ -643,6 +643,10 @@ function Window({ savers, session, isNew }: Props) {
           onLogOut={() => setDialog("logOut")}
           onProjects={() => setDialog("projects")}
           onJiraFilters={() => setDialog("jiraFilters")}
+          onFields={() => {
+            closeDialog();
+            actions.shell.chooseFields();
+          }}
           onUpdate={() => setDialog(newVersion)}
           onClose={closeDialog}
         />
