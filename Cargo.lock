@@ -1120,7 +1120,7 @@ dependencies = [
 
 [[package]]
 name = "fettle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "block2",
  "fettle-core",
@@ -1140,7 +1140,7 @@ dependencies = [
 
 [[package]]
 name = "fettle-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "fettle-core",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "fettle-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "jiff",

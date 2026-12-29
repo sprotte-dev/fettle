@@ -56,3 +56,13 @@ test("measure runs the executable in Tauri's custom Cargo target directory", () 
   expect(run(root, "bun", ["run", "measure"], { CARGO_TARGET_DIR: "custom target" }))
     .toBe("measured");
 });
+
+test("the notes of a release are those of its version", () => {
+  mkdirSync(join(root, "scripts"));
+  copyFileSync("scripts/release-notes.sh", join(root, "scripts/release-notes.sh"));
+  writeFileSync(join(root, "CHANGELOG.md"), "# News\n\n## 0.2.10\n\nTen\n\n## 0.2.1\n\nOne\n\n- More\n");
+  const notes = (version) => run(root, "bash", ["scripts/release-notes.sh", version]);
+  expect(notes("0.2.1")).toBe("One\n\n- More");
+  expect(notes("0.2.10")).toBe("Ten");
+  expect(() => notes("0.2")).toThrow("says nothing about 0.2");
+});

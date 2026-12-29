@@ -16,7 +16,7 @@ bun site/serve.ts        # http://localhost:4600/
 | `demo/` | The real interface of the app for the browser, with made-up data instead of Rust. It imports `src` and changes nothing there. The screenshots come from it, at `/app/`. |
 | `app/` | The built demo, not in Git. `serve.ts` builds it when it is missing. |
 
-The privacy policy in `public/privacy.html` describes hosting on Railway, without Cloudflare's proxy in front of it and without cookies or analytics. Change it together with any of that. As soon as there is a release, the main button of the page should download it.
+The privacy policy in `public/privacy.html` describes hosting on Railway, without Cloudflare's proxy in front of it and without cookies or analytics, and the app's daily request to GitHub. Change it together with any of that. As soon as there is a release, the main button of the page should download it.
 
 The pictures in the README of the repository come from the demo as well. They are in `docs/screenshots`.
 
