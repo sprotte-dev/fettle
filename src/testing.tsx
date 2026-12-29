@@ -151,6 +151,8 @@ const freshBackend = () => ({
   dashboardsError: undefined as string | undefined,
   /** From open to done. */
   statuses: STATUSES.map(known),
+  /** Makes `list_statuses` fail. */
+  statusesError: undefined as string | undefined,
   statusOrder: null as KnownStatus[] | null,
   boards: [] as Board[],
   /** The projects as boards, by ID. */
@@ -521,6 +523,7 @@ async function answer(command: string, payload: Payload) {
       backend.dashboards = JSON.parse(JSON.stringify(payload.dashboards));
       return;
     case "list_statuses":
+      if (backend.statusesError !== undefined) throw backend.statusesError;
       return backend.statuses;
     case "read_status_order":
       return backend.statusOrder;

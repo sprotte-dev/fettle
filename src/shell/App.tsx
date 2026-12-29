@@ -449,8 +449,9 @@ function Window({ savers, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (!dialog && !filterTask && !dashboardTask && document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, filterTask, dashboardTask, actions]);
+    if (dialog || filterTask || dashboardTask || statusDialog) return;
+    if (document.activeElement === document.body) actions.parts.view?.focus?.();
+  }, [dialog, filterTask, dashboardTask, statusDialog, actions]);
 
   if (listenError !== undefined) {
     return (

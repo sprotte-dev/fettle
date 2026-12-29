@@ -200,3 +200,25 @@ test("a status that a sync removes under the mouse cannot be dragged", async () 
   expect(document.querySelector("[data-dragging]")).toBeNull();
   expect(offered()).toEqual(["In Progress", "In Review", "To Do"]);
 });
+
+test("a status that is renamed meanwhile stays selected and can still be dropped", async () => {
+  Element.prototype.setPointerCapture = () => {};
+  const user = await openDialog();
+  for (const gap of dialog().querySelectorAll<HTMLElement>("[data-gap]")) {
+    gap.getBoundingClientRect = () => new DOMRect(0, Number(gap.dataset.gap) * 30, 300, 0);
+  }
+  const row = within(dialog()).getByRole("option", { name: "In Review" });
+  fireEvent.pointerDown(row, { button: 0, clientX: 10, clientY: 40 });
+  fireEvent.pointerMove(row, { buttons: 1, clientX: 10, clientY: 88 });
+  backend.statuses = [TO_DO, DOING, { ...REVIEW, name: "Checking" }, DONE].map(known);
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  // The list stays under the mouse when reading it again fails.
+  backend.statusesError = "The database is locked.";
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  fireEvent.pointerMove(row, { buttons: 1, clientX: 10, clientY: 90 });
+  fireEvent.pointerUp(window, { clientX: 10, clientY: 90 });
+  expect(offered()).toEqual(["In Progress", "To Do", "Checking", "Done"]);
+
+  await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+  expect(offered()).toEqual(["In Progress", "Checking", "To Do", "Done"]);
+});

@@ -6,7 +6,7 @@ import { rowId } from "../shared/Palette";
 import { Popover, type Anchor } from "../shared/Popover";
 import { StatusIcon } from "../shared/StatusIcon";
 import { closestGap, useDrag } from "../shared/useDrag";
-import { moveStatus, statusKey, type StatusOrder } from "./statusOrder";
+import { moveStatus, type StatusOrder } from "./statusOrder";
 import "./StatusOrderDialog.css";
 
 const SIZE = { width: 300, height: 480 };
@@ -28,23 +28,23 @@ interface Props {
 export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClose }: Props) {
   const { shown } = order;
   const id = "status-order";
-  // A sync can add and remove others meanwhile.
-  const [selectedKey, setSelectedKey] = useState<string>();
+  // A sync can add, remove and rename others meanwhile.
+  const [selectedId, setSelectedId] = useState<string>();
   const [dragged, setDragged] = useState<{ status: KnownStatus; width: number }>();
   const list = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
-  const indexOf = (key: string | undefined) =>
-    shown.findIndex((status) => statusKey(status) === key);
-  const index = Math.max(indexOf(selectedKey), 0);
+  const indexOf = (id: string | undefined) =>
+    shown.findIndex(({ ids }) => ids.some((other) => other === id));
+  const index = Math.max(indexOf(selectedId), 0);
   const selected = shown[index] as KnownStatus | undefined;
-  const draggedKey = dragged && statusKey(dragged.status);
+  const draggedIndex = indexOf(dragged?.status.ids[0]);
 
   useEffect(() => list.current?.focus(), []);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
-  const select = (index: number) => setSelectedKey(statusKey(shown[index]));
+  const select = (index: number) => setSelectedId(shown[index].ids[0]);
 
   function move(from: number, to: number) {
     if (from < 0 || to < 0 || to >= shown.length || from === to) return;
@@ -83,9 +83,8 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
     onEnd(gap) {
       setDragged(undefined);
       if (!gap) return;
-      const from = indexOf(draggedKey);
       const to = Number(gap.getAttribute("data-gap"));
-      move(from, to > from ? to - 1 : to);
+      move(draggedIndex, to > draggedIndex ? to - 1 : to);
     },
   });
 
@@ -126,13 +125,13 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
           {shown.flatMap((status, place) => [
             gap(place),
             <div
-              key={statusKey(status)}
+              key={status.ids[0]}
               id={rowId(id, status.ids[0])}
               className="choice"
               role="option"
               aria-selected={place === index}
               data-status={place}
-              data-dragged={statusKey(status) === draggedKey || undefined}
+              data-dragged={place === draggedIndex || undefined}
               onClick={() => select(place)}
             >
               {row(status)}
