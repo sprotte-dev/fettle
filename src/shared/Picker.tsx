@@ -13,6 +13,8 @@ export interface Choice<T> {
   label: string;
   icon?: ReactNode;
   hint?: string;
+  /** Shown after the hint. Typing does not search it. */
+  remark?: string;
   /** Set for lists in which several can be chosen. */
   isChosen?: boolean;
   value: T;
@@ -113,6 +115,7 @@ export function Picker<T>(props: Props<T>) {
               {choice.icon}
               <span>{choice.label}</span>
               {choice.hint && <span className="muted">{choice.hint}</span>}
+              {choice.remark && <span className="muted">{choice.remark}</span>}
               {choice.isChosen && <span className="chosen">✓</span>}
             </div>
           ))}

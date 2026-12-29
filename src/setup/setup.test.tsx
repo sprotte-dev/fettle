@@ -8,6 +8,7 @@ import { App } from "../shell/App";
 import {
   backend,
   changeSession,
+  finishSync,
   issue,
   ISSUES,
   ME,
@@ -85,7 +86,7 @@ test("asks for the projects after the first login, those with own issues first",
 
   const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
   const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
-  await waitFor(() => expect(names()).toEqual(["KitchenKITCHEN, 4 assigned to you", "AtticATTIC"]));
+  await waitFor(() => expect(names()).toEqual(["KitchenKITCHEN4 assigned to you", "AtticATTIC"]));
   within(dialog).getByRole("button", { name: "Skip" });
 
   // The list behind it cannot take the focus in a real browser.
@@ -96,6 +97,25 @@ test("asks for the projects after the first login, those with own issues first",
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(backend.projects.map(({ isChosen }) => isChosen)).toEqual([false, true]);
+});
+
+test("keeps the projects in place while choosing, and finds them only by name", async () => {
+  const projects = ["1", "2", "3"].map((id) => ({ id, key: id, name: id }));
+  backend.projects = [project("1", "Attic"), project("2", "Kitchen"), project("3", "Tools")];
+  backend.issues = [{ ...ISSUES[0], project: projects[1] }];
+  const user = await renderLogin();
+  await fillIn(user);
+  const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
+  const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
+  const before = ["KitchenKITCHEN1 assigned to you", "AtticATTIC", "ToolsTOOLS"];
+  await waitFor(() => expect(names()).toEqual(before));
+
+  backend.issues = ISSUES.map((issue) => ({ ...issue, project: projects[2] }));
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  expect(names()).toEqual(before);
+
+  await user.type(within(dialog).getByRole("combobox"), "to");
+  expect(names()).toEqual(["ToolsTOOLS"]);
 });
 
 test("does not ask for the projects again", async () => {

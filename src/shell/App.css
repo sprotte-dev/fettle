@@ -63,8 +63,13 @@
   background: var(--chrome);
 }
 
-.footer span {
-  flex-shrink: 0;
+/* Hints without enough space move to a second line, which nobody sees. */
+.footer .hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  height: 1.5em;
+  overflow: hidden;
 }
 
 .footer .notice {
@@ -76,7 +81,8 @@
 }
 
 .footer .sync {
-  flex: 1;
+  flex: 1 0 0;
+  min-width: 120px;
   overflow: hidden;
   text-align: right;
   white-space: nowrap;

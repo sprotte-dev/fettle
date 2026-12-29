@@ -33,11 +33,13 @@ export function Footer({ notice, hints, sync, changes, onLogin }: Props) {
       <LostUploads />
       <footer className="footer">
         {notice === undefined ? (
-          [...hints, ...ALWAYS].map((id) => (
-            <span key={id}>
-              <kbd>{actionKey(ACTIONS[id])}</kbd> {ACTIONS[id].name}
-            </span>
-          ))
+          <div className="hints">
+            {[...hints, ...ALWAYS].map((id) => (
+              <span key={id}>
+                <kbd>{actionKey(ACTIONS[id])}</kbd> {ACTIONS[id].name}
+              </span>
+            ))}
+          </div>
         ) : (
           <span className="notice" role="status">
             {notice}

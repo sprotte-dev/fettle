@@ -30,7 +30,8 @@ export function ProjectPicker({ projects, sync, mine, label, ...others }: Props)
         return {
           id: project.id,
           label: project.name,
-          hint: count > 0 ? `${project.key}, ${count} assigned to you` : project.key,
+          hint: project.key,
+          remark: count > 0 ? `${count} assigned to you` : undefined,
           isChosen: project.isChosen,
           value: project,
         };

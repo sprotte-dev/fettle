@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import type { ListId, ProjectChoice, SyncStatus } from "../backend";
+import { useState } from "react";
+import type { Issue, ListId, ProjectChoice, SyncStatus } from "../backend";
 import { useList } from "../lists/useList";
 import { ProjectPicker } from "./ProjectPicker";
 import "./FirstProjects.css";
@@ -14,18 +14,18 @@ interface Props {
 
 /** The first step after the login. The sidebar behind it already shows what the user chooses. */
 export function FirstProjects(props: Props) {
+  const { projects = [], sync } = props;
   const { value: mine } = useList(MINE);
-  const counts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { project } of mine?.issues ?? []) {
-      if (project) counts.set(project.id, (counts.get(project.id) ?? 0) + 1);
-    }
-    return counts;
-  }, [mine]);
-  const hasChosen = props.projects?.some(({ isChosen }) => isChosen);
+  /** Counted only once, so that no project moves while the user is choosing. */
+  const [counts, setCounts] = useState<Map<string, number>>();
+  if (!counts && projects.length > 0 && mine && (mine.state.synced || sync?.error)) {
+    setCounts(countByProject(mine.issues));
+  }
+  const hasChosen = projects.some(({ isChosen }) => isChosen);
   return (
     <ProjectPicker
       {...props}
+      projects={counts ? projects : []}
       mine={counts}
       label="Choose your projects"
       placeholder="Find a project"
@@ -44,4 +44,12 @@ export function FirstProjects(props: Props) {
       }
     />
   );
+}
+
+function countByProject(issues: Issue[]) {
+  const counts = new Map<string, number>();
+  for (const { project } of issues) {
+    if (project) counts.set(project.id, (counts.get(project.id) ?? 0) + 1);
+  }
+  return counts;
 }
