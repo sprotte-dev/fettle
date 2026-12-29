@@ -29,8 +29,6 @@ jobs:
 
   macos:
     name: Rust and desktop app
-    # These Macs cost money after some free minutes, so the quick checks have to pass first.
-    needs: linux
     # GitHub's own Macs are free, but often none is available. Pull requests from forks use them
     # anyway, so that strangers cannot cause costs.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-latest' || 'blacksmith-6vcpu-macos-latest' }}
