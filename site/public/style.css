@@ -448,7 +448,7 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .cover-art { width: 150%; margin: 20px 0 28px -4%; }
   .card { grid-template-columns: minmax(0, 1fr); }
   .slip { display: none; }
-  .build pre { font-size: 12px; }
+  .build pre { padding-inline: 10px; font-size: 11.5px; }
   .contents, .contents ul { display: block; }
   .contents li a { display: block; padding: 7px 0; }
   .contents p { margin-bottom: 4px; }
