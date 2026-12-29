@@ -87,10 +87,10 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
     },
   });
 
-  const row = ({ name, category }: KnownStatus) => (
+  const row = (status: KnownStatus) => (
     <>
-      <StatusIcon category={category} />
-      <span>{name}</span>
+      <StatusIcon status={status} />
+      <span>{status.name}</span>
     </>
   );
   const gap = (index: number) => <div key={`gap ${index}`} className="gap" data-gap={index} />;
