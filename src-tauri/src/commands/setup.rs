@@ -8,6 +8,7 @@ use fettle_core::{
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use super::updates::can_update;
 use crate::{LocalStore, database, is_demo, sync};
 
 /// A login that has worked and waits for the user to say that they want to switch to it. This way,
@@ -118,9 +119,11 @@ pub async fn log_out(background: State<'_, sync::Background>) -> Result<(), Stri
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct About {
     version: String,
     database: String,
+    can_update: bool,
 }
 
 #[tauri::command(async)]
@@ -128,5 +131,6 @@ pub fn about(app: AppHandle) -> About {
     About {
         version: app.package_info().version.to_string(),
         database: database().display().to_string(),
+        can_update: can_update(&app),
     }
 }

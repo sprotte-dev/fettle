@@ -59,6 +59,11 @@
   padding: 8px;
 }
 
+.setup .new-version {
+  color: var(--patina);
+  font-weight: 500;
+}
+
 .setup svg {
   width: 14px;
   height: 14px;

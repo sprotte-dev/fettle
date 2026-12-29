@@ -11,7 +11,7 @@ import type {
 import { OWN_LISTS } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId } from "../shared/actions";
-import { PlusIcon, SettingsIcon, StateIcon } from "../shared/icons";
+import { PlusIcon, SettingsIcon, StateIcon, UpdateIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -44,13 +44,16 @@ interface Props {
   /** The number of issues with news. */
   unread: number;
   sync: SyncStatus | undefined;
+  /** The number of a newer version of Fettle. */
+  newVersion: string | undefined;
+  onUpdate: () => void;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
 }
 
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
-  const { unread, sync, isOverlay } = props;
+  const { unread, sync, newVersion, onUpdate, isOverlay } = props;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -156,6 +159,11 @@ export function Sidebar(props: Props) {
           ))}
         </div>
         <div className="setup">
+          {newVersion !== undefined && (
+            <button type="button" className="new-version" onClick={onUpdate}>
+              <UpdateIcon /> Update to {newVersion}
+            </button>
+          )}
           {SETUP.map(([action, Icon]) => (
             <button
               key={action}

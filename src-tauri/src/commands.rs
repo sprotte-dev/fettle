@@ -11,3 +11,4 @@ pub mod issue;
 pub mod links;
 pub mod lists;
 pub mod setup;
+pub mod updates;

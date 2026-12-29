@@ -32,6 +32,7 @@ import type {
   ListState,
   LoginProblem,
   NewIssue,
+  NewVersion,
   Person,
   Priority,
   ProjectChoice,
@@ -241,6 +242,13 @@ const freshBackend = () => ({
   kept: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
+  canUpdate: false,
+  /** What GitHub has, or why it cannot be reached. */
+  newVersion: null as NewVersion | null | Error,
+  updateChecks: 0,
+  onDownload: (_onProgress: (percentage: number) => void): unknown => undefined,
+  /** The real one restarts Fettle, so it never comes back. */
+  onInstall: (): unknown => new Promise(() => {}),
 });
 
 export const backend = freshBackend();
@@ -601,7 +609,15 @@ async function answer(command: string, payload: Payload) {
       backend.session = { ...SESSION, account: null, user: null, login: "missing", site: null, email: null };
       return emit("session");
     case "about":
-      return { version: "0.1.0", database: "/Users/demo/fettle.db" };
+      return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
+    case "find_update":
+      backend.updateChecks++;
+      if (backend.newVersion instanceof Error) throw backend.newVersion.message;
+      return backend.newVersion;
+    case "download_update":
+      return backend.onDownload((percentage) => payload.onProgress.onmessage(percentage));
+    case "install_update":
+      return backend.onInstall();
     case "read_board": {
       if (list.kind === "project") return backend.projectBoards[list.id] ?? null;
       return backend.boards.find((board) => list.kind === "board" && board.id === list.id) ?? null;

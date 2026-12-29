@@ -18,7 +18,7 @@ mod notifications;
 mod sync;
 mod window;
 
-use commands::{board, create, files, filters, inbox, issue, links, lists, setup};
+use commands::{board, create, files, filters, inbox, issue, links, lists, setup, updates};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -99,6 +99,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(stay_in_app())
         .menu(menu)
         .on_menu_event(|app, event| {
@@ -109,6 +110,7 @@ pub fn run() {
         })
         .manage(LocalStore::default())
         .manage(setup::LoginCheck::default())
+        .manage(updates::Updates::default())
         .manage(sync::Background::default())
         .manage(notifications::Clicks::default())
         .manage(window::Closing::default())
@@ -223,6 +225,9 @@ pub fn run() {
             setup::log_in,
             setup::log_out,
             setup::about,
+            updates::find_update,
+            updates::download_update,
+            updates::install_update,
             sync::sync_status,
             #[cfg(feature = "measure")]
             measure::measure_mode,
