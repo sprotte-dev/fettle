@@ -87,7 +87,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { value: saved, error: listError } = useList(list);
-  const { board: savedBoard, error: boardError } = useBoard(list);
+  const { board: savedBoard, error: boardError } = useBoard(list, rank);
   const error = listError ?? boardError;
   const arrangement = arranging?.arrangement;
   const savedIssues = useMemo(() => {
@@ -373,7 +373,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
           ({ column, issues, isHidden }, index) =>
             !isHidden && (
               <BoardColumn
-                key={columnId(index)}
+                key={`${columnId(index)} ${column.statusIds[0]}`}
                 boardId={id}
                 id={columnId(index)}
                 index={index}

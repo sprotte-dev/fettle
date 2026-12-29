@@ -1,8 +1,9 @@
 use fettle_core::{
     issue::Issue,
-    list::{IssueList, ListId, ListState, ProjectChoice},
+    list::{IssueList, KnownStatus, ListId, ListState, ProjectChoice},
     sync::lookup::{self, LookupError},
 };
+use serde_json::Value;
 use tauri::{AppHandle, State};
 
 use crate::{LocalStore, is_demo, sync};
@@ -20,6 +21,26 @@ pub fn read_list(store: State<LocalStore>, list: ListId) -> Result<IssueList, St
 #[tauri::command(async)]
 pub fn list_states(store: State<LocalStore>) -> Result<Vec<(ListId, ListState)>, String> {
     store.with(|store| store.list_states())
+}
+
+#[tauri::command(async)]
+pub fn list_statuses(store: State<LocalStore>) -> Result<Vec<KnownStatus>, String> {
+    store.with(|store| store.statuses())
+}
+
+/// `None` when the user has never chosen one.
+#[tauri::command(async)]
+pub fn read_status_order(store: State<LocalStore>) -> Result<Option<Value>, String> {
+    store.with(|store| store.status_order())
+}
+
+#[tauri::command(async)]
+pub fn save_status_order(
+    store: State<LocalStore>,
+    account: &str,
+    order: Value,
+) -> Result<(), String> {
+    store.with(|store| store.save_status_order(account, &order))
 }
 
 /// Tells the sync which lists the user is looking at.

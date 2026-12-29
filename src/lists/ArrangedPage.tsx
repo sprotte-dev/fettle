@@ -1,17 +1,24 @@
-import { use, type ComponentProps } from "react";
+import { use, useMemo, type ComponentProps } from "react";
+import type { KnownStatus } from "../backend";
 import { BoardPage } from "../board/BoardPage";
 import { MemoryContext } from "../shared/saved";
 import { pageKey } from "../shared/useFilter";
 import { ListPage } from "./ListPage";
 import { useArrangement } from "./useArrangement";
 
-type Props = Omit<ComponentProps<typeof ListPage>, "arranging">;
+interface Props extends Omit<ComponentProps<typeof ListPage>, "arranging"> {
+  /** The order that the user has chosen. */
+  statusOrder: KnownStatus[] | undefined;
+}
 
 /** A list the way the user has arranged it. A project can also be a board. */
-export function ArrangedPage(page: Props) {
+export function ArrangedPage({ statusOrder, ...page }: Props) {
   const { list, savedFilter } = page;
   const memory = use(MemoryContext);
-  const [arrangement, setArrangement] = useArrangement(list, savedFilter);
+  const [saved, setArrangement] = useArrangement(list, savedFilter);
+  const ownOrder = saved.isBoard || saved.group === "status" ? statusOrder : undefined;
+  // The same arrangement with the statuses in another order is a new one.
+  const arrangement = useMemo(() => ({ ...saved }), [saved, ownOrder]);
 
   function switchLayout() {
     // The selected issue comes into sight, wherever the other layout was the last time.

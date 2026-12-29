@@ -1,5 +1,5 @@
 // Reads from the database and reads again when something has changed there.
-import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
+import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { changeIssue, type Edit, type SyncEvent } from "../backend";
 
 /** What changes without a sync. */
@@ -98,6 +98,13 @@ export class Memory {
     }
   }
 
+  /** Of every page except for dashboards. */
+  forgetListScroll() {
+    for (const key of this.places.keys()) {
+      if (key.startsWith("scroll:") && !key.startsWith("scroll:dashboard:")) this.places.delete(key);
+    }
+  }
+
   outdate(changed: Changed) {
     const keys = changed === "all" ? [...this.lists.keys()] : changed.lists.map(listKey);
     for (const key of keys) {
@@ -166,4 +173,13 @@ export function useSaved<T>({ key, read, isAffected, cache }: Options<T>) {
   });
 
   return current;
+}
+
+/**
+ * The same object as long as its content is the same. An edit reads everything again, and another
+ * object would sort every list again.
+ */
+export function useUnchanged<T>(value: T) {
+  const text = JSON.stringify(value);
+  return useMemo(() => value, [text]);
 }

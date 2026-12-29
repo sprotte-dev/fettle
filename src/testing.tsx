@@ -23,6 +23,7 @@ import type {
   Issue,
   InboxItem,
   IssueDetails,
+  KnownStatus,
   ListId,
   LinkType,
   ListState,
@@ -112,6 +113,13 @@ export const SESSION: Session = {
   isRejected: false,
 };
 
+export const known = ({ id, name, category }: Status): KnownStatus => ({
+  name,
+  category,
+  stage: category,
+  ids: [id],
+});
+
 /** What the backend has saved. Every test starts with fresh data and changes what it needs. */
 const freshBackend = () => ({
   /** Every saved issue, or why the database cannot be read. */
@@ -141,6 +149,9 @@ const freshBackend = () => ({
   dashboards: null as Dashboard[] | null,
   /** Makes `read_dashboards` fail. */
   dashboardsError: undefined as string | undefined,
+  /** From open to done. */
+  statuses: STATUSES.map(known),
+  statusOrder: null as KnownStatus[] | null,
   boards: [] as Board[],
   /** The projects as boards, by ID. */
   projectBoards: {} as Record<string, Board>,
@@ -372,6 +383,7 @@ type Payload = Record<string, string> & {
   list: ListId;
   lists: ListId[];
   dashboards: Dashboard[];
+  order: KnownStatus[];
   draft: Draft | NewDraft | null;
   isChosen: boolean;
   ids: string[];
@@ -507,6 +519,14 @@ async function answer(command: string, payload: Payload) {
       await backend.onSave();
       // The database only keeps text.
       backend.dashboards = JSON.parse(JSON.stringify(payload.dashboards));
+      return;
+    case "list_statuses":
+      return backend.statuses;
+    case "read_status_order":
+      return backend.statusOrder;
+    case "save_status_order":
+      await backend.onSave();
+      backend.statusOrder = JSON.parse(JSON.stringify(payload.order));
       return;
     case "check_login": {
       const { site, email, token } = payload;

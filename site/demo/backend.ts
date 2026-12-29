@@ -14,6 +14,7 @@ import type {
   InboxItem,
   Issue,
   IssueDetails,
+  KnownStatus,
   ListId,
   ListState,
   NewIssue,
@@ -69,6 +70,7 @@ const savedFilters: SavedFilter[] = [
 ];
 let news = NEWS;
 let dashboards = DASHBOARDS;
+let statusOrder: KnownStatus[] | null = null;
 let unfinished: unknown = null;
 let status: SyncStatus = { lastSync: new Date().toISOString(), error: null };
 let waiting = 0;
@@ -240,6 +242,7 @@ type Payload = Record<string, string> & {
   ids: string[];
   isRead: boolean;
   dashboards: Dashboard[];
+  order: KnownStatus[];
   onProgress: Channel<number>;
 };
 
@@ -261,6 +264,17 @@ function answer(command: string, payload: Payload): unknown {
       return dashboards;
     case "save_dashboards":
       dashboards = payload.dashboards;
+      return;
+    case "list_statuses":
+      return Object.values(STATUSES).map(({ id, ...status }) => ({
+        ...status,
+        stage: status.category,
+        ids: [id],
+      }));
+    case "read_status_order":
+      return statusOrder;
+    case "save_status_order":
+      statusOrder = payload.order;
       return;
     case "list_states":
       return Object.keys(lists).map((key) => [toList(key), stateOf()]);
