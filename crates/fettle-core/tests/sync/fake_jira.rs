@@ -25,6 +25,7 @@ use tempfile::TempDir;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
 
 const SPRINT_FIELD: &str = "customfield_10020";
+const CUSTOM: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 const TIME: &str = "2026-12-01T10:00:00.000+0100";
 /// The project of all issues, unless a test says otherwise.
 pub const PROJECT: u64 = 10;
@@ -137,6 +138,8 @@ pub struct FakeJira {
     pub has_no_requests: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
+    /// The ID, name and type of the fields that a team has added. The user can change all of them.
+    pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
 }
 
 impl FakeJira {
@@ -221,6 +224,31 @@ impl FakeJira {
             "changelog/bulkfetch" => ok(self.history(request)),
             "search/jql" if method == "GET" => self.answer_search(request),
             _ => panic!("unexpected {method} {path}"),
+        }
+    }
+}
+
+impl FakeJira {
+    /// Adds everything about the fields that the request has asked for.
+    fn describe_fields(&self, request: &Request, answer: &mut Value) {
+        let describe = |describe: &dyn Fn(&str, Value) -> Value| -> Value {
+            let fields = self.custom_fields.iter().map(|(id, name, kind)| {
+                let schema = json!({ "type": "any", "custom": format!("{CUSTOM}{kind}") });
+                ((*id).to_owned(), describe(name, schema))
+            });
+            Value::Object(fields.collect())
+        };
+        if expands(request, "names") {
+            answer["names"] = describe(&|name, _| name.into());
+        }
+        if expands(request, "schema") {
+            answer["schema"] = describe(&|_, schema| schema);
+        }
+        if expands(request, "editmeta") {
+            let fields = describe(
+                &|name, schema| json!({ "name": name, "schema": schema, "required": false }),
+            );
+            answer["editmeta"] = json!({ "fields": fields });
         }
     }
 }

@@ -100,6 +100,85 @@ export interface Content {
   attachments: Attachment[];
   links: Link[];
   subtasks: LinkedIssue[];
+  /** All filled fields that have no place of their own. `null` when they are not loaded. */
+  fields: FilledField[] | null;
+  /** What the user can change. `null` when it is not loaded, because only `loadIssue` asks. */
+  form: Form | null;
+}
+
+/** A field that Fettle only knows by its type, such as one that a team has added. */
+export interface Field {
+  id: string;
+  /** Several fields can have the same one. */
+  name: string;
+  type: FieldType;
+}
+
+export interface FilledField extends Field {
+  value: FieldValue;
+}
+
+/** What the user can change in an issue. */
+export interface Form {
+  fields: FormField[];
+  /** Whether there is anything to change at all, also in fields that have their own place. */
+  canEdit: boolean;
+}
+
+export interface FormField extends Field {
+  /** It must not be empty. */
+  isRequired: boolean;
+}
+
+export type FieldType =
+  | "text"
+  | "longText"
+  | "number"
+  | "date"
+  | "dateTime"
+  | "url"
+  | "person"
+  | "people"
+  | "choice"
+  | "choices"
+  /** An option and one of the options below it. */
+  | "cascade"
+  | "labels"
+  | "group"
+  | "groups"
+  | "version"
+  | "versions"
+  | "components"
+  | "project"
+  | "sprint"
+  | "team"
+  | "timeTracking"
+  /** Fettle can only show it. */
+  | "other";
+
+export type FieldValue =
+  | { kind: "text" | "url"; content: string }
+  | { kind: "longText"; content: AdfNode }
+  | { kind: "number"; content: number }
+  /** A day like "2027-01-31". */
+  | { kind: "date"; content: string }
+  | { kind: "time"; content: string }
+  | { kind: "people"; content: Person[] }
+  | { kind: "choices"; content: Choice[] }
+  | { kind: "timeTracking"; content: TimeTracking }
+  /** Only Jira can show it. */
+  | { kind: "unreadable" };
+
+export interface Choice {
+  id: string;
+  name: string;
+}
+
+/** Like "2d 4h". */
+export interface TimeTracking {
+  estimate: string | null;
+  remaining: string | null;
+  spent: string | null;
 }
 
 export interface Attachment {

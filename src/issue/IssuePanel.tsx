@@ -27,6 +27,7 @@ import { ImageViewer } from "./ImageViewer";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
+import { LongFields, sortFields } from "./MoreFields";
 import { Summary } from "./Summary";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
@@ -54,7 +55,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
   const summaryField = useRef<HTMLTextAreaElement>(null);
   const descriptionField = useRef<EditorHandle>(null);
   const commentField = useRef<EditorHandle>(null);
-  const { details, error, isLoading, loadError, retry } = useIssue(id);
+  const { details, error, isLoading, loadError, retry } = useIssue(id, { withForm: true });
   const news = useNews(id, inboxItem);
   const freshComments = new Set(news.flatMap((event) => (event.kind === "comment" ? event.commentId : [])));
   const issue = details ?? (known?.id === id ? known : undefined);
@@ -217,7 +218,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
               onLeave={leaveText}
               field={summaryField}
             />
-            <Fields issue={issue} />
+            <Fields issue={issue} content={content} />
             {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
             {loadError !== undefined && (
               <p className="not-loaded" role="alert">
@@ -247,6 +248,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
                   onLeave={leaveText}
                   field={descriptionField}
                 />
+                <LongFields fields={sortFields(content).used} />
                 <Attachments
                   key={`attachments ${id}`}
                   issueId={id}

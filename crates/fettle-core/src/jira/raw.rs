@@ -4,8 +4,9 @@ use std::{collections::HashMap, mem};
 
 use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
+use super::fields::{EditMeta, FieldNames};
 use crate::{
     files::is_image,
     issue::{
@@ -21,6 +22,8 @@ pub(super) struct RawIssue {
     fields: RawFields,
     /// Missing when they were not asked for.
     transitions: Option<Vec<RawTransition>>,
+    /// Likewise.
+    editmeta: Option<EditMeta>,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +50,8 @@ struct RawFields {
     issuelinks: Vec<RawLink>,
     #[serde(default)]
     subtasks: Vec<RawLinkedIssue>,
+    #[serde(flatten)]
+    others: Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -337,13 +342,15 @@ fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
 
 impl RawIssue {
     /// For an answer that was asked for everything. What is missing in it is empty.
-    pub(super) fn with_details(mut self) -> IssueDetails {
+    pub(super) fn with_details(mut self, names: &FieldNames) -> IssueDetails {
         let fields = &mut self.fields;
         let links = mem::take(&mut fields.issuelinks).into_iter();
         let content = Content {
             attachments: convert(mem::take(&mut fields.attachment)),
             links: links.filter_map(RawLink::read).collect(),
             subtasks: convert(mem::take(&mut fields.subtasks)),
+            fields: Some(names.read(mem::take(&mut fields.others))),
+            form: self.editmeta.take().map(EditMeta::read),
         };
         let mut details = IssueDetails::from(self);
         details.content = Some(content);

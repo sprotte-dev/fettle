@@ -3,6 +3,7 @@
 mod changes;
 mod create;
 mod fake_jira;
+mod fields;
 mod files;
 mod filters;
 mod inbox;

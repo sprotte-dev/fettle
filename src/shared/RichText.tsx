@@ -165,7 +165,7 @@ function withMarks({ text, marks = [] }: AdfNode): ReactNode {
 }
 
 /** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
-function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
   // The parsed form also has a lowercase scheme, which the opener plugin insists on.
   const target = URL.parse(url);
   if (!target || !["http:", "https:", "mailto:"].includes(target.protocol)) return children;

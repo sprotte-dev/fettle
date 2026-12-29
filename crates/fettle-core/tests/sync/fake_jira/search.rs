@@ -45,7 +45,7 @@ impl FakeJira {
         let is_active =
             |sprint: Option<u64>| sprint.is_some_and(|id| self.active_sprints.contains(&id));
         let matches = |issue: &&FakeIssue| {
-            if fields.contains("description") && self.missing_details == Some(issue.id) {
+            if fields.starts_with("*all") && self.missing_details == Some(issue.id) {
                 return false;
             }
             if let Some(ids) = jql.strip_prefix("id in (") {
@@ -113,10 +113,13 @@ impl FakeJira {
             })
             .collect();
         let next = matches.next().map(|_| (start + most).to_string());
-        if fields.contains("description") {
+        if fields.starts_with("*all") {
             self.full_searches.push(jql.to_owned());
         }
-        json!({ "issues": found, "isLast": next.is_none(), "nextPageToken": next })
+        let mut answer =
+            json!({ "issues": found, "isLast": next.is_none(), "nextPageToken": next });
+        self.describe_fields(request, &mut answer);
+        answer
     }
 
     fn is_gone(&self, jql: &str) -> bool {

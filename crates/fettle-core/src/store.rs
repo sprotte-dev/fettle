@@ -397,6 +397,12 @@ impl Store {
         changed.add_lists(&transaction)?;
         if update.state.synced == update.state.fully_synced {
             transaction.execute("DELETE FROM people", [])?;
+            // A new field or right does not count as an update of an issue. Opening it asks again.
+            transaction.execute(
+                "UPDATE issue_details SET content = json_remove(content, '$.form')
+                 WHERE content ->> '$.form' IS NOT NULL",
+                [],
+            )?;
         }
         transaction.commit()?;
         Ok(changed)

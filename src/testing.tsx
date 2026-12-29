@@ -255,8 +255,16 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
   };
 }
 
+export const EMPTY_CONTENT: Content = {
+  attachments: [],
+  links: [],
+  subtasks: [],
+  fields: [],
+  form: { fields: [], canEdit: true },
+};
+
 const contentOf = (id: string): Content =>
-  backend.contents[id] ?? { attachments: [], links: [], subtasks: [] };
+  backend.contents[id] ?? EMPTY_CONTENT;
 
 /** The file that the window is handing over. There is never more than one. */
 let upload: { issueId: string; name: string; parts: ArrayBuffer[] };

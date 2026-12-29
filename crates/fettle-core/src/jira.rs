@@ -11,7 +11,10 @@ use reqwest::{
 };
 use serde::{Deserialize, de::DeserializeOwned};
 
-use self::raw::{RawComments, RawIssue, RawUser};
+use self::{
+    fields::FieldNames,
+    raw::{RawComments, RawIssue, RawUser},
+};
 use crate::{
     credentials::Credentials,
     issue::{Comment, IssueDetails, Person},
@@ -20,6 +23,7 @@ use crate::{
 pub(crate) mod board;
 pub(crate) mod create;
 pub(crate) mod edit;
+mod fields;
 pub mod files;
 pub(crate) mod filter;
 pub(crate) mod history;
@@ -46,7 +50,8 @@ const LIST_FIELDS: [&str; 13] = [
 ];
 /// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
 const COMMENT_OVERLAP: usize = 10;
-const DETAIL_FIELDS: &str = "description,comment,attachment,issuelinks,subtasks";
+/// Also what a team has added. The work log can be long, and Fettle does not show it.
+const ALL_FIELDS: &str = "*all,-worklog";
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest part that a web address can have between two dots.
 const LONGEST_NAME: usize = 63;
@@ -168,12 +173,15 @@ impl JiraClient {
     /// One issue as it is right now. Unlike the search, this never lags behind.
     pub async fn issue(&self, id: &str) -> Result<IssueDetails, JiraError> {
         let request = self.get(&format!("/rest/api/3/issue/{id}")).query(&[
-            ("fields", all_fields().as_str()),
-            // Jira needs both to say what a status change requires.
-            ("expand", "transitions,transitions.fields"),
+            ("fields", ALL_FIELDS),
+            // Jira needs both kinds of transitions to say what a status change requires.
+            (
+                "expand",
+                "transitions,transitions.fields,names,schema,editmeta",
+            ),
         ]);
-        let issue: RawIssue = self.send(request).await?;
-        Ok(issue.with_details())
+        let DescribedIssue { issue, names } = self.send(request).await?;
+        Ok(issue.with_details(&names))
     }
 
     /// Like `issue`. `None` when it is gone or hidden from the user.
@@ -284,6 +292,14 @@ impl JiraClient {
     }
 }
 
+#[derive(Deserialize)]
+struct DescribedIssue {
+    #[serde(flatten)]
+    issue: RawIssue,
+    #[serde(flatten)]
+    names: FieldNames,
+}
+
 impl<T> RawComments<T> {
     fn next_start(&self, start: usize) -> Option<usize> {
         let end = start + self.comments.len();
@@ -300,10 +316,6 @@ fn colleagues(users: Vec<RawUser>) -> Vec<Person> {
         .filter(|user| user.active && user.account_type == "atlassian")
         .map(Person::from)
         .collect()
-}
-
-fn all_fields() -> String {
-    format!("{},{DETAIL_FIELDS}", LIST_FIELDS.join(","))
 }
 
 fn parse_site(input: &str) -> Result<Url, JiraError> {

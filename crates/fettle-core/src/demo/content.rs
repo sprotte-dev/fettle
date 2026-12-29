@@ -5,7 +5,7 @@ use std::{fs, path::Path};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::{PICTURED, key, me, paragraph, people, picture, status, summary};
+use super::{PICTURED, fields, key, me, paragraph, people, picture, status, summary};
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
@@ -47,6 +47,8 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
                 1 => vec![link("1", "blocks", linked(number + 2))],
                 _ => vec![link("1", "relates to", linked(number + 4))],
             },
+            fields: Some(fields::filled(number, updated)),
+            form: Some(fields::form(number)),
             ..Default::default()
         };
     }
@@ -77,6 +79,8 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
             link("4", "relates to", linked(22)),
         ],
         subtasks: vec![linked(3), linked(5), linked(9)],
+        fields: Some(fields::filled(number, updated)),
+        form: Some(fields::form(number)),
     }
 }
 

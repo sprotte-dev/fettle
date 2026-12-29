@@ -4,6 +4,7 @@ use std::{net::TcpListener, time::Duration};
 
 use fettle_core::{
     credentials::Credentials,
+    fields::{Field, FieldType, FieldValue, FilledField},
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
         Person, Priority, Project, Status, StatusCategory, Transition,
@@ -93,13 +94,8 @@ async fn loads_all_pages_of_a_search() {
             .and(path(SEARCH))
             .and(basic_auth(EMAIL, TOKEN))
             .and(query_param("jql", JQL))
-            .and(query_param("expand", "transitions"))
-            .and(query_param(
-                "fields",
-                "summary,status,priority,assignee,updated,issuetype,labels,parent,duedate,\
-                 reporter,creator,created,project,description,comment,attachment,\
-                 issuelinks,subtasks",
-            ))
+            .and(query_param("expand", "transitions,names,schema"))
+            .and(query_param("fields", "*all,-worklog"))
     };
     search()
         .and(query_param_is_missing("nextPageToken"))
@@ -220,6 +216,19 @@ async fn loads_all_pages_of_a_search() {
                         link("62", "is blocked by", "10003", "DEMO-3"),
                     ],
                     subtasks: vec![linked("10004", "DEMO-4")],
+                    fields: Some(vec![FilledField {
+                        field: Field {
+                            id: "customfield_7".into(),
+                            name: "Reviewer".into(),
+                            kind: FieldType::Person,
+                        },
+                        value: FieldValue::People(vec![Person {
+                            id: "sam".into(),
+                            name: "Sam Potter".into(),
+                            picture: None,
+                        }]),
+                    }]),
+                    form: None,
                 }),
             },
             IssueDetails {
@@ -241,7 +250,10 @@ async fn loads_all_pages_of_a_search() {
                 transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
-                content: Some(Content::default()),
+                content: Some(Content {
+                    fields: Some(Vec::new()),
+                    ..Default::default()
+                }),
             },
             IssueDetails {
                 issue: Issue {
@@ -262,7 +274,10 @@ async fn loads_all_pages_of_a_search() {
                 transitions: Some(Vec::new()),
                 comments: Vec::new(),
                 comment_count: 0,
-                content: Some(Content::default()),
+                content: Some(Content {
+                    fields: Some(Vec::new()),
+                    ..Default::default()
+                }),
             },
         ]
     );

@@ -12,6 +12,10 @@
         "updated": "2026-12-27T14:29:36.885-0500",
         "issuetype": { "id": "10004", "name": "Bug", "subtask": false },
         "labels": ["kitchen"],
+        "customfield_7": { "accountId": "sam", "displayName": "Sam Potter" },
+        "customfield_8": null,
+        "customfield_9": "0|i0001:",
+        "votes": { "votes": 2 },
         "parent": { "id": "10009", "key": "DEMO-9", "fields": { "summary": "Open the tea room" } },
         "duedate": "2027-01-31",
         "reporter": { "accountId": "alex", "displayName": "Alex Mug" },
@@ -105,6 +109,24 @@
       }
     }
   ],
+  "names": {
+    "customfield_7": "Reviewer",
+    "customfield_8": "Severity",
+    "customfield_9": "Rank",
+    "votes": "Votes"
+  },
+  "schema": {
+    "customfield_7": {
+      "type": "user",
+      "custom": "com.atlassian.jira.plugin.system.customfieldtypes:userpicker"
+    },
+    "customfield_8": {
+      "type": "option",
+      "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"
+    },
+    "customfield_9": { "type": "any", "custom": "com.pyxis.greenhopper.jira:gh-lexo-rank" },
+    "votes": { "type": "votes", "system": "votes" }
+  },
   "nextPageToken": "page+2/token==",
   "isLast": false
 }
