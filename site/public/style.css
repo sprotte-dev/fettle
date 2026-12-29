@@ -384,6 +384,18 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
 .slip p { padding-top: 14px; border-bottom: 1px solid var(--ink); font-size: 20px; line-height: 1.5; }
 
 .legal { grid-column: 1 / -1; max-width: none; margin-top: clamp(56px, 8vw, 120px); padding-top: 12px; border-top: 2px solid var(--ink); font-size: 15px; }
+.legal a { margin-right: 20px; white-space: nowrap; }
+
+/* Imprint and privacy policy */
+.insert .bar { justify-content: space-between; }
+.insert main { max-width: 44rem; margin-left: var(--margin); padding: clamp(40px, 4.4vw, 68px) var(--edge) 0 0; font-size: 17px; }
+.insert main > * + * { margin-top: 14px; }
+.insert h1 { font: 400 clamp(36px, 4.4vw, 64px)/1.05 var(--wide); letter-spacing: -0.02em; }
+.insert h2 { margin-top: 40px; font: 650 22px/1.25 "Special Gothic", "Helvetica Neue", Arial, sans-serif; letter-spacing: 0; }
+.insert main ul { padding-left: 1.2em; list-style: disc; }
+.insert li + li { margin-top: 4px; }
+.insert address { font-style: normal; }
+.insert footer { padding: 0 var(--margin) var(--edge); }
 
 @media (min-width: 1241px) {
   .parts-head { position: absolute; z-index: 1; max-width: 340px; }
