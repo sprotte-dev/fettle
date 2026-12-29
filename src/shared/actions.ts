@@ -14,6 +14,7 @@ import {
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
+import { createListeners } from "./listeners";
 import { listKey } from "./saved";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
@@ -429,7 +430,18 @@ export const isActionKey = (event: Parameters<typeof matchesKey>[0], id: ActionI
 /** Runs actions on whatever is on the screen. */
 export class Actions {
   readonly parts: Parts = {};
+  private readonly listeners = createListeners();
+  private snapshot?: Context;
+  readonly subscribe = this.listeners.subscribe;
+  readonly current = () => (this.snapshot ??= this.context());
+
   constructor(readonly shell: Shell) {}
+
+  provide<P extends keyof Parts>(part: P, value: Parts[P]) {
+    this.parts[part] = value;
+    this.snapshot = undefined;
+    this.listeners.notify();
+  }
 
   context(issue?: Issue, anchor?: Anchor): Context {
     const { view, panel } = this.parts;
@@ -452,11 +464,9 @@ export const useActions = () => use(ActionsContext)!;
 
 /** Tells the actions what a part of the window can do while it is on the screen. */
 export function useProvide<P extends keyof Parts>(part: P, value: Parts[P]) {
-  const { parts } = useActions();
+  const actions = useActions();
   useLayoutEffect(() => {
-    parts[part] = value;
-    return () => {
-      parts[part] = undefined;
-    };
-  });
+    actions.provide(part, value);
+    return () => actions.provide(part, undefined);
+  }, [actions, part, value]);
 }

@@ -45,7 +45,6 @@ export function useSelection(
     setSelection({ id: selected.id, index });
   }
 
-  /** Selects another issue and returns it. */
   function move(to: Move): Issue | undefined {
     // The open issue can belong to another list. The next one is the selected one then.
     const isElsewhere = openId !== undefined && openId !== selected?.id;

@@ -114,7 +114,9 @@ test("creates an issue by keyboard alone and opens it", async () => {
       needsReporter: false,
     },
   ]);
-  expect(selected()).toContain("DEMO-9");
+  // Sam's issue opens without joining My issues.
+  expect(selected()).toContain("DEMO-2");
+  expect(screen.queryByRole("option", { name: /DEMO-9/ })).toBeNull();
   expect(backend.unfinished).toEqual({ draft: null, attempt: null });
 });
 
@@ -139,6 +141,7 @@ test("creates an issue by mouse alone, apart from its text", async () => {
   await user.click(button("Create ⌘↵"));
 
   await screen.findByText("Created DEMO-9");
+  await screen.findByRole("heading", { name: "Tea is out" });
   expect(backend.requests).toMatchObject([{ project: TEA, kind: { id: "Bug" } }]);
 });
 
@@ -258,7 +261,7 @@ test("says when a type needs more than Fettle can fill in", async () => {
   await press(user);
   expect(backend.requests).toEqual([]);
   await user.click(button("Open Kitchen in Jira"));
-  await waitFor(() => expect(backend.opened).toEqual(["https://example.atlassian.net/browse/1"]));
+  await waitFor(() => expect(backend.opened).toEqual(["https://example.atlassian.net/browse/KITCHEN"]));
   expect(summary().value).toBe("Kettle leaks");
 });
 
@@ -360,7 +363,7 @@ test("a late failure tells the user where to look", async () => {
 test("looks for an issue after a lost response instead of sending it again", async () => {
   backend.onCreate = () => LOST;
   const user = await openDialog();
-  await user.keyboard("Kettle leaks");
+  await user.keyboard("Missing lid");
   await press(user);
 
   await screen.findByText(/does not know whether Jira has created this issue/);
@@ -370,24 +373,26 @@ test("looks for an issue after a lost response instead of sending it again", asy
 
   await user.click(button("Look for it"));
   await screen.findByText(/Jira does not show the issue/);
-  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  backend.onFindCreated = () => ({ result: "created", key: "TEA-42", id: "0042" });
   await user.click(button("Look again"));
 
-  await screen.findByRole("article", { name: "DEMO-9" });
+  await screen.findByRole("article", { name: "TEA-42" });
+  await screen.findByRole("heading", { name: "Missing lid" });
   expect(backend.requests).toHaveLength(1);
 });
 
-test("creates an issue again only when the user says so", async () => {
-  // What a crash or a restart leaves behind.
-  backend.unfinished = {
-    draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" },
-    attempt: {},
-  };
+async function readyToRetry() {
+  backend.unfinished = { draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" }, attempt: {} };
   const user = await renderApp();
   await user.keyboard("n");
   await user.click(await screen.findByRole("button", { name: "Look for it" }));
   const again = await screen.findByRole("button", { name: "Create again" });
   await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+  return { user, again };
+}
+
+test("creates an issue again only when the user says so", async () => {
+  const { user, again } = await readyToRetry();
 
   await user.click(again);
 
@@ -396,12 +401,7 @@ test("creates an issue again only when the user says so", async () => {
 });
 
 test("creating again uses an issue that has arrived meanwhile", async () => {
-  backend.unfinished = { draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" }, attempt: {} };
-  const user = await renderApp();
-  await user.keyboard("n");
-  await user.click(await screen.findByRole("button", { name: "Look for it" }));
-  const again = await screen.findByRole("button", { name: "Create again" });
-  await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+  const { user, again } = await readyToRetry();
   backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
 
   await user.click(again);
@@ -411,12 +411,7 @@ test("creating again uses an issue that has arrived meanwhile", async () => {
 });
 
 test("stays careful when creating again fails", async () => {
-  backend.unfinished = { draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" }, attempt: {} };
-  const user = await renderApp();
-  await user.keyboard("n");
-  await user.click(await screen.findByRole("button", { name: "Look for it" }));
-  const again = await screen.findByRole("button", { name: "Create again" });
-  await waitFor(() => expect(again.getAttribute("aria-disabled")).toBe("false"));
+  const { user, again } = await readyToRetry();
   backend.onCreate = () => {
     throw "Could not reach Jira.";
   };
@@ -604,7 +599,7 @@ test("opens at once with the remembered types and then shows those Jira has now"
   backend.remembered = { types: [type("Story", 0)], forms: { Story: FORM } };
   const { answer, release } = hold<CreateType[]>();
   const forms = { Story: FORM, Task: FORM };
-  backend.offered = { types: answer as unknown as CreateType[], forms };
+  backend.offered = { types: answer, forms };
   await openDialog();
   button("Story");
 
@@ -615,7 +610,7 @@ test("opens at once with the remembered types and then shows those Jira has now"
 
 test("a slow answer for another project changes nothing", async () => {
   const { answer, release } = hold<CreateType[]>();
-  backend.offered = { types: answer as unknown as CreateType[], forms: forms() };
+  backend.offered = { types: answer, forms: forms() };
   const user = await renderApp();
   await screen.findByRole("button", { name: "Kitchen" });
   await user.keyboard("n");

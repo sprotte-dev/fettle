@@ -1,6 +1,17 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import type { ProjectChoice } from "../backend";
 
+const NO_CHOSEN = new Set<string>();
+
+/** Chosen entries come first once they load, then stay in place while the user chooses. */
+export function useInitiallyChosen(entries?: { id: string; isChosen: boolean }[]) {
+  const [first, setFirst] = useState<Set<string>>();
+  if (!first && entries?.length) {
+    setFirst(new Set(entries.filter(({ isChosen }) => isChosen).map(({ id }) => id)));
+  }
+  return first ?? NO_CHOSEN;
+}
+
 /** Jira is only asked once the user stops typing. */
 const TYPING_PAUSE = 250;
 /** Less would find almost everything. */
@@ -34,10 +45,18 @@ export function useJira<T>(query: string, find: (query: string) => Promise<T[]>)
  * project.
  */
 export function findKey(query: string, projects: ProjectChoice[]) {
-  // The name of the site can look like a key.
-  const path = query.match(/:\/\/[^/]*\/(.*)/)?.[1];
-  const words = (path ?? query).split(/[^\w-]+/);
-  const key = words.find((word) => /^[a-z]\w+-\d+$/i.test(word))?.toUpperCase();
-  if (!key || path !== undefined || projects.length === 0) return key;
+  const keyIn = (text: string) =>
+    text.split(/[^\w-]+/).find((word) => /^[a-z]\w+-\d+$/i.test(word))?.toUpperCase();
+  // Prefer a linked issue, skipping site names that can look like keys.
+  let key: string | undefined;
+  for (const token of query.split(/\s+/)) {
+    const [plain, ...links] = token.split("://");
+    key ??= keyIn(plain);
+    for (const link of links) {
+      const linked = keyIn(link.replace(/^[^/?#]*/, ""));
+      if (linked) return linked;
+    }
+  }
+  if (!key || projects.length === 0) return key;
   return projects.some((project) => key.startsWith(`${project.key}-`)) ? key : undefined;
 }

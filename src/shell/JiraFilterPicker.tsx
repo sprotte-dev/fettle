@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { chooseFilter, findFilters, type FilterChoice, type SyncStatus } from "../backend";
 import { findChoices, Picker, type Choice } from "../shared/Picker";
-import { SHORTEST_QUERY, useJira } from "./jira";
+import { SHORTEST_QUERY, useInitiallyChosen, useJira } from "./jira";
 
 interface Props {
   /** The favourites and the chosen ones. Missing while they are read. */
@@ -21,10 +21,8 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
   /** The saved ones when the user typed last. Choosing changes them, which must not move any. */
   const [shown, setShown] = useState(filters);
   if (!shown && filters) setShown(filters);
-  /** Chosen filters come first. */
-  const [first] = useState(
-    () => new Set(filters?.filter(({ isChosen }) => isChosen).map(({ id }) => id)),
-  );
+  if (!query.trim() && shown?.length === 0 && filters?.length) setShown(filters);
+  const first = useInitiallyChosen(filters);
   const toChoice = useMemo(() => {
     const saved = new Map(filters?.map((filter) => [filter.id, filter]));
     return ({ id, name }: FilterChoice): Choice<FilterChoice> => {
@@ -40,9 +38,10 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
   /** What is saved comes first, so that nothing moves when Jira answers. */
   function find(query: string) {
     if (!choices) return;
-    const known = new Set(choices.map(({ id }) => id));
+    const matches = findChoices(choices, query);
+    const known = new Set(matches.map(({ id }) => id));
     const more = jira?.found?.filter(({ id }) => !known.has(id)) ?? [];
-    return [...findChoices(choices, query), ...more.map(toChoice)];
+    return [...matches, ...more.map(toChoice)];
   }
 
   return (
@@ -51,6 +50,7 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
       choices={choices}
       find={find}
       onQuery={(query) => {
+        setError(undefined);
         setQuery(query);
         setShown(filters);
       }}

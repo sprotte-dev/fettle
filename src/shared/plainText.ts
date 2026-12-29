@@ -33,7 +33,11 @@ export function toText(node: AdfNode | null): string {
 
 /** `null` when there is nothing in it. */
 export function toDocument(text: string): AdfNode | null {
-  if (!text.trim()) return null;
+  return text.trim() ? fromLines(text) : null;
+}
+
+/** Clipboard text can contain only whitespace, even when a draft would be empty. */
+export function fromLines(text: string): AdfNode {
   const paragraph = (text: string): AdfNode => {
     const content = text.split("\n").flatMap((line, index): AdfNode[] => [
       ...(index > 0 ? [{ type: "hardBreak" }] : []),

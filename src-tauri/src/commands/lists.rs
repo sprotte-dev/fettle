@@ -56,9 +56,10 @@ pub async fn find_in_jira(
     if is_demo() {
         return store.with(|store| store.search(&query));
     }
-    let found = background.login()?.find(&query).await;
+    let login = background.login()?;
+    let found = login.find(&query).await;
     let found = found.map_err(|error| error.to_string())?;
-    store.with(|store| store.show_found(found))
+    store.with(|store| store.show_found_for(login.account(), found))
 }
 
 #[tauri::command]

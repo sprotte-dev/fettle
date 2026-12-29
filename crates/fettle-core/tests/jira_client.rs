@@ -50,10 +50,8 @@ fn json_response(body: &str) -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(body, "application/json")
 }
 
-/// A Jira that accepts the demo login and answers searches with `search`.
 async fn jira_answering(search: ResponseTemplate) -> MockServer {
     let server = MockServer::start().await;
-    accept_login(&server).await;
     Mock::given(path(SEARCH))
         .respond_with(search)
         .mount(&server)
@@ -78,17 +76,6 @@ fn link(id: &str, relation: &str, issue_id: &str, key: &str) -> Link {
     }
 }
 
-async fn accept_login(server: &MockServer) {
-    Mock::given(method("GET"))
-        .and(path(MYSELF))
-        .and(basic_auth(EMAIL, TOKEN))
-        .respond_with(json_response(
-            r#"{"accountId": "demo", "displayName": "Demo Person"}"#,
-        ))
-        .mount(server)
-        .await;
-}
-
 async fn search_error(search: ResponseTemplate) -> JiraError {
     let server = jira_answering(search).await;
     load_error(&server.uri()).await
@@ -101,7 +88,6 @@ async fn load_error(site: &str) -> JiraError {
 #[tokio::test]
 async fn loads_all_pages_of_a_search() {
     let server = MockServer::start().await;
-    accept_login(&server).await;
     let search = || {
         Mock::given(method("GET"))
             .and(path(SEARCH))
@@ -207,7 +193,14 @@ async fn loads_all_pages_of_a_search() {
                     }),
                     created: "2026-12-27T13:00:00Z".parse().unwrap(),
                     updated: None,
-                    body: json!({ "type": "doc", "version": 1, "content": [] }),
+                    body: json!({
+                        "type": "doc",
+                        "version": 1,
+                        "content": [{
+                            "type": "paragraph",
+                            "content": [{ "type": "text", "text": "Check the lid." }]
+                        }]
+                    }),
                     is_waiting: false,
                     is_internal: false,
                 }],
@@ -443,14 +436,21 @@ fn accepts_a_site_without_https_or_only_its_name() {
 #[tokio::test]
 async fn finds_colleagues_who_can_see_the_issue() {
     let server = MockServer::start().await;
-    let user = |id: &str, active: bool, kind: &str| json!({ "accountId": id, "displayName": id, "active": active, "accountType": kind });
+    let user = |id: &str, name: &str, active: bool, kind: &str| {
+        json!({
+            "accountId": id,
+            "displayName": name,
+            "active": active,
+            "accountType": kind
+        })
+    };
     Mock::given(path("/rest/api/3/user/viewissue/search"))
         .and(query_param("issueKey", "DEMO-1"))
         .and(query_param("query", "sa"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!([
-            user("sam", true, "atlassian"),
-            user("former-colleague", false, "atlassian"),
-            user("customer", true, "customer"),
+            user("sam", "Sam Potter", true, "atlassian"),
+            user("former-colleague", "Sam Baker", false, "atlassian"),
+            user("customer", "Sam Brewer", true, "customer"),
         ])))
         .mount(&server)
         .await;
@@ -460,6 +460,12 @@ async fn finds_colleagues_who_can_see_the_issue() {
         .await
         .unwrap();
 
-    let ids: Vec<_> = people.iter().map(|person| person.id.as_str()).collect();
-    assert_eq!(ids, ["sam"]);
+    assert_eq!(
+        people,
+        [Person {
+            id: "sam".into(),
+            name: "Sam Potter".into(),
+            picture: None,
+        }]
+    );
 }

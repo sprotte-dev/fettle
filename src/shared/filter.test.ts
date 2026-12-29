@@ -5,7 +5,7 @@ import { filterIssues, filterOptions, NO_FILTER, type Filter } from "./filter";
 const BASE: Issue = {
   id: "1",
   key: "TEA-1",
-  summary: "Order more tea",
+  summary: "Order more tea for the kettle",
   status: { id: "1", name: "To do", category: "toDo" },
   priority: { id: "2", name: "High" },
   assignee: { id: "sam", name: "Sam Potter" },
@@ -39,6 +39,7 @@ const POT: Issue = {
   id: "3",
   key: "POT-3",
   summary: "Warm the pot",
+  kind: KETTLE.kind,
   status: { id: "99", name: "To do", category: "toDo" },
   priority: null,
   labels: ["kitchen"],
@@ -48,6 +49,7 @@ const OLD: Issue = {
   ...BASE,
   id: "4",
   key: "OLD-4",
+  status: { id: "3", name: "In progress", category: "inProgress" },
   priority: null,
   kind: null,
   labels: [],
@@ -69,7 +71,7 @@ test("finds every word of the text in the key or summary", () => {
 });
 
 test("needs one of the values of a field, and all fields", () => {
-  expect(found({ status: ["To do", "Done"] })).toEqual(["1", "2", "3", "4"]);
+  expect(found({ status: ["To do", "Done"] })).toEqual(["1", "2", "3"]);
   expect(found({ label: ["kitchen"] })).toEqual(["1", "3"]);
   expect(found({ label: ["kitchen"], priority: ["High"] })).toEqual(["1"]);
   expect(found({ type: ["Bug"], text: "kettle" })).toEqual(["2"]);
@@ -85,7 +87,7 @@ test("offers each value once, statuses by progress and priorities from the highe
   const names = (field: Parameters<typeof filterOptions>[1]) =>
     filterOptions(ISSUES, field).map(({ name }) => name);
 
-  expect(names("status")).toEqual(["To do", "Done"]);
+  expect(names("status")).toEqual(["To do", "In progress", "Done"]);
   expect(names("priority")).toEqual(["No priority", "Highest", "High"]);
   expect(names("assignee")).toEqual(["Unassigned", "Sam Potter"]);
   expect(names("label")).toEqual(["No label", "kitchen", "urgent"]);

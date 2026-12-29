@@ -41,9 +41,10 @@ interface Props {
 }
 
 /** What others have done lately, with one row per issue. */
-export function InboxPage({ title, items, error, state, openId, marked, sync }: Props) {
+export function InboxPage({ title, items: saved, error, state, openId, marked, sync }: Props) {
+  const items = error === undefined ? saved : undefined;
   const actions = useActions();
-  const { places } = use(MemoryContext);
+  const { account, places } = use(MemoryContext);
   const scroller = useRef<HTMLDivElement>(null);
   const [isPreviewing, setPreviewing] = useState(false);
   const { sections, tidyUp } = useSections(items);
@@ -83,12 +84,13 @@ export function InboxPage({ title, items, error, state, openId, marked, sync }: 
       const ids = isRead
         ? events.map(({ id }) => id)
         : [(events.findLast(({ isForUser }) => isForUser) ?? events.at(-1)!).id];
-      actions.shell.tell(markEvents(ids, isRead));
+      actions.shell.tell(markEvents(account, ids, isRead));
     };
   }
 
   async function readAll() {
     await markEvents(
+      account,
       unread.flatMap(({ events }) => events.map(({ id }) => id)),
       true,
     );

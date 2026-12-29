@@ -229,6 +229,27 @@ struct Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credentials::Credentials;
+
+    #[tokio::test]
+    async fn rejects_a_local_file_as_a_picture_address() {
+        let jira = JiraClient::new(&Credentials {
+            site: "https://example.atlassian.net".into(),
+            email: "demo@example.com".into(),
+            token: "token".into(),
+        })
+        .unwrap();
+        let file = tempfile::NamedTempFile::new().unwrap();
+
+        let result = jira
+            .download_picture("file:///etc/hosts", file.path())
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(TransferError::Jira(JiraError::NoSafeAddress))
+        ));
+    }
 
     #[test]
     fn finds_the_media_id_in_the_address_of_a_file() {

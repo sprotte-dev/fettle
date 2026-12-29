@@ -14,7 +14,7 @@
     "install-app": "scripts/install-app.sh",
     "create-certificate": "scripts/create-certificate.sh",
     "test": "vitest run",
-    "measure": "VITE_MEASURE=1 tauri build --no-bundle --features measure && target/release/fettle"
+    "measure": "VITE_MEASURE=1 tauri build --no-bundle --features measure && release=$(scripts/release-dir.sh) && \"$release/fettle\""
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.15.4",

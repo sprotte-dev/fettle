@@ -8,6 +8,8 @@ import "./Editor.css";
 
 /** Whom the user can mention. */
 export interface People {
+  /** Stable across renders of the same project or issue. */
+  scope?: string;
   /** Those who are there at once. */
   saved: () => Promise<Person[]>;
   /** Asks Jira for others. */
@@ -74,6 +76,7 @@ export function Editor(props: EditorProps) {
 
   if (Loaded) return <Loaded {...props} takesFocus={props.takesFocus || hadFocus} />;
   const { label, value, children } = props;
+  const empty = isBlank(value);
   return (
     <div className="editor">
       <div
@@ -83,9 +86,9 @@ export function Editor(props: EditorProps) {
         aria-label={label}
         aria-busy
         tabIndex={0}
-        data-placeholder={isBlank(value) ? props.placeholder : undefined}
+        data-placeholder={empty ? props.placeholder : undefined}
       >
-        {value && !isBlank(value) ? <RichText node={value} /> : <p>&nbsp;</p>}
+        {value && !empty ? <RichText node={value} /> : <p>&nbsp;</p>}
       </div>
       <div className="editor-footer">{children}</div>
     </div>

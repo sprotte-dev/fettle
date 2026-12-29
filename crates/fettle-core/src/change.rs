@@ -214,8 +214,10 @@ pub struct Change {
     pub before: Option<Edit>,
     /// Counts how often the user has replaced the edit.
     pub revision: i64,
-    /// How often sending it failed. Unless this is 0, Jira may have it already.
+    /// How often sending it failed, including failures before the write.
     pub attempts: u32,
+    /// A write has started and Jira may have it already.
+    pub may_have_arrived: bool,
     pub created: Timestamp,
 }
 
@@ -313,21 +315,34 @@ pub(crate) fn document(text: &str) -> Value {
 
 /// Text without formatting, for requests that accept nothing else.
 pub(crate) fn plain_text(node: &Value) -> String {
+    plain_text_with(node, &["text", "shortName", "url", "alt"])
+}
+
+/// Older versions sent only the text attribute of inline nodes to the service desk.
+pub(crate) fn legacy_plain_text(node: &Value) -> String {
+    plain_text_with(node, &["text"])
+}
+
+fn plain_text_with(node: &Value, attributes: &[&str]) -> String {
     let children = node["content"].as_array().map_or(&[][..], Vec::as_slice);
+    let text = || {
+        children
+            .iter()
+            .map(|child| plain_text_with(child, attributes))
+    };
     match node["type"].as_str() {
         Some("text") => node["text"].as_str().unwrap_or_default().to_owned(),
         Some("hardBreak") => "\n".to_owned(),
-        Some("paragraph" | "heading" | "taskItem" | "codeBlock") => {
-            children.iter().map(plain_text).collect()
-        }
+        Some("paragraph" | "heading" | "taskItem" | "codeBlock") => text().collect(),
         // Mentions, emojis and the like name themselves.
-        _ if children.is_empty() => {
-            let text = &node["attrs"]["text"];
-            text.as_str().unwrap_or_default().to_owned()
-        }
+        _ if children.is_empty() => attributes
+            .iter()
+            .find_map(|&name| node["attrs"][name].as_str())
+            .unwrap_or_default()
+            .to_owned(),
         kind => {
             let separator = if kind == Some("doc") { "\n\n" } else { "\n" };
-            let blocks: Vec<_> = children.iter().map(plain_text).collect();
+            let blocks: Vec<_> = text().collect();
             blocks.join(separator)
         }
     }
@@ -363,7 +378,11 @@ fn essence(node: &Value) -> Value {
 /// The window sends 1 where Jira has sent 1.0.
 fn exact(value: &Value) -> Value {
     match value {
-        Value::Number(number) => number.as_f64().map_or_else(|| value.clone(), Value::from),
+        // Above 2^53, neighboring integers can round to the same float.
+        Value::Number(number) => match number.as_i64() {
+            Some(n) if n.unsigned_abs() <= 1 << 53 => Value::from(n as f64),
+            _ => value.clone(),
+        },
         Value::Array(values) => values.iter().map(exact).collect(),
         Value::Object(values) => values
             .iter()
@@ -474,6 +493,10 @@ mod tests {
         let macro_with =
             |id: &str| json!({ "type": "extension", "attrs": { "parameters": { "localId": id } } });
         assert!(!is_same(&macro_with("1"), &macro_with("2")));
+        let parameter =
+            |id: u64| json!({ "type": "extension", "attrs": { "parameters": { "id": id } } });
+        assert!(!is_same(&parameter(1 << 53), &parameter((1 << 53) + 1)));
+        assert!(!is_same(&parameter(u64::MAX - 1), &parameter(u64::MAX)));
     }
 
     #[test]
@@ -490,10 +513,15 @@ mod tests {
         assert_eq!(plain_text(&document(text)), text);
         let item = |text: &str| json!({ "type": "listItem", "content": document(text)["content"] });
         let mention = json!({ "type": "mention", "attrs": { "id": "sam", "text": "@Sam" } });
+        let card = json!({ "type": "inlineCard", "attrs": { "url": "https://tea.example" } });
+        let emoji = json!({ "type": "emoji", "attrs": { "shortName": ":tea:" } });
         let document = json!({ "type": "doc", "content": [
-            { "type": "paragraph", "content": [mention] },
+            { "type": "paragraph", "content": [mention, emoji, card] },
             { "type": "bulletList", "content": [item("Fill it"), item("Switch it on")] },
         ] });
-        assert_eq!(plain_text(&document), "@Sam\n\nFill it\nSwitch it on");
+        assert_eq!(
+            plain_text(&document),
+            "@Sam:tea:https://tea.example\n\nFill it\nSwitch it on"
+        );
     }
 }

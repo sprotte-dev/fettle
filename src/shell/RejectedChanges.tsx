@@ -11,7 +11,7 @@ import {
 } from "../backend";
 import { useActions } from "../shared/actions";
 import { DraftsContext } from "../shared/drafts";
-import { findTransition, ResolutionPicker } from "../shared/pickers";
+import { asksResolution, findTransition, ResolutionPicker } from "../shared/pickers";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
 
@@ -31,8 +31,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     transition: Transition;
     anchor: Element;
   }>();
-  /** Fettle has asked for the possible resolutions, and there are none. */
-  const [hasNoResolution, setHasNoResolution] = useState(false);
+  const [openInJiraReason, setOpenInJiraReason] = useState<string>();
   // A new comment would be the second one.
   const written = change.hasArrived ? undefined : writtenIn(edit);
 
@@ -55,9 +54,16 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   async function chooseResolution(anchor: Element) {
     if (edit.field !== "status") return;
     const transition = await findTransition(issueId, edit.value.id);
+    if (!transition || !asksResolution(transition)) {
+      return setOpenInJiraReason(
+        transition?.needsInput
+          ? "Jira requires additional fields for this status."
+          : "Jira offers no resolution to choose from.",
+      );
+    }
     const issue = await readIssue(issueId);
-    if (issue && transition?.resolutions.length) setPicker({ issue, transition, anchor });
-    else setHasNoResolution(true);
+    if (!issue) throw "The issue is not saved any more.";
+    setPicker({ issue, transition, anchor });
   }
 
   /** Makes the text a draft again, so that the user can change it. */
@@ -82,7 +88,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
         <strong>
           {change.issueKey}: {describe(change)}
         </strong>{" "}
-        {error ?? (hasNoResolution ? "Jira offers no resolution to choose from." : change.reason)}
+        {error ?? openInJiraReason ?? change.reason}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
       {written && <button onClick={() => run(editAgain(written))}>Edit</button>}
@@ -90,7 +96,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
         <button onClick={() => run(retry())}>
           {change.isConflict ? "Change anyway" : "Try again"}
         </button>
-      ) : hasNoResolution ? (
+      ) : openInJiraReason ? (
         <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
       ) : (
         <button onClick={(event) => run(chooseResolution(event.currentTarget))}>
@@ -105,7 +111,6 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 
 type Written = NonNullable<ReturnType<typeof writtenIn>>;
 
-/** The text the user wrote, if the edit is one. */
 function writtenIn(edit: Edit) {
   switch (edit.field) {
     case "summary":

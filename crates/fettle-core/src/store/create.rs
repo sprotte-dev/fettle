@@ -1,15 +1,15 @@
 //! The unfinished new issue, and what the user can choose for it.
 
-use rusqlite::{Connection, OptionalExtension};
-use serde::{Serialize, de::DeserializeOwned};
+use rusqlite::OptionalExtension;
+use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    Changed, Store, StoreError,
+    Changed, Store, StoreError, choice,
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    read_json, save_setting, setting, sync_state,
+    save_choices, save_setting, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -52,6 +52,17 @@ impl Store {
         account: &str,
         project_id: &str,
     ) -> Result<Attempt, StoreError> {
+        self.begin_creation_with_draft(account, project_id, None)
+    }
+
+    /// Keeps the draft with its attempt even if the last autosave failed. Older callers
+    /// without a draft keep the one already saved.
+    pub fn begin_creation_with_draft(
+        &mut self,
+        account: &str,
+        project_id: &str,
+        draft: Option<&Value>,
+    ) -> Result<Attempt, StoreError> {
         let started = jiff::Timestamp::now();
         let attempt = Attempt {
             mark: format!("new-{}", started.as_millisecond()),
@@ -66,6 +77,9 @@ impl Store {
         )?;
         if rows == 0 {
             return Err(StoreError::AlreadyCreating);
+        }
+        if let Some(draft) = draft {
+            save_setting(&transaction, account, DRAFT, draft)?;
         }
         transaction.commit()?;
         Ok(attempt)
@@ -107,14 +121,18 @@ impl Store {
                 ..
             } = &details.issue;
             changed = keep(&transaction, id)?;
-            if assignee.as_ref().is_some_and(|a| a.id == state.user.id) {
-                add_to_list(&transaction, &ListId::Mine, id)?;
+            if assignee.as_ref().is_some_and(|a| a.id == state.user.id)
+                && add_to_list(&transaction, &ListId::Mine, id)?
+            {
+                changed.lists.insert(ListId::Mine);
             }
             if let Some(project) = &fields.project {
                 let list = ListId::Project(project.id.clone());
                 // Only chosen projects have a list.
-                if find_list(&transaction, &list)?.is_some() {
-                    add_to_list(&transaction, &list, id)?;
+                if find_list(&transaction, &list)?.is_some()
+                    && add_to_list(&transaction, &list, id)?
+                {
+                    changed.lists.insert(list);
                 }
             }
             changed.issues = save_all(&transaction, std::slice::from_ref(details))?;
@@ -166,10 +184,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        transaction.execute(
-            "INSERT OR REPLACE INTO choices (what, choices) VALUES (?1, ?2)",
-            [what, &json(choice)],
-        )?;
+        save_choices(&transaction, what, choice)?;
         Ok(transaction.commit()?)
     }
 
@@ -218,15 +233,4 @@ fn types_of(project_id: &str) -> String {
 
 fn form_of(project_id: &str, type_id: &str) -> String {
     format!("create form {project_id} {type_id}")
-}
-
-fn choice<T: DeserializeOwned>(db: &Connection, what: &str) -> Result<Option<T>, StoreError> {
-    let choice = db
-        .query_row(
-            "SELECT choices FROM choices WHERE what = ?1",
-            [what],
-            |row| read_json(row, "choices"),
-        )
-        .optional()?;
-    Ok(choice)
 }

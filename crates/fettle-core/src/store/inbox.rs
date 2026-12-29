@@ -11,7 +11,7 @@ use super::{
     json,
     lists::{account, remove_unused_issues, set_list, set_list_state},
     pictures::save_pictures,
-    read_ids, read_json, save_setting, setting, sync_state,
+    queue, read_ids, read_json, save_setting, setting, sync_state,
 };
 use crate::{
     inbox::{Alert, Event, InboxItem},
@@ -59,9 +59,11 @@ impl Store {
             };
             events.entry(row.get("issue_id")?).or_default().push(event);
         }
+        let unsent = queue::unsent(&snapshot, &state.account)?;
         let issues = read_issues(
             &snapshot,
-            &state,
+            &unsent,
+            &state.user,
             "FROM issues WHERE issues.id IN (SELECT issue_id FROM events WHERE account = ?1)",
             [&state.account],
         )?;
@@ -91,11 +93,22 @@ impl Store {
 
     /// Notes that the user has seen these events, or that they want to see them again.
     pub fn mark_events(&mut self, ids: &[String], is_read: bool) -> Result<Changed, StoreError> {
+        let current = account(&self.db)?;
+        self.mark_events_for(&current, ids, is_read)
+    }
+
+    pub fn mark_events_for(
+        &mut self,
+        expected: &str,
+        ids: &[String],
+        is_read: bool,
+    ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
+        super::issues::expect_account(&transaction, expected)?;
         let marked = transaction.execute(
             "UPDATE events SET is_read = ?3
              WHERE account = ?1 AND is_read != ?3 AND id IN (SELECT value FROM json_each(?2))",
-            params![account(&transaction)?, json(&ids), is_read],
+            params![expected, json(&ids), is_read],
         )?;
         transaction.commit()?;
         Ok(if marked > 0 {

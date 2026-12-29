@@ -3,11 +3,11 @@ use std::{error::Error, io, process::ExitCode};
 use clap::{Parser, Subcommand};
 use fettle_core::{
     app,
-    credentials::{Credentials, CredentialsError, Keychain, Vault},
+    credentials::{CredentialsError, Keychain},
+    files::Cache,
     issue::Issue,
-    jira::JiraClient,
     store::Store,
-    sync::Syncer,
+    sync::{SyncError, Syncer, account::CheckedLogin},
 };
 
 /// Your Jira issues in the terminal, also without a connection.
@@ -48,15 +48,15 @@ async fn run(command: Command) -> Result<(), Box<dyn Error>> {
         Command::Login => login().await,
         Command::Fetch => fetch().await,
         Command::List => {
-            let mut issues = saved_issues()?;
+            let mut issues = saved_issues(&open_store()?)?;
             issues.retain(|issue| issue.is_mine);
             print_issues(&issues);
             Ok(())
         }
         Command::Search { words } => {
-            let nothing_saved = saved_issues()?.is_empty();
-            let found = open_store()?.search(&words.join(" "))?;
-            if found.is_empty() && !nothing_saved {
+            let store = open_store()?;
+            let found = store.search(&words.join(" "))?;
+            if found.is_empty() && !saved_issues(&store)?.is_empty() {
                 eprintln!("No saved issue matches.");
             }
             print_issues(&found);
@@ -66,30 +66,33 @@ async fn run(command: Command) -> Result<(), Box<dyn Error>> {
 }
 
 async fn login() -> Result<(), Box<dyn Error>> {
-    let credentials = Credentials {
-        site: ask("Jira site (your-site.atlassian.net)", read_line)?,
-        email: ask("Email", read_line)?,
-        token: ask("API token (hidden)", rpassword::read_password)?,
-    };
-    JiraClient::new(&credentials)?.current_user().await?;
-    Keychain.save(&credentials)?;
+    let site = ask("Jira site (your-site.atlassian.net)", read_line)?;
+    let email = ask("Email", read_line)?;
+    let token = ask("API token (hidden)", rpassword::read_password)?;
+    let login = CheckedLogin::check(&site, &email, &token)
+        .await
+        .map_err(|problem| problem.message)?;
+    let mut store = open_store()?;
+    login.log_in(&mut store, &Keychain)?;
+    let account = store.sync_state()?.map(|state| state.account);
+    Cache::new(app::files()).forget_others(account.as_deref());
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
     Ok(())
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
-    let credentials = Credentials::load().inspect_err(|error| {
-        if matches!(error, CredentialsError::NotLoggedIn) {
+    let (_, mut syncer) = Syncer::from_saved(open_store()?).inspect_err(|error| {
+        if matches!(error, SyncError::Credentials(CredentialsError::NotLoggedIn)) {
             eprintln!("Log in with Fettle or with `fettle-cli login` first.");
         }
     })?;
-    Syncer::new(&credentials, open_store()?)?.sync().await?;
+    syncer.sync().await?;
     eprintln!("Issues saved: {}", open_store()?.issues()?.len());
     Ok(())
 }
 
-fn saved_issues() -> Result<Vec<Issue>, Box<dyn Error>> {
-    let issues = open_store()?.issues()?;
+fn saved_issues(store: &Store) -> Result<Vec<Issue>, Box<dyn Error>> {
+    let issues = store.issues()?;
     if issues.is_empty() {
         eprintln!("No issues saved. Run `fettle-cli fetch` to load them.");
     }

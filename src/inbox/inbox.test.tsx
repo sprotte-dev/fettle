@@ -70,8 +70,38 @@ test("shows one row per issue, first what is meant for the user", async () => {
   expect(unread()).toBe("3");
 });
 
+test("ignores issue shortcuts while a local read error hides the inbox", async () => {
+  const user = await openInbox();
+  backend.onReadInbox = () => Promise.reject("Cannot read inbox");
+  await finishSync({ changed: { lists: [{ kind: "inbox" }] } });
+  await screen.findByText("Your inbox could not be read");
+  await user.keyboard("r{Shift>}r{/Shift}p");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(backend.requests).toEqual([]);
+});
+
+test("search withdraws Mark all as read when a refresh hides the inbox", async () => {
+  const user = await openInbox();
+  await user.keyboard("{Meta>}k{/Meta}mark all");
+  const search = within(screen.getByRole("dialog", { name: "Search" }));
+  search.getByText("Mark all as read");
+  backend.onReadInbox = () => Promise.reject("Cannot read inbox");
+  await finishSync({ changed: { lists: [{ kind: "inbox" }] } });
+  await screen.findByText("Your inbox could not be read");
+
+  expect(search.queryByText("Mark all as read")).toBeNull();
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
+
+  backend.onReadInbox = () => undefined;
+  backend.inbox = [item(3, priority("9"))];
+  await finishSync({ changed: { lists: [{ kind: "inbox" }] } });
+  await user.click(await search.findByText("Mark all as read"));
+  expect(backend.requests).toEqual([["mark_events", ["change:9"], true]]);
+});
+
 test("an issue that stays open is read, but keeps its place", async () => {
-  backend.comments = [
+  backend.comments["2"] = [
     { id: "4", author: SAM, created: "2026-11-01T10:00:00Z", body: plain("Old"), isWaiting: false, isInternal: false },
     { id: "5", author: SAM, created: "2026-12-01T10:00:00Z", body: plain("Which kettle?"), isWaiting: false, isInternal: false },
   ];
@@ -145,12 +175,19 @@ test("news arrive with a sync", async () => {
   expect(unread()).toBe("1");
 });
 
+test("a notification from another site cannot open an issue with the same ID", async () => {
+  backend.click = { account: "me other.atlassian.net", issueId: "3" };
+  await renderApp();
+  await waitFor(() => expect(backend.click).toBeNull());
+  expect(screen.queryByRole("article")).toBeNull();
+});
+
 test("a click on a notification opens the issue, or the inbox when it was about several", async () => {
-  backend.click = { issueId: "3" };
+  backend.click = { account: backend.session.account!, issueId: "3" };
   await renderApp();
   await screen.findByRole("article", { name: "DEMO-3" });
 
-  backend.click = { issueId: null };
+  backend.click = { account: backend.session.account!, issueId: null };
   await act(() => emit("notification"));
   await screen.findByRole("listbox", { name: "Inbox" });
 });

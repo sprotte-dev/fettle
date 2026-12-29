@@ -30,6 +30,8 @@ use crate::{
 const KETTLE: &str = "00000000-0000-4000-8000-000000000001";
 const STEAM: &str = "00000000-0000-4000-8000-000000000002";
 const OTHER: &str = "00000000-0000-4000-8000-000000000003";
+const MISSING: &str = "00000000-0000-4000-8000-000000000009";
+const MEDIA: [(&str, &str); 3] = [("1", KETTLE), ("2", STEAM), ("3", OTHER)];
 
 fn with_fields(id: u64, fields: Value) -> FakeIssue {
     FakeIssue { fields, ..mine(id) }
@@ -69,8 +71,7 @@ async fn with_pictures(
 
 #[tokio::test]
 async fn finds_the_image_of_a_text_by_its_media_id() {
-    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
-    let (_setup, login, attachments) = with_pictures(media).await;
+    let (_setup, login, attachments) = with_pictures(MEDIA.to_vec()).await;
 
     let found = login.find_media(&attachments, STEAM, Some("steam.png"));
     let found = found.await.unwrap();
@@ -84,11 +85,9 @@ async fn finds_the_image_of_a_text_by_its_media_id() {
 
 #[tokio::test]
 async fn never_shows_an_image_that_only_has_the_right_name() {
-    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
-    let (_setup, login, attachments) = with_pictures(media).await;
-    let gone = "00000000-0000-4000-8000-000000000009";
+    let (_setup, login, attachments) = with_pictures(MEDIA.to_vec()).await;
 
-    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    let found = login.find_media(&attachments, MISSING, Some("kettle.png"));
 
     assert_eq!(found.await.unwrap().attachment, None);
 }
@@ -106,18 +105,18 @@ async fn a_unique_name_is_enough_when_jira_tells_no_media_ids() {
 
 #[tokio::test]
 async fn remembers_the_media_ids_it_has_learned_before_an_error() {
-    let media = vec![("1", KETTLE), ("2", STEAM), ("3", OTHER)];
-    let (setup, login, attachments) = with_pictures(media).await;
-    let gone = "00000000-0000-4000-8000-000000000009";
+    let (setup, login, attachments) = with_pictures(MEDIA.to_vec()).await;
 
     setup.change(|jira| jira.failing = Some(("attachment/content/2", 503)));
-    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    let found = login.find_media(&attachments, MISSING, Some("kettle.png"));
     let found = found.await.unwrap();
     assert_eq!(found.attachment, None);
     assert_eq!(found.learned.len(), 2);
+    assert_eq!(found.learned["3"], OTHER);
+    assert_eq!(found.learned["1"], KETTLE);
 
     setup.change(|jira| jira.failing = Some(("attachment/content/3", 503)));
-    let found = login.find_media(&attachments, gone, Some("kettle.png"));
+    let found = login.find_media(&attachments, MISSING, Some("kettle.png"));
     assert!(found.await.is_err());
 }
 
@@ -142,6 +141,7 @@ async fn downloads_from_another_host_without_the_token() {
     let file = NamedTempFile::new().unwrap();
 
     for size in [Size::Full, Size::Small] {
+        file.as_file().set_len(0).unwrap();
         let download = login.download(&attachments[0], size, file.path());
         download.await.unwrap();
         assert_eq!(fs::read(file.path()).unwrap(), b"tea");
@@ -184,26 +184,31 @@ async fn loads_the_picture_of_a_person_without_the_token() {
     for request in requests {
         assert!(!request.headers.contains_key("authorization"));
     }
-    let download = login.download_picture("file:///etc/hosts", file.path());
-    assert!(download.await.is_err());
 }
 
 #[tokio::test]
 async fn knows_the_pictures_of_everyone_in_the_issues() {
+    let reporter = json!({
+        "accountId": "reporter",
+        "displayName": "Jo Green",
+        "avatarUrls": { "48x48": "https://pictures.example/jo.png" }
+    });
     let (setup, _, _) = logged_in(FakeJira {
-        issues: vec![mine(1)],
+        issues: vec![with_fields(1, json!({ "reporter": reporter }))],
         ..Default::default()
     })
     .await;
 
     let (_, address) = setup.store().picture(ME).unwrap().unwrap();
     assert_eq!(address, format!("https://pictures.example/{ME}"));
+    let (_, address) = setup.store().picture("reporter").unwrap().unwrap();
+    assert_eq!(address, "https://pictures.example/jo.png");
     assert_eq!(setup.store().picture("nobody").unwrap(), None);
 }
 
-async fn upload(login: &Login, text: &str) -> (Result<(), TransferError>, Vec<u64>) {
+async fn upload(login: &Login, data: impl AsRef<[u8]>) -> (Result<(), TransferError>, Vec<u64>) {
     let file = NamedTempFile::new().unwrap();
-    fs::write(file.path(), text).unwrap();
+    fs::write(file.path(), data).unwrap();
     let progress = Arc::new(Mutex::new(Vec::new()));
     let seen = progress.clone();
     let result = login
@@ -224,7 +229,7 @@ async fn adds_a_file_and_says_how_far_it_is() {
     })
     .await;
 
-    let (result, progress) = upload(&login, &"tea ".repeat(100_000)).await;
+    let (result, progress) = upload(&login, b"\xff\r\n--tea".repeat(50_000)).await;
 
     result.unwrap();
     assert_eq!(progress, [0, 262_144, 400_000]);
@@ -234,7 +239,7 @@ async fn adds_a_file_and_says_how_far_it_is() {
         panic!("one file was added");
     };
     assert_eq!((file.size, file.is_image), (400_000, false));
-    assert!(file.name.starts_with("Menü"));
+    assert_eq!(file.name, "Menü \"new\".txt");
 }
 
 #[tokio::test]
@@ -246,7 +251,7 @@ async fn says_why_a_file_was_not_added_and_when_that_is_unclear() {
     })
     .await;
 
-    let (result, progress) = upload(&login, &"a".repeat(2_000_001)).await;
+    let (result, progress) = upload(&login, "a".repeat(2_000_001)).await;
     let error = result.unwrap_err().to_string();
     assert_eq!(error, "This Jira site only accepts files of up to 2 MB.");
     assert!(progress.is_empty());
@@ -296,18 +301,15 @@ async fn removes_a_link_and_notices_when_jira_does_not() {
     .await;
     assert_eq!(content(&setup).links[0].relation, "blocks");
     // The search still finds the link for a while.
-    setup.change(|jira| {
-        jira.outdated = Some(jira.issues.clone());
-        for issue in jira.outdated.iter_mut().flatten() {
-            issue.changed = true;
-        }
-    });
+    setup.change(crate::stale_search);
 
     login.remove_link("1", "2", "61").await.unwrap();
     let loaded = login.issue("1").await.unwrap();
     loaded.save(&mut setup.store()).unwrap();
     sync(&mut syncer).await;
-    assert_eq!(content(&setup).links.len(), 1);
+    let links = content(&setup).links;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].id, "62");
     // Someone else was faster.
     login.remove_link("1", "2", "61").await.unwrap();
 
@@ -366,7 +368,6 @@ async fn issues_of_an_older_version_load_their_content_with_the_next_sync() {
         ..Default::default()
     })
     .await;
-    setup.change(|_| {});
     let db = setup.connection();
     db.execute(
         "UPDATE issue_details SET content = NULL WHERE issue_id = '1'",

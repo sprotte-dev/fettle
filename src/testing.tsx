@@ -26,6 +26,7 @@ import type {
   LinkType,
   ListState,
   LoginProblem,
+  NewIssue,
   Person,
   Priority,
   ProjectChoice,
@@ -35,11 +36,14 @@ import type {
   SyncEvent,
   SyncStatus,
   Transition,
+  UploadOutcome,
 } from "./backend";
+import type { Draft as NewDraft } from "./create/newIssue";
 import type { AdfNode } from "./shared/RichText";
 import { loadEditor } from "./editor/Editor";
 import { App } from "./shell/App";
 import { listKey } from "./shared/saved";
+import { finder } from "./shared/text";
 
 export const STATUSES: Status[] = [
   { id: "1", name: "To Do", category: "toDo" },
@@ -55,7 +59,7 @@ const PRIORITIES = ["Highest", "High", "Low"].map((name, index) => ({
 export const ME = { id: "me", name: "Demo Person" };
 export const SAM = { id: "sam", name: "Sam Potter" };
 
-export function issue(id: number, summary: string, category: Status["category"]): Issue {
+export function issue(id: number | string, summary: string, category: Status["category"]): Issue {
   return {
     id: String(id),
     key: `DEMO-${id}`,
@@ -108,9 +112,9 @@ export const SESSION: Session = {
 };
 
 /** What the backend has saved. Every test starts with fresh data and changes what it needs. */
-export const backend = {
+const freshBackend = () => ({
   /** Every saved issue, or why the database cannot be read. */
-  issues: ISSUES as Issue[] | Error,
+  issues: [...ISSUES] as Issue[] | Error,
   /** The issues of every list except "My issues", by `listKey`. */
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
@@ -118,7 +122,7 @@ export const backend = {
   /** Runs before the inbox is read, which waits for a promise. */
   onReadInbox: (): unknown => undefined,
   /** The notification that the user has clicked. */
-  click: null as { issueId: string | null } | null,
+  click: null as { account: string; issueId: string | null } | null,
   projects: [] as ProjectChoice[],
   session: SESSION,
   /** What Jira says about a login, which can take a while. */
@@ -131,6 +135,7 @@ export const backend = {
   /** What a search for filters in Jira finds, or why it fails. */
   foundFilters: [] as FilterChoice[] | Error,
   savedFilters: [] as SavedFilter[],
+  lastFilterId: 0,
   /** Saved by the account in `SESSION`. */
   dashboards: null as Dashboard[] | null,
   /** Makes `read_dashboards` fail. */
@@ -139,19 +144,26 @@ export const backend = {
   /** The projects as boards, by ID. */
   projectBoards: {} as Record<string, Board>,
   /** From the highest to the lowest. */
-  priorities: [] as Priority[],
+  priorities: [...PRIORITIES] as Priority[],
   /** What only Jira has, or why it cannot be reached. */
   jira: [] as Issue[] | Promise<Issue[]> | Error,
-  status: {} as SyncStatus,
-  changes: {} as Changes,
-  comments: [] as Comment[],
-  /** Those that only `all_comments` returns, or why it fails. */
-  olderComments: [] as Comment[] | Promise<Comment[]> | Error,
+  status: { lastSync: SYNCED.synced, error: null } as SyncStatus,
+  changes: { waiting: 0, rejected: [] } as Changes,
+  retriedFields: new Set<string>(),
+  /** The latest comments by issue ID. */
+  comments: {} as Record<string, Comment[]>,
+  nextComment: 1,
+  /** Those that only `all_comments` returns, or why it fails, by issue ID. */
+  olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
   /** By issue ID. All others have nothing. */
   contents: {} as Record<string, Content>,
-  linkTypes: [] as LinkType[],
+  linkTypes: [
+    { id: "1", outward: "blocks", inward: "is blocked by" },
+    { id: "2", outward: "relates to", inward: "relates to" },
+  ] as LinkType[],
   /** Runs before a file or a link is changed, which waits for a promise. */
   onSend: (): unknown => undefined,
+  uploadOutcome: { result: "attached" } as UploadOutcome,
   /** What was attached: the issue, the name and the content. */
   attached: [] as [issueId: string, name: string, content: string][],
   /** What an issue has instead of "Description 1". */
@@ -167,7 +179,7 @@ export const backend = {
   },
   /** What Jira offers for new issues, or why it cannot be reached. Forms are by type ID. */
   offered: { types: [], forms: {} } as
-    | { types: CreateType[]; forms: Record<string, CreateForm> }
+    | { types: CreateType[] | Promise<CreateType[]>; forms: Record<string, CreateForm> }
     | Error,
   /** What happens to a new issue, which waits for a promise. */
   onCreate: (): Creation | Promise<Creation> => ({ result: "created", key: "DEMO-9", id: "9" }),
@@ -175,7 +187,12 @@ export const backend = {
   onFindCreated: (): Creation | null | Promise<Creation | null> => null,
   /** What every edit was based on, in the order of the edits. */
   before: [] as (Edit | undefined)[],
-  transitions: [] as Transition[],
+  transitions: STATUSES.map<Transition>((to) => ({
+    to,
+    needsInput: false,
+    resolutions: [],
+    hasUnknownForm: false,
+  })),
   /** Issues without details until `load_issue` has loaded them. */
   notLoaded: new Set<string>(),
   /** Makes `load_issue` fail. */
@@ -184,8 +201,9 @@ export const backend = {
   draftError: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
-  /** Runs before an edit is saved, which waits for a promise. */
+  /** Run before an edit or a draft is saved, which waits for a promise. */
   onSave: (): unknown => undefined,
+  onSaveDraft: (): unknown => undefined,
   /** Answers instead of Jira's search for people. */
   onFindPeople: (_query: string): Person[] | Promise<Person[]> => [],
   /** Every edit, retry and discard the app has asked for. */
@@ -198,7 +216,9 @@ export const backend = {
   kept: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
-};
+});
+
+export const backend = freshBackend();
 
 function readList(list: ListId, issues: Issue[]) {
   const key = listKey(list);
@@ -206,6 +226,10 @@ function readList(list: ListId, issues: Issue[]) {
   const state = backend.states[key] ?? { ...SYNCED, synced: backend.status.lastSync };
   if (list.kind === "mine") return { issues: issues.filter(({ isMine }) => isMine), state };
   const ids = backend.lists[key] ?? [];
+  if (list.kind === "board" || list.kind === "filter" || list.kind === "recent") {
+    const byId = new Map(issues.map((issue) => [issue.id, issue]));
+    return { issues: ids.flatMap((id) => byId.get(id) ?? []), state };
+  }
   return { issues: issues.filter(({ id }) => ids.includes(id)), state };
 }
 
@@ -213,6 +237,8 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
   const issue = issues.find((issue) => issue.id === id);
   if (!issue) return null;
   const isLoaded = !backend.notLoaded.has(id);
+  const comments = backend.comments[id] ?? [];
+  const older = backend.olderComments[id] ?? [];
   return {
     ...issue,
     detailsFrom: isLoaded ? issue.updated : null,
@@ -222,10 +248,8 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
         ? backend.descriptions[id]
         : plain(`Description ${id}`),
     transitions: isLoaded ? backend.transitions : null,
-    comments: [...backend.comments],
-    commentCount:
-      backend.comments.length +
-      (Array.isArray(backend.olderComments) ? backend.olderComments.length : 1),
+    comments: [...comments],
+    commentCount: comments.length + (Array.isArray(older) ? older.length : 1),
     content: isLoaded ? contentOf(id) : null,
   };
 }
@@ -234,15 +258,16 @@ const contentOf = (id: string): Content =>
   backend.contents[id] ?? { attachments: [], links: [], subtasks: [] };
 
 /** The file that the window is handing over. There is never more than one. */
-let upload = { issueId: "", name: "", content: "" };
+let upload: { issueId: string; name: string; parts: ArrayBuffer[] };
 
-/** Everything about files and links. */
 async function answerContent(command: string, payload: Payload) {
   const { id, issueId, from, to, linkId } = payload;
   switch (command) {
-    case "all_comments":
-      if (backend.olderComments instanceof Error) throw backend.olderComments.message;
-      return [...(await backend.olderComments), ...backend.comments];
+    case "all_comments": {
+      const older = backend.olderComments[id] ?? [];
+      if (older instanceof Error) throw older.message;
+      return [...(await older), ...(backend.comments[id] ?? [])];
+    }
     case "open_attachment":
     case "save_attachment": {
       backend.requests.push([command, id]);
@@ -251,24 +276,25 @@ async function answerContent(command: string, payload: Payload) {
       return command === "save_attachment" ? name : !name.endsWith(".command");
     }
     case "begin_upload":
-      if (payload.account !== backend.session.account) throw "Another Jira account.";
-      upload = { issueId, name: payload.name, content: "" };
+      upload = { issueId, name: payload.name, parts: [] };
       return 1;
     case "cancel_upload":
       backend.requests.push([command, id]);
       return;
     case "add_to_upload":
-      upload.content += new TextDecoder().decode(payload as unknown as ArrayBuffer);
+      upload.parts.push(payload as unknown as ArrayBuffer);
       return;
     case "finish_upload": {
-      const { issueId, name, content } = upload;
-      backend.attached.push([issueId, name, content]);
-      payload.onProgress.onmessage(content.length / 2);
+      const { issueId, name, parts } = upload;
+      const file = new Blob(parts);
+      backend.attached.push([issueId, name, await file.text()]);
+      payload.onProgress.onmessage(file.size / 2);
       await backend.onSend();
+      if (backend.uploadOutcome.result === "unconfirmed") return backend.uploadOutcome;
       const { attachments, ...others } = contentOf(issueId);
       const added = attachment(`new ${attachments.length}`, name);
       backend.contents[issueId] = { ...others, attachments: [...attachments, added] };
-      return;
+      return backend.uploadOutcome;
     }
     case "link_types":
       return backend.linkTypes;
@@ -276,13 +302,14 @@ async function answerContent(command: string, payload: Payload) {
       backend.requests.push([command, payload.typeId, from, to]);
       return backend.onSend();
     case "remove_link": {
-      backend.requests.push([command, issueId, linkId]);
+      backend.requests.push([command, issueId, payload.otherId, linkId]);
       await backend.onSend();
       const { links, ...others } = contentOf(issueId);
       backend.contents[issueId] = { ...others, links: links.filter(({ id }) => id !== linkId) };
       return;
     }
   }
+  throw new Error(`Unexpected command: ${command}`);
 }
 
 export const attachment = (id: string, name: string): Attachment => ({
@@ -314,8 +341,8 @@ async function save(id: string, edit: Edit) {
   if (edit.field === "description") backend.descriptions[id] = edit.value;
   if (edit.field === "comment") {
     const created = "2026-12-01T10:00:00Z";
-    backend.comments.push({
-      id: "new",
+    (backend.comments[id] ??= []).push({
+      id: `waiting-${backend.nextComment++}`,
       author: ME,
       created,
       body: edit.value.body,
@@ -326,20 +353,25 @@ async function save(id: string, edit: Edit) {
 }
 
 /** A text can arrive after the user has switched the account. */
-function saveDraft({ account, field, id, draft }: Payload) {
-  const isCurrent = account === backend.session.account;
-  const key = isCurrent ? `${field} ${id}` : `${account} ${field} ${id}`;
-  if (draft) backend.drafts[key] = draft;
+function draftKey({ account, field, id }: Payload) {
+  return account === backend.session.account ? `${field} ${id}` : `${account} ${field} ${id}`;
+}
+
+function saveDraft(payload: Payload) {
+  const { draft } = payload;
+  const key = draftKey(payload);
+  if (draft && "text" in draft) backend.drafts[key] = draft;
   else delete backend.drafts[key];
 }
 
 type Payload = Record<string, string> & {
   edit: Edit;
+  issue: NewIssue;
   before?: Edit;
   list: ListId;
   lists: ListId[];
   dashboards: Dashboard[];
-  draft: Draft | null;
+  draft: Draft | NewDraft | null;
   isChosen: boolean;
   ids: string[];
   isRead: boolean;
@@ -347,28 +379,53 @@ type Payload = Record<string, string> & {
   view: FilterView;
 };
 
-async function create(find: () => Creation | null | Promise<Creation | null>) {
+async function create(
+  input: Pick<NewDraft, "summary" | "assignee" | "project"> | null,
+  find: () => Creation | null | Promise<Creation | null>,
+) {
   backend.unfinished.attempt ??= {};
   const creation = await find();
   if (creation && creation.result !== "unknown") backend.unfinished.attempt = null;
-  if (creation?.result === "created") {
-    backend.unfinished.draft = null;
-    const created = issue(9, "Kettle leaks", "toDo");
-    if (creation.id) backend.issues = [created, ...(backend.issues as Issue[])];
-    await emit("sync", {
-      status: backend.status,
-      changed: { issues: ["9"], lists: [{ kind: "mine" }], projects: false },
-    });
+  if (creation?.result !== "created") return creation;
+  backend.unfinished.draft = null;
+  const { id, key } = creation;
+  if (id === null) return creation;
+
+  const assignee = input?.assignee ?? null;
+  const isMine = assignee !== null && assignee.id === backend.session.user?.id;
+  const project = input?.project ?? null;
+  const created = { ...issue(id, input?.summary ?? key, "toDo"), key, assignee, isMine, project };
+  backend.issues = [created, ...(backend.issues as Issue[]).filter((other) => other.id !== id)];
+  const lists: ListId[] = [{ kind: "recent" }];
+  const recent = backend.lists.recent ?? [];
+  backend.lists.recent = [id, ...recent.filter((other) => other !== id)].slice(0, 50);
+  if (isMine) lists.push({ kind: "mine" });
+  if (project && backend.projects.some((item) => item.id === project.id && item.isChosen)) {
+    const list = { kind: "project", id: project.id } as const;
+    const ids = (backend.lists[listKey(list)] ??= []);
+    if (!ids.includes(id)) ids.push(id);
+    lists.push(list);
   }
+  await emit("sync", {
+    status: backend.status,
+    changed: { issues: [id], lists, projects: false },
+  });
   return creation;
 }
 
 async function answer(command: string, payload: Payload) {
+  if (
+    ["change_issue", "add_link", "remove_link", "mark_events", "open_attachment", "save_attachment", "begin_upload"].includes(command) &&
+    payload.account !== backend.session.account
+  ) {
+    throw "Another Jira account.";
+  }
   if (command === "sync_status") return backend.status;
   if (command === "show_lists") {
     backend.visible = payload.lists.map(listKey);
     return;
   }
+  if (command === "forget_login") return;
   if (command === "read_session") return backend.session;
   if (command === "take_click") {
     const { click } = backend;
@@ -377,7 +434,11 @@ async function answer(command: string, payload: Payload) {
   }
   const { issues } = backend;
   if (issues instanceof Error) throw issues.message;
-  const { id, query, edit, list, url, field } = payload;
+  const { id, query, edit, list, url } = payload;
+  // Tests can supply existing filters directly. Remember their IDs even after deletion.
+  if (command === "save_view" || command === "delete_view") {
+    backend.lastFilterId = Math.max(backend.lastFilterId, ...backend.savedFilters.map((filter) => filter.id));
+  }
   switch (command) {
     case "read_list":
       return readList(list, issues);
@@ -425,12 +486,15 @@ async function answer(command: string, payload: Payload) {
     case "list_views":
       return backend.savedFilters;
     case "save_view": {
-      const saved = { id: Number(id ?? backend.savedFilters.length + 1), name: payload.name };
-      const others = backend.savedFilters.filter((filter) => filter.id !== saved.id);
+      const savedId = id == null ? ++backend.lastFilterId : Number(id);
+      const others = backend.savedFilters.filter((filter) => filter.id !== savedId);
+      if (id != null && others.length === backend.savedFilters.length) {
+        throw "This filter does not exist any more.";
+      }
       // The database only keeps text.
       const view = JSON.parse(JSON.stringify(payload.view));
-      backend.savedFilters = [...others, { ...saved, view }];
-      return saved.id;
+      backend.savedFilters = [...others, { id: savedId, name: payload.name, view }];
+      return savedId;
     }
     case "delete_view":
       backend.savedFilters = backend.savedFilters.filter((filter) => filter.id !== Number(id));
@@ -461,7 +525,6 @@ async function answer(command: string, payload: Payload) {
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db" };
     case "read_board": {
-      const { list } = payload;
       if (list.kind === "project") return backend.projectBoards[list.id] ?? null;
       return backend.boards.find((board) => list.kind === "board" && board.id === list.id) ?? null;
     }
@@ -502,12 +565,25 @@ async function answer(command: string, payload: Payload) {
       backend.before.push(payload.before);
       return save(id, edit);
     case "retry_change":
-    case "discard_change":
+    case "discard_change": {
       backend.requests.push([command, id]);
-      backend.changes = { waiting: 0, rejected: backend.changes.rejected.slice(1) };
+      const { rejected, waiting } = backend.changes;
+      const target = rejected.find((change) => change.id === Number(id));
+      if (!target) return;
+      let count = waiting;
+      if (command === "retry_change") {
+        // Another retry of the same field replaces the waiting edit, except for comments and labels.
+        const { field } = target.edit;
+        const key = `${target.issueId} ${field}`;
+        if (field === "comment" || field === "labels" || !backend.retriedFields.has(key)) count++;
+        backend.retriedFields.add(key);
+      }
+      backend.changes = { waiting: count, rejected: rejected.filter((change) => change !== target) };
       return;
+    }
     case "assignable_people":
-      return [ME, SAM];
+    case "people_in_project":
+      return backend.session.user ? [backend.session.user, SAM] : [];
     case "find_people":
       return backend.onFindPeople(query);
     case "list_priorities":
@@ -520,8 +596,9 @@ async function answer(command: string, payload: Payload) {
       );
     case "read_draft":
       if (backend.draftError) throw backend.draftError;
-      return backend.drafts[`${field} ${id}`] ?? null;
+      return backend.drafts[draftKey(payload)] ?? null;
     case "save_draft":
+      await backend.onSaveDraft();
       if (backend.draftError) throw backend.draftError;
       saveDraft(payload);
       return;
@@ -544,37 +621,45 @@ async function answer(command: string, payload: Payload) {
     case "load_create_form":
       if (backend.offered instanceof Error) throw backend.offered.message;
       return backend.offered.forms[payload.typeId];
-    case "people_in_project":
-      return [ME, SAM];
     case "parents_in_project":
       return issues.filter(({ summary }) => summary.toLowerCase().includes(query.toLowerCase()));
     case "create_issue":
       if (backend.unfinished.attempt && !payload.isAgain) {
         throw "Fettle has already sent a new issue.";
       }
-      return create(async () => {
+      if (!backend.unfinished.attempt && payload.draft) {
+        if (backend.draftError) throw backend.draftError;
+        backend.unfinished.draft = payload.draft;
+      }
+      return create(payload.issue, async () => {
         const found = payload.isAgain ? await backend.onFindCreated() : null;
         if (found) return found;
         backend.requests.push(payload.issue);
         return backend.onCreate();
       });
     case "find_created_issue":
-      return create(backend.onFindCreated);
+      if (!backend.unfinished.attempt) return null;
+      return create(backend.unfinished.draft as NewDraft | null, backend.onFindCreated);
     case "forget_attempt":
       if (backend.draftError) throw backend.draftError;
       backend.unfinished.attempt = null;
       return;
-    case "project_url":
-      return `https://example.atlassian.net/browse/${id}`;
+    case "project_url": {
+      const project = backend.projects.find((project) => project.id === id);
+      if (!project || !backend.session.site) throw "This project is no longer in Jira.";
+      return `${backend.session.site}/browse/${project.key}`;
+    }
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
       backend.opened.push(url);
       return;
-    case "search_issues":
+    case "search_issues": {
       if (query === "broken") throw "The disk is full";
       if (query === "tea tins") return new Promise(() => {});
-      return issues.filter((issue) => issue.summary.toLowerCase().includes(query));
+      const matches = finder(query);
+      return issues.filter(({ key, summary }) => matches(`${key} ${summary}`));
+    }
     default:
       return answerContent(command, payload);
   }
@@ -626,60 +711,7 @@ export function useBackend() {
     isNarrow = false;
     localStorage.clear();
     document.documentElement.style.colorScheme = "";
-    Object.assign(backend, {
-      issues: ISSUES,
-      lists: {},
-      states: {},
-      inbox: [],
-      onReadInbox: (): unknown => undefined,
-      click: null,
-      projects: [],
-      session: SESSION,
-      onCheckLogin: async () => undefined,
-      nextSession: SESSION,
-      logins: [],
-      jiraFilters: [],
-      foundFilters: [],
-      savedFilters: [],
-      dashboards: null,
-      dashboardsError: undefined,
-      visible: [],
-      boards: [],
-      projectBoards: {},
-      priorities: PRIORITIES,
-      jira: [],
-      status: { lastSync: "2026-12-01T10:00:00Z", error: null },
-      changes: { waiting: 0, rejected: [] },
-      comments: [],
-      olderComments: [],
-      contents: {},
-      linkTypes: [
-        { id: "1", outward: "blocks", inward: "is blocked by" },
-        { id: "2", outward: "relates to", inward: "relates to" },
-      ],
-      onSend: (): unknown => undefined,
-      attached: [],
-      descriptions: {},
-      drafts: {},
-      unfinished: { draft: null, attempt: null },
-      remembered: { types: null, forms: {} },
-      offered: { types: [], forms: {} },
-      onCreate: () => ({ result: "created", key: "DEMO-9", id: "9" }),
-      onFindCreated: () => null,
-      before: [],
-      transitions: STATUSES.map((to) => ({ to, needsInput: false, resolutions: [], hasUnknownForm: false })),
-      notLoaded: new Set(),
-      loadError: undefined,
-      draftError: undefined,
-      onLoad: (): unknown => undefined,
-      onSave: (): unknown => undefined,
-      onFindPeople: () => [],
-      requests: [],
-      read: [],
-      loaded: [],
-      kept: [],
-      opened: [],
-    });
+    Object.assign(backend, freshBackend());
     mockWindows("main");
     mockConvertFileSrc("macos");
     mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), {
@@ -716,6 +748,14 @@ export async function renderApp() {
   const user = userEvent.setup();
   render(<App />);
   await screen.findAllByRole("option");
+  return user;
+}
+
+/** Opens DEMO-2. */
+export async function openIssue() {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("textbox", { name: "Add a comment" });
   return user;
 }
 

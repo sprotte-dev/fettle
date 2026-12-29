@@ -20,8 +20,8 @@ export const announceLocal = (local: Local) =>
   announce({ issues: [], lists: [], projects: false, local });
 
 /** Saves the edit and shows it everywhere. Rejects with a message for the user. */
-export async function saveEdit(issueId: string, edit: Edit) {
-  await changeIssue(issueId, edit);
+export async function saveEdit(account: string, issueId: string, edit: Edit) {
+  await changeIssue(account, issueId, edit);
   await announce("all");
 }
 
@@ -56,7 +56,7 @@ export class Memory {
    */
   readonly names = new Map<string, string>();
 
-  constructor(private readonly account = "") {
+  constructor(readonly account = "") {
     if (!account) return;
     // Older versions saved these without the account.
     for (const key of Object.keys(localStorage)) {
@@ -93,6 +93,7 @@ export class Memory {
 }
 
 export const MemoryContext = createContext(new Memory());
+export const useAccount = () => use(MemoryContext).account;
 
 /** Like `useState`, but the value is still there after leaving the page and coming back. */
 export function useRemembered<T>(key: string, initial: T) {

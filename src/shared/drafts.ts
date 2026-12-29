@@ -1,6 +1,7 @@
 // Texts the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import { readDraft, saveDraft, type Draft, type DraftField } from "../backend";
+import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
 const PAUSE = 300;
@@ -34,14 +35,9 @@ export class Drafts {
   constructor(private readonly account = "") {}
 
   private readonly entries = new Map<string, Entry>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   state(issueId: string, field: DraftField) {
     return this.entries.get(keyOf(issueId, field))?.state ?? UNREAD;
@@ -59,7 +55,7 @@ export class Drafts {
       field,
       state: UNREAD,
       isSaved: true,
-      reading: readDraft(issueId, field).then(
+      reading: readDraft(this.account, issueId, field).then(
         (draft) => this.show(entry, { draft }),
         (error) => this.show(entry, { error: String(error) }),
       ),
@@ -90,6 +86,8 @@ export class Drafts {
     entry.sending = work();
     const isDone = await entry.sending;
     entry.sending = undefined;
+    // A `flush` already waiting for the send must also wait for any remaining text.
+    this.save(entry);
     return isDone;
   }
 
@@ -118,22 +116,24 @@ export class Drafts {
     if (entry.isSaved || draft === undefined) return entry.saving;
     entry.isSaved = true;
     // One after the other, because the backend can overtake itself.
-    entry.saving = entry.saving.then(async () => {
+    const saving = entry.saving.then(async () => {
       let error: string | undefined;
       try {
         await saveDraft(this.account, entry.issueId, entry.field, draft);
       } catch (reason) {
-        entry.isSaved = false;
         error = String(reason);
       }
+      if (entry.saving !== saving) return;
+      if (error !== undefined) entry.isSaved = false;
       if (error !== entry.state.error) this.show(entry, { ...entry.state, error });
     });
-    return entry.saving;
+    entry.saving = saving;
+    return saving;
   }
 
   private show(entry: Entry, state: State) {
     entry.state = state;
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 

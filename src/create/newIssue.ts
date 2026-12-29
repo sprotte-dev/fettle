@@ -16,6 +16,7 @@ import {
   type Project,
 } from "../backend";
 import { isBlank } from "../editor/document";
+import { createListeners } from "../shared/listeners";
 import { toDocument } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
 
@@ -86,7 +87,7 @@ function restore(saved: unknown) {
 /** Knows the latest input at once and brings it to the database shortly after, like `Drafts`. */
 export class NewIssueStore {
   private state: State = { phase: "editing", problems: {} };
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
   /** Whose issue it is. Everything is saved for this account, also after a switch to another. */
   private account = "";
   private isSaved = true;
@@ -97,12 +98,7 @@ export class NewIssueStore {
   private saving = Promise.resolve();
   private sending?: Promise<unknown>;
 
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   read = () => this.state;
 
@@ -156,16 +152,20 @@ export class NewIssueStore {
    * also from a dialog that was closed meanwhile. `isAgain` is for an issue that Jira may have.
    */
   async create(issue: NewIssue, isAgain = false) {
-    if (this.state.phase !== (isAgain ? "unknown" : "editing")) return;
+    const { phase, draft } = this.state;
+    if (!draft || phase !== (isAgain ? "unknown" : "editing")) return;
     this.show({ phase: isAgain ? "looking" : "sending", problem: undefined, problems: {} });
     return this.track(async () => {
       await this.save();
       if (this.isAttemptOver) throw this.state.storageError;
-      return createIssue(this.account, issue, isAgain);
+      // The backend saves this snapshot with the attempt, even if the autosave failed.
+      const creation = await createIssue(this.account, issue, isAgain, draft);
+      this.isSaved = true;
+      if (this.state.storageError !== undefined) this.show({ storageError: undefined });
+      return creation;
     });
   }
 
-  /** Looks for the issue after a lost response. */
   async look() {
     if (this.state.phase !== "unknown") return;
     this.show({ phase: "looking", problem: undefined });
@@ -178,7 +178,6 @@ export class NewIssueStore {
     this.empty();
   }
 
-  /** Throws away what the user has typed. */
   async discard() {
     const { phase } = this.state;
     if (phase === "sending" || phase === "looking") return;
@@ -192,7 +191,10 @@ export class NewIssueStore {
 
   /** Saves what still waits for a pause. */
   async flush() {
+    // Creation saves or removes the draft. Only retry a failed autosave once we know the outcome.
+    if (this.sending) await this.sending;
     await this.save();
+    // Creation may also have started while we were saving.
     await this.sending;
     await this.saving;
   }
@@ -245,24 +247,26 @@ export class NewIssueStore {
     if (this.isSaved || draft === undefined) return this.saving;
     this.isSaved = true;
     // One after the other, because the backend can overtake itself.
-    this.saving = this.saving.then(async () => {
+    const saving = this.saving.then(async () => {
       let storageError: string | undefined;
       try {
         if (this.isAttemptOver) await forgetAttempt(this.account);
         this.isAttemptOver = false;
         await saveNewIssue(this.account, hasContent(draft) ? draft : null);
       } catch (error) {
-        this.isSaved = false;
         storageError = String(error);
       }
+      if (this.saving !== saving) return;
+      if (storageError !== undefined) this.isSaved = false;
       if (storageError !== this.state.storageError) this.show({ storageError });
     });
-    return this.saving;
+    this.saving = saving;
+    return saving;
   }
 
   private show(change: Partial<State>) {
     this.state = { ...this.state, ...change };
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 

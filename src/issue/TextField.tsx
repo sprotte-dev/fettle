@@ -23,7 +23,6 @@ interface UnsavedProps {
   onDiscard: () => void;
 }
 
-/** Shows a text that the user has left without saving it. */
 export function Unsaved({ text, onContinue, onDiscard }: UnsavedProps) {
   return (
     <p className="unsaved">

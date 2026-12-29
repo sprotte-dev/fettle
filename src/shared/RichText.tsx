@@ -37,6 +37,7 @@ export function RichText({ node }: { node: AdfNode }) {
     case "orderedList":
       return <ol start={Number(attr("order") ?? 1)}>{children}</ol>;
     case "listItem":
+    case "decisionItem":
       return <li>{children}</li>;
     case "taskList":
     case "decisionList":
@@ -50,8 +51,6 @@ export function RichText({ node }: { node: AdfNode }) {
           </label>
         </li>
       );
-    case "decisionItem":
-      return <li>{children}</li>;
     case "codeBlock":
       return (
         <pre>

@@ -7,6 +7,7 @@ import "./DayPicker.css";
 const SIZE = { width: 248, height: 340 };
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const month = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" });
+const inRange = (day: string) => day.length === 10 && !day.startsWith("0000");
 
 const MOVES: Record<string, { days?: number; months?: number }> = {
   ArrowUp: { days: -7 },
@@ -39,7 +40,9 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
   const shown = chosen ?? day;
 
   function move(by: { days?: number; months?: number }) {
-    setDay(moveDay(shown, by));
+    const next = moveDay(shown, by);
+    if (!inRange(next)) return;
+    setDay(next);
     setQuery("");
   }
 
@@ -94,20 +97,23 @@ export function DayPicker({ label, value, anchor, error, onChoose, onClose }: Pr
             {name}
           </span>
         ))}
-        {daysAround(shown).map((day) => (
-          <button
-            key={day}
-            type="button"
-            tabIndex={-1}
-            aria-label={longDay(day)}
-            aria-pressed={day === chosen}
-            aria-current={day === today ? "date" : undefined}
-            data-outside={day.slice(0, 7) !== shown.slice(0, 7) || undefined}
-            onClick={() => onChoose(day)}
-          >
-            {Number(day.slice(8))}
-          </button>
-        ))}
+        {daysAround(shown).map((day) => {
+          if (!inRange(day)) return <span key={day} aria-hidden />;
+          return (
+            <button
+              key={day}
+              type="button"
+              tabIndex={-1}
+              aria-label={longDay(day)}
+              aria-pressed={day === chosen}
+              aria-current={day === today ? "date" : undefined}
+              data-outside={day.slice(0, 7) !== shown.slice(0, 7) || undefined}
+              onClick={() => onChoose(day)}
+            >
+              {Number(day.slice(8))}
+            </button>
+          );
+        })}
       </div>
       {value !== null && (
         <button type="button" className="clear" onClick={() => onChoose(null)}>

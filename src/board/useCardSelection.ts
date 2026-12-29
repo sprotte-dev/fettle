@@ -40,7 +40,6 @@ export function useCardSelection(
   return {
     selected,
     position,
-    /** Returns the selected issue. */
     select({ column, index }: Position): Issue {
       const { issues } = columns[column];
       const target = Math.min(Math.max(index, 0), issues.length - 1);

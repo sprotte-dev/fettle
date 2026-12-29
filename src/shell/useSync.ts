@@ -7,6 +7,7 @@ import { announce, useSaved } from "../shared/saved";
 export function useSync() {
   /** Missing until nothing can change unnoticed any more. */
   const [isListening, setListening] = useState(false);
+  const [listenError, setListenError] = useState<string>();
   const [sync, setSync] = useState<SyncStatus>();
   const { value: changes } = useSaved({
     key: "changes",
@@ -16,26 +17,44 @@ export function useSync() {
   });
 
   useEffect(() => {
+    if (listenError !== undefined) return;
+    let active = true;
+    let latest = 0;
     const listening = onSync(async ({ status, changed }) => {
+      if (!active) return;
+      const event = ++latest;
       await announce(changed);
+      if (!active || event !== latest) return;
       setSync(status);
       if (!status.error) retryPictures();
     });
-    listening.then(async () => {
-      // What was read before may have changed unnoticed.
-      announce("all");
-      setListening(true);
-      const status = await syncStatus();
-      setSync((current) => current ?? status);
-    });
+    listening.then(
+      () => {
+        if (!active) return;
+        // What was read before may have changed unnoticed.
+        announce("all");
+        setListening(true);
+        syncStatus().then(
+          (status) => setSync((current) => current ?? status),
+          (error) => setSync((current) => current ?? { lastSync: null, error: String(error) }),
+        );
+      },
+      (error) => {
+        if (active) setListenError(String(error));
+      },
+    );
     // The CLI can change the issues as well, without an event.
     const onFocus = () => announce("all");
     window.addEventListener("focus", onFocus);
     return () => {
-      listening.then((stop) => stop());
+      active = false;
+      // Registration may have failed, or the window may already be gone.
+      listening.then((stop) => stop()).catch(() => {});
       window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [listenError]);
 
-  return { isListening, sync, changes };
+  const retry = () => setListenError(undefined);
+
+  return { isListening, listenError, retry, sync, changes };
 }

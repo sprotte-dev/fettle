@@ -13,7 +13,7 @@ import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
-import { arrange, placeOf, type Arranging } from "./arrange";
+import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
 import { IssueList } from "./IssueList";
 import { shownState } from "./shownState";
@@ -50,6 +50,7 @@ interface Props {
   /** What the user has saved for this list and looks at now. */
   savedFilter: SavedFilter | undefined;
   arranging: Arranging;
+  rank: Rank;
   /** Whether the user has not chosen any project yet. */
   isWithoutProjects: boolean;
   /** Can also be an issue that is not in the list. */
@@ -60,12 +61,13 @@ interface Props {
 }
 
 export function ListPage(props: Props) {
-  const { list, title, savedFilter, openId, marked, sync, arranging, isWithoutProjects } = props;
-  const { arrangement, rank, onSwitchLayout } = arranging;
+  const { list, title, savedFilter, openId, marked, sync, arranging, rank, isWithoutProjects } = props;
+  const { arrangement, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { places } = use(MemoryContext);
-  const { value: saved, error } = useList(list);
+  const { value, error } = useList(list);
+  const saved = error === undefined ? value : undefined;
   const { filter, setFilter, reset, isChanged, unsaved } = useFilter(list, savedFilter);
   const arrangementPicker = useArrangementPicker(list, arranging);
   const [isPreviewing, setPreviewing] = useState(false);
@@ -102,7 +104,7 @@ export function ListPage(props: Props) {
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
-    reset();
+    flushSync(reset);
     scroller.current?.focus();
   }
 
@@ -148,6 +150,7 @@ export function ListPage(props: Props) {
       {filter && saved && (
         <FilterBar
           issues={saved.issues}
+          rank={rank}
           filter={filter}
           onChange={setFilter}
           onLeave={() => {

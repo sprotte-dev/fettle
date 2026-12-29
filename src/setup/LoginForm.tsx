@@ -66,7 +66,6 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
     if (problem.field) form.current?.querySelector<HTMLElement>(`#login-${problem.field}`)?.focus();
   }
 
-  /** Keeps the form from being used while something is on its way. */
   async function run(work: () => Promise<void>) {
     setBusy(true);
     setProblem(undefined);
@@ -207,8 +206,7 @@ const Problem = ({ message }: { message: string }) => (
 const isProblem = (error: unknown): error is LoginProblem =>
   typeof error === "object" && error !== null && "message" in error && "field" in error;
 
-/** What happens to changes that Jira does not have yet when the user leaves the account. */
-export const unsentText = (count: number) =>
-  count === 1
-    ? "1 change is not in Jira yet. It stays on this Mac and is sent when you return to your current account."
-    : `${count} changes are not in Jira yet. They stay on this Mac and are sent when you return to your current account.`;
+export const unsentText = (count: number) => {
+  const changes = count === 1 ? "1 change is" : `${count} changes are`;
+  return `${changes} not in Jira yet. Fettle keeps unsent changes on this Mac. When you return to this account, Fettle retries pending changes. Rejected changes need your attention.`;
+};

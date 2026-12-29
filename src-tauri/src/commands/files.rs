@@ -80,7 +80,6 @@ struct Uploads {
     latest_id: u32,
 }
 
-#[derive(Clone)]
 struct Upload {
     /// Whose issue it is.
     account: String,
@@ -133,11 +132,14 @@ fn read_image(path: &Path) -> Option<Image> {
 async fn find_image(app: &AppHandle, query: &HashMap<String, String>) -> Option<Image> {
     let issue_id = query.get("issue")?;
     let (account, attachments) = saved_attachments(app, issue_id).ok()?;
+    if query.get("account")? != &account {
+        return None;
+    }
     let attachment = match (query.get("attachment"), query.get("media")) {
         (Some(id), _) => attachments.into_iter().find(|known| known.id == *id)?,
         (None, media_id) => {
             let name = query.get("name").map(String::as_str);
-            find_media(app, issue_id, media_id?, name).await?
+            find_media(app, &account, issue_id, media_id?, name).await?
         }
     };
     if !attachment.is_image {
@@ -160,6 +162,7 @@ fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Att
 /// `None` unless the attachment is certain.
 async fn find_media(
     app: &AppHandle,
+    expected: &str,
     issue_id: &str,
     media_id: &str,
     name: Option<&str>,
@@ -168,6 +171,9 @@ async fn find_media(
     let _turn = files.finding_media.lock().await;
     // The one before may have found out.
     let (account, attachments) = saved_attachments(app, issue_id).ok()?;
+    if account != expected {
+        return None;
+    }
     if let Some(attachment) = known_media(&attachments, media_id) {
         return Some(attachment.clone());
     }
@@ -175,7 +181,10 @@ async fn find_media(
         return None;
     }
     let store = app.state::<LocalStore>();
-    let login = app.state::<Background>().login_for(&store).ok()?;
+    let login = app
+        .state::<Background>()
+        .login_for_account(&store, &account)
+        .ok()?;
     let found = login.find_media(&attachments, media_id, name).await.ok()?;
     if !found.learned.is_empty()
         && let Ok(changed) =
@@ -217,7 +226,7 @@ async fn fetch(app: &AppHandle, account: &str, wanted: Wanted<'_>) -> Result<Pat
     if let Some(path) = known().filter(is_current) {
         return Ok(path);
     }
-    let downloaded = download(app, &id, size, wanted).await;
+    let downloaded = download(app, account, &id, size, wanted).await;
     // An old picture is better than none.
     downloaded.or_else(|error| known().ok_or(error))
 }
@@ -229,13 +238,16 @@ fn age(path: &Path) -> Option<Duration> {
 
 async fn download(
     app: &AppHandle,
+    account: &str,
     id: &str,
     size: Size,
     wanted: Wanted<'_>,
 ) -> Result<PathBuf, String> {
     let cache = app.state::<Files>().cache();
     let store = app.state::<LocalStore>();
-    let login = app.state::<Background>().login_for(&store)?;
+    let login = app
+        .state::<Background>()
+        .login_for_account(&store, account)?;
     let unfinished = cache.unfinished().map_err(text)?;
     let (downloaded, name) = match wanted {
         Wanted::Attachment(attachment, size) => (
@@ -271,10 +283,14 @@ fn text(error: impl ToString) -> String {
 
 async fn find_and_fetch(
     app: &AppHandle,
+    expected: &str,
     issue_id: &str,
     id: &str,
 ) -> Result<(Attachment, PathBuf), String> {
     let (account, attachments) = saved_attachments(app, issue_id)?;
+    if account != expected {
+        return Err(OTHER_ACCOUNT.into());
+    }
     let attachment = attachments.into_iter().find(|known| known.id == id);
     let attachment = attachment.ok_or("This file is not attached any more.")?;
     let path = fetch(app, &account, Wanted::Attachment(&attachment, Size::Full)).await?;
@@ -284,8 +300,13 @@ async fn find_and_fetch(
 /// Opens a file with its default app. What could be a program is only shown in the Finder, which
 /// returns `false`.
 #[tauri::command]
-pub async fn open_attachment(app: AppHandle, issue_id: String, id: String) -> Result<bool, String> {
-    let (_, path) = find_and_fetch(&app, &issue_id, &id).await?;
+pub async fn open_attachment(
+    app: AppHandle,
+    account: String,
+    issue_id: String,
+    id: String,
+) -> Result<bool, String> {
+    let (_, path) = find_and_fetch(&app, &account, &issue_id, &id).await?;
     if files::is_harmless(&path) {
         tauri_plugin_opener::open_path(path, None::<&str>).map_err(text)?;
         return Ok(true);
@@ -298,10 +319,11 @@ pub async fn open_attachment(app: AppHandle, issue_id: String, id: String) -> Re
 #[tauri::command]
 pub async fn save_attachment(
     app: AppHandle,
+    account: String,
     issue_id: String,
     id: String,
 ) -> Result<String, String> {
-    let (attachment, path) = find_and_fetch(&app, &issue_id, &id).await?;
+    let (attachment, path) = find_and_fetch(&app, &account, &issue_id, &id).await?;
     let downloads = app.path().download_dir().map_err(text)?;
     files::save_copy(&path, &downloads, &attachment.name).map_err(text)
 }
@@ -348,9 +370,9 @@ pub fn add_to_upload(files: State<Files>, request: Request) -> Result<(), String
         return Err("The file arrived in an unknown format.".into());
     };
     let uploads = files.uploads.lock().expect("no earlier upload panicked");
-    let upload = id.and_then(|id| uploads.waiting.get(&id)).cloned();
+    let upload = id.and_then(|id| uploads.waiting.get(&id));
+    let path = upload.ok_or("This upload is over.")?.path.clone();
     drop(uploads);
-    let path = upload.ok_or("This upload is over.")?.path;
     let file = OpenOptions::new().append(true).open(path);
     file.and_then(|mut file| file.write_all(part))
         .map_err(|error| text(FileError(error)))
@@ -366,6 +388,24 @@ pub fn cancel_upload(files: State<Files>, id: u32) {
     }
 }
 
+/// Only a definite failure rejects the command. Jira may already have an unconfirmed file.
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum UploadOutcome {
+    Attached,
+    Unconfirmed { reason: String },
+}
+
+fn upload_outcome(result: Result<(), TransferError>) -> Result<UploadOutcome, String> {
+    match result {
+        Ok(()) => Ok(UploadOutcome::Attached),
+        Err(error @ TransferError::Unclear(_)) => Ok(UploadOutcome::Unconfirmed {
+            reason: error.to_string(),
+        }),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// Sends a complete file to Jira, only once. `on_progress` receives how many bytes are on their way.
 #[tauri::command]
 pub async fn finish_upload(
@@ -375,7 +415,7 @@ pub async fn finish_upload(
     files: State<'_, Files>,
     id: u32,
     on_progress: Channel<u64>,
-) -> Result<(), String> {
+) -> Result<UploadOutcome, String> {
     let upload = {
         let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
         uploads.waiting.remove(&id)
@@ -393,7 +433,7 @@ async fn send(
     background: &Background,
     upload: &Upload,
     on_progress: Channel<u64>,
-) -> Result<(), String> {
+) -> Result<UploadOutcome, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
         let size = fs::metadata(&upload.path).map_err(text)?.len();
@@ -406,12 +446,9 @@ async fn send(
             demo::content::attach(store, &cache, &upload.issue_id, &upload.name, &upload.path)
         })?;
         sync::notify(app, changed);
-        return Ok(());
+        return Ok(UploadOutcome::Attached);
     }
-    let login = background.login_for(store)?;
-    if login.account() != upload.account {
-        return Err(OTHER_ACCOUNT.into());
-    }
+    let login = background.login_for_account(store, &upload.account)?;
     // The window may be gone, and the upload goes on without it.
     let on_progress = move |sent| drop(on_progress.send(sent));
     let result = login
@@ -423,9 +460,37 @@ async fn send(
             on_progress,
         )
         .await;
-    if matches!(result, Ok(()) | Err(TransferError::Unclear(_))) {
-        // If this fails, the next sync brings the file.
-        let _ = load(app, store, &login, &upload.issue_id).await;
+    let outcome = upload_outcome(result)?;
+    // If this fails, the next sync brings the file.
+    let _ = load(app, store, &login, &upload.issue_id).await;
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fettle_core::jira::JiraError;
+    use serde_json::json;
+
+    #[test]
+    fn keeps_an_unclear_upload_distinct_from_a_refusal_in_the_window() {
+        let error = TransferError::Unclear(JiraError::RequestFailed {
+            status: 500,
+            message: "Internal server error".into(),
+        });
+        let reason = error.to_string();
+        let outcome = upload_outcome(Err(error)).unwrap();
+        assert_eq!(
+            json!(outcome),
+            json!({ "result": "unconfirmed", "reason": reason })
+        );
+
+        let refusal = TransferError::Jira(JiraError::AttachmentsOff);
+        let message = refusal.to_string();
+        assert_eq!(upload_outcome(Err(refusal)).unwrap_err(), message);
+        assert_eq!(
+            json!(upload_outcome(Ok(())).unwrap()),
+            json!({ "result": "attached" })
+        );
     }
-    result.map_err(text)
 }

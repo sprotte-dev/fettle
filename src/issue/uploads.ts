@@ -1,5 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import { uploadFile, type Issue } from "../backend";
+import { createListeners } from "../shared/listeners";
 import { announce } from "../shared/saved";
 
 /** What the browser calls an image that is not from a file. */
@@ -14,11 +15,13 @@ export interface Upload {
   name: string;
   /** From 0 to 1. */
   share: number;
-  /** Why it has failed. Only the user can start it again. */
+  /** Why it stopped. Only the user can start it again. */
   error?: string;
+  /** Jira may already have the file. */
+  unconfirmed?: boolean;
 }
 
-type Saved = Pick<Upload, "issueId" | "issueKey" | "name" | "error">;
+type Saved = Pick<Upload, "issueId" | "issueKey" | "name" | "error" | "unconfirmed">;
 
 const LOST =
   "Fettle was closed before Jira had confirmed this file. It may have arrived anyway, so look for it before you attach it again.";
@@ -30,7 +33,7 @@ const LOST =
  */
 export class Uploads {
   private all: Upload[] = [];
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListeners();
   private queue = Promise.resolve();
   private latestId = 0;
   private saved = "[]";
@@ -43,28 +46,29 @@ export class Uploads {
       id: ++this.latestId,
       share: 0,
       error,
+      // Older versions saved interrupted uploads with only the warning.
+      unconfirmed: upload.unconfirmed ?? (error === LOST),
     }));
   }
 
   readonly current = () => this.all;
 
-  readonly subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  };
+  readonly subscribe = this.listeners.subscribe;
 
   add({ id: issueId, key: issueKey }: Issue, files: File[]) {
     for (const file of files) {
       const id = ++this.latestId;
-      this.set([...this.all, { id, issueId, issueKey, file, name: nameOf(file, id), share: 0 }]);
-      this.send(id);
+      this.set([...this.all, { id, issueId, issueKey, file, name: nameOf(file, id), share: 0 }], id);
     }
   }
 
   retry(id: number) {
-    if (this.find(id)?.error === undefined) return;
-    this.change(id, { share: 0, error: undefined });
-    this.send(id);
+    const upload = this.find(id);
+    if (!upload?.file || upload.error === undefined) return;
+    const all = this.all.map((item) =>
+      item.id === id ? { ...item, share: 0, error: undefined, unconfirmed: undefined } : item,
+    );
+    this.set(all, id);
   }
 
   dismiss(id: number) {
@@ -84,7 +88,11 @@ export class Uploads {
       const { issueId, file, name } = this.find(id)!;
       const onProgress = (share: number) => this.change(id, { share });
       try {
-        await uploadFile(this.account, issueId, file!, name, onProgress);
+        const outcome = await uploadFile(this.account, issueId, file!, name, onProgress);
+        if (outcome.result === "unconfirmed") {
+          this.change(id, { error: outcome.reason, unconfirmed: true });
+          return;
+        }
         // The file is in the list before its progress disappears.
         await announce({ issues: [issueId], lists: [], projects: false });
         this.dismiss(id);
@@ -106,15 +114,30 @@ export class Uploads {
     this.set(this.all.map((upload) => (upload.id === id ? { ...upload, ...change } : upload)));
   }
 
-  private set(all: Upload[]) {
-    this.all = all;
+  private set(all: Upload[], starting?: number) {
     const saved = JSON.stringify(
-      all.map(({ issueId, issueKey, name, error }): Saved => ({ issueId, issueKey, name, error })),
+      all.map(({ issueId, issueKey, name, error, unconfirmed }): Saved => ({
+        issueId,
+        issueKey,
+        name,
+        error,
+        unconfirmed,
+      })),
     );
-    // Most changes are only about the progress.
-    if (saved !== this.saved) localStorage.setItem(this.place, saved);
-    this.saved = saved;
-    for (const listener of this.listeners) listener();
+    try {
+      // Most changes are only about the progress.
+      if (saved !== this.saved) localStorage.setItem(this.place, saved);
+      this.saved = saved;
+      if (starting !== undefined) this.send(starting);
+    } catch (reason) {
+      // Never send an unrecorded file. Already completed uploads must still leave the queue.
+      if (starting !== undefined) {
+        const error = `Fettle could not save the upload: ${reason}`;
+        all = all.map((item) => (item.id === starting ? { ...item, error } : item));
+      }
+    }
+    this.all = all;
+    this.listeners.notify();
   }
 }
 

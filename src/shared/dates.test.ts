@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { moveDay, parseDay, shortDate } from "./dates";
+import { longDay, moveDay, parseDay, shortDate } from "./dates";
 
 test("shortens dates depending on how long ago they are", () => {
   const now = new Date(2026, 11, 27, 18, 0);
@@ -21,6 +21,9 @@ test("understands days as people type them", () => {
   expect(parse("in 2 weeks")).toBe("2027-01-11");
   expect(parse("3d")).toBe("2026-12-31");
   expect(parse("in 2 months")).toBe("2027-02-28");
+  expect(parse("2m")).toBe("2027-02-28");
+  expect(parse("2 may")).toBe("2027-05-02");
+  expect(parse("2 deeks")).toBeUndefined();
   expect(parse("31.1.")).toBe("2027-01-31");
   expect(parse("31/12")).toBe("2026-12-31");
   expect(parse("5.3.27")).toBe("2027-03-05");
@@ -32,6 +35,12 @@ test("understands days as people type them", () => {
   for (const unclear of ["", "x", "31 feb", "32.1.", "2027-13-01", "soon", "3 ma"]) {
     expect(parse(unclear)).toBeUndefined();
   }
+});
+
+test("keeps every digit of the year, including at the edges of a calendar", () => {
+  expect(parseDay("0010-05-01")).toBe("0010-05-01");
+  expect(parseDay("0000-01-01")).toBeUndefined();
+  expect(longDay(moveDay("9999-12-31", { days: 1 }))).toContain("10000");
 });
 
 test("stays in a shorter month", () => {

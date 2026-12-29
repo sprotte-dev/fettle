@@ -12,12 +12,16 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use rustix::process::{Pid, test_kill_process};
+
 /// What Fettle keeps before it removes the files that nobody has looked at for the longest time.
-const MOST_BYTES: u64 = 500_000_000;
+pub(crate) const MOST_BYTES: u64 = 500_000_000;
 /// The file system allows 255 bytes, and a copy may need a number.
 const LONGEST_NAME: usize = 200;
 /// Files that are still on their way.
 const UNFINISHED: &str = "unfinished";
+/// Complete files that only need to last until the app closes.
+const OVERSIZED: &str = "oversized";
 /// What macOS checks before it opens a file from the internet.
 const QUARANTINE: &str = "com.apple.quarantine";
 
@@ -74,16 +78,37 @@ impl Cache {
     /// A new place for a file that is on its way.
     pub fn unfinished(&self) -> Result<PathBuf, FileError> {
         static COUNT: AtomicU64 = AtomicU64::new(0);
-        let folder = self.folder.join(UNFINISHED);
+        let folder = self.folder.join(UNFINISHED).join(process::id().to_string());
         fs::create_dir_all(&folder)?;
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        Ok(folder.join(format!("{}-{number}", process::id())))
+        Ok(folder.join(number.to_string()))
     }
 
-    /// Removes what an earlier start of the app has left behind.
+    /// Another instance can still be writing to its own folder, even between upload chunks.
     pub fn remove_unfinished(&self) {
-        // Usually there is nothing.
-        let _ = fs::remove_dir_all(self.folder.join(UNFINISHED));
+        let entries = fs::read_dir(self.folder.join(UNFINISHED));
+        for entry in entries.into_iter().flatten().flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            // Older versions saved individual files named <pid>-<number>.
+            let (owner, legacy) = match name.split_once('-') {
+                Some((pid, number)) if number.parse::<u64>().is_ok() => (pid, true),
+                Some(_) => continue,
+                None => (name.as_str(), false),
+            };
+            let Some(pid) = owner.parse().ok().and_then(Pid::from_raw) else {
+                continue;
+            };
+            // Signal zero only checks for the process. Keep its files on permission errors.
+            if test_kill_process(pid) == Err(rustix::io::Errno::SRCH) {
+                if legacy {
+                    let _ = fs::remove_file(entry.path());
+                } else {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+        }
     }
 
     /// Keeps a file from `unfinished` that is complete now, and makes space for it.
@@ -110,24 +135,40 @@ impl Cache {
         quarantine(unfinished)?;
         // Changes in another app would look saved, but never reach Jira.
         fs::set_permissions(unfinished, Permissions::from_mode(0o444))?;
-        let place = self.place(account, id, size);
+        // The Finder or another app may still need the path after the command returns.
+        let oversized = fs::metadata(unfinished)?.len() > most_bytes;
+        let place = if oversized {
+            Self::new(unfinished.with_file_name(OVERSIZED)).place(account, id, size)
+        } else {
+            self.place(account, id, size)
+        };
         fs::create_dir_all(&place)?;
         let path = place.join(safe_name(name));
         fs::rename(unfinished, &path)?;
-        self.make_space(most_bytes, &path);
+        if !oversized {
+            self.make_space(most_bytes, &path);
+        }
         Ok(path)
     }
 
     /// Removes the files of every account except this one.
     pub fn forget_others(&self, account: Option<&str>) {
-        let kept = [Some(UNFINISHED.to_owned()), account.map(folder_name)];
-        for folder in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
-            let name = folder.file_name().into_string().ok();
-            if !kept.contains(&name) {
+        let kept = account.map(folder_name).map(std::ffi::OsString::from);
+        let temporary = folders(&self.folder.join(UNFINISHED))
+            .into_iter()
+            .flat_map(|process| folders(&process.join(OVERSIZED)));
+        for folder in self.accounts().chain(temporary) {
+            if folder.file_name() != kept.as_deref() {
                 // What is left goes the next time.
-                let _ = fs::remove_dir_all(folder.path());
+                let _ = fs::remove_dir_all(folder);
             }
         }
+    }
+
+    fn accounts(&self) -> impl Iterator<Item = PathBuf> {
+        folders(&self.folder)
+            .into_iter()
+            .filter(|path| !path.ends_with(UNFINISHED))
     }
 
     fn place(&self, account: &str, id: &str, size: Size) -> PathBuf {
@@ -142,10 +183,8 @@ impl Cache {
     /// right now, so everything it looks at may be gone. What it cannot remove stays until the next
     /// download.
     fn make_space(&self, most_bytes: u64, newest: &Path) {
-        let mut accounts = folders(&self.folder);
-        accounts.retain(|account| !account.ends_with(UNFINISHED));
         let mut files = Vec::new();
-        for place in accounts.iter().flat_map(|account| folders(account)) {
+        for place in self.accounts().flat_map(|account| folders(&account)) {
             if let Some(path) = first_file(&place)
                 && let Ok(about) = fs::metadata(path)
                 && let Ok(needed) = about.modified()
@@ -344,6 +383,30 @@ mod tests {
     }
 
     #[test]
+    fn startup_only_removes_transfers_of_processes_that_have_exited() {
+        let (_folder, cache) = cache();
+        let upload = unfinished(&cache, "first chunk");
+        let folder = cache.folder.join(UNFINISHED);
+        let parent = rustix::process::getppid().unwrap();
+        let download = folder.join(parent.to_string()).join("1");
+        fs::create_dir_all(download.parent().unwrap()).unwrap();
+        fs::write(&download, "in progress").unwrap();
+
+        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        let abandoned = folder.join(child.id().to_string());
+        let legacy = folder.join(format!("{}-0", child.id()));
+        fs::create_dir(&abandoned).unwrap();
+        fs::write(abandoned.join("0"), "partial").unwrap();
+        fs::write(&legacy, "partial").unwrap();
+        child.wait().unwrap();
+
+        Cache::new(cache.folder.clone()).remove_unfinished();
+        assert_eq!(fs::read(upload).unwrap(), b"first chunk");
+        assert_eq!(fs::read(download).unwrap(), b"in progress");
+        assert!(!abandoned.exists() && !legacy.exists());
+    }
+
+    #[test]
     fn names_never_leave_their_folder_or_hide_their_ending() {
         assert_eq!(safe_name("Tea menu.pdf"), "Tea menu.pdf");
         assert_eq!(safe_name("../../.zshrc"), "_.._.zshrc");
@@ -355,6 +418,9 @@ mod tests {
 
         let long = safe_name(&format!("{}.pdf", "ü".repeat(300)));
         assert!(long.len() <= LONGEST_NAME && long.ends_with("ü.pdf"));
+        let split = safe_name(&format!("a{}.pdf", "ü".repeat(300)));
+        assert_eq!(split.len(), 199);
+        assert!(split.ends_with("ü.pdf"));
         assert!(safe_name(&format!("a.{}", "b".repeat(300))).len() <= LONGEST_NAME);
     }
 
@@ -408,16 +474,50 @@ mod tests {
         assert!(path.ends_with("me_a_net/___1/_menu.pdf"));
         assert!(is_quarantined(&path));
         assert!(fs::metadata(&path).unwrap().permissions().readonly());
-        assert_eq!(cache.find("me a.net", "../1", Size::Full), Some(path));
+        assert_eq!(cache.find("me a.net", "../1", Size::Full).unwrap(), path);
         assert_eq!(cache.find("me a.net", "../1", Size::Small), None);
         assert_eq!(cache.find("me b.net", "../1", Size::Full), None);
 
+        let file = unfinished(&cache, "milk");
+        let other = cache
+            .keep(&file, "me b.net", "../1", Size::Full, "milk.pdf")
+            .unwrap();
+        assert_eq!(cache.find("me b.net", "../1", Size::Full).unwrap(), other);
         let on_its_way = unfinished(&cache, "tea");
         cache.forget_others(Some("me a.net"));
-        assert!(cache.find("me a.net", "../1", Size::Full).is_some());
+        assert_eq!(cache.find("me a.net", "../1", Size::Full), Some(path));
+        assert!(!other.exists());
+        assert!(on_its_way.exists());
         cache.forget_others(None);
         assert_eq!(cache.find("me a.net", "../1", Size::Full), None);
         assert!(on_its_way.exists());
+    }
+
+    #[test]
+    fn oversized_files_can_be_opened_and_saved_without_evicting_cached_files() {
+        let (folder, cache) = cache();
+        let keep = |account, id, text| {
+            let file = unfinished(&cache, text);
+            cache
+                .keep_within(5, &file, account, id, Size::Full, "tea.pdf")
+                .unwrap()
+        };
+        let small = keep("me", "1", "12345");
+        let large = keep("me", "2", "123456");
+        let other = keep("other", "2", "654321");
+        cache.remove_unfinished();
+        assert_eq!(cache.find("me", "1", Size::Full), Some(small));
+        assert_eq!(cache.find("me", "2", Size::Full), None);
+        assert!(large.ends_with("tea.pdf"));
+        assert!(fs::metadata(&large).unwrap().permissions().readonly());
+        assert!(is_quarantined(&large));
+        let copy = save_copy(&large, folder.path(), "tea.pdf").unwrap();
+        cache.forget_others(Some("me"));
+        assert!(!other.exists());
+        assert_eq!(fs::read(&large).unwrap(), b"123456");
+        cache.forget_others(None);
+        assert!(!large.exists());
+        assert_eq!(fs::read(folder.path().join(copy)).unwrap(), b"123456");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { use, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 import type { Issue } from "../backend";
+import type { Rank } from "../lists/arrange";
 import { ACTIONS, isActionKey } from "./actions";
 import { Avatar } from "./Avatar";
 import {
@@ -31,6 +32,7 @@ const NAMES: Record<FilterField, string> = {
 interface Props {
   /** All issues, including those the filter hides. They decide what can be chosen. */
   issues: Issue[];
+  rank: Rank;
   filter: Filter;
   onChange: (filter: Filter) => void;
   /** Called when the user is done with the text field. */
@@ -41,7 +43,7 @@ interface Props {
 }
 
 /** Narrows down a list or board, see `filterIssues`. */
-export function FilterBar({ issues, filter, onChange, onLeave, onSave, textField }: Props) {
+export function FilterBar({ issues, rank, filter, onChange, onLeave, onSave, textField }: Props) {
   const [picker, setPicker] = useState<{ field: FilterField; anchor: Element }>();
 
   function onKeyDown(event: KeyboardEvent) {
@@ -51,6 +53,8 @@ export function FilterBar({ issues, filter, onChange, onLeave, onSave, textField
     // Otherwise the window would handle the same key again.
     event.stopPropagation();
     onLeave();
+    // When nothing matches, there is no list or board to take the focus.
+    textField.current?.blur();
   }
 
   return (
@@ -91,6 +95,7 @@ export function FilterBar({ issues, filter, onChange, onLeave, onSave, textField
         <FilterPicker
           {...picker}
           issues={issues}
+          rank={rank}
           chosen={filter[picker.field]}
           onChange={(values) => onChange({ ...filter, [picker.field]: values })}
           onClose={() => setPicker(undefined)}
@@ -125,6 +130,7 @@ function Chosen({ issues, field, filter }: ChosenProps) {
 
 interface PickerProps {
   issues: Issue[];
+  rank: Rank;
   field: FilterField;
   anchor: Element;
   chosen: string[];
@@ -133,9 +139,9 @@ interface PickerProps {
 }
 
 /** Stays open, so that several values can be chosen. */
-function FilterPicker({ issues, field, anchor, chosen, onChange, onClose }: PickerProps) {
+function FilterPicker({ issues, rank, field, anchor, chosen, onChange, onClose }: PickerProps) {
   const { names } = use(MemoryContext);
-  const found = useMemo(() => filterOptions(issues, field), [issues, field]);
+  const found = useMemo(() => filterOptions(issues, field, rank), [issues, field, rank]);
   const gone = chosen
     .filter((value) => !found.some((option) => option.value === value))
     .map((value): FilterOption => ({

@@ -5,10 +5,10 @@ use std::{fs, path::Path};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::{PICTURED, key, me, people, picture, status, summary};
+use super::{PICTURED, key, me, paragraph, people, picture, status, summary};
 use crate::{
     change::document,
-    files::{Cache, FileError, Size, is_image, picture_id},
+    files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
     issue::{Attachment, Comment, Content, Link, LinkType, LinkedIssue},
     store::{Changed, Store, StoreError},
 };
@@ -103,11 +103,6 @@ fn image(id: &str, name: &str) -> Value {
 }
 
 pub(super) fn description() -> Value {
-    let paragraph = |text: &str| {
-        json!({ "type": "paragraph", "content": [
-        { "type": "text", "text": text },
-    ] })
-    };
     json!({ "type": "doc", "version": 1, "content": [
         paragraph("The water boils, but nobody hears it. This is the one in the kitchen:"),
         image("1", "kettle.png"),
@@ -199,14 +194,18 @@ pub fn add_link(
                 status: other.status,
             },
         };
-        changed.extend(store.change_content(ACCOUNT, issue, |content| content.links.push(link))?);
+        changed.extend(store.change_content(ACCOUNT, issue, |content| {
+            content.get_or_insert_default().links.push(link);
+        })?);
     }
     Ok(changed)
 }
 
 pub fn remove_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Changed, StoreError> {
     store.change_content(ACCOUNT, issue_id, |content| {
-        content.links.retain(|link| link.id != id);
+        if let Some(content) = content {
+            content.links.retain(|link| link.id != id);
+        }
     })
 }
 
@@ -221,7 +220,11 @@ pub fn attach(
     let created = Timestamp::now();
     let id = format!("new-{}", created.as_nanosecond());
     let size = fs::metadata(path)?.len();
-    files
+    // The demo has no Jira to download the file again.
+    if size > MOST_BYTES {
+        return Err(StoreError::DemoFileTooLarge);
+    }
+    let kept = files
         .keep(path, ACCOUNT, &id, Size::Full, name)
         .map_err(|FileError(error)| error)?;
     let attachment = Attachment {
@@ -233,9 +236,13 @@ pub fn attach(
         is_image: is_image("", name),
         media_id: None,
     };
-    store.change_content(ACCOUNT, issue_id, |content| {
-        content.attachments.push(attachment);
-    })
+    let result = store.change_content(ACCOUNT, issue_id, |content| {
+        content.get_or_insert_default().attachments.push(attachment);
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(kept);
+    }
+    result
 }
 
 /// Puts the files where downloads would be.
@@ -243,6 +250,9 @@ pub(super) fn fill(files: &Cache) -> Result<(), FileError> {
     files.forget_others(None);
     for (id, name) in FILES {
         for (size, picture) in [(Size::Full, PICTURE), (Size::Small, (96, 60))] {
+            if size == Size::Small && !is_image("", name) {
+                continue;
+            }
             let path = files.unfinished()?;
             fs::write(&path, file(id, name, picture))?;
             files.keep(&path, ACCOUNT, id, size, name)?;

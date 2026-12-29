@@ -8,6 +8,7 @@ mod issue;
 mod search;
 
 use std::{
+    borrow::Cow,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -80,6 +81,8 @@ pub struct FakeJira {
     pub rejects_login: bool,
     pub fails_after_login: bool,
     pub fails_to_search: bool,
+    /// An issue whose ID is listed but whose details are missing from search results.
+    pub missing_details: Option<u64>,
     /// A path that Jira answers with this status.
     pub failing: Option<(&'static str, u16)>,
     /// Changes arrive, but Fettle does not learn about it.
@@ -138,7 +141,9 @@ pub struct FakeJira {
 
 impl FakeJira {
     fn answer(&mut self, request: &Request) -> ResponseTemplate {
-        let path = request.url.path().trim_start_matches("/rest/api/3/");
+        let method = request.method.as_str();
+        let path = request.url.path();
+        let path = path.strip_prefix("/rest/api/3/").unwrap_or(path);
         if self.rejects_login {
             return ResponseTemplate::new(401);
         }
@@ -155,9 +160,10 @@ impl FakeJira {
             return self.answer_board(path, request);
         }
         if let Some(path) = path.strip_prefix("/rest/servicedeskapi/request/") {
-            let (id, _) = path.split_once('/').unwrap();
-            let body = serde_json::from_slice(&request.body).unwrap();
-            return self.answer_issue(id, "POST", "internal comment", 0, body);
+            let (id, suffix) = path.split_once('/').unwrap();
+            assert!(!id.is_empty());
+            assert_eq!((method, suffix), ("POST", "comment"));
+            return self.answer_issue(id, "internal comment", request);
         }
         if let Some(path) = path.strip_prefix("attachment/") {
             return self.answer_file(path);
@@ -175,21 +181,19 @@ impl FakeJira {
             return self.answer_filter(path, request);
         }
         if path == "issue" {
+            assert_eq!(method, "POST");
             return self.create(request);
         }
         if let Some(path) = path.strip_prefix("issue/createmeta/") {
+            assert_eq!(method, "GET");
             return self.answer_createmeta(path, request);
         }
         if let Some(path) = path.strip_prefix("issue/")
             && path != "bulkfetch"
         {
-            let (id, what) = path.split_once('/').unwrap_or((path, ""));
-            let method = request.method.as_str();
-            let body = serde_json::from_slice(&request.body).unwrap_or_default();
-            let mut query = request.url.query_pairs();
-            let start = query.find(|(name, _)| name == "startAt");
-            let start = start.map_or(0, |(_, start)| start.parse().unwrap());
-            return self.answer_issue(id, method, what, start, body);
+            let id = path.split('/').next().unwrap();
+            assert!(!id.is_empty());
+            return self.answer_issue(id, &path[id.len()..], request);
         }
         match path {
             "field" if self.has_sprint_field => ok(json!([
@@ -215,17 +219,22 @@ impl FakeJira {
             "label" => page(json!(["tea"])),
             "issue/bulkfetch" => ok(self.bulk(request)),
             "changelog/bulkfetch" => ok(self.history(request)),
-            _ if self.fails_to_search => ResponseTemplate::new(503),
-            _ if self.has_no_watching && request.url.as_str().contains("watcher") => {
-                refused("Field 'watcher' does not exist.")
-            }
-            _ if self.is_gone(request) => refused("The value does not exist for 'project'."),
-            _ => match self.search_filter(request) {
-                Some(answer) => answer,
-                None => ok(self.search(request)),
-            },
+            "search/jql" if method == "GET" => self.answer_search(request),
+            _ => panic!("unexpected {method} {path}"),
         }
     }
+}
+
+fn param<'a>(request: &'a Request, name: &str) -> Option<Cow<'a, str>> {
+    request
+        .url
+        .query_pairs()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
+}
+
+fn expands(request: &Request, field: &str) -> bool {
+    param(request, "expand").is_some_and(|fields| fields.split(',').any(|name| name == field))
 }
 
 fn ok(body: Value) -> ResponseTemplate {
@@ -307,6 +316,16 @@ impl Setup {
             token: "demo-token".into(),
         };
         Syncer::new(&credentials, self.store()).unwrap()
+    }
+
+    pub async fn requests_to(&self, path: &str) -> usize {
+        self.server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|request| request.url.path() == path)
+            .count()
     }
 
     pub fn site(&self) -> String {

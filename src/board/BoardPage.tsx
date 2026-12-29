@@ -16,7 +16,7 @@ import type {
   SyncStatus,
   Transition,
 } from "../backend";
-import { sortIssues, type Arranging } from "../lists/arrange";
+import { placeOf, sortIssues, type Arranging, type Rank } from "../lists/arrange";
 import { useArrangementPicker } from "../lists/ArrangementPicker";
 import { shownState } from "../lists/shownState";
 import { useList } from "../lists/useList";
@@ -52,6 +52,7 @@ interface Props {
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
+  rank: Rank;
   /** Only for a project. A board of Jira has an order of its own and cannot be a list. */
   arranging?: Arranging;
 }
@@ -69,15 +70,16 @@ interface Drag {
 
 const NO_ISSUES: Issue[] = [];
 
-export function BoardPage({ list, title, savedFilter, openId, marked, sync, arranging }: Props) {
+export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank, arranging }: Props) {
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { value: saved, error: listError } = useList(list);
   const { board: savedBoard, error: boardError } = useBoard(list);
-  const { arrangement, rank } = arranging ?? {};
+  const error = listError ?? boardError;
+  const arrangement = arranging?.arrangement;
   const savedIssues = useMemo(() => {
     const issues = saved?.issues ?? NO_ISSUES;
-    return arrangement && rank ? sortIssues(issues, arrangement.sort, rank) : issues;
+    return arrangement ? sortIssues(issues, arrangement.sort, rank) : issues;
   }, [saved, arrangement, rank]);
   /** Why a card could not be moved. */
   const [problem, setProblem] = useState<string>();
@@ -85,7 +87,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
   const [drag, setDrag] = useState<Drag>();
   const { board, issues, moves } = drag ?? {
     board: savedBoard,
-    issues: savedIssues,
+    issues: error === undefined ? savedIssues : NO_ISSUES,
     moves: currentMoves,
   };
 
@@ -117,17 +119,22 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
   const isOpen = openId !== undefined;
   const toSave = unsaved(arrangement);
   const hasCards = selected !== undefined;
-  const isLoaded = saved !== undefined && board !== undefined;
+  // Older saved boards only recorded the limit for the board as a whole.
+  const isShortened = sprint && board?.sprints.some((item) => item.isShortened)
+    ? sprint.isShortened
+    : saved?.state.isShortened;
+  const isLoaded = error === undefined && saved !== undefined && board !== undefined;
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
     if (!isOpen && isLoaded) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
+  const place = selected && arrangement && placeOf(selected, arrangement, rank);
   /** After any of these changes, the selected card can be anywhere. */
   const reveal = useMemo(
-    () => ({ filter, arrangement, isPreviewing }),
-    [filter, arrangement, isPreviewing],
+    () => ({ filter, arrangement, isPreviewing, place }),
+    [filter, arrangement, isPreviewing, place],
   );
   const columnId = (column: number) => `${id}/${sprint?.id ?? ""}/${column}`;
   const selectedColumnId = position && columnId(position.column);
@@ -167,7 +174,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
       setDrag(undefined);
       // The sync can have changed or removed it meanwhile.
       const issue = savedIssues.find((issue) => issue.id === drag?.issue.id);
-      if (!issue || !target) return;
+      if (!issue || !target || error !== undefined) return;
       const column = Number(target.getAttribute("data-column"));
       const drop = dropOn(column);
       if (drop === "allowed" || drop === "browser") move(issue, column);
@@ -208,8 +215,10 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
     if (waiting) return cancel(waiting.issue.id);
     if (problem !== undefined) return setProblem(undefined);
     if (isPreviewing) return setPreviewing(false);
-    reset();
-    resetIndex();
+    flushSync(() => {
+      reset();
+      resetIndex();
+    });
     scroller.current?.focus();
   }
 
@@ -273,8 +282,9 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
   }
 
   function content(): ReactNode {
-    const error = listError ?? boardError;
-    if (error !== undefined) return <Message title="The board could not be loaded" text={error} />;
+    if (!drag && error !== undefined) {
+      return <Message title="The board could not be loaded" text={error} />;
+    }
     if (!saved || board === undefined) return null;
     if (board === null) return <Message title="This board is no longer in Jira" />;
     if (!board.columns || (inSprint.length === 0 && !saved.state.synced)) {
@@ -286,6 +296,9 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
       );
     }
     if (!hasCards) {
+      if (sprint && isShortened && sprint.issueIds.length === 0) {
+        return <Message title="No cards loaded for this sprint" />;
+      }
       return (
         <Message
           title={
@@ -366,6 +379,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
       {filter && saved && (
         <FilterBar
           issues={inSprint}
+          rank={rank}
           filter={filter}
           onChange={changeFilter}
           onLeave={() => {
@@ -377,11 +391,13 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
         />
       )}
       {content()}
-      {saved?.state.isShortened && hasCards && (
+      {isLoaded && isShortened && (hasCards || !arranging) && (
         <p className="board-note muted" role="note">
           {arranging
             ? `Only the ${savedIssues.length.toLocaleString("en")} newest issues`
-            : "Only the first 1,000 issues, the first column is shortened"}
+            : sprint?.isShortened
+              ? "The board limit of 1,000 issues leaves out cards from this sprint."
+              : "Only 1,000 issues are shown on this board."}
         </p>
       )}
       {problem !== undefined && (

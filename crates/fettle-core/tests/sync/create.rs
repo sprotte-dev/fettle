@@ -11,20 +11,14 @@ use serde_json::json;
 
 use crate::{
     fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam},
-    lists::load_all,
+    lists::{self, project as project_list},
 };
 
 const TEXT: &str = "Kettle leaks";
 
 /// A login that has worked, with the project of all issues chosen.
 async fn connected(jira: FakeJira) -> (Setup, Syncer, Login) {
-    let setup = Setup::new(jira).await;
-    let mut syncer = setup.syncer();
-    round(&mut syncer, None).await;
-    setup
-        .store()
-        .choose_project(&PROJECT.to_string(), true)
-        .unwrap();
+    let (setup, mut syncer) = lists::chosen(jira).await;
     round(&mut syncer, None).await;
     let login = syncer.login().unwrap();
     (setup, syncer, login)
@@ -32,7 +26,7 @@ async fn connected(jira: FakeJira) -> (Setup, Syncer, Login) {
 
 async fn round(syncer: &mut Syncer, visible: Option<&ListId>) {
     crate::sync(syncer).await;
-    load_all(syncer, visible).await;
+    lists::load_all(syncer, visible).await;
 }
 
 fn new_issue() -> NewIssue {
@@ -57,14 +51,15 @@ fn new_issue() -> NewIssue {
     }
 }
 
-fn begin(setup: &Setup, login: &Login) -> Attempt {
-    let project = PROJECT.to_string();
-    let attempt = setup.store().begin_creation(login.account(), &project);
-    attempt.unwrap()
+fn begin(setup: &Setup, login: &Login, new: &NewIssue) -> Attempt {
+    setup
+        .store()
+        .begin_creation(login.account(), &new.project.id)
+        .unwrap()
 }
 
 async fn create(setup: &Setup, login: &Login, new: &NewIssue) -> Creation {
-    let answer = login.create(new, &begin(setup, login)).await.unwrap();
+    let answer = login.create(new, &begin(setup, login, new)).await.unwrap();
     save(setup, answer)
 }
 
@@ -81,10 +76,6 @@ fn ids(setup: &Setup, list: &ListId) -> Vec<String> {
     let mut issues = setup.store().list(list).unwrap().issues;
     issues.sort_by(|a, b| a.id.cmp(&b.id));
     issues.into_iter().map(|issue| issue.id).collect()
-}
-
-fn project_list() -> ListId {
-    ListId::Project(PROJECT.to_string())
 }
 
 fn created(id: &str) -> Creation {
@@ -139,6 +130,7 @@ async fn remembers_types_and_forms_until_the_account_changes() {
     setup.change(|jira| jira.user = Some("sam"));
     crate::sync(&mut setup.syncer()).await;
     assert_eq!(store.create_types("10").unwrap(), None);
+    assert_eq!(store.create_form("10", "1").unwrap(), None);
     let late = store.save_create_types(login.account(), "10", &[]);
     assert!(matches!(late, Err(StoreError::NoAccount)));
 }
@@ -229,6 +221,7 @@ async fn an_issue_of_another_project_gets_no_list_of_its_own() {
     create(&setup, &login, &new).await;
 
     assert_eq!(ids(&setup, &ListId::Mine), ["1"]);
+    assert!(ids(&setup, &project_list()).is_empty());
     assert_eq!(setup.store().list_states().unwrap().len(), lists);
 }
 
@@ -255,6 +248,24 @@ async fn a_refused_issue_can_be_sent_again() {
 }
 
 #[tokio::test]
+async fn a_failed_draft_write_leaves_no_attempt() {
+    let (setup, _, login) = connected(FakeJira::default()).await;
+    setup
+        .connection()
+        .execute_batch(
+            "CREATE TRIGGER fail_draft BEFORE INSERT ON settings WHEN NEW.name = 'newIssue'
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        )
+        .unwrap();
+    let draft = json!({ "summary": TEXT });
+    let result = setup
+        .store()
+        .begin_creation_with_draft(login.account(), "10", Some(&draft));
+    assert!(result.is_err());
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
 async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
     let (setup, _, login) = connected(FakeJira {
         issues: vec![mine(1)],
@@ -263,12 +274,22 @@ async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
     })
     .await;
 
-    let creation = create(&setup, &login, &new_issue()).await;
+    let old = json!({ "summary": "Old" });
+    let sent = json!({ "summary": TEXT });
+    let mut store = setup.store();
+    store.save_new_issue(login.account(), Some(&old)).unwrap();
+    let started = store
+        .begin_creation_with_draft(login.account(), "10", Some(&sent))
+        .unwrap();
+    let creation = save(&setup, login.create(&new_issue(), &started).await.unwrap());
     assert!(matches!(creation, Creation::Unknown { .. }), "{creation:?}");
 
     // Every call opens the database again, like a restart.
-    let again = setup.store().begin_creation(login.account(), "10");
+    let again = setup
+        .store()
+        .begin_creation_with_draft(login.account(), "10", Some(&old));
     assert!(matches!(again, Err(StoreError::AlreadyCreating)));
+    assert_eq!(setup.store().unfinished_issue().unwrap().draft, Some(sent));
 
     // The search needs a moment to know the issue.
     let attempt = attempt(&setup).unwrap();
@@ -280,7 +301,55 @@ async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
     assert_eq!(save(&setup, found), created("2"));
     assert_eq!(ids(&setup, &ListId::Mine), ["1", "2"]);
     assert_eq!(setup.jira().created.len(), 1);
-    begin(&setup, &login);
+    begin(&setup, &login, &new_issue());
+}
+
+#[tokio::test]
+async fn a_lost_response_finds_the_mark_only_in_the_saved_project() {
+    let (setup, _, login) = connected(FakeJira {
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+    let mut new = new_issue();
+    new.project.id = "11".into();
+    let creation = create(&setup, &login, &new).await;
+    assert!(matches!(creation, Creation::Unknown { .. }));
+
+    let saved = attempt(&setup).unwrap();
+    assert_eq!(saved.project_id, "11");
+    let other = Attempt {
+        project_id: PROJECT.to_string(),
+        ..saved.clone()
+    };
+    assert!(login.find_created(&other).await.unwrap().is_none());
+    let found = login.find_created(&saved).await.unwrap().unwrap();
+    assert_eq!(save(&setup, found), created("1"));
+    assert_eq!(attempt(&setup), None);
+    assert_eq!(setup.jira().created.len(), 1);
+}
+
+#[tokio::test]
+async fn recovering_an_open_issue_reports_only_new_list_memberships() {
+    let (setup, _, login) = connected(FakeJira {
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+    create(&setup, &login, &new_issue()).await;
+    let attempt = attempt(&setup).unwrap();
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    assert!(ids(&setup, &ListId::Recent).is_empty());
+    let (id, opened) = loaded.save_as_opened(&mut setup.store()).unwrap();
+    assert_eq!(id, "1");
+    assert_eq!(opened.lists, [ListId::Recent].into());
+
+    let found = login.find_created(&attempt).await.unwrap().unwrap();
+    let changed = found.save(&mut setup.store()).unwrap();
+    assert!(changed.issues.is_empty());
+    assert_eq!(changed.lists, [ListId::Mine, project_list()].into());
+    assert!(found.save(&mut setup.store()).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -359,7 +428,8 @@ async fn sends_nothing_without_a_connection() {
     let (setup, _, login) = connected(FakeJira::default()).await;
     setup.change(|jira| jira.failing = Some(("myself", 503)));
 
-    let result = login.create(&new_issue(), &begin(&setup, &login)).await;
+    let new = new_issue();
+    let result = login.create(&new, &begin(&setup, &login, &new)).await;
 
     assert!(result.is_err());
     assert!(setup.jira().created.is_empty());

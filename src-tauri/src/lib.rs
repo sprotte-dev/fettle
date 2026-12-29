@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use fettle_core::demo;
 use fettle_core::store::{Store, StoreError};
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, Url, WindowEvent, Wry,
+    AppHandle, Emitter, Manager, Url, WindowEvent, Wry,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     plugin::TauriPlugin,
 };
@@ -97,7 +97,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_in_app())
         .menu(menu)
@@ -213,22 +213,27 @@ pub fn run() {
             setup::about,
             sync::sync_status,
             #[cfg(feature = "measure")]
+            measure::measure_mode,
+            #[cfg(feature = "measure")]
             measure::report,
             #[cfg(feature = "measure")]
             measure::change_issues,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app, event| {
-            // A click on the Dock icon, or opening Fettle again.
-            if let RunEvent::Reopen {
-                has_visible_windows: false,
-                ..
-            } = event
-            {
-                window::show(app);
-            }
-        });
+        .expect("error while building tauri application");
+    #[cfg(feature = "measure")]
+    measure::run(app);
+    #[cfg(not(feature = "measure"))]
+    app.run(|app, event| {
+        // A click on the Dock icon, or opening Fettle again.
+        if let tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } = event
+        {
+            window::show(app);
+        }
+    });
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { imageUrl, type Attachment } from "../backend";
+import { useAccount } from "../shared/saved";
 import { fullDate, shortDate } from "../shared/dates";
 import { CloseIcon, DownloadIcon, FileIcon, LoadingIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
@@ -23,6 +24,7 @@ interface Props {
 
 /** The files of the issue, the newest first, below those that are still on their way to Jira. */
 export function Attachments({ issueId, attachments, loading, onOpen, onSave }: Props) {
+  const account = useAccount();
   const { uploads, shown: sending } = useUploads(issueId);
   const [showsAll, setShowsAll] = useState(false);
   const [menu, setMenu] = useState<{ id: string; anchor: Anchor }>();
@@ -60,7 +62,7 @@ export function Attachments({ issueId, attachments, loading, onOpen, onSave }: P
                   {isLoading ? (
                     <LoadingIcon />
                   ) : attachment.isImage ? (
-                    <Thumbnail url={imageUrl(issueId, { attachment: id, small: "" })} />
+                    <Thumbnail url={imageUrl(account, issueId, { attachment: id, small: "" })} />
                   ) : (
                     <FileIcon />
                   )}
@@ -142,7 +144,9 @@ function UploadRow({ upload, uploads }: { upload: Upload; uploads: Uploads }) {
           >
             <CloseIcon />
           </button>
-          <p role="alert">Not attached: {error}</p>
+          <p role="alert">
+            {upload.unconfirmed ? "Upload unconfirmed" : "Not attached"}: {error}
+          </p>
         </>
       )}
     </li>

@@ -1,6 +1,5 @@
 # Shared by create-certificate.sh and install-app.sh.
 
-# The name of the certificate in the Keychain.
 certificate="Fettle Code Signing"
 
 # Whether the Keychain has the certificate with its private key.

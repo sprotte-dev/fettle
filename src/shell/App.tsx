@@ -32,7 +32,7 @@ import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ArrangedPage } from "../lists/ArrangedPage";
-import { isKnown, titleOf } from "../lists/names";
+import { titleOf } from "../lists/names";
 import { useRank } from "../lists/useArrangement";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
@@ -86,7 +86,6 @@ import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
 import "./App.css";
 
-/** What the window shows. */
 interface Route {
   place: Place;
   /** The saved filter through which the user looks at it. */
@@ -182,7 +181,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window {...{ memory, saver, session, isNew }} />
+              <Window {...{ saver, session, isNew }} />
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -192,11 +191,11 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
 }
 
 interface Props extends Omit<AccountProps, "account"> {
-  memory: Memory;
   saver: DashboardSaver;
 }
 
-function Window({ memory, saver, session, isNew }: Props) {
+function Window({ saver, session, isNew }: Props) {
+  const memory = use(MemoryContext);
   const unfinished = use(UnfinishedContext);
   const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
   const [route, setRoute] = useState<Route>(() => ({
@@ -217,7 +216,7 @@ function Window({ memory, saver, session, isNew }: Props) {
   const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
   const [notice, setNotice] = useState<{ text: string }>();
-  const { isListening, sync, changes } = useSync();
+  const { isListening, listenError, retry, sync, changes } = useSync();
   useChanged((changed) => memory.outdate(changed));
   useMouseMark();
 
@@ -227,6 +226,7 @@ function Window({ memory, saver, session, isNew }: Props) {
   }
 
   const [actions] = useState(() => {
+    const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
     const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
     const toggle = (dialog: Dialog) =>
       setDialog((open) => (open === dialog ? undefined : dialog));
@@ -258,9 +258,9 @@ function Window({ memory, saver, session, isNew }: Props) {
           () => done !== undefined && setNotice({ text: done }),
           (error) => setNotice({ text: String(error) }),
         ),
-      saveFilter: (view, current) => setFilterTask({ kind: "save", view, current }),
-      renameFilter: (filter) => setFilterTask({ kind: "rename", filter }),
-      deleteFilter: (filter) => setFilterTask({ kind: "delete", filter }),
+      saveFilter: (view, current) => openFilter({ kind: "save", view, current }),
+      renameFilter: (filter) => openFilter({ kind: "rename", filter }),
+      deleteFilter: (filter) => openFilter({ kind: "delete", filter }),
       showDashboard(id) {
         setRoute({ place: { kind: "dashboard", id } });
         hideOverlay();
@@ -292,12 +292,12 @@ function Window({ memory, saver, session, isNew }: Props) {
   });
   useKeyboard(actions, dialog);
   useSettingsMenu(actions);
-  useNotifications(actions);
+  useNotifications(actions, memory.account);
 
   const { value: allProjects, error: databaseError } = useSaved({
     key: "projects",
     read: listProjects,
-    isAffected: (changed) => changed.projects ?? false,
+    isAffected: (changed) => changed.projects,
   });
   const { value: allJiraFilters } = useSaved({
     key: "filters",
@@ -340,7 +340,8 @@ function Window({ memory, saver, session, isNew }: Props) {
   );
   // Those of a removed project come back together with it.
   const filters = useMemo(
-    () => (allFilters ?? []).filter(({ view }) => isKnown(view.list, projects, jiraFilters)),
+    () =>
+      (allFilters ?? []).filter(({ view }) => titleOf(view.list, projects, jiraFilters) !== undefined),
     [allFilters, projects, jiraFilters],
   );
   const searchable = useMemo(
@@ -366,10 +367,12 @@ function Window({ memory, saver, session, isNew }: Props) {
   const filter = filters.find(({ id }) => id === filterId);
   const dashboard =
     place.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
+  const placeName =
+    place.kind === "dashboard" ? dashboard?.name : titleOf(place, projects, jiraFilters);
   // The user or Jira can remove what is on the screen.
   if (place.kind === "dashboard") {
     if (dashboards && !dashboard) setRoute({ place: MINE, issueId });
-  } else if (allProjects && allJiraFilters && !isKnown(place, projects, jiraFilters)) {
+  } else if (allProjects && allJiraFilters && placeName === undefined) {
     setRoute({ place: MINE });
   } else if (allFilters && filterId !== undefined && !filter) {
     setRoute({ place, issueId });
@@ -425,12 +428,23 @@ function Window({ memory, saver, session, isNew }: Props) {
     if (!dialog && !filterTask && !dashboardTask && document.activeElement === document.body) actions.parts.view?.focus?.();
   }, [dialog, filterTask, dashboardTask, actions]);
 
+  if (listenError !== undefined) {
+    return (
+      <main className="login-page">
+        <div className="drag-region" data-tauri-drag-region />
+        <div className="message" role="alert">
+          <h2>Fettle could not listen for sync updates</h2>
+          <p>{listenError}</p>
+          <button type="button" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
   if (!isListening || !rank) return null;
 
-  const title =
-    place.kind === "dashboard"
-      ? (dashboard?.name ?? "")
-      : titleOf(place, projects, jiraFilters);
+  const title = placeName ?? "";
   const shared = { title, openId: issueId, marked: menu?.issue, sync };
 
   function page() {
@@ -472,14 +486,13 @@ function Window({ memory, saver, session, isNew }: Props) {
     }
     // Another list or filter needs another page.
     const key = `${pageKey(place, filterId)} ${visit}`;
-    const list = { ...shared, list: place, savedFilter: filter };
+    const list = { ...shared, list: place, savedFilter: filter, rank: rank! };
     return place.kind === "board" ? (
       <BoardPage {...list} key={key} />
     ) : (
       <ArrangedPage
         {...list}
         key={key}
-        rank={rank!}
         isWithoutProjects={allProjects !== undefined && projects.length === 0}
       />
     );
@@ -639,7 +652,6 @@ const itemsFor = (dashboard: Dashboard, startId: string | undefined, shell: Shel
   { name: "Delete", run: () => shell.deleteDashboard(dashboard) },
 ];
 
-/** Opens the settings from the menu of the app, unless something else is open. */
 function useSettingsMenu(actions: Actions) {
   useEffect(() => {
     const listening = onSettings(() => {
@@ -652,21 +664,26 @@ function useSettingsMenu(actions: Actions) {
 }
 
 /** Shows what the user has clicked in a notification, which can also have started Fettle. */
-function useNotifications({ shell }: Actions) {
+function useNotifications({ shell }: Actions, account: string) {
   useEffect(() => {
+    let active = true;
     async function open() {
       const click = await takeClick();
-      if (!click) return;
+      if (!active || click?.account !== account) return;
       if (click.issueId === null) return shell.showList({ kind: "inbox" });
       const issue = await readIssue(click.issueId);
-      if (issue) shell.open(issue, true);
+      if (active && issue) shell.open(issue, true);
     }
-    const listening = onNotification(() => shell.tell(open()));
-    listening.then(() => shell.tell(open()));
-    return () => {
-      listening.then((stop) => stop());
+    const check = () => {
+      if (active) shell.tell(open());
     };
-  }, [shell]);
+    const listening = onNotification(check);
+    listening.then(check, (error) => shell.tell(Promise.reject(error)));
+    return () => {
+      active = false;
+      listening.then((stop) => stop()).catch(() => {});
+    };
+  }, [shell, account]);
 }
 
 async function readSavedFilters({ names }: Memory) {

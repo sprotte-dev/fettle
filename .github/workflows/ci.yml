@@ -15,7 +15,7 @@ concurrency:
 jobs:
   linux:
     name: Interface and formatting
-    runs-on: avrea-ubuntu-latest-2-vcpu
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,10 +29,11 @@ jobs:
 
   macos:
     name: Rust and desktop app
-    # macOS costs about twenty times as much as Linux, so the cheap checks have to pass first.
+    # Few macOS jobs can run at the same time, so the quick checks have to pass first.
     needs: linux
-    runs-on: avrea-macos-latest-8-vcpu
-    timeout-minutes: 20
+    runs-on: macos-latest
+    # A build without a cache takes long on the three cores of this runner.
+    timeout-minutes: 40
     env:
       # Builds faster and keeps the cache small.
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -48,4 +49,5 @@ jobs:
       # The app that people install has no demo data, so code can be broken or unused only there.
       - run: cargo clippy --workspace --release --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - run: cargo test -p fettle --lib --features measure --locked
       - run: bunx tauri build --debug --no-bundle

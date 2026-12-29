@@ -1,4 +1,3 @@
-// Which types a new issue can have.
 import type { CreateType, Kind } from "../backend";
 
 /**
@@ -23,14 +22,13 @@ export function pickType(
   lastUsed: string | undefined,
 ) {
   const fitting = fittingTypes(types, parent);
-  const find = (isIt: (type: CreateType) => boolean) => fitting.find(isIt);
   return (
     // Another project can have the same type with another ID.
-    find(({ id }) => id === chosen?.id) ??
-    find(({ name }) => name === chosen?.name) ??
-    (parent !== undefined ? find(({ isSubtask }) => isSubtask) : undefined) ??
-    find(({ name }) => name === lastUsed) ??
-    find(({ level }) => level === 0) ??
+    fitting.find(({ id }) => id === chosen?.id) ??
+    fitting.find(({ name }) => name === chosen?.name) ??
+    (parent !== undefined ? fitting.find(({ isSubtask }) => isSubtask) : undefined) ??
+    fitting.find(({ name }) => name === lastUsed) ??
+    fitting.find(({ level }) => level === 0) ??
     fitting[0]
   );
 }
