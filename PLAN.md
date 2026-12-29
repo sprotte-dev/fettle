@@ -310,7 +310,7 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 
 Until now, everyone has to build Fettle. The goal: download it, drag it into Applications, start it. After that, Fettle finds new versions itself and installs them when the user wants to. The login, the saved issues and unsent changes stay.
 
-**Status:** decided by Tony on 2026-12-29: releases start without an Apple account, the account comes before the download button on the website, and Fettle looks for updates once a day. Points marked "Tony decides" are open. The key of the updater exists since the same day. There is no release, tag or certificate yet.
+**Status:** decided by Tony on 2026-12-29: releases start without an Apple account, the account comes before the download button on the website, and Fettle looks for updates once a day. Points marked "Tony decides" are open. The key of the updater exists since the same day. The first release is 0.2.0, published by Tony on the same day. There is no certificate from Apple yet.
 
 ### The signature
 
@@ -368,8 +368,9 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 - [x] The workflow for releases, tested up to a draft
 - [x] Key of the updater, environment "release"
 - [x] Section about updates in the privacy policy
-- [ ] First release, after Tony has approved it
-- [ ] README, manual and development docs, after the download exists
+- [x] First release, after Tony has approved it
+- [x] README, manual and development docs, after the download exists
+- [ ] The first update from GitHub, from 0.2.0 to the next version
 - [ ] Tony: Apple account and certificate. Then a signed release and the button on the website.
 
 **Done when:** with the certificate, a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.

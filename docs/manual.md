@@ -141,11 +141,17 @@ In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares
 
 For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
 
-## Updates without questions
+## Updates
 
-To update, quit Fettle, get the new version with `git pull` and run `bun run install-app` again.
+A downloaded Fettle asks GitHub once a day whether there is a new version, and shows it at the bottom of the sidebar. A click on it shows what is new. "Update and restart" installs it, and nothing is installed without that. In the settings, you can look for a new version at any time or turn the daily check off.
 
-The login is in the macOS Keychain, which only lets known programs read it. Without a certificate, every update is a new program for macOS, and it asks whether Fettle may use the login. A certificate of your own avoids that. It costs nothing and is only valid on this Mac:
+The login is in the macOS Keychain, which only lets known programs read it. Fettle has no certificate from Apple yet, so every update is a new program for macOS. It asks for the password of your Mac before Fettle may use the login: choose "Always Allow".
+
+### If you build Fettle yourself
+
+A version that you have built does not look for updates. Quit Fettle, get the new version with `git pull` and run `bun run install-app` again. To switch to the download, quit Fettle and drag the downloaded one over it. Your login, issues and unsent changes stay.
+
+A certificate of your own avoids the question about the login. It costs nothing and is only valid on this Mac:
 
 ```sh
 bun run create-certificate    # once: macOS asks for your password
@@ -160,7 +166,7 @@ A certificate from Apple's paid developer program would make even the password u
 
 An older version cannot open the database of a newer one. Before a new version changes the database, it therefore keeps a copy next to it, `fettle.before-update.db`. There is only the latest one, and logging out or switching the account deletes it.
 
-To go back, quit Fettle and install the older version. If it opens your data, you are done. Only if it says that the database was created by a newer version, quit it again and use the copy:
+To go back, quit Fettle and install the older version. All versions are on the [page of the releases](https://github.com/sprotte-dev/fettle/releases). If it opens your data, you are done. Only if it says that the database was created by a newer version, quit it again and use the copy:
 
 1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist.
 2. Rename `fettle.before-update.db` to `fettle.db`.
