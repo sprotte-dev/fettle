@@ -13,7 +13,7 @@ jobs:
   build_x86_64:
     name: Build x86_64
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-6vcpu-macos-latest
+    runs-on: blacksmith-12vcpu-macos-latest
     # A cache would be faster, but could contain what somebody else has put there.
     timeout-minutes: 20
     permissions:
@@ -43,7 +43,7 @@ jobs:
   build:
     name: Build
     if: github.ref == 'refs/heads/main'
-    runs-on: blacksmith-6vcpu-macos-latest
+    runs-on: blacksmith-12vcpu-macos-latest
     # Builds Apple Silicon while build_x86_64 builds Intel in parallel, then lipos and bundles.
     # A cache would be faster, but could contain what somebody else has put there.
     timeout-minutes: 25
