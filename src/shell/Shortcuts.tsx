@@ -24,6 +24,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "arrange",
       "switchLayout",
       "chooseColumns",
+      "chooseGroups",
       "addToDashboard",
     ],
   ],

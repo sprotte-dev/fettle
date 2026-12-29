@@ -11,6 +11,7 @@ import {
 import type { Issue, Person, StatusCategory } from "../backend";
 import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
+import { ChevronIcon } from "../shared/icons";
 import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -36,6 +37,10 @@ interface Props {
   id: string;
   label: string;
   groups: IssueGroup[];
+  /** The keys of the groups that show only their title. */
+  collapsed?: string[];
+  /** Collapses or expands a group. Without it, the titles are no buttons. */
+  onToggle?: (key: string) => void;
   selected: Issue | undefined;
   /** Where the selected issue stands. Whenever this changes, it scrolls into sight. */
   place?: string;
@@ -59,17 +64,17 @@ interface Props {
 
 /** Renders only the visible rows, so thousands of issues stay fast. */
 export function IssueList(props: Props) {
-  const { id, label, groups, selected, marked, onOpen, onPick, onMenu } = props;
+  const { id, label, groups, collapsed, onToggle, selected, marked, onOpen, onPick, onMenu } = props;
   const { showsAssignee, showsDue } = props;
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = props.scroller ?? ownScroller;
   const rows = useMemo(
     () =>
       groups.flatMap(({ key, title, category, person, issues }) => [
-        ...(title ? [{ key: `group ${key}`, title, category, person, count: issues.length }] : []),
-        ...issues,
+        ...(title ? [{ key, title, category, person, count: issues.length }] : []),
+        ...(collapsed?.includes(key) ? [] : issues),
       ]),
-    [groups],
+    [groups, collapsed],
   );
   const keyWidth = useMemo(
     () => Math.max(0, ...groups.map(({ issues }) => longestKey(issues))),
@@ -88,8 +93,11 @@ export function IssueList(props: Props) {
   // Does not depend on the rows, because a sync must not scroll the list away from the user.
   const scrollToSelected = useEffectEvent(() => {
     const index = rows.findIndex((row) => "id" in row && row.id === selected?.id);
-    // Selecting the first issue also shows the group title above it.
-    if (index >= 0) virtualizer.scrollToIndex(index === 1 ? 0 : index);
+    if (index < 0) return;
+    // Selecting the first issue also shows the group titles above it, if there is space for them.
+    const isFirst = rows.findIndex((row) => "id" in row) === index;
+    const hasSpace = (index + 1) * ROW_HEIGHT <= scroller.current!.clientHeight;
+    virtualizer.scrollToIndex(isFirst && hasSpace ? 0 : index);
   });
   useEffect(() => {
     // A list that comes back stays where the user has left it.
@@ -144,16 +152,22 @@ export function IssueList(props: Props) {
         {virtualizer.getVirtualItems().map(({ index, start }) => {
           const row = rows[index];
           return "title" in row ? (
-            <div
-              key={row.key}
-              className="row group"
-              role="presentation"
-              style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
-            >
-              {row.category && <StatusIcon status={{ name: row.title, category: row.category }} />}
-              {row.person !== undefined && <Avatar person={row.person} />}
-              {row.title} <span className="muted">{row.count}</span>
-            </div>
+            <GroupTitle
+              key={`group ${row.key}`}
+              title={row.title}
+              count={row.count}
+              category={row.category}
+              person={row.person}
+              start={start}
+              isCollapsed={collapsed?.includes(row.key)}
+              onToggle={
+                onToggle &&
+                (() => {
+                  onToggle(row.key);
+                  scroller.current?.focus();
+                })
+              }
+            />
           ) : (
             <Row
               key={row.id}
@@ -169,6 +183,47 @@ export function IssueList(props: Props) {
         })}
       </div>
     </div>
+  );
+}
+
+interface GroupTitleProps extends Pick<IssueGroup, "category" | "person"> {
+  title: string;
+  count: number;
+  start: number;
+  isCollapsed?: boolean;
+  onToggle?: () => void;
+}
+
+function GroupTitle({ title, count, category, person, start, ...props }: GroupTitleProps) {
+  const { isCollapsed, onToggle } = props;
+  const style = { transform: `translateY(${start}px)`, height: ROW_HEIGHT };
+  const content = (
+    <>
+      {category && <StatusIcon status={{ name: title, category }} />}
+      {person !== undefined && <Avatar person={person} />}
+      {title} <span className="muted">{count}</span>
+    </>
+  );
+  if (!onToggle) {
+    return (
+      <div className="row group" role="presentation" style={style}>
+        {content}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="row group"
+      // The list keeps the focus, and a key does the same.
+      tabIndex={-1}
+      aria-expanded={!isCollapsed}
+      style={style}
+      onClick={onToggle}
+    >
+      {content}
+      <ChevronIcon />
+    </button>
   );
 }
 

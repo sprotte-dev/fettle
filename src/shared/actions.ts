@@ -109,6 +109,8 @@ export interface View {
   chooseSprint?: () => void;
   /** Asks which columns of the board to show. */
   chooseColumns?: () => void;
+  /** Asks which groups of the list to collapse. Missing when it has none. */
+  chooseGroups?: () => void;
   preview?: () => void;
   filter?: () => void;
   /** Asks how to sort and group. */
@@ -356,6 +358,11 @@ const ALL = {
     name: "Show or hide columns",
     keys: ["h"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.chooseColumns),
+  },
+  chooseGroups: {
+    name: "Collapse or expand groups",
+    keys: ["g"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.chooseGroups),
   },
   preview: {
     name: "Preview",

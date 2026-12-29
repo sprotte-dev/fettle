@@ -35,6 +35,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
 | B | In a project: switch between list and board |
 | H | On a board: show or hide columns |
+| G | In a list with groups: collapse or expand groups |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for the resolution and the fields that Jira requires for it. |
@@ -92,6 +93,8 @@ In a service project, a comment is only for your team unless you choose "Custome
 Every project can be a list or a board, chosen at the top right, whether or not it has a board in Jira. This board has one column per status, V sorts it, and Fettle remembers the choice. The boards from Jira appear below their project in the sidebar.
 
 Lists that are grouped by status start with what is begun, then come the open issues and the done ones. Among those, the statuses follow the columns of the boards from Jira that you have opened, and the others their age. To choose another order, press V and then "Arrange statuses", which Cmd+K finds as well. Drag a status, or select it and press Shift+↑ or Shift+↓. "Reset" goes back to the default. The order belongs to Fettle and changes nothing in Jira. It is the same for all lists, for the statuses in the filter and for the boards of projects, except that these boards always lead from open to done. A new status appears next to similar ones, and one that is gone for a while keeps its place.
+
+Click the title of a group to collapse it, such as a long backlog, or press G to choose groups with the keyboard. Its title stays with the number of issues, the arrow keys skip them, and another click expands it. Every list remembers this, also for its saved filters and after a restart, and separately for each way to group. Fettle says so when an issue moves into a collapsed group. On a dashboard, a list still shows all of its issues.
 
 Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. If Jira requires a resolution or other fields for the new status, Fettle asks for them too. Only what Fettle cannot fill in opens in Jira. What you have filled in is never lost: it is saved even if you choose another status before the next sync, or if someone else sets the same one first. If someone else has filled in one of these fields, Fettle keeps their value and asks you. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
 

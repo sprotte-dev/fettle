@@ -242,6 +242,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 
 - [x] A board for every project, with one column per status (column `projects.statuses`). Jira offers boards to other apps only for software projects.
 - [x] Hide columns of a board (`src/board/useHiddenColumns.ts`), because the work Jira has more of them than needed. The choice is kept per account and board in the window's storage, like the order of a list, so the database stays the same.
+- [x] Collapse groups of a list (`src/lists/useCollapsed.ts`), so that a long backlog is out of the way. The choice is kept like the hidden columns.
 
 **Done when:** a week of real work needs the browser only for exceptions, and every exception is written down.
 

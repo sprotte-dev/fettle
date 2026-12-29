@@ -52,6 +52,31 @@
   background: var(--chrome);
 }
 
+button.row.group {
+  width: 100%;
+  border-radius: 0;
+  color: var(--text);
+}
+
+.row.group > svg:last-child {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.row.group[aria-expanded="true"] > svg:last-child {
+  rotate: 90deg;
+}
+
+:root[data-mouse] button.row.group:hover > svg:last-child {
+  stroke: var(--text);
+}
+
 .row .muted {
   font-weight: 400;
 }
