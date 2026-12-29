@@ -1,13 +1,13 @@
 //! The fields of an issue that have no place of their own in Fettle, such as those that a team has
 //! added. Fettle knows the types of these fields, but never a single field.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, mem};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Number, Value};
 
-use crate::issue::Person;
+use crate::issue::{IssueDetails, Parent, Person, Priority};
 
 /// What is left of an estimate that someone has removed.
 pub(crate) const NO_TIME: &str = "0m";
@@ -34,6 +34,78 @@ impl Field {
             kind: FieldType::Date,
         }
     }
+}
+
+/// The type of a field that a status change can require although it is not in `Content::fields`.
+pub(crate) fn own_kind(field_id: &str) -> Option<FieldType> {
+    match field_id {
+        "assignee" => Some(FieldType::Person),
+        "priority" => Some(FieldType::Choice),
+        "labels" => Some(FieldType::Labels),
+        "description" => Some(FieldType::LongText),
+        DUE => Some(FieldType::Date),
+        _ => None,
+    }
+}
+
+impl IssueDetails {
+    /// What is in a field, also in one that has its own place in an issue.
+    pub(crate) fn value_of(&self, field_id: &str) -> Option<FieldValue> {
+        let issue = &self.issue;
+        let people = |person: &Option<Person>| Some(FieldValue::People(vec![person.clone()?]));
+        match field_id {
+            "assignee" => people(&issue.assignee),
+            "reporter" => people(&issue.fields.reporter),
+            "priority" => {
+                let Priority { id, name } = issue.priority.clone()?;
+                Some(FieldValue::Choices(vec![Choice { id, name }]))
+            }
+            "parent" => {
+                let Parent { id, key, .. } = issue.fields.parent.clone()?;
+                Some(FieldValue::Choices(vec![Choice { id, name: key }]))
+            }
+            "labels" => {
+                let labels = issue.fields.labels.iter().map(|label| Choice {
+                    id: label.clone(),
+                    name: label.clone(),
+                });
+                FieldValue::from_entries(FieldType::Labels, labels.collect())
+            }
+            "description" => self.description.clone().map(FieldValue::LongText),
+            DUE => issue.fields.due.map(FieldValue::Date),
+            _ => self.other_value(field_id).cloned(),
+        }
+    }
+
+    /// What is in a field that has no place of its own.
+    pub(crate) fn other_value(&self, field_id: &str) -> Option<&FieldValue> {
+        let fields = self.content.as_ref()?.fields.as_ref()?;
+        let filled = fields.iter().find(|filled| filled.field.id == field_id)?;
+        Some(&filled.value)
+    }
+
+    /// Leaves only those requirements of the status changes that the issue does not meet yet. Only
+    /// for showing them: the saved ones must stay complete, because a field can become empty again.
+    pub(crate) fn ask_only_for_missing(&mut self) {
+        let mut transitions = self.transitions.take();
+        for transition in transitions.iter_mut().flatten() {
+            if transition.fields.is_empty() {
+                // An older version has saved it, without telling what Jira requires.
+                transition.has_unknown_form |= mem::take(&mut transition.needs_input);
+                continue;
+            }
+            let fields = &mut transition.fields;
+            fields.retain(|required| self.value_of(&required.field.id).is_none());
+            transition.needs_input = needs_browser(fields);
+        }
+        self.transitions = transitions;
+    }
+}
+
+/// Whether Fettle cannot fill in one of the fields.
+pub(crate) fn needs_browser(fields: &[FormField]) -> bool {
+    let mut kinds = fields.iter().map(|required| required.field.kind);
+    kinds.any(|kind| kind == FieldType::Other)
 }
 
 /// A field that contains something.
@@ -192,6 +264,11 @@ impl FieldValue {
             Self::People(people) => people,
             _ => &[],
         }
+    }
+
+    /// Whether the user has to write it.
+    pub(crate) fn is_text(&self) -> bool {
+        matches!(self, Self::Text(_) | Self::LongText(_))
     }
 
     /// The people or choices, if the field contains any.

@@ -19,6 +19,7 @@ import {
   type Project,
 } from "../backend";
 import { isBlank } from "../editor/document";
+import { valueOf, withValue } from "../shared/filled";
 import { createListeners } from "../shared/listeners";
 import { toDocument } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
@@ -94,9 +95,6 @@ function restore(saved: unknown): Draft | null {
   };
 }
 
-export const valueOf = (fields: FilledField[], id: string) =>
-  fields.find((field) => field.id === id)?.value;
-
 /** Knows the latest input at once and brings it to the database shortly after, like `Drafts`. */
 export class NewIssueStore {
   private state: State = { phase: "editing", problems: {} };
@@ -157,14 +155,10 @@ export class NewIssueStore {
   }
 
   /** Changes one of the `fields`. `update` gets its value, and `null` empties it. */
-  changeField = (
-    { id, name, type }: Field,
-    update: (value: FieldValue | undefined) => FieldValue | null,
-  ) => {
+  changeField = (field: Field, update: (value: FieldValue | undefined) => FieldValue | null) => {
     const fields = this.state.draft?.fields ?? [];
-    const value = update(valueOf(fields, id));
-    const others = fields.filter((field) => field.id !== id);
-    this.change({ fields: value ? [...others, { id, name, type, value }] : others }, [id]);
+    const value = update(valueOf(fields, field.id));
+    this.change({ fields: withValue(fields, field, value) }, [field.id]);
   };
 
   /** What has to be different before the issue can be sent. */

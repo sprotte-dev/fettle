@@ -4,6 +4,7 @@ use std::slice;
 
 use fettle_core::{
     change::{Edit, NewStatus},
+    fields::{Choice, FieldValue, FilledField},
     issue::Resolution,
     jira::JiraError,
     list::{BoardKind, ListId, ListState},
@@ -11,8 +12,10 @@ use fettle_core::{
     sync::{SyncError, Syncer, lookup},
 };
 
+use serde_json::json;
+
 use crate::{
-    fake_jira::{FakeIssue, FakeJira, PROJECT, SAM, Setup, mine, status},
+    fake_jira::{FakeIssue, FakeJira, PROJECT, SAM, Setup, me, mine, status},
     in_sprint, sync,
 };
 
@@ -505,18 +508,149 @@ async fn an_issue_can_be_finished_with_the_resolution_jira_requires() {
 
     let finish = |resolution| {
         let status = status("3");
-        Edit::Status(NewStatus { status, resolution })
+        Edit::Status(NewStatus {
+            resolution,
+            ..status.into()
+        })
     };
     setup.store().change("1", finish(None)).unwrap();
     sync(&mut syncer).await;
     let rejected = setup.store().changes().unwrap().rejected;
     assert!(rejected[0].rejection.reason.contains("needs a resolution"));
-    assert!(rejected[0].rejection.needs_resolution);
+    assert!(rejected[0].rejection.is_incomplete);
 
     setup.store().change("1", finish(Some(fixed))).unwrap();
     sync(&mut syncer).await;
     assert_eq!(setup.jira().issues[0].status, "3");
     assert_eq!(setup.jira().issues[0].fields["resolution"]["id"], "7");
+}
+
+#[tokio::test]
+async fn an_issue_can_be_finished_with_the_fields_jira_requires() {
+    let custom = |name: &str, kind: &str| {
+        json!({
+            "name": name,
+            "required": true,
+            "operations": ["set"],
+            "schema": {
+                "type": "any",
+                "custom": format!("com.atlassian.jira.plugin.system.customfieldtypes:{kind}"),
+            },
+        })
+    };
+    let mut severity = custom("Severity", "select");
+    severity["allowedValues"] = json!([{ "id": "1", "value": "Harmless" }]);
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![FakeIssue {
+            fields: json!({ "issuetype": { "id": "1", "name": "Task", "subtask": false } }),
+            ..mine(1)
+        }],
+        asks_for_resolution: true,
+        asks_for_fields: json!({
+            "customfield_7": custom("Reviewer", "multiuserpicker"),
+            "customfield_8": severity,
+            "summary": { "name": "Summary", "required": true },
+            "assignee": { "name": "Assignee", "required": true, "operations": ["set"] },
+        }),
+        ..Default::default()
+    })
+    .await;
+
+    let done = || {
+        let transitions = setup.details("1").transitions.unwrap();
+        transitions
+            .into_iter()
+            .find(|way| way.to.id == "3")
+            .unwrap()
+    };
+    // The issue has an assignee, and every issue has a summary.
+    let asked = done().fields;
+    let ids: Vec<_> = asked.iter().map(|required| &*required.field.id).collect();
+    assert_eq!(ids, ["customfield_7", "customfield_8"]);
+    assert!(!done().needs_input);
+    let options = setup.store().field_options("1", "customfield_8").unwrap();
+    assert_eq!(options.unwrap()[0].choice.name, "Harmless");
+
+    let fixed = done().resolutions[0].clone();
+    let filled = |index: usize, value| FilledField {
+        field: asked[index].field.clone(),
+        value,
+    };
+    let reviewer = filled(0, FieldValue::People(vec![me()]));
+    let harmless = Choice {
+        id: "1".into(),
+        name: "Harmless".into(),
+    };
+    let severity = filled(1, FieldValue::Choices(vec![harmless]));
+    let finish = |fields| {
+        Edit::Status(NewStatus {
+            status: status("3"),
+            resolution: Some(fixed.clone()),
+            fields,
+        })
+    };
+    let reason = || {
+        setup.store().changes().unwrap().rejected[0]
+            .rejection
+            .clone()
+    };
+    setup
+        .store()
+        .change("1", finish(vec![reviewer.clone()]))
+        .unwrap();
+    sync(&mut syncer).await;
+    assert_eq!(reason().reason, "Jira needs Severity for this.");
+    assert!(reason().is_incomplete);
+
+    setup
+        .store()
+        .change("1", finish(vec![reviewer.clone(), severity]))
+        .unwrap();
+    sync(&mut syncer).await;
+    let sent = setup.jira().issues[0].clone();
+    assert_eq!(sent.status, "3");
+    assert_eq!(sent.fields["resolution"]["id"], "7");
+    assert_eq!(sent.fields["customfield_7"][0]["accountId"], me().id);
+    assert_eq!(sent.fields["customfield_8"]["id"], "1");
+
+    // Someone else is faster, without the reviewer.
+    setup.change(|jira| {
+        jira.issues[0].status = "1".into();
+        jira.issues[0].changed = true;
+    });
+    sync(&mut syncer).await;
+    setup.store().change("1", finish(vec![reviewer])).unwrap();
+    setup.change(|jira| {
+        jira.issues[0].status = "3".into();
+        jira.issues[0].fields = json!({});
+        jira.issues[0].changed = true;
+    });
+    sync(&mut syncer).await;
+    assert!(setup.store().changes().unwrap().rejected.is_empty());
+    let saved = setup.jira().issues[0].fields.clone();
+    assert_eq!(saved["customfield_7"][0]["accountId"], me().id);
+}
+
+#[tokio::test]
+async fn asks_again_for_a_form_that_an_older_version_has_saved() {
+    let (setup, _) = chosen(FakeJira {
+        issues: issues(1),
+        asks_for_fields: json!({
+            "customfield_7": { "name": "Checklist", "required": true },
+        }),
+        ..Default::default()
+    })
+    .await;
+    let done = |setup: &Setup| setup.details("1").transitions.unwrap().remove(2);
+    assert!(done(&setup).needs_input);
+
+    let older = "UPDATE issue_details SET transitions = json_remove(transitions, '$[2].fields')";
+    assert_eq!(setup.connection().execute(older, []).unwrap(), 1);
+    assert!(done(&setup).has_unknown_form && !done(&setup).needs_input);
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
+    assert!(done(&setup).needs_input && !done(&setup).has_unknown_form);
 }
 
 #[tokio::test]

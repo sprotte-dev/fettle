@@ -8,14 +8,16 @@ import {
   loadIssue,
   readIssue,
   type Edit,
+  type Field,
   type FieldValue,
 } from "../backend";
+import type { People } from "../editor/Editor";
 import { useActions, type OtherField } from "./actions";
 import { isEditable, isPerson, valueText } from "./fieldText";
 import { Picker } from "./Picker";
 import { useChoices, type PickerProps } from "./pickers";
 import { saveEdit, useAccount } from "./saved";
-import { ValueInput } from "./ValueInput";
+import { ValueInput, type OptionSource } from "./ValueInput";
 
 interface Props extends PickerProps {
   field: OtherField;
@@ -72,6 +74,24 @@ async function editableFields(id: string): Promise<OtherField[]> {
     .filter((field) => isEditable(field, field.value));
 }
 
+/** Everyone who can be mentioned or entered in an issue. */
+export const peopleOf = (issueId: string): People => ({
+  scope: issueId,
+  saved: () => assignablePeople(issueId),
+  find: (query) => findPeople(issueId, query),
+});
+
+export function optionsOf(issueId: string, field: Field): OptionSource {
+  if (isPerson(field.type)) {
+    const { saved, find } = peopleOf(issueId);
+    return { known: saved, find };
+  }
+  return {
+    known: () => fieldOptions(issueId, field.id),
+    find: (query) => findFieldOptions(issueId, field, query),
+  };
+}
+
 export function ValuePicker({ issue, field, anchor, onClose }: Props) {
   const account = useAccount();
   const { id, name, type, value: before = null } = field;
@@ -84,11 +104,7 @@ export function ValuePicker({ issue, field, anchor, onClose }: Props) {
       field={field}
       label={`Change ${name} of ${issue.key}`}
       anchor={anchor}
-      options={{
-        known: () => (isPerson(type) ? assignablePeople(issue.id) : fieldOptions(issue.id, id)),
-        find: (query) =>
-          isPerson(type) ? findPeople(issue.id, query) : findFieldOptions(issue.id, field, query),
-      }}
+      options={optionsOf(issue.id, field)}
       onSave={(value) => saveEdit(account, issue.id, toEdit(value), toEdit(before))}
       onToggle={(change) =>
         saveEdit(account, issue.id, { field: "entries", value: { id, name, type, ...change } })

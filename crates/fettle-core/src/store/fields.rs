@@ -1,7 +1,7 @@
 //! What the user can enter into the fields of an issue. It depends on the project and the type, so
 //! issues share it. That way, it also works for issues that were never opened, and offline.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -36,7 +36,11 @@ impl Store {
         else {
             return Ok(None);
         };
-        options(&snapshot, &form, &project.id, field_id)
+        let known = options(&snapshot, &form, &project.id, field_id)?;
+        match (known, status_options_for(&issue.issue, field_id)) {
+            (None, Some(what)) => choice(&snapshot, &what),
+            (known, _) => Ok(known),
+        }
     }
 
     /// Like `field_options`, for a new issue.
@@ -102,6 +106,30 @@ pub(super) fn share_form(db: &Connection, details: &IssueDetails) -> Result<(), 
     Ok(())
 }
 
+/// Saves what the user can choose when a status change asks for it, unless the form has it anyway.
+pub(super) fn share_status_options(
+    db: &Connection,
+    details: &IssueDetails,
+) -> Result<(), StoreError> {
+    let content = details.content.as_ref();
+    let form = content.and_then(|content| content.form.as_ref());
+    let in_form = form
+        .filter(|form| form.can_edit)
+        .and_then(|form| form.options.as_ref());
+    let transitions = details.transitions.iter().flatten();
+    // Several status changes can ask for the same field.
+    let mut options: BTreeMap<_, _> = transitions
+        .flat_map(|transition| &transition.options)
+        .collect();
+    options.retain(|&field_id, _| !in_form.is_some_and(|form| form.contains_key(field_id)));
+    for (field_id, options) in options {
+        if let Some(what) = status_options_for(&details.issue, field_id) {
+            save_choices(db, &what, options)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn shared_form(db: &Connection, issue: &Issue) -> Result<Option<Form>, StoreError> {
     let Some(what) = form_of(issue) else {
         return Ok(None);
@@ -124,6 +152,14 @@ fn form_of(issue: &Issue) -> Option<String> {
     Some(format!("edit form {} {}", project.id, kind.id))
 }
 
+fn status_options_for(issue: &Issue, field_id: &str) -> Option<String> {
+    let (project, kind) = (issue.fields.project.as_ref()?, issue.fields.kind.as_ref()?);
+    Some(format!(
+        "status options {} {} {field_id}",
+        project.id, kind.id
+    ))
+}
+
 /// The options in the form, or what a search has found.
 fn options(
     db: &Connection,
@@ -139,10 +175,10 @@ fn options(
             |row| read_json(row, "options"),
         )
         .optional()?;
-    match in_form {
-        Some(options) => Ok(Some(options)),
-        None => choice(db, &found_for(project_id, field_id)),
+    if in_form.is_some() {
+        return Ok(in_form);
     }
+    choice(db, &found_for(project_id, field_id))
 }
 
 fn found_for(project_id: &str, field_id: &str) -> String {

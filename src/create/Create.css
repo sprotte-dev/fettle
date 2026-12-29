@@ -112,18 +112,8 @@
   border-color: transparent;
 }
 
-.create .required {
-  margin-left: 2px;
-  color: var(--patina);
-}
-
 .create .long-text {
   margin-top: 12px;
-}
-
-.create .long-text h3 {
-  font-size: inherit;
-  font-weight: normal;
 }
 
 .create .long-text .editor {

@@ -109,7 +109,7 @@ impl FakeJira {
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => for_list(issue, with_transitions, self.asks_for_resolution),
+                _ => for_list(issue, with_transitions, &self.form_of_done()),
             })
             .collect();
         let next = matches.next().map(|_| (start + most).to_string());
@@ -166,7 +166,7 @@ impl FakeJira {
         let found: Vec<_> = issues
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
-                let mut body = for_list(issue, with_transitions, self.asks_for_resolution);
+                let mut body = for_list(issue, with_transitions, &self.form_of_done());
                 let fields = body["fields"].as_object_mut().unwrap();
                 fields.retain(|name, _| requested.iter().any(|field| field == name));
                 body
@@ -200,8 +200,8 @@ fn has_status(jql: &str, status: &str) -> bool {
 }
 
 /// Unlike a request for a single issue, this does not explain the forms of status changes.
-fn for_list(issue: &FakeIssue, with_transitions: bool, asks_for_resolution: bool) -> Value {
-    let mut body = full(issue, asks_for_resolution);
+fn for_list(issue: &FakeIssue, with_transitions: bool, form_of_done: &Value) -> Value {
+    let mut body = full(issue, form_of_done);
     if !with_transitions {
         body.as_object_mut().unwrap().remove("transitions");
     }

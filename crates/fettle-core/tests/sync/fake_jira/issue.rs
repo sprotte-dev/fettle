@@ -22,6 +22,7 @@ impl FakeJira {
         let id = id.strip_prefix("DEMO-").unwrap_or(id);
         let method = request.method.as_str();
         let has_customers = self.has_customers;
+        let form_of_done = self.form_of_done();
         let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
@@ -41,7 +42,7 @@ impl FakeJira {
             assert_eq!(suffix, "");
             assert!(expands(request, "transitions"));
             assert!(expands(request, "transitions.fields"));
-            let mut body = full(issue, self.asks_for_resolution);
+            let mut body = full(issue, &form_of_done);
             // Jira always names the project.
             let project = &mut body["fields"]["project"];
             if project.is_null() {
@@ -170,15 +171,13 @@ impl FakeJira {
                         values.extend(change.get("add").cloned());
                     }
                 }
-                for (id, ..) in &self.custom_fields {
-                    let Some(value) = fields.get_mut(*id) else {
-                        continue;
-                    };
-                    match value {
-                        Value::Array(values) => values.iter_mut().for_each(complete),
-                        value => complete(value),
-                    }
-                }
+            }
+        }
+        for (id, ..) in &self.custom_fields {
+            match issue.fields.get_mut(*id) {
+                Some(Value::Array(values)) => values.iter_mut().for_each(complete),
+                Some(value) => complete(value),
+                None => {}
             }
         }
         issue.changed = true;
@@ -203,19 +202,28 @@ fn complete(value: &mut Value) {
     }
 }
 
-pub(super) fn full(issue: &FakeIssue, asks_for_resolution: bool) -> Value {
+impl FakeJira {
+    /// What finishing an issue shows. `null` when it does not ask for anything.
+    pub(super) fn form_of_done(&self) -> Value {
+        let mut form = self.asks_for_fields.clone();
+        if self.asks_for_resolution {
+            form["resolution"] = json!({
+                "required": true,
+                "allowedValues": [{ "id": "7", "name": "Fixed" }],
+            });
+            form["comment"] = json!({ "required": false });
+        }
+        form
+    }
+}
+
+pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
     let transitions: Vec<_> = STATUSES
         .iter()
         .map(|(id, ..)| {
-            let has_screen = asks_for_resolution && *id == "3";
+            let has_screen = *id == "3" && !form_of_done.is_null();
             let fields = if has_screen {
-                json!({
-                    "resolution": {
-                        "required": true,
-                        "allowedValues": [{ "id": "7", "name": "Fixed" }],
-                    },
-                    "comment": { "required": false },
-                })
+                form_of_done.clone()
             } else {
                 json!({})
             };

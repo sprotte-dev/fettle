@@ -6,12 +6,14 @@ use jiff::{Timestamp, civil::Date};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::fields::{EditMeta, FieldNames};
+use super::fields::{EditMeta, FieldMeta, FieldNames, sort_form};
 use crate::{
+    fields::{Options, needs_browser},
     files::is_image,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
-        LinkedIssue, Parent, Person, Priority, Project, Status, StatusCategory, Transition,
+        LinkedIssue, Parent, Person, Priority, Project, Resolution, Status, StatusCategory,
+        Transition,
     },
 };
 
@@ -131,11 +133,10 @@ struct RawTransition {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawFormField {
-    required: bool,
     #[serde(default)]
     has_default_value: bool,
-    #[serde(default)]
-    allowed_values: Vec<Value>,
+    #[serde(flatten)]
+    meta: FieldMeta,
 }
 
 /// One page of comments.
@@ -298,23 +299,39 @@ impl From<RawTransition> for Transition {
     fn from(raw: RawTransition) -> Self {
         let has_unknown_form = raw.has_screen && raw.fields.is_none();
         let mut required = raw.fields.unwrap_or_default();
-        required.retain(|_, field| field.required && !field.has_default_value);
-        let resolutions: Option<Vec<_>> = required.remove("resolution").map(|field| {
-            let values = field.allowed_values.into_iter();
-            values
-                .filter_map(|value| serde_json::from_value(value).ok())
-                .collect()
+        required.retain(|id, field| {
+            field.meta.required && !field.has_default_value && !ALWAYS_THERE.contains(&&**id)
         });
-        let has_no_choice = resolutions.as_ref().is_some_and(Vec::is_empty);
+        let resolutions: Vec<_> = required
+            .get("resolution")
+            .into_iter()
+            .flat_map(|field| &field.meta.allowed_values)
+            .filter_map(|value| Resolution::deserialize(value).ok())
+            .collect();
+        // Without a choice, it stays a field that Fettle cannot fill in.
+        if !resolutions.is_empty() {
+            required.remove("resolution");
+        }
+        let mut options = Options::new();
+        let mut fields: Vec<_> = required
+            .into_iter()
+            .map(|(id, field)| field.meta.read_required(id, &mut options))
+            .collect();
+        sort_form(&mut fields);
         Self {
             id: raw.id,
             to: raw.to.into(),
-            needs_input: !required.is_empty() || has_no_choice,
-            resolutions: resolutions.unwrap_or_default(),
+            needs_input: needs_browser(&fields),
+            resolutions,
+            fields,
+            options,
             has_unknown_form,
         }
     }
 }
+
+/// No issue is without these.
+const ALWAYS_THERE: [&str; 3] = ["summary", "issuetype", "project"];
 
 /// Different ways can lead to the same status. The one that asks for the least is the best.
 fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
@@ -322,7 +339,7 @@ fn transitions(raw: Vec<RawTransition>) -> Vec<Transition> {
         (
             transition.needs_input,
             transition.has_unknown_form,
-            !transition.resolutions.is_empty(),
+            transition.fields.len() + usize::from(!transition.resolutions.is_empty()),
         )
     };
     let mut transitions: Vec<Transition> = Vec::new();

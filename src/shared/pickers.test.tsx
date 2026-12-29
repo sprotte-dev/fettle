@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { backend, ISSUES, renderApp, selected, STATUSES, useBackend } from "../testing";
+import type { Edit, FieldType, FormField } from "../backend";
+import { backend, ISSUES, renderApp, SAM, selected, STATUSES, useBackend } from "../testing";
 
 useBackend();
 
@@ -26,7 +27,7 @@ test("changes the status of the selected issue from the list", async () => {
 
 test("asks for the resolution when Jira requires one", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: false, hasUnknownForm: false, resolutions: [DONE, { id: "11", name: "Won't do" }] },
+    { to: STATUSES[2], needsInput: false, fields: [], hasUnknownForm: false, resolutions: [DONE, { id: "11", name: "Won't do" }] },
   ];
   const user = await renderApp();
 
@@ -42,8 +43,69 @@ test("asks for the resolution when Jira requires one", async () => {
   ]);
 });
 
+const field = (id: string, name: string, type: FieldType): FormField => ({
+  id,
+  name,
+  type,
+  isRequired: true,
+});
+const REVIEWER = field("11", "Reviewer", "people");
+const SEVERITY = field("12", "Severity", "choice");
+const NOTES = field("13", "Test notes", "longText");
+
+test("asks for all fields that Jira requires", async () => {
+  backend.transitions = [
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      hasUnknownForm: false,
+      resolutions: [DONE],
+      fields: [REVIEWER, SEVERITY, NOTES],
+    },
+  ];
+  backend.options = { [SEVERITY.id]: [{ id: "1", name: "Harmless" }] };
+  const user = await renderApp();
+
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  const form = within(
+    await screen.findByRole("dialog", { name: "Change status of DEMO-2 to Done" }),
+  );
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  expect(form.getAllByText("Jira requires this.")).toHaveLength(4);
+  expect(backend.requests).toEqual([]);
+
+  await user.click(form.getByRole("button", { name: "Resolution: not set, required" }));
+  await user.click(await screen.findByRole("option", { name: "Fixed" }));
+  await user.click(form.getByRole("button", { name: "Severity: not set, required" }));
+  await user.click(await screen.findByRole("option", { name: "Harmless" }));
+  await user.click(form.getByRole("button", { name: "Reviewer: not set, required" }));
+  await user.click(await screen.findByRole("option", { name: SAM.name }));
+  fireEvent(screen.getByRole("dialog", { name: "Reviewer" }), new Event("cancel"));
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Wear gloves");
+  expect(form.queryByText("Jira requires this.")).toBeNull();
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const [[id, edit]] = backend.requests as [string, Edit][];
+  expect(id).toBe("2");
+  expect(edit).toMatchObject({
+    field: "status",
+    value: {
+      ...STATUSES[2],
+      resolution: DONE,
+      fields: [
+        { id: "12", value: { kind: "choices", content: [{ id: "1", name: "Harmless" }] } },
+        { id: "11", value: { kind: "people", content: [{ id: SAM.id }] } },
+        { id: "13", name: "Test notes", type: "longText" },
+      ],
+    },
+  });
+});
+
 test("opens Jira for a status that needs more information", async () => {
-  backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [], hasUnknownForm: false }];
+  backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [], fields: [], hasUnknownForm: false }];
   const user = await renderApp();
 
   await user.keyboard("s");
@@ -67,8 +129,8 @@ test("loads the possible statuses of an issue that is only saved in part", async
 
 test("finds out what an unknown form requires before it changes the status", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: false, resolutions: [], hasUnknownForm: true },
-    { to: STATUSES[0], needsInput: false, resolutions: [], hasUnknownForm: false },
+    { to: STATUSES[2], needsInput: false, resolutions: [], fields: [], hasUnknownForm: true },
+    { to: STATUSES[0], needsInput: false, resolutions: [], fields: [], hasUnknownForm: false },
   ];
   backend.loadError = "Could not reach Jira.";
   const user = await renderApp();
@@ -82,7 +144,7 @@ test("finds out what an unknown form requires before it changes the status", asy
 
   backend.loadError = undefined;
   backend.onLoad = () => {
-    backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE], hasUnknownForm: false }];
+    backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE], fields: [], hasUnknownForm: false }];
   };
   await user.keyboard("done");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -92,8 +154,8 @@ test("finds out what an unknown form requires before it changes the status", asy
 
 test("forgets a choice that still waits for Jira when the picker closes", async () => {
   backend.transitions = [
-    { to: STATUSES[0], needsInput: false, resolutions: [], hasUnknownForm: false },
-    { to: STATUSES[2], needsInput: false, resolutions: [], hasUnknownForm: true },
+    { to: STATUSES[0], needsInput: false, resolutions: [], fields: [], hasUnknownForm: false },
+    { to: STATUSES[2], needsInput: false, resolutions: [], fields: [], hasUnknownForm: true },
   ];
   let answer = () => {};
   backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));

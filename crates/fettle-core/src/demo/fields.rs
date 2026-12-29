@@ -82,6 +82,33 @@ pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options
     (fields, form.options.unwrap_or_default())
 }
 
+/// What a review requires. For some issues, one of the fields belongs to another app.
+pub(super) fn for_review(number: usize) -> Vec<FormField> {
+    let mut fields = match number % 3 {
+        0 => form(&project_of(number)).fields,
+        _ => Vec::new(),
+    };
+    fields.retain(|FormField { field, .. }| {
+        let (id, name) = (field.id.as_str(), field.name.as_str());
+        id == "customfield_102" || ["Fix versions", "Test notes", "Target start"].contains(&name)
+    });
+    if number.is_multiple_of(15) {
+        let field = Field {
+            id: "customfield_302".into(),
+            name: "Checklist".into(),
+            kind: FieldType::Other,
+        };
+        fields.push(FormField {
+            field,
+            is_required: false,
+        });
+    }
+    for field in &mut fields {
+        field.is_required = true;
+    }
+    fields
+}
+
 /// The due date has its own place in an issue.
 pub(super) fn split_due(fields: Vec<FilledField>) -> (Option<Date>, Vec<FilledField>) {
     let (due, mut others): (Vec<_>, Vec<_>) = fields

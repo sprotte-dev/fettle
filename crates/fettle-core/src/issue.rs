@@ -2,7 +2,7 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::fields::{FilledField, Form};
+use crate::fields::{FilledField, Form, FormField, Options};
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -185,11 +185,19 @@ pub struct Person {
 pub struct Transition {
     pub id: String,
     pub to: Status,
-    /// Jira requires more than a resolution, which only works in the browser.
+    /// Jira requires something that Fettle cannot fill in, which only works in the browser.
     pub needs_input: bool,
     /// Jira requires one of these to be sent along. Empty when it does not ask for a resolution.
     #[serde(default)]
     pub resolutions: Vec<Resolution>,
+    /// What else Jira requires. The store leaves out what the issue has already, because Jira keeps
+    /// that.
+    #[serde(default)]
+    pub fields: Vec<FormField>,
+    /// What the user can choose for them. Not part of the transition when it is saved, because all
+    /// issues of a type share it.
+    #[serde(skip)]
+    pub options: Options,
     /// Jira shows a form, but has not said which fields it requires. It only does so for a single
     /// issue.
     #[serde(default)]

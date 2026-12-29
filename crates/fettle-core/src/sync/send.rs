@@ -4,8 +4,11 @@ use serde_json::Value;
 
 use super::{SyncError, Syncer};
 use crate::{
-    change::{Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection},
-    issue::IssueDetails,
+    change::{
+        Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection, is_same_content,
+    },
+    fields::{Field, FieldType, FilledField},
+    issue::{IssueDetails, Transition},
     jira::{JiraError, edit::Sent},
     store::queue::Outcome,
 };
@@ -163,39 +166,52 @@ impl Syncer {
         if change.edit.is_in(&current) {
             return Ok(Some(Outcome::Confirmed(Box::new(current))));
         }
-        // What is only added and removed, such as labels, never replaces the change of someone
-        // else.
-        if let Some(value) = change.edit.current(&current) {
-            let before = change.before.as_ref();
-            if !before.is_some_and(|before| before.is_same_value(Some(&value))) {
-                return Ok(Some(Outcome::Rejected {
-                    rejection: Rejection {
-                        is_conflict: true,
-                        ..refusal(conflict(&value))
-                    },
-                    current: Some(Box::new(current)),
-                }));
-            }
+        if let Some(value) = set_by_others(change, &current) {
+            return Ok(Some(Outcome::Rejected {
+                rejection: Rejection {
+                    is_conflict: true,
+                    ..refusal(conflict(&value))
+                },
+                current: Some(Box::new(current)),
+            }));
         }
         if !self.store.begin_attempt(change)? {
             return Ok(None);
         }
-        match &change.edit {
-            // The user may have picked from an outdated list.
-            Edit::Status(new) => match transition_to(&current, new) {
-                Ok(transition) => {
-                    let resolution = new.resolution.as_ref();
-                    self.jira.change_status(id, &transition, resolution).await?;
-                }
-                Err(refusal) => {
-                    return Ok(Some(Outcome::Rejected {
-                        rejection: refusal,
-                        current: Some(Box::new(current)),
-                    }));
-                }
-            },
-            Edit::Assignee(assignee) => self.jira.assign(id, assignee.as_ref()).await?,
-            edit => self.jira.edit(id, edit).await?,
+        let Edit::Status(new) = &change.edit else {
+            self.jira.edit(id, &change.edit).await?;
+            return Ok(Some(Outcome::Applied(None)));
+        };
+        // The user may have picked from an outdated list.
+        let transition = match transition_to(&current, new) {
+            Ok(transition) => transition,
+            Err(refusal) => {
+                return Ok(Some(Outcome::Rejected {
+                    rejection: refusal,
+                    current: Some(Box::new(current)),
+                }));
+            }
+        };
+        let is_asked = |id: &str| {
+            transition.is_some_and(|way| way.fields.iter().any(|required| required.field.id == id))
+        };
+        let missing = new.fields.iter().filter(|filled| {
+            let now = current.value_of(&filled.field.id);
+            !is_same_content(now.as_ref(), Some(&filled.value))
+        });
+        // Jira refuses a status change with fields that it does not ask for.
+        let (fields, others): (Vec<_>, Vec<_>) = missing
+            .cloned()
+            .partition(|filled| is_asked(&filled.field.id));
+        for filled in &others {
+            self.jira.edit(id, &filled.into()).await?;
+        }
+        if let Some(transition) = transition {
+            let new = NewStatus {
+                fields,
+                ..new.clone()
+            };
+            self.jira.change_status(id, &transition.id, &new).await?;
         }
         Ok(Some(Outcome::Applied(None)))
     }
@@ -222,7 +238,7 @@ fn refusal(reason: String) -> Rejection {
     Rejection {
         reason,
         is_conflict: false,
-        needs_resolution: false,
+        is_incomplete: false,
         has_arrived: false,
     }
 }
@@ -237,26 +253,81 @@ fn may_be_the_change(error: &JiraError) -> bool {
     )
 }
 
-/// Finds the way to a status. The error explains to the user why there is none.
-fn transition_to(issue: &IssueDetails, status: &NewStatus) -> Result<String, Rejection> {
+/// What someone else has changed since the user made the change.
+fn set_by_others(change: &Change, current: &IssueDetails) -> Option<Edit> {
+    let before = change.before.as_ref();
+    let Edit::Status(new) = &change.edit else {
+        // What is only added and removed, such as labels, never replaces the change of someone
+        // else.
+        let value = change.edit.current(current)?;
+        let is_known = before.is_some_and(|before| before.is_same_value(Some(&value)));
+        return (!is_known).then_some(value);
+    };
+    let before = match before {
+        Some(Edit::Status(before)) => Some(before),
+        _ => None,
+    };
+    let status = &current.issue.status;
+    if status.id != new.id && before.is_none_or(|before| before.id != status.id) {
+        return Some(Edit::Status(status.clone().into()));
+    }
+    new.fields.iter().find_map(|FilledField { field, value }| {
+        let now = current.value_of(&field.id);
+        let known = before.and_then(|before| before.value_of(&field.id));
+        let is_known = [Some(value), known]
+            .into_iter()
+            .any(|value| is_same_content(now.as_ref(), value));
+        (!is_known).then(|| {
+            Edit::Field(FieldEdit {
+                field: field.clone(),
+                value: now,
+            })
+        })
+    })
+}
+
+/// Like "Reviewer and QA engineer". `None` without any.
+fn names<'a>(fields: impl Iterator<Item = &'a Field>) -> Option<String> {
+    let names: Vec<_> = fields.map(|field| &*field.name).collect();
+    (!names.is_empty()).then(|| names.join(" and "))
+}
+
+/// Finds the way to a status, unless the issue has it already. The error explains to the user why
+/// there is none.
+fn transition_to<'a>(
+    issue: &'a IssueDetails,
+    status: &NewStatus,
+) -> Result<Option<&'a Transition>, Rejection> {
+    if issue.issue.status.id == status.id {
+        return Ok(None);
+    }
     let mut transitions = issue.transitions.iter().flatten();
-    let transition = transitions.find(|way| way.to.id == status.id);
-    match transition {
-        None => Err(refusal(format!(
+    let Some(transition) = transitions.find(|way| way.to.id == status.id) else {
+        return Err(refusal(format!(
             "Jira does not allow this change from {}.",
             issue.issue.status.name
-        ))),
-        Some(transition) if transition.needs_input => Err(refusal(
+        )));
+    };
+    let required = transition.fields.iter().map(|required| &required.field);
+    let missing: Vec<_> = required
+        .filter(|field| status.value_of(&field.id).is_none() && issue.value_of(&field.id).is_none())
+        .collect();
+    if missing.iter().any(|field| field.kind == FieldType::Other) {
+        return Err(refusal(
             "Jira needs more information for this. Change it in the browser.".to_owned(),
-        )),
-        Some(transition) if !transition.resolutions.is_empty() && status.resolution.is_none() => {
-            Err(Rejection {
-                needs_resolution: true,
-                ..refusal("Jira needs a resolution for this.".to_owned())
-            })
-        }
-        Some(transition) => Ok(transition.id.clone()),
+        ));
     }
+    let needs_resolution = !transition.resolutions.is_empty() && status.resolution.is_none();
+    let what = match (needs_resolution, names(missing.into_iter())) {
+        (false, None) => return Ok(Some(transition)),
+        (true, None) => "a resolution".to_owned(),
+        (false, Some(names)) => names,
+        (true, Some(names)) => format!("a resolution and {names}"),
+    };
+    Err(Rejection {
+        is_incomplete: true,
+        ..refusal(format!("Jira needs {what} for this."))
+    })
 }
 
 /// Describes what someone else has done to the same field.

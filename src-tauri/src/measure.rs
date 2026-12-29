@@ -185,6 +185,8 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                     to,
                     needs_input: false,
                     resolutions: Vec::new(),
+                    fields: Vec::new(),
+                    options: Default::default(),
                     has_unknown_form: false,
                 })
                 .collect(),

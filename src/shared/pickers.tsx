@@ -4,21 +4,17 @@ import {
   assignablePeople,
   listLabels,
   listPriorities,
-  loadIssue,
-  openInJira,
   possibleParents,
-  readIssue,
   type Issue,
   type Parent,
   type Person,
-  type Transition,
+  type Resolution,
 } from "../backend";
 import { Avatar } from "./Avatar";
 import { DayPicker } from "./DayPicker";
 import { findChoices, Picker, type Choice } from "./Picker";
 import type { Anchor } from "./Popover";
 import { saveEdit, useAccount, useSaved } from "./saved";
-import { StatusIcon } from "./StatusIcon";
 
 export interface PickerProps {
   issue: Issue;
@@ -26,104 +22,17 @@ export interface PickerProps {
   onClose: () => void;
 }
 
-interface StatusProps extends PickerProps {
-  /** Leaves out all other statuses. */
-  statusIds?: string[];
-}
-
-/** Asks for the resolution as well when Jira requires one. */
-export function StatusPicker(props: StatusProps) {
-  const { issue, anchor, onClose, statusIds } = props;
-  const [chosen, setChosen] = useState<Transition>();
-  const account = useAccount();
-  const { error, isBusy, run, clearError } = useChoosing(onClose);
-  const loaded = useChoices(async () => {
-    const transitions = await allowedTransitions(issue.id);
-    return transitions
-      .filter(({ to }) => to.id !== issue.status.id && (statusIds?.includes(to.id) ?? true))
-      .map((transition) => ({
-        id: transition.to.id,
-        label: transition.to.name,
-        icon: <StatusIcon status={transition.to} />,
-        hint: transition.needsInput ? "Opens in Jira" : undefined,
-        value: transition,
-      }));
-  });
-
-  async function choose(transition: Transition, isOpen: () => boolean) {
-    const known = await completeTransition(issue.id, transition);
-    if (!isOpen()) return;
-    if (!asksResolution(known)) return applyTransition(account, issue, known);
-    setChosen(known);
-    return "stay";
-  }
-
-  if (chosen) return <ResolutionPicker {...props} transition={chosen} />;
-  return (
-    <Picker
-      label={`Change status of ${issue.key}`}
-      anchor={anchor}
-      choices={loaded.choices}
-      error={loaded.error ?? error}
-      empty="Jira allows no other status for this issue"
-      onQuery={clearError}
-      isBusy={isBusy}
-      onChoose={(transition) => run((isOpen) => choose(transition, isOpen))}
-      onClose={onClose}
-    />
-  );
-}
-
-/** Asks Jira what it wants to know for the transition, if that is still unknown. */
-export async function completeTransition(issueId: string, transition: Transition) {
-  if (!transition.hasUnknownForm) return transition;
-  const transitions = await loadTransitions(issueId);
-  const known = transitions.find(({ to }) => to.id === transition.to.id);
-  if (!known) throw "Jira does not allow this status any more.";
-  return known;
-}
-
-/** Whether the user has to choose a resolution first, see `ResolutionPicker`. */
-export const asksResolution = ({ needsInput, resolutions }: Transition) =>
-  !needsInput && resolutions.length > 0;
-
-/** Changes the status, or opens Jira when it needs to know more. */
-export const applyTransition = (account: string, { id }: Issue, { to, needsInput }: Transition) =>
-  needsInput ? openInJira(id) : saveEdit(account, id, { field: "status", value: to });
-
-/** Changes the status together with the resolution that Jira requires for it. */
-export function ResolutionPicker({
-  issue,
-  transition: { to, resolutions },
-  anchor,
-  onClose,
-}: PickerProps & { transition: Transition }) {
-  const account = useAccount();
-  const { error, isBusy, run, clearError } = useChoosing(onClose);
-  return (
-    <Picker
-      label={`Resolution for ${to.name}`}
-      anchor={anchor}
-      choices={resolutions.map((resolution) => ({
-        id: resolution.id,
-        label: resolution.name,
-        value: resolution,
-      }))}
-      error={error}
-      empty=""
-      onQuery={clearError}
-      isBusy={isBusy}
-      onChoose={(resolution) => run(() => saveEdit(account, issue.id, { field: "status", value: { ...to, resolution } }))}
-      onClose={onClose}
-    />
-  );
-}
-
 export const personChoice = (person: Person) => ({
   id: person.id,
   label: person.name,
   icon: <Avatar person={person} />,
   value: person,
+});
+
+export const resolutionChoice = (resolution: Resolution) => ({
+  id: resolution.id,
+  label: resolution.name,
+  value: resolution,
 });
 
 export function PersonPicker({ issue, anchor, onClose }: PickerProps) {
@@ -148,7 +57,9 @@ export function PersonPicker({ issue, anchor, onClose }: PickerProps) {
       empty="Nobody else can be assigned"
       onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(person) => run(() => saveEdit(account, issue.id, { field: "assignee", value: person }))}
+      onChoose={(person) =>
+        run(() => saveEdit(account, issue.id, { field: "assignee", value: person }))
+      }
       onClose={onClose}
     />
   );
@@ -172,7 +83,9 @@ export function PriorityPicker({ issue, anchor, onClose }: PickerProps) {
       empty="There are no other priorities"
       onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(priority) => run(() => saveEdit(account, issue.id, { field: "priority", value: priority }))}
+      onChoose={(priority) =>
+        run(() => saveEdit(account, issue.id, { field: "priority", value: priority }))
+      }
       onClose={onClose}
     />
   );
@@ -349,29 +262,6 @@ export function ParentChoices(props: ParentChoicesProps) {
       onClose={onClose}
     />
   );
-}
-
-/** The way to a status with everything it requires. Asks Jira when that is not known yet. */
-export async function findTransition(issueId: string, statusId: string) {
-  const find = (transitions: Transition[] | null) =>
-    transitions?.find(({ to }) => to.id === statusId);
-  const known = find(await readTransitions(issueId));
-  return known?.resolutions.length ? known : find(await loadTransitions(issueId));
-}
-
-/** The status changes Jira allows. Loads them when they are missing. */
-export const allowedTransitions = async (id: string) =>
-  (await readTransitions(id)) ?? (await loadTransitions(id));
-
-/** `null` when Fettle has not loaded them. */
-const readTransitions = async (id: string) => (await readIssue(id))?.transitions ?? null;
-
-/** Throws texts like the backend does, because the picker shows them as they are. */
-async function loadTransitions(id: string) {
-  await loadIssue(id);
-  const transitions = await readTransitions(id);
-  if (!transitions) throw "The possible statuses of this issue are not loaded yet.";
-  return transitions;
 }
 
 export function useIssueChoices(query: string, read: () => Promise<Issue[]>) {

@@ -136,7 +136,11 @@ impl Store {
         read_ids(
             &self.db,
             "SELECT issue_id FROM issue_details, json_each(transitions)
-             WHERE value ->> 'hasUnknownForm' AND issue_id IN (
+             WHERE (value ->> 'hasUnknownForm'
+                -- An older version has not saved what is missing.
+                OR value ->> 'needsInput'
+                    AND coalesce(json_array_length(value, '$.fields'), 0) = 0)
+             AND issue_id IN (
                 SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id WHERE name = ?1
              ) GROUP BY issue_id",
             [json(&ListId::Mine)],

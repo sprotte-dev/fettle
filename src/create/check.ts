@@ -1,13 +1,7 @@
-import type {
-  CreateField,
-  CreateForm,
-  CreateType,
-  FilledField,
-  NewIssue,
-  Project,
-} from "../backend";
+import type { CreateField, CreateForm, CreateType, NewIssue, Project } from "../backend";
 import { trim } from "../editor/document";
-import { valueOf, type Draft } from "./newIssue";
+import { missingIn, REQUIRED, toSend } from "../shared/filled";
+import type { Draft } from "./newIssue";
 
 /** Jira does not accept more. */
 const LONGEST_SUMMARY = 255;
@@ -30,9 +24,7 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
     labels: has("labels") ? labels : [],
     parent:
       has("parent") && parent ? { id: parent.id, key: parent.key, summary: parent.summary } : null,
-    fields: draft.fields
-      .filter(({ id }) => form.others.some((field) => field.id === id))
-      .flatMap(toSend),
+    fields: toSend(draft.fields, form.others),
     needsReporter: form.needsReporter,
   };
 
@@ -40,23 +32,11 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
     const value = issue[field];
     return Array.isArray(value) ? value.length === 0 : !value;
   };
-  const missing = [
-    ...form.required.filter(isEmpty),
-    ...form.others
-      .filter(({ id, isRequired }) => isRequired && !valueOf(issue.fields, id))
-      .map(({ id }) => id),
-  ];
-  const problems = Object.fromEntries(missing.map((field) => [field, "Jira requires this."]));
+  const problems: Record<string, string> = missingIn(issue.fields, form.others);
+  for (const field of form.required.filter(isEmpty)) problems[field] = REQUIRED;
   if (!summary) problems.summary = "The summary cannot be empty.";
   if (summary.length > LONGEST_SUMMARY) {
     problems.summary = `Jira allows ${LONGEST_SUMMARY} characters, this has ${summary.length}.`;
   }
   return { issue, problems };
-}
-
-/** Nothing when a long text only has empty lines. */
-function toSend(field: FilledField): FilledField[] {
-  if (field.value.kind !== "longText") return [field];
-  const content = trim(field.value.content);
-  return content ? [{ ...field, value: { kind: "longText", content } }] : [];
 }

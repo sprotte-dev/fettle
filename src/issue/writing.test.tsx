@@ -314,7 +314,7 @@ test("reads unfinished texts of older versions, which had no formatting", async 
 test("offers no second comment when only the formatting is missing", async () => {
   const edit: Edit = { field: "comment", value: { body: doc(p(text("b"))), audience: "team" } };
   const rejected = { id: 7, issueId: "2", issueKey: "DEMO-2", edit, before: null, reason: "No" };
-  const kind = { isConflict: false, needsResolution: false, hasArrived: true };
+  const kind = { isConflict: false, isIncomplete: false, hasArrived: true };
   backend.changes = { waiting: 0, rejected: [{ ...rejected, ...kind }] };
   await renderApp();
 
@@ -338,7 +338,7 @@ test("makes a rejected text with formatting a draft again", async () => {
         before: null,
         reason: "No",
         isConflict: false,
-        needsResolution: false,
+        isIncomplete: false,
         hasArrived: false,
       },
     ],
