@@ -1,6 +1,6 @@
 //! Runs the Jira client against a simulated Jira server.
 
-use std::{net::TcpListener, time::Duration};
+use std::{io::Read, net::TcpListener, time::Duration};
 
 use fettle_core::{
     credentials::Credentials,
@@ -11,11 +11,12 @@ use fettle_core::{
     },
     jira::{JiraClient, JiraError},
 };
+use flate2::{Compression, read::GzEncoder};
 use jiff::civil::date;
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{basic_auth, method, path, query_param, query_param_is_missing},
+    matchers::{basic_auth, header, method, path, query_param, query_param_is_missing},
 };
 
 const EMAIL: &str = "demo@example.com";
@@ -488,4 +489,40 @@ async fn finds_colleagues_who_can_see_the_issue() {
             picture: None,
         }]
     );
+}
+
+#[tokio::test]
+async fn reads_compressed_answers() {
+    let compressed = |status, body: serde_json::Value| {
+        let body = body.to_string();
+        let mut bytes = Vec::new();
+        GzEncoder::new(body.as_bytes(), Compression::default())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        ResponseTemplate::new(status)
+            .set_body_raw(bytes, "application/json")
+            .insert_header("content-encoding", "gzip")
+    };
+    let server = MockServer::start().await;
+    Mock::given(path(MYSELF))
+        .and(header("accept-encoding", "gzip"))
+        .respond_with(compressed(
+            200,
+            json!({ "accountId": "sam", "displayName": "Sam Potter" }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(path(SEARCH))
+        .and(header("accept-encoding", "gzip"))
+        .respond_with(compressed(
+            400,
+            json!({ "errorMessages": ["The filter is gone."] }),
+        ))
+        .mount(&server)
+        .await;
+
+    let user = client(&server.uri()).current_user().await.unwrap();
+    assert_eq!(user.name, "Sam Potter");
+    let error = load_error(&server.uri()).await;
+    assert!(error.to_string().contains("The filter is gone."), "{error}");
 }
