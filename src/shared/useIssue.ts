@@ -5,8 +5,11 @@ import { announce, useSaved } from "./saved";
 /** Moving quickly through a list must not ask Jira for every issue on the way. */
 export const SETTLED = 250;
 
-/** An issue with its details. Loads what is missing or outdated once it stays open. */
-export function useIssue(id: string) {
+/**
+ * An issue with its details. Loads what is missing or outdated once it stays open. What the user
+ * can change is only loaded for `withForm`.
+ */
+export function useIssue(id: string, { withForm = false } = {}) {
   const { value: details, error } = useSaved({
     key: id,
     read: () => readIssue(id),
@@ -21,7 +24,8 @@ export function useIssue(id: string) {
     details &&
     (details.detailsFrom !== details.updated ||
       details.transitions === null ||
-      details.content === null);
+      // Older versions of Fettle have not saved the fields.
+      !details.content?.fields);
   /** Names what has to be loaded, so that a newer version is loaded again. */
   const missing = isMissing ? `${id} ${details.updated}` : undefined;
   const [tried, setTried] = useState<{ missing: string; error?: string }>();
@@ -47,6 +51,21 @@ export function useIssue(id: string) {
       clearTimeout(timer);
     };
   }, [missing, hasFailed]);
+
+  // Nothing on the page is missing without it, so nobody has to know when this fails.
+  const needsForm = withForm && details && !isMissing && !details.content?.form;
+  useEffect(() => {
+    if (!needsForm) return;
+    const timer = setTimeout(async () => {
+      try {
+        await loadIssue(id);
+        await announce({ issues: [id], lists: [], projects: false });
+      } catch {
+        // It is asked for again when the issue is opened the next time.
+      }
+    }, SETTLED);
+    return () => clearTimeout(timer);
+  }, [id, needsForm]);
 
   return {
     /** `null` when the issue is no longer saved. */

@@ -1,0 +1,159 @@
+//! Made-up fields of all types. The two projects have different ones, like in a real Jira.
+
+use jiff::{SignedDuration, Timestamp, civil::date};
+use serde_json::json;
+
+use super::{me, paragraph, people, project_of};
+use crate::{
+    fields::{Choice, Field, FieldType, FieldValue, FilledField, Form, FormField, sort},
+    issue::{Person, Project},
+};
+
+/// The ID, name and type of every field, by name. Both reviewers exist at once: Jira allows it, and
+/// only the ID tells them apart.
+const KITCHEN: [(&str, &str, FieldType); 12] = [
+    ("versions", "Affects versions", FieldType::Versions),
+    ("components", "Components", FieldType::Components),
+    ("environment", "Environment", FieldType::LongText),
+    ("fixVersions", "Fix versions", FieldType::Versions),
+    ("customfield_101", "QA engineer", FieldType::Person),
+    ("customfield_102", "Reviewer", FieldType::People),
+    ("customfield_103", "Rooms", FieldType::Choices),
+    ("customfield_104", "Severity", FieldType::Choice),
+    ("customfield_105", "Story points", FieldType::Number),
+    ("timetracking", "Time tracking", FieldType::TimeTracking),
+    ("customfield_106", "Test notes", FieldType::LongText),
+    ("customfield_107", "Tested on", FieldType::DateTime),
+];
+const TEA: [(&str, &str, FieldType); 11] = [
+    ("customfield_201", "Approver groups", FieldType::Groups),
+    ("customfield_202", "Kind of tea", FieldType::Cascade),
+    ("customfield_203", "Manual", FieldType::Url),
+    ("customfield_204", "Order number", FieldType::Text),
+    ("customfield_101", "QA engineer", FieldType::Person),
+    ("customfield_102", "Reviewer", FieldType::People),
+    ("customfield_205", "Reviewer", FieldType::Text),
+    ("customfield_206", "Sprint", FieldType::Sprint),
+    ("customfield_105", "Story points", FieldType::Number),
+    ("customfield_207", "Tags", FieldType::Labels),
+    ("customfield_208", "Target start", FieldType::Date),
+];
+
+fn all(project: &Project) -> impl Iterator<Item = Field> {
+    let fields: &[_] = if project.key == "TEA" { &TEA } else { &KITCHEN };
+    fields.iter().map(|&(id, name, kind)| Field {
+        id: id.into(),
+        name: name.into(),
+        kind,
+    })
+}
+
+pub(super) fn form(project: &Project) -> Form {
+    let fields = all(project).map(|field| FormField {
+        is_required: field.name == "Severity",
+        field,
+    });
+    Form {
+        fields: fields.collect(),
+        can_edit: true,
+    }
+}
+
+pub(super) fn filled(number: usize, updated: Timestamp) -> Vec<FilledField> {
+    let mut filled: Vec<_> = all(&project_of(number))
+        .filter_map(|field| {
+            let value = value(&field, number, updated)?;
+            Some(FilledField { field, value })
+        })
+        .collect();
+    let read_only = |id: &str, name: &str, value| FilledField {
+        field: Field {
+            id: id.into(),
+            name: name.into(),
+            kind: FieldType::Other,
+        },
+        value,
+    };
+    if number.is_multiple_of(2) {
+        let end = updated + SignedDuration::from_hours(72);
+        filled.push(read_only(
+            "customfield_301",
+            "Time to resolution",
+            FieldValue::Time(end),
+        ));
+    } else if number % 3 == 1 {
+        filled.push(read_only(
+            "customfield_302",
+            "Affected devices",
+            FieldValue::Unreadable,
+        ));
+    }
+    sort(&mut filled);
+    filled
+}
+
+fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue> {
+    // Every issue leaves some fields empty, except for the first one.
+    let is_filled = |rest: usize| number == 1 || number % 3 != rest;
+    let choices = |names: &[&str]| {
+        let choices = names.iter().map(|name| Choice {
+            id: (*name).into(),
+            name: (*name).into(),
+        });
+        FieldValue::Choices(choices.collect())
+    };
+    let person = |index: usize| -> Person {
+        match index % 4 {
+            3 => me(),
+            index => people()[index].clone(),
+        }
+    };
+    let value = match (field.id.as_str(), field.kind) {
+        ("customfield_101", _) => FieldValue::People(vec![person(number / 2)]),
+        ("customfield_102", _) if number.is_multiple_of(4) || number == 1 => {
+            FieldValue::People(vec![person(number), person(number + 2)])
+        }
+        ("customfield_102", _) => FieldValue::People(vec![person(number + 2)]),
+        ("customfield_205", _) if is_filled(0) => FieldValue::Text("Whoever has time".into()),
+        ("components", _) if is_filled(1) => choices(&["Cupboard", "Stove"]),
+        ("versions", _) if number == 1 => choices(&["Autumn"]),
+        ("fixVersions", _) if is_filled(2) => choices(&["Winter 2027"]),
+        ("customfield_103", _) if is_filled(0) => choices(&["Kitchen", "Tea room"]),
+        ("customfield_104", _) => choices(&[["Harmless", "Annoying", "Critical"][number % 3]]),
+        (_, FieldType::Number) if is_filled(1) => {
+            FieldValue::Number([1, 2, 3, 5, 8][number % 5].into())
+        }
+        (_, FieldType::TimeTracking) if is_filled(2) => FieldValue::TimeTracking {
+            estimate: Some("2d".into()),
+            remaining: Some("1d 4h".into()),
+            spent: Some("4h".into()),
+        },
+        ("customfield_106", _) if is_filled(2) => FieldValue::LongText(json!({
+            "type": "doc", "version": 1, "content": [
+                paragraph("Fill it with cold water and wait for the whistle."),
+                { "type": "bulletList", "content": [
+                    { "type": "listItem", "content": [paragraph("With the lid closed")] },
+                    { "type": "listItem", "content": [paragraph("With the lid open")] },
+                ] },
+            ],
+        })),
+        (_, FieldType::DateTime) if is_filled(0) => {
+            FieldValue::Time(updated - SignedDuration::from_hours(5))
+        }
+        (_, FieldType::Groups) if is_filled(1) => choices(&["Tea tasters"]),
+        (_, FieldType::Cascade) if is_filled(2) => choices(&["Green tea", "Sencha"]),
+        (_, FieldType::Url) if is_filled(0) => {
+            FieldValue::Url("https://example.com/manuals/teapot".into())
+        }
+        ("customfield_204", _) if is_filled(1) => FieldValue::Text(format!("T-{:05}", number * 7)),
+        (_, FieldType::Sprint) if number < 120 => {
+            choices(&[["Earl Grey", "Darjeeling"][number / 2 % 2]])
+        }
+        (_, FieldType::Labels) if is_filled(2) => choices(&["loose", "organic"]),
+        (_, FieldType::Date) if is_filled(0) => {
+            FieldValue::Date(date(2027, 1, (number % 28 + 1) as i8))
+        }
+        _ => return None,
+    };
+    Some(value)
+}

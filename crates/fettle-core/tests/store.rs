@@ -8,6 +8,7 @@ use std::{
 
 use fettle_core::{
     change::{Draft, DraftField, Edit},
+    fields::{Field, FieldType, FieldValue, Form, FormField},
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
         Person, Priority, Project, Status, StatusCategory,
@@ -15,6 +16,7 @@ use fettle_core::{
     list::{Board, BoardKind, Column, ListId, ListState},
     store::{Changed, Store, StoreError, SyncState, Update},
 };
+use rusqlite::Connection;
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -813,6 +815,83 @@ fn keeps_how_texts_refer_to_attachments() {
     let known: Vec<_> = attachments.iter().map(|a| a.media_id.as_deref()).collect();
     assert_eq!(known, [Some("media-7"), None]);
     assert!(store.save_media_ids("other", "1", &media_ids).is_err());
+}
+
+#[test]
+fn remembers_what_can_be_changed_until_the_issue_changes() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut kettle = kettle();
+    let from_search = Content {
+        fields: Some(Vec::new()),
+        ..Default::default()
+    };
+    let form = Form {
+        fields: vec![FormField {
+            field: Field {
+                id: "customfield_7".into(),
+                name: "Reviewer".into(),
+                kind: FieldType::Person,
+            },
+            is_required: false,
+        }],
+        can_edit: true,
+    };
+    let known = |store: &Store| {
+        let content = store.issue("1").unwrap().unwrap().content.unwrap();
+        content.form
+    };
+    kettle.content = Some(from_search.clone());
+    store.apply(&update(&[kettle.clone()])).unwrap();
+    assert_eq!(known(&store), None);
+
+    kettle.content = Some(Content {
+        form: Some(form.clone()),
+        ..from_search.clone()
+    });
+    store.save_issues(&[kettle.clone()]).unwrap();
+    kettle.content = Some(from_search);
+    assert!(store.save_issues(&[kettle.clone()]).unwrap().is_empty());
+    assert_eq!(known(&store), Some(form.clone()));
+
+    // Once a day, everything is loaded again, but nobody has to notice.
+    let mut full = update(&[kettle.clone()]);
+    full.state.fully_synced = full.state.synced;
+    assert!(store.apply(&full).unwrap().is_empty());
+    assert_eq!(known(&store), None);
+
+    let mut with_rights = kettle.clone();
+    with_rights.content.as_mut().unwrap().form = Some(form);
+    store.save_issues(&[with_rights]).unwrap();
+    kettle.issue.updated = "2026-12-05T10:00:00Z".parse().unwrap();
+    kettle.details_from = Some(kettle.issue.updated);
+    store.save_issues(&[kettle]).unwrap();
+    assert_eq!(known(&store), None);
+}
+
+#[test]
+fn opens_an_issue_with_fields_of_a_newer_version() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut kettle = kettle();
+    kettle.content = Some(Content::default());
+    store.apply(&update(&[kettle])).unwrap();
+    let content = json!({ "fields": [
+        { "id": "1", "name": "New", "type": "hologram", "value": { "kind": "hologram", "content": [3] } },
+    ] });
+    Connection::open(folder.path().join("new folder/fettle.db"))
+        .unwrap()
+        .execute(
+            "UPDATE issue_details SET content = ?1",
+            [content.to_string()],
+        )
+        .unwrap();
+
+    let content = store.issue("1").unwrap().unwrap().content.unwrap();
+
+    let field = &content.fields.unwrap()[0];
+    assert_eq!(field.field.kind, FieldType::Other);
+    assert_eq!(field.value, FieldValue::Unreadable);
 }
 
 #[test]

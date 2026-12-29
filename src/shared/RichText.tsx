@@ -17,10 +17,7 @@ export interface AdfNode {
 
 export function RichText({ node }: { node: AdfNode }) {
   const children = node.content?.map((child, index) => <RichText key={index} node={child} />);
-  const attr = (name: string) => {
-    const value = node.attrs?.[name];
-    return value === undefined || value === null ? undefined : String(value);
-  };
+  const attr = (name: string) => attribute(node.attrs, name);
 
   switch (node.type) {
     case "text":
@@ -157,15 +154,21 @@ function withMarks({ text, marks = [] }: AdfNode): ReactNode {
       case "subsup":
         return attrs?.type === "sub" ? <sub>{content}</sub> : <sup>{content}</sup>;
       case "link":
-        return <ExternalLink url={String(attrs?.href)}>{content}</ExternalLink>;
+        return <ExternalLink url={attribute(attrs, "href") ?? ""}>{content}</ExternalLink>;
       default:
         return content;
     }
   }, text);
 }
 
+/** An app can put anything into a document, and not every object can become text. */
+function attribute(attrs: AdfNode["attrs"], name: string) {
+  const value = attrs?.[name];
+  return value === undefined || typeof value === "object" ? undefined : String(value);
+}
+
 /** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
-function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
   // The parsed form also has a lowercase scheme, which the opener plugin insists on.
   const target = URL.parse(url);
   if (!target || !["http:", "https:", "mailto:"].includes(target.protocol)) return children;
@@ -185,7 +188,7 @@ function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
 
 function cellSpan({ attrs }: AdfNode) {
   return {
-    colSpan: Number(attrs?.colspan ?? 1),
-    rowSpan: Number(attrs?.rowspan ?? 1),
+    colSpan: Number(attribute(attrs, "colspan") ?? 1),
+    rowSpan: Number(attribute(attrs, "rowspan") ?? 1),
   };
 }

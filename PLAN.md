@@ -266,7 +266,38 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] A better default than the alphabet: the columns of the boards from Jira, then the age of a status. A backlog counts as open, also when Jira says that it is in progress.
 - [x] The user can put the statuses in order with the mouse or the keyboard, once for all lists, filters and boards of projects (setting `statusOrder`)
 
-Candidates: ranking, backlog and sprint planning, changing several issues at once, forms for status changes that require more than a resolution, creating issues offline.
+Candidates: ranking, backlog and sprint planning, changing several issues at once, creating issues offline.
+
+### Step 10: All fields
+
+Every field of Jira, including custom fields such as a reviewer or a QA engineer. Fettle knows the types of fields, never single fields: people, choices, texts, numbers, dates, versions and so on. What it cannot show or change safely says so and leads to Jira.
+
+**10A Show** (`fields.rs`, `jira/fields.rs`, `src/issue/MoreFields.tsx`, column `issue_details.content`)
+
+- [x] The issue page shows all filled fields with their names in Jira, people first. Empty ones appear on request.
+- [x] They load with the issues of the user and the current sprint, for all others when an issue is opened. Lists stay as small as they are.
+
+**10B Change** (`change.rs`, `sync/send.rs`, `jira/edit.rs`, `src/issue/MoreFields.tsx`)
+
+- [ ] Change every field whose type Fettle knows with the mouse or the keyboard, also offline, with the same rules for conflicts as before
+- [ ] Fields with several values send what was added and removed, so that the additions of others stay
+- [ ] Choices and rights come from Jira for every issue, and the choices of a project and type are saved for work without a connection
+
+**10C Forms** (`create.rs`, `src/create`, `src/shared/actions.ts`)
+
+- [ ] Fill in required fields when creating an issue, and optional ones on request
+- [ ] The same for status changes that require more than a resolution
+
+**10D Find** (`src/shared/filter.ts`, `src/lists`, `src/board`)
+
+- [ ] Choose fields that lists and boards know. Only these load with every list.
+- [ ] Filter, group and sort by them, and show them in rows and on cards
+
+**10E Inbox** (`sync/inbox.rs`, `inbox.rs`)
+
+- [ ] Being entered in a field for people, such as a reviewer, appears under "For you"
+
+**Done when:** Tony can find everything they review, change the reviewer and the QA engineer, and create an issue in every project of the test site without opening the browser.
 
 ### Rules for parallel work
 
@@ -361,7 +392,6 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 ## Not planned
 
 - OAuth: it needs a small backend to protect the client secret
-- Custom fields in general, beyond those Fettle needs itself
 - Managing Jira: workflows, boards, permissions
 - Linux
 
@@ -395,6 +425,10 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - Jira has no official API for the notifications behind its bell, so Fettle works out the news itself: from the comments, and from `/rest/api/3/changelog/bulkfetch`, which has the changes of up to 10 fields for many issues at once. New links are missing there, because they are not a field.
 - The search `text ~ currentUser()` finds mentions in descriptions and comments of the whole site, also old ones. In the history of a description, a mention is `[~accountid:<ID>]`. Checked against a real Jira.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
+- `/rest/api/3/field` lists every field of the site with its type. Names are in the user's language and can occur several times, IDs differ between sites. Only `schema.custom` tells what kind of field it is.
+- `expand=editmeta` on a single issue says which fields the user can change there, with the possible choices. There is no API for the order of fields on the page of an issue.
+- An issue has around 270 fields on the test site, of which 20 to 40 are filled. Loading all of them for one issue takes about 0.6 instead of 0.4 seconds. The search describes them once per page with `expand=names,schema`.
+- Jira fills fields with their default value even in projects whose issues do not show them. Only `editmeta` tells them apart from those in use, so Fettle hides what it does not name. The search can send it too, but then takes 3.4 seconds for 50 issues.
 
 ## Working rules
 
@@ -453,5 +487,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Jira's own emojis are shown as characters from a built-in table, Jira's logos keep their names | It works offline and copies no artwork of Atlassian |
 | 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |
 | 2026-12-29 | Releases start without an Apple certificate, which comes before the download button on the website | It costs 99 USD a year, and only few people use Fettle so far |
+| 2026-12-29 | All fields of Jira are supported, by their type. This replaces the earlier plan to leave out custom fields. | Without them, Fettle is of no use to many teams, and special solutions for single fields would never end |
+| 2026-12-29 | Values and forms of fields are saved in the existing JSON columns, without a new version of the database | Older versions of Fettle can still open it, and unsent changes stay as they are |
 | 2026-12-29 | One order of the statuses for the whole account instead of one per list | "My issues" mixes projects, and the same statuses return in most lists |
 | 2026-12-29 | The board of a project uses that order only within open, begun and done | Work moves to the right on a board, but begun work belongs to the top of a list |

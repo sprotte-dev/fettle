@@ -2,6 +2,7 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
+    mem,
     time::Duration,
 };
 
@@ -9,12 +10,15 @@ use reqwest::Method;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 
-use super::{JiraClient, JiraError, LIST_FIELDS, all_fields, raw::RawIssue};
+use super::{
+    ALL_FIELDS, JiraClient, JiraError, LIST_FIELDS,
+    fields::{FieldNames, SPRINT, Schema},
+    raw::RawIssue,
+};
 use crate::issue::IssueDetails;
 
 pub(super) const PAGE_SIZE: usize = 100;
 const ID_PAGE_SIZE: usize = 5000;
-const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
 /// Jira's search catches up within seconds, this leaves plenty of room.
 const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
 /// Jira does not accept more in one search.
@@ -34,14 +38,17 @@ pub(crate) struct Found<T> {
 impl JiraClient {
     /// Loads all issues that match the JQL query.
     pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
-        let found: Found<RawIssue> = self
-            .search(jql, &all_fields(), Some("transitions"), PAGE_SIZE, None)
+        let found = self
+            .search_described(
+                jql,
+                ALL_FIELDS,
+                Some("transitions,names,schema"),
+                PAGE_SIZE,
+                None,
+                RawIssue::with_details,
+            )
             .await?;
-        Ok(found
-            .issues
-            .into_iter()
-            .map(RawIssue::with_details)
-            .collect())
+        Ok(found.issues)
     }
 
     /// Loads only the IDs of all matching issues. Jira sends thousands of them at once.
@@ -108,7 +115,7 @@ impl JiraClient {
         let fields: Vec<RawField> = self.send(self.get("/rest/api/3/field")).await?;
         Ok(fields
             .into_iter()
-            .find(|field| field.schema.custom.as_deref() == Some(SPRINT_FIELD_TYPE))
+            .find(|field| field.schema.custom.as_deref() == Some(SPRINT))
             .map(|field| field.id))
     }
 
@@ -139,6 +146,21 @@ impl JiraClient {
         page_size: usize,
         limit: Option<usize>,
     ) -> Result<Found<T>, JiraError> {
+        self.search_described(jql, fields, expand, page_size, limit, |issue, _| issue)
+            .await
+    }
+
+    /// Also tells `read` how Jira describes the fields, if `expand` asks for it. Issues with all
+    /// their fields are large, so none of them stays in memory longer than its page.
+    async fn search_described<T: DeserializeOwned, U>(
+        &self,
+        jql: &str,
+        fields: &str,
+        expand: Option<&str>,
+        page_size: usize,
+        limit: Option<usize>,
+        read: impl Fn(T, &FieldNames) -> U,
+    ) -> Result<Found<U>, JiraError> {
         // The search can lag behind. Without this, an issue the user has just been assigned would
         // vanish from the list for a moment.
         let reconciled: Vec<_> = self
@@ -160,7 +182,8 @@ impl JiraClient {
                 .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
                 .query(&reconciled);
             let mut page: SearchPage<T> = self.send(request).await?;
-            issues.append(&mut page.issues);
+            let new = mem::take(&mut page.issues).into_iter();
+            issues.extend(new.map(|issue| read(issue, &page.names)));
             if let Some(limit) = limit
                 && (issues.len() > limit || issues.len() == limit && page.next_page_token.is_some())
             {
@@ -191,6 +214,8 @@ pub(super) struct SearchPage<T> {
     /// Missing on the last page.
     next_page_token: Option<String>,
     is_last: Option<bool>,
+    #[serde(flatten)]
+    names: FieldNames,
 }
 
 impl<T> SearchPage<T> {
@@ -212,12 +237,7 @@ struct BulkAnswer {
 struct RawField {
     id: String,
     #[serde(default)]
-    schema: RawFieldSchema,
-}
-
-#[derive(Default, Deserialize)]
-struct RawFieldSchema {
-    custom: Option<String>,
+    schema: Schema,
 }
 
 /// An issue with only its sprint field, whose name is not known in advance.
