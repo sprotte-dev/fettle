@@ -319,7 +319,7 @@ macOS treats a download by who has signed it. Checked on 2026-12-29 for macOS 27
 | | Without an Apple account | With one (99 USD a year) |
 |---|---|---|
 | First start | macOS [refuses](https://support.apple.com/en-us/102445). The user has to open System Settings, Privacy & Security, click "Open Anyway" within an hour and enter their password. The Control-click of earlier versions [no longer works](https://developer.apple.com/news/?id=saqachfa). | One question: open this app from the internet? |
-| Update by Fettle | Works, because Tauri's updater checks [its own signature](https://v2.tauri.app/plugin/updater/). Whether macOS objects to the exchanged app is not tested. | Works |
+| Update by Fettle | Works, because Tauri's updater checks [its own signature](https://v2.tauri.app/plugin/updater/). The update from 0.2.0 to 0.3.0 on macOS 27 went through. | Works |
 | Login after an update | macOS asks for the password of the Mac, after every update | No question |
 | Name that macOS shows | None | The legal name. Apple only accepts a one-person business [as an individual](https://developer.apple.com/support/enrollment/). |
 
@@ -370,7 +370,7 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 - [x] Section about updates in the privacy policy
 - [x] First release, after Tony has approved it
 - [x] README, manual and development docs, after the download exists
-- [ ] The first update from GitHub, from 0.2.0 to the next version
+- [x] The first update from GitHub, from 0.2.0 to 0.3.0
 - [ ] Tony: Apple account and certificate. Then a signed release and the button on the website.
 
 **Done when:** with the certificate, a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
