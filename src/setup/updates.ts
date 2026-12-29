@@ -32,6 +32,7 @@ const save = (change: Saved) =>
 export class Updates {
   private state: State = { isPossible: false, isAutomatic: !saved().isOff };
   private readonly listeners = createListeners();
+  private isHeld = false;
 
   readonly current = () => this.state;
 
@@ -41,9 +42,12 @@ export class Updates {
   start() {
     const checkWhenDue = () => {
       const { checked = 0, isWaiting } = saved();
-      const isDue = Date.now() - checked >= DAY || (isWaiting && !this.state.found);
+      const { isPossible, isAutomatic, found } = this.state;
+      if (!isPossible || !isAutomatic || this.isHeld) return;
+      // The clock of the Mac may have been wrong, so the last time can also be in the future.
+      const isDue = Math.abs(Date.now() - checked) >= DAY || (isWaiting && !found);
       // Without a connection, the next try is soon enough.
-      if (this.state.isPossible && this.state.isAutomatic && isDue) this.check().catch(() => {});
+      if (isDue) this.check().catch(() => {});
     };
     about().then(
       ({ canUpdate }) => {
@@ -59,9 +63,17 @@ export class Updates {
   /** Rejects when GitHub cannot be reached. */
   async check() {
     const found = (await findUpdate()) ?? undefined;
-    save({ checked: Date.now(), isWaiting: found !== undefined });
     this.set({ found });
+    save({ checked: Date.now(), isWaiting: found !== undefined });
     return found;
+  }
+
+  /** The version must not change while the user decides about it. Returns a function that ends it. */
+  hold() {
+    this.isHeld = true;
+    return () => {
+      this.isHeld = false;
+    };
   }
 
   choose(isAutomatic: boolean) {

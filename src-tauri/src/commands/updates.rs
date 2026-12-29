@@ -10,22 +10,12 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 const LONGEST_CHECK: Duration = Duration::from_secs(30);
 
-/// A newer version, with its package once that is downloaded.
-type Found = (Update, Option<Vec<u8>>);
-
-/// The newer version that was found last.
 #[derive(Default)]
-pub struct Updates(Mutex<Option<Found>>);
-
-impl Updates {
-    fn found(&self) -> Result<Found, String> {
-        let found = self.0.lock().expect("nothing panics with it").clone();
-        found.ok_or_else(|| "There is no newer version.".to_owned())
-    }
-
-    fn set(&self, found: Option<Found>) {
-        *self.0.lock().expect("nothing panics with it") = found;
-    }
+pub struct Updates {
+    /// The newer version that was found last.
+    found: Mutex<Option<Update>>,
+    /// What was downloaded last. Another look at GitHub must not take it away.
+    package: Mutex<Option<(Update, Vec<u8>)>>,
 }
 
 #[derive(Serialize)]
@@ -62,7 +52,7 @@ pub async fn find_update(
         version: update.version.clone(),
         notes: update.body.clone().unwrap_or_default(),
     });
-    updates.set(update.map(|update| (update, None)));
+    *updates.found.lock().expect("nothing panics with it") = update;
     Ok(new)
 }
 
@@ -72,8 +62,19 @@ pub async fn download_update(
     updates: State<'_, Updates>,
     on_progress: Channel<u64>,
 ) -> Result<(), String> {
-    let (update, package) = updates.found()?;
-    if package.is_some() {
+    let update = updates
+        .found
+        .lock()
+        .expect("nothing panics with it")
+        .clone();
+    let update = update.ok_or("There is no newer version.")?;
+    let is_loaded = updates
+        .package
+        .lock()
+        .expect("nothing panics with it")
+        .as_ref()
+        .is_some_and(|(loaded, _)| loaded.signature == update.signature);
+    if is_loaded {
         return Ok(());
     }
     // macOS runs a download from a hidden, read-only place until the user moves it.
@@ -100,15 +101,19 @@ pub async fn download_update(
         )
         .await
         .map_err(|error| format!("The new version could not be downloaded: {error}"))?;
-    updates.set(Some((update, Some(package))));
+    *updates.package.lock().expect("nothing panics with it") = Some((update, package));
     Ok(())
 }
 
 /// Replaces this version with the downloaded one and starts it. Only returns when that fails.
 #[tauri::command(async)]
 pub fn install_update(app: AppHandle, updates: State<Updates>) -> Result<(), String> {
-    let (update, package) = updates.found()?;
-    let package = package.ok_or("The new version is not downloaded yet.")?;
+    let package = updates
+        .package
+        .lock()
+        .expect("nothing panics with it")
+        .clone();
+    let (update, package) = package.ok_or("The new version is not downloaded yet.")?;
     update
         .install(package)
         .map_err(|error| format!("Fettle could not replace itself: {error}"))?;

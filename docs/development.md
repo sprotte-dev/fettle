@@ -22,11 +22,11 @@ Fettle finds new versions through `latest.json` of the latest release on GitHub 
 To try an update without a release, use a throwaway key, an identifier of its own and made-up data, never the installed app:
 
 1. `bunx tauri signer generate -w <folder>/test.key --ci -p ""` creates the key.
-2. Build two versions with `bunx tauri build --debug --bundles app --config <file>`. The file sets `version`, `productName`, `identifier`, `bundle.createUpdaterArtifacts` and, in `plugins.updater`, `pubkey`, a local address in `endpoints` and `dangerousInsecureTransportProtocol`. `FETTLE_APP_ID` has to be the same as the identifier, and `TAURI_SIGNING_PRIVATE_KEY` contains the key. Only debug builds accept an address without HTTPS.
+2. Build two versions with `bunx tauri build --debug --bundles app --config <file>`. The file sets `version`, `productName`, `identifier`, `bundle.createUpdaterArtifacts` and, in `plugins.updater`, `pubkey`, a local address in `endpoints` and `dangerousInsecureTransportProtocol`. `FETTLE_APP_ID` has to be the same as the identifier, and `TAURI_SIGNING_PRIVATE_KEY` contains the key. `dangerousInsecureTransportProtocol` must never get into a release.
 3. Serve `latest.json` with `version`, `notes` and, under `platforms`, the `url` and `signature` (the content of the `.sig` file) for `darwin-aarch64`.
 4. Put the older version into Applications and start it with `open --env FETTLE_DEMO=1`.
 
-Fettle asks once a day. Delete the data of the test identifier to make it ask again.
+Fettle asks once a day, and after a failure again within an hour. Delete the data of the test identifier to make it ask again.
 
 ## Speed
 

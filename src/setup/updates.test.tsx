@@ -83,6 +83,7 @@ test("does not restart while a file is on its way", async () => {
   await user.click(updateButton(dialog));
 
   await within(dialog).findByText(/^menu.txt is still on its way to DEMO-2/);
+  expect(within(dialog).queryByRole("button", { name: "Download it yourself" })).toBeNull();
   expect(onInstall).not.toHaveBeenCalled();
 });
 
@@ -103,6 +104,44 @@ test("closing the dialog during the download installs nothing", async () => {
   screen.getByRole("button", { name: "Update to 0.3.0" });
 });
 
+test("another look at GitHub waits until the user has decided", async () => {
+  vi.useFakeTimers();
+  backend.canUpdate = true;
+  backend.newVersion = NEW;
+  const updates = new Updates();
+  const stop = updates.start();
+  await vi.advanceTimersByTimeAsync(HOUR);
+  const release = updates.hold();
+  backend.newVersion = null;
+  await vi.advanceTimersByTimeAsync(48 * HOUR);
+  expect(updates.current().found).toEqual(NEW);
+
+  release();
+  await vi.advanceTimersByTimeAsync(HOUR);
+  expect(updates.current().found).toBeUndefined();
+  stop();
+});
+
+test("a wrong clock does not stop the daily look", async () => {
+  backend.canUpdate = true;
+  localStorage.setItem("updates", JSON.stringify({ checked: Date.now() + 90 * 24 * HOUR }));
+  await renderApp();
+  await waitFor(() => expect(backend.updateChecks).toBe(1));
+});
+
+test("a refused package offers no other way to install it", async () => {
+  release();
+  backend.onDownload = () => {
+    throw "The new version could not be downloaded: The signature is wrong";
+  };
+  const user = await renderApp();
+  const dialog = await openUpdate(user);
+  await user.click(updateButton(dialog));
+
+  await within(dialog).findByText(/The signature is wrong/);
+  expect(within(dialog).queryByRole("button", { name: "Download it yourself" })).toBeNull();
+});
+
 test("offers the download when Fettle cannot replace itself", async () => {
   release();
   backend.onInstall = () => {
@@ -116,7 +155,7 @@ test("offers the download when Fettle cannot replace itself", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Download it yourself" }));
   expect(backend.opened).toEqual(["https://github.com/sprotte-dev/fettle/releases/latest"]);
   // The user can try again.
-  expect((updateButton(dialog) as HTMLButtonElement).disabled).toBe(false);
+  expect(updateButton(dialog).getAttribute("aria-disabled")).toBe("false");
 });
 
 test("the settings look right away and can turn the daily look off", async () => {

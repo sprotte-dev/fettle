@@ -2,6 +2,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { downloadUpdate, installUpdate, openDownloads, type NewVersion } from "../backend";
 import { UnfinishedContext } from "../shared/drafts";
 import { Popover } from "../shared/Popover";
+import { useUpdates } from "./updates";
 import "../shared/Sheet.css";
 import "./setup.css";
 
@@ -13,12 +14,16 @@ interface Props {
 /** Says what is new and installs it when the user wants that. */
 export function UpdateDialog({ found, onClose }: Props) {
   const unfinished = use(UnfinishedContext);
+  const { updates } = useUpdates();
   const [percentage, setPercentage] = useState<number>();
   const [isRestarting, setRestarting] = useState(false);
   const [error, setError] = useState<string>();
+  /** Whether installing it by hand could still work. */
+  const [isStuck, setStuck] = useState(false);
   const isOpen = useRef(true);
   const isBusy = percentage !== undefined;
 
+  useEffect(() => updates.hold(), [updates]);
   useEffect(() => {
     isOpen.current = true;
     return () => {
@@ -27,16 +32,26 @@ export function UpdateDialog({ found, onClose }: Props) {
   }, []);
 
   async function update() {
+    if (isBusy) return;
     setError(undefined);
+    setStuck(false);
     setPercentage(0);
+    let isLoading = true;
     try {
-      await downloadUpdate(setPercentage);
+      // The last message can arrive after the answer.
+      await downloadUpdate((percentage) => isLoading && setPercentage(percentage));
+      isLoading = false;
       // Closing the dialog during the download means "not now".
       if (!isOpen.current) return;
       setRestarting(true);
       await unfinished.flushAll();
-      await installUpdate();
+      if (!isOpen.current) return;
+      await installUpdate().catch((error) => {
+        setStuck(true);
+        throw error;
+      });
     } catch (error) {
+      isLoading = false;
       setError(String(error));
       setPercentage(undefined);
       setRestarting(false);
@@ -49,28 +64,31 @@ export function UpdateDialog({ found, onClose }: Props) {
         <h1>Fettle {found.version}</h1>
         <Notes text={found.notes} />
         {error !== undefined && (
-          <>
-            <p className="problem" role="alert">
-              {error}
-            </p>
-            <p>
-              <button type="button" className="link" onClick={openDownloads}>
-                Download it yourself
-              </button>
-            </p>
-          </>
+          <p className="problem" role="alert">
+            {error}
+          </p>
+        )}
+        {isStuck && (
+          <p>
+            <button type="button" className="link" onClick={openDownloads}>
+              Download it yourself
+            </button>
+          </p>
         )}
         {isBusy && (
           <div className="update-progress">
             <progress aria-label="Downloading" value={percentage} max={100} />
-            <span>{isRestarting ? "Restarting" : `${percentage} %`}</span>
+            <span>
+              {!isRestarting && `${percentage} %`}
+              <span role="status">{isRestarting && "Restarting"}</span>
+            </span>
           </div>
         )}
         <div className="buttons">
           <button type="button" disabled={isRestarting} onClick={onClose}>
             Not now
           </button>
-          <button type="button" className="primary" disabled={isBusy} onClick={update}>
+          <button type="button" className="primary" aria-disabled={isBusy} onClick={update}>
             Update and restart
           </button>
         </div>
