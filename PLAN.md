@@ -332,7 +332,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 
 1. A pull request raises the version in `Cargo.toml` and describes the news in `CHANGELOG.md`, in words for users.
 2. After the merge, somebody starts the workflow "Release" on GitHub. It builds the app, waits for Tony's approval, signs the update and creates a **draft** that only the team can see. Later, it also has Apple check the app.
-3. Tony tries the draft and publishes it with one click. Only then do the tag and the download exist, and Fettle offers the update.
+3. Tony tries the draft and publishes it with one click. Only then do the tag and the public download exist, and Fettle offers the update. Before that, everyone with a GitHub account can already get the files from the page of the run, because the repository is public.
 
 - **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half gets tested with Rosetta before the first release.
 - **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.

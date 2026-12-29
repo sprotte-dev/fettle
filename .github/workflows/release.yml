@@ -25,13 +25,12 @@ jobs:
           persist-credentials: false
       - name: Check the version
         id: version
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           scripts/release-notes.sh "$version"
-          if [[ $(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null) == false ]]; then
-            echo "$version is already published. Raise the version in Cargo.toml." >&2
+          tag=$(git ls-remote --tags origin "v$version")
+          if [[ -n $tag ]]; then
+            echo "The tag v$version already exists. Raise the version in Cargo.toml." >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -50,7 +49,9 @@ jobs:
         run: |
           cd target/universal-apple-darwin/release/bundle
           codesign --verify --deep --strict macos/Fettle.app
-          lipo macos/Fettle.app/Contents/MacOS/fettle -verify_arch arm64 x86_64
+          # Xcode 27 fails when it gets both at once.
+          lipo macos/Fettle.app/Contents/MacOS/fettle -verify_arch arm64
+          lipo macos/Fettle.app/Contents/MacOS/fettle -verify_arch x86_64
           mkdir "$RUNNER_TEMP/app"
           mv dmg/*.dmg "$RUNNER_TEMP/app/Fettle.dmg"
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/app/Fettle.app.tar.gz" -C macos Fettle.app
@@ -124,10 +125,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # An earlier draft of the same version is out of date.
-          if [[ $(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null) == true ]]; then
-            gh release delete "v$VERSION" --yes
-          fi
+          releases=repos/$GH_REPO/releases
+          old=$(gh api "$releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"v$VERSION\") | .id")
           # The tag only comes into being when the draft is published.
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Fettle $VERSION" \
             --notes-file release.md Fettle.dmg Fettle.app.tar.gz latest.json
+          # Earlier drafts of this version are out of date, unless one was published in the meantime.
+          for id in $old; do
+            if [[ $(gh api "$releases/$id" --jq .draft) == true ]]; then
+              gh api --method DELETE "$releases/$id"
+            fi
+          done
