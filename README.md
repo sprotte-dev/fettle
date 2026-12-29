@@ -2,6 +2,7 @@
   <img src="src-tauri/icons/source/fettle-icon.svg" width="128" height="128" alt="">
   <h1>Fettle</h1>
   <p>A fast, keyboard-driven Mac app for Jira Cloud. Free and open source.</p>
+  <p><a href="https://fettle.sprotte.dev">fettle.sprotte.dev</a></p>
 </div>
 
 <picture>

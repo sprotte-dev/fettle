@@ -1,5 +1,7 @@
 # Marketing page
 
+The page is at https://fettle.sprotte.dev. Railway publishes `public/` after every merge into `main` that changes it.
+
 Kept apart from the app: nothing here is part of its build, tests or dependencies.
 
 ```sh
@@ -10,11 +12,11 @@ bun site/serve.ts        # http://localhost:4600/
 | Path | Purpose |
 |---|---|
 | `public/` | The page, in plain HTML, CSS and JavaScript. Only this folder gets published. |
-| `drawing/` | Draws the window of the app and puts the drawings into the page: `bun site/drawing/build.mjs` |
+| `drawing/` | Draws the window of the app and puts the drawings into the page: `bun site/drawing/build.mjs`. After a change to the cover, `bash site/drawing/preview.sh` takes the picture that shows up next to a shared link. |
 | `demo/` | The real interface of the app for the browser, with made-up data instead of Rust. It imports `src` and changes nothing there. The screenshots come from it, at `/app/`. |
 | `app/` | The built demo, not in Git. `serve.ts` builds it when it is missing. |
 
-The privacy policy in `public/privacy.html` describes hosting on Railway, without Cloudflare's proxy in front of it and without cookies or analytics. Change it together with any of that. As soon as there is a release, its main button should download it.
+The privacy policy in `public/privacy.html` describes hosting on Railway, without Cloudflare's proxy in front of it and without cookies or analytics. Change it together with any of that. As soon as there is a release, the main button of the page should download it.
 
 The pictures in the README of the repository come from the demo as well. They are in `docs/screenshots`.
 
