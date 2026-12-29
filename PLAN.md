@@ -381,6 +381,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
+- Jira's own emojis, such as the check mark, come without a character: `text` is only the name, `:check_mark:`, and the ID begins with `atlassian-`. [The whole set](https://api-private.atlassian.com/emoji/atlassian) is public, but this address is not documented.
 - Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Checked against a real Jira.
 - Attachments are on another server, so Fettle follows their redirect without the token.
 - Pictures of people are on a server of Atlassian or on Gravatar and need no token.
@@ -443,4 +444,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Hidden columns are listed at the end of the board, and Shift+arrows skip them | They stay easy to find and to drop a card on, and a card never disappears because of a key that only moves it sideways |
 | 2026-12-29 | A hidden column is recognized by its name and statuses | Jira gives columns no ID. When in doubt, the column is visible. |
 | 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |
+| 2026-12-29 | Jira's own emojis are shown as characters from a built-in table, Jira's logos keep their names | It works offline and copies no artwork of Atlassian |
 | 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |

@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
+import { emojiText } from "./emojis";
 import { Media } from "./Media";
 import "./RichText.css";
 
@@ -89,8 +90,20 @@ export function RichText({ node }: { node: AdfNode }) {
       return <td {...cellSpan(node)}>{children}</td>;
     case "mention":
       return <span className="mention">{attr("text") ?? "@unknown"}</span>;
-    case "emoji":
-      return attr("text") ?? attr("shortName");
+    case "emoji": {
+      const text = emojiText(node.attrs ?? {});
+      // Plain text has to name the color of a star, here it is visible.
+      const isStar = text.endsWith(" ★");
+      return (
+        <span
+          className="emoji"
+          data-name={attr("shortName")}
+          title={isStar ? text : undefined}
+        >
+          {isStar ? "★" : text}
+        </span>
+      );
+    }
     case "status":
       return <span className="lozenge">{attr("text")}</span>;
     case "date":

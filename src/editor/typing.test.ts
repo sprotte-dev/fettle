@@ -249,6 +249,24 @@ test("cuts and pastes what it only passes on", () => {
   expect(content()).toEqual(all);
 });
 
+test("keeps an emoji of Jira and copies it as a character", () => {
+  const name = ":check_mark:";
+  const emoji = {
+    type: "emoji",
+    attrs: { id: "atlassian-check_mark", shortName: name, text: name },
+  };
+  start(p("Lid ", emoji));
+  type(" yes");
+  expect(content()).toEqual([p("Lid ", emoji, " yes")]);
+
+  const { dom, text } = view.serializeForClipboard(view.state.doc.slice(0));
+  expect(text).toBe("Lid ✅ yes");
+  expect(dom.textContent).toBe("Lid ✅ yes");
+  view.dispatch(view.state.tr.delete(0, view.state.doc.content.size));
+  view.pasteHTML(dom.innerHTML, PASTE);
+  expect(content()).toEqual([p("Lid ", emoji, " yes")]);
+});
+
 test("moves a centered paragraph into a list without what Jira refuses there", () => {
   const centered = { ...p("a"), marks: [{ type: "alignment", attrs: { align: "center" } }] };
   start(centered);

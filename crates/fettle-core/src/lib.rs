@@ -6,6 +6,7 @@ pub mod create;
 pub mod credentials;
 #[cfg(debug_assertions)]
 pub mod demo;
+mod emojis;
 pub mod files;
 pub mod inbox;
 pub mod issue;
