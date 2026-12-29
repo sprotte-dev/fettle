@@ -4,7 +4,7 @@ members = ["crates/fettle-core", "crates/fettle-cli", "src-tauri"]
 
 # The only version number. The app and the command-line program take theirs from here.
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 
 [workspace.dependencies]
 fettle-core = { path = "crates/fettle-core" }
