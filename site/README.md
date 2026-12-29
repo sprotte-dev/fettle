@@ -16,6 +16,8 @@ bun site/serve.ts        # http://localhost:4600/
 
 The page links to the repository on GitHub, so it can only be published once that is public. It also needs an imprint and a privacy policy. As soon as there is a release, its main button should download it.
 
+The pictures in the README of the repository come from the demo as well. They are in `docs/screenshots`.
+
 After a change to the app or the demo:
 
 ```sh

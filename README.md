@@ -1,14 +1,60 @@
-# Fettle
+<div align="center">
+  <img src="src-tauri/icons/source/fettle-icon.svg" width="128" height="128" alt="">
+  <h1>Fettle</h1>
+  <p>A fast, keyboard-driven Mac app for Jira Cloud. Free and open source.</p>
+</div>
 
-A fast, keyboard-driven Mac client for Jira Cloud, built with Tauri, Rust and React.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/window-dark.png">
+  <img src="docs/screenshots/window-light.png" alt="The window of Fettle: a sidebar, a list of issues grouped by status, and an open issue with its fields, description and attachments">
+</picture>
 
-Fettle is in early development. It keeps your assigned issues, the current sprint and the projects you choose up to date and searchable. You can change every field of an issue and comment, also offline, and see, open and add its attachments and links. The goals, architecture and next steps are in [PLAN.md](PLAN.md).
+Fettle keeps your issues on your Mac, so you do not wait for Jira.
+
+- **Fast:** every action takes less than 50 ms, [measured](#speed) with 10,000 issues.
+- **Works offline:** read, search, edit and comment without a connection. Fettle sends your changes once you are back online.
+- **Made for the keyboard:** S changes the status, C writes a comment, Cmd+K finds everything. The mouse works as well, and tooltips show you [the keys](#desktop-app).
+- **Careful:** if someone else has changed the same field, Fettle asks you instead of overwriting it.
+- **Direct:** Fettle talks to Jira without a server in between and keeps your login in the Keychain of your Mac.
+
+Fettle is in early development. There is no finished download yet, but you can [build it yourself](#install). [PLAN.md](PLAN.md) has the goals, the architecture and the next steps.
+
+### Inbox
+
+See what others have done, with one row for each issue. Mentions, assignments and news about your own issues come first.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/inbox-dark.png">
+  <img src="docs/screenshots/inbox-light.png" alt="The inbox: each row has an issue and a sentence that says who has done what, for example that Sam Potter assigned it to you">
+</picture>
+
+### Dashboards
+
+Put several lists on one page: your issues, projects, boards and filters. Fettle can start with it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+  <img src="docs/screenshots/dashboard-light.png" alt="A dashboard with five lists in two columns">
+</picture>
+
+### Boards
+
+Your boards have the same columns as in Jira. Drag a card, or move it with Shift and an arrow key. Projects without a board in Jira can have one here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png">
+  <img src="docs/screenshots/board-light.png" alt="A board with the columns To do, In progress, In review and Done">
+</picture>
+
+The issues and people in the pictures are made up.
 
 ## Install
 
 Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command Line Tools.
 
 ```sh
+git clone https://github.com/sprotte-dev/fettle
+cd fettle
 bun run install-app    # builds Fettle, puts it into /Applications and installs fettle-cli
 ```
 
@@ -184,8 +230,6 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 | `crates/fettle-cli` | Command-line program |
 | `src-tauri` | Desktop shell |
 | `src` | React UI: `shell` (window, sidebar, search), `setup` (login, settings), `lists`, `board`, `issue`, `create` and what they share |
-
-Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian.
 
 ## License
 
