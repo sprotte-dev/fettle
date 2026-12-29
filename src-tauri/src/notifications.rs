@@ -33,7 +33,7 @@ pub struct Click {
     account: String,
     /// `None` when the notification was about several issues.
     issue_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     comment_id: Option<String>,
 }
 

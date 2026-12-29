@@ -679,7 +679,7 @@ function useNotifications({ shell }: Actions, account: string) {
       if (!active || click?.account !== account) return;
       if (click.issueId === null) return shell.showList({ kind: "inbox" });
       const issue = await readIssue(click.issueId);
-      if (active && issue) shell.open(issue, true, click.commentId ?? undefined);
+      if (active && issue) shell.open(issue, true, click.commentId);
     }
     const check = () => {
       if (active) shell.tell(open());

@@ -176,18 +176,18 @@ test("news arrive with a sync", async () => {
 });
 
 test("a notification from another site cannot open an issue with the same ID", async () => {
-  backend.click = { account: "me other.atlassian.net", issueId: "3", commentId: null };
+  backend.click = { account: "me other.atlassian.net", issueId: "3" };
   await renderApp();
   await waitFor(() => expect(backend.click).toBeNull());
   expect(screen.queryByRole("article")).toBeNull();
 });
 
 test("a click on a notification opens the issue, or the inbox when it was about several", async () => {
-  backend.click = { account: backend.session.account!, issueId: "3", commentId: null };
+  backend.click = { account: backend.session.account!, issueId: "3" };
   await renderApp();
   await screen.findByRole("article", { name: "DEMO-3" });
 
-  backend.click = { account: backend.session.account!, issueId: null, commentId: null };
+  backend.click = { account: backend.session.account!, issueId: null };
   await act(() => emit("notification"));
   await screen.findByRole("listbox", { name: "Inbox" });
 });
@@ -295,6 +295,19 @@ describe("the comment that a row is about", () => {
     expect(issue.scrollTop).toBe(40);
 
     await user.click(row(2));
+    expect(issue.scrollTop).toBe(middle());
+  });
+
+  test("is still found when adding older comments has moved the page", async () => {
+    const user = await openInbox();
+    await user.click(row(2));
+    await waitFor(() => expect(wanted()).toBeTruthy());
+    const issue = await page(2);
+    vi.spyOn(issue, "scrollHeight", "get").mockReturnValue(5000);
+    issue.scrollTop += 300;
+    fireEvent.scroll(issue);
+    top += 300;
+    resize();
     expect(issue.scrollTop).toBe(middle());
   });
 

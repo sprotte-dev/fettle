@@ -479,7 +479,7 @@ export interface Click {
   account: string;
   issueId: string | null;
   /** The comment that it was about. */
-  commentId: string | null;
+  commentId?: string;
 }
 
 /** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */

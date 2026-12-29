@@ -14,19 +14,22 @@ export function useScrollToComment(
   useLayoutEffect(() => {
     if (!wanted) return;
     const page = scroller.current!;
-    let { scrollTop } = page;
+    let { scrollTop, scrollHeight } = page;
     // It also reports the first size, before anything is drawn.
     const observer = new ResizeObserver(() => {
       const comment = page.querySelector(`[data-comment="${CSS.escape(wanted.id)}"]`);
-      if (!comment) return;
-      const { top, height } = comment.getBoundingClientRect();
-      const space = Math.max((page.clientHeight - height) / 2, MARGIN);
-      page.scrollTop += top - page.getBoundingClientRect().top - space;
-      ({ scrollTop } = page);
+      if (comment) {
+        const { top, height } = comment.getBoundingClientRect();
+        const space = Math.max((page.clientHeight - height) / 2, MARGIN);
+        page.scrollTop += top - page.getBoundingClientRect().top - space;
+      }
+      ({ scrollTop, scrollHeight } = page);
     });
     observer.observe(page.firstElementChild!);
 
     function onScroll() {
+      // `Comments` also scrolls when it adds older ones, which the observer reports only after this.
+      if (page.scrollHeight !== scrollHeight) return;
       if (Math.abs(page.scrollTop - scrollTop) > 1) observer.disconnect();
     }
     function onFocus({ target }: FocusEvent) {

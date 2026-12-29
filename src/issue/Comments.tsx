@@ -4,6 +4,7 @@ import { useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { fullDate } from "../shared/dates";
 import { RichText } from "../shared/RichText";
+import { SETTLED } from "../shared/useIssue";
 
 interface Props {
   details: IssueDetails;
@@ -42,8 +43,9 @@ export function Comments({ details, isCurrent, fresh, wanted, onLeave, children 
   useEffect(() => {
     if (!isUnknown) return;
     let isSought = true;
-    find(sought, () => isSought);
+    const timer = setTimeout(() => find(sought, () => isSought), SETTLED);
     return () => {
+      clearTimeout(timer);
       isSought = false;
     };
   }, [isUnknown, sought]);
