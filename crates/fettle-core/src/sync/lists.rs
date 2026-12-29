@@ -17,8 +17,8 @@ use super::{
 use crate::{
     issue::IssueDetails,
     jira::{
-        JiraClient, JiraError,
-        board::{ActiveSprint, BoardEntry, BoardSetup},
+        JiraClient, JiraError, REQUESTS_AT_ONCE,
+        board::{BoardEntry, BoardSetup, SprintEntry},
         filter::Filter,
         search::{Found, IDS_PER_REQUEST},
         unless_refused,
@@ -31,8 +31,6 @@ const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// Of a project or filter.
 const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
-/// Jira answers this many requests at once without slowing down.
-const REQUESTS_AT_ONCE: usize = 4;
 
 /// Which lists are loaded when.
 #[derive(Default)]
@@ -51,6 +49,8 @@ pub(super) struct Lists {
     loading: Vec<Loading>,
     /// Issues whose status changes were looked up in this round.
     forms_asked: HashSet<String>,
+    /// Issues that were loaded for what their fields can contain, in any round.
+    fields_asked: HashSet<String>,
 }
 
 /// A list whose IDs are saved, but not all of its issues.
@@ -416,11 +416,15 @@ impl Syncer {
         Ok(())
     }
 
-    /// Looks up what the status changes of the user's issues require, so that these work offline.
+    /// Looks up what the status changes of the user's issues require and what their fields can
+    /// contain, so that changing them works offline.
     /// Returns `false` when there is nothing to look up.
     async fn load_forms(&mut self) -> Result<bool, SyncError> {
-        let mut ids = self.store.mine_with_unknown_forms()?;
-        ids.retain(|id| !self.lists.forms_asked.contains(id));
+        let mut ids: Vec<_> = self.store.mine_with_unknown_forms()?;
+        let asked = &self.lists.fields_asked;
+        ids.extend(self.store.issues_with_unknown_fields(asked)?);
+        let mut known = self.lists.forms_asked.clone();
+        ids.retain(|id| known.insert(id.clone()));
         ids.truncate(REQUESTS_AT_ONCE);
         if ids.is_empty() {
             return Ok(false);
@@ -433,6 +437,8 @@ impl Syncer {
         });
         let issues = try_join_all(requests).await?;
         let issues: Vec<IssueDetails> = issues.into_iter().flatten().collect();
+        let loaded = issues.iter().map(|details| details.issue.id.clone());
+        self.lists.fields_asked.extend(loaded);
         self.changed.extend(self.store.save_issues(&issues)?);
         Ok(true)
     }
@@ -442,7 +448,7 @@ impl Syncer {
 async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents, JiraError> {
     let setup = jira.board_setup(&board.id).await?;
     let filter = &setup.filter;
-    let scopes: Vec<(Option<ActiveSprint>, String)> = match board.kind {
+    let scopes: Vec<(Option<SprintEntry>, String)> = match board.kind {
         BoardKind::Scrum => {
             let sprints = jira.active_sprints_of(&board.id).await?.into_iter();
             sprints
@@ -469,7 +475,7 @@ async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents
     let cards = cards(jira, &setup, &scopes).await?;
     for ((sprint, scope), found) in scopes.into_iter().zip(cards) {
         contents.is_shortened |= found.is_shortened;
-        if let Some(ActiveSprint { id, name }) = sprint {
+        if let Some(SprintEntry { id, name }) = sprint {
             board.sprints.push(Sprint {
                 id,
                 name,
@@ -514,7 +520,7 @@ async fn ordered_list(jira: &JiraClient, jql: String, order: &str) -> Result<Con
 async fn cards(
     jira: &JiraClient,
     setup: &BoardSetup,
-    scopes: &[(Option<ActiveSprint>, String)],
+    scopes: &[(Option<SprintEntry>, String)],
 ) -> Result<Vec<Found<String>>, JiraError> {
     let columns: Vec<_> = setup
         .columns
@@ -532,7 +538,7 @@ async fn cards(
 
 async fn ranked_cards(
     jira: &JiraClient,
-    scopes: &[(Option<ActiveSprint>, String)],
+    scopes: &[(Option<SprintEntry>, String)],
     groups: &[String],
 ) -> Result<Vec<Found<String>>, JiraError> {
     let mut remaining = MOST_ON_BOARD;

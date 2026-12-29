@@ -5,6 +5,7 @@ import {
   keepIssue,
   openIssue,
   readIssue,
+  type DraftField,
   type InboxItem,
   type Issue,
 } from "../backend";
@@ -27,7 +28,7 @@ import { ImageViewer } from "./ImageViewer";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
-import { LongFields, sortFields } from "./MoreFields";
+import { LongFields, longTextsOf } from "./MoreFields";
 import { Summary } from "./Summary";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
@@ -53,7 +54,8 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
   const memory = use(MemoryContext);
   const scroller = useRef<HTMLElement>(null);
   const summaryField = useRef<HTMLTextAreaElement>(null);
-  const descriptionField = useRef<EditorHandle>(null);
+  /** Of the description or another long text. Only one of them is open. */
+  const longTextField = useRef<EditorHandle>(null);
   const commentField = useRef<EditorHandle>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id, { withForm: true });
   const news = useNews(id, inboxItem);
@@ -61,13 +63,13 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
   const issue = details ?? (known?.id === id ? known : undefined);
 
   /** The text field that is open. Comments always have theirs. */
-  const [editing, setEditing] = useState<{ id: string; field: "summary" | "description" }>();
+  const [editing, setEditing] = useState<{ id: string; field: DraftField }>();
   if (editing && editing.id !== id) setEditing(undefined);
-  function edit(field: "summary" | "description") {
+  function edit(field: DraftField) {
     setEditing({ id, field });
     // It stays open without the focus when it contains a new text.
     if (editing?.field !== field) return;
-    (field === "summary" ? summaryField : descriptionField).current?.focus();
+    (field === "summary" ? summaryField : longTextField).current?.focus();
   }
   const focusPage = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
   function leaveText() {
@@ -76,7 +78,11 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
     if (!document.activeElement?.closest(".comments")) focusPage();
   }
 
-  const unsent = useUnsent(id);
+  const content = details?.content;
+  const drafts = useUnsent(id);
+  const unsent = [...drafts.keys()];
+  const longTexts = longTextsOf(content, [...drafts.values()]);
+  const unsentNames = unsent.map((id) => longTexts.find((field) => field.id === id)?.name ?? id);
   const [first] = unsent;
   const comment = details ? () => commentField.current?.focus() : undefined;
 
@@ -103,7 +109,6 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
   const closeCover = () => setCover(undefined);
   const linkButton = useRef<HTMLButtonElement>(null);
 
-  const content = details?.content;
   const showImage = (image: ShownImage) => setCover({ id, shows: image });
   const { loading, openFile, saveFile, openInJira } = useFiles(id, showImage);
   const uploads = use(UploadsContext);
@@ -123,7 +128,8 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
-    continueText: first === "comment" ? comment : first && (() => edit(first)),
+    editField: details && isCurrent(details) ? edit : undefined,
+    continueText: first === "comment" ? comment : first ? () => edit(first) : undefined,
     openParent: parent ? () => shell.tell(openOther(parent)) : undefined,
     attach,
     link,
@@ -178,7 +184,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
           <button
             type="button"
             className="unsent"
-            {...tip(`Continue the ${unsent.join(" and ")}`)}
+            {...tip(`Continue the ${unsentNames.join(" and ")}`)}
             onClick={() => actions.run("continueText")}
           >
             Unsent text
@@ -247,9 +253,19 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
                     isEditing={editing?.field === "description"}
                     onEdit={() => edit("description")}
                     onLeave={leaveText}
-                    field={descriptionField}
+                    field={longTextField}
                   />
-                  <LongFields fields={sortFields(content).used} />
+                  <LongFields
+                    key={`fields ${id}`}
+                    fields={longTexts}
+                    details={details}
+                    people={people}
+                    editing={editing?.field}
+                    unsent={unsent}
+                    onEdit={edit}
+                    onLeave={leaveText}
+                    field={longTextField}
+                  />
                   <Attachments
                     key={`attachments ${id}`}
                     issueId={id}

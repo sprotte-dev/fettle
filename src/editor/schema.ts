@@ -9,6 +9,7 @@ import {
 } from "prosemirror-model";
 import { toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
+import { safeUrl } from "../shared/urls";
 
 /** Attributes and marks of a block that Fettle only passes on. */
 export interface Extra {
@@ -19,12 +20,6 @@ export interface Extra {
 const EXTRA = { extra: { default: null } };
 /** Jira needs a number for each of these. An empty one is replaced, see `numbering`. */
 const NUMBERED = { localId: { default: "" }, ...EXTRA };
-
-/** The only kinds of links that work in Fettle. */
-export function safeUrl(url: string) {
-  const target = URL.parse(url);
-  return target && ["http:", "https:", "mailto:"].includes(target.protocol) ? target.href : null;
-}
 
 /** `crypto.randomUUID` is missing on pages that do not count as secure. */
 export const newId = () =>

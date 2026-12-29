@@ -18,6 +18,8 @@ import type {
   Dashboard,
   Draft,
   Edit,
+  FieldOption,
+  FieldValue,
   FilterChoice,
   FilterView,
   Issue,
@@ -220,6 +222,10 @@ const freshBackend = () => ({
   onSaveDraft: (): unknown => undefined,
   /** Answers instead of Jira's search for people. */
   onFindPeople: (_query: string): Person[] | Promise<Person[]> => [],
+  /** What Fettle remembers for a field, by its ID. */
+  options: {} as Record<string, FieldOption[]>,
+  /** What Jira finds for a field, which waits for a promise. */
+  onFindOptions: (_query: string): FieldOption[] | Promise<FieldOption[]> => [],
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
   /** The lists on the screen, as the sync knows them. */
@@ -273,7 +279,7 @@ export const EMPTY_CONTENT: Content = {
   links: [],
   subtasks: [],
   fields: [],
-  form: { fields: [], canEdit: true },
+  form: { fields: [], canEdit: true, isGeneral: false },
 };
 
 const contentOf = (id: string): Content =>
@@ -344,12 +350,23 @@ export const attachment = (id: string, name: string): Attachment => ({
   mediaId: null,
 });
 
+function withEntries(
+  before: FieldValue | undefined,
+  { type, added, removed }: Extract<Edit, { field: "entries" }>["value"],
+): FieldValue | null {
+  const kind = type === "people" ? "people" : "choices";
+  const entries = before?.kind === kind ? before.content : [];
+  const left = entries.filter(({ id }) => !removed.some((entry) => entry.id === id));
+  const content = [...left, ...added];
+  return content.length > 0 ? { kind, content } : null;
+}
+
 /** Saves an edit like the real backend does. */
 async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   await backend.onSave();
   backend.issues = (backend.issues as Issue[]).map((issue) => {
-    if (issue.id !== id || edit.field === "comment" || edit.field === "description") {
+    if (issue.id !== id || ["comment", "description", "field", "entries"].includes(edit.field)) {
       return { ...issue };
     }
     if (edit.field === "labels") {
@@ -361,6 +378,15 @@ async function save(id: string, edit: Edit) {
     return { ...changed, isMine: changed.assignee?.id === ME.id };
   });
   if (edit.field === "description") backend.descriptions[id] = edit.value;
+  if (edit.field === "field" || edit.field === "entries") {
+    const { id: fieldId, name, type } = edit.value;
+    const content = contentOf(id);
+    const others = (content.fields ?? []).filter((field) => field.id !== fieldId);
+    const before = content.fields?.find((field) => field.id === fieldId)?.value;
+    const value = edit.field === "field" ? edit.value.value : withEntries(before, edit.value);
+    const fields = value ? [...others, { id: fieldId, name, type, value }] : others;
+    backend.contents[id] = { ...content, fields };
+  }
   if (edit.field === "comment") {
     const created = "2026-12-01T10:00:00Z";
     (backend.comments[id] ??= []).push({
@@ -375,13 +401,13 @@ async function save(id: string, edit: Edit) {
 }
 
 /** A text can arrive after the user has switched the account. */
-function draftKey({ account, field, id }: Payload) {
+function draftKey(account: string, field: string, id: string) {
   return account === backend.session.account ? `${field} ${id}` : `${account} ${field} ${id}`;
 }
 
 function saveDraft(payload: Payload) {
   const { draft } = payload;
-  const key = draftKey(payload);
+  const key = draftKey(payload.account, payload.field, payload.id);
   if (draft && "text" in draft) backend.drafts[key] = draft;
   else delete backend.drafts[key];
 }
@@ -580,6 +606,10 @@ async function answer(command: string, payload: Payload) {
       backend.issues = [...issues, loaded];
       return loaded.id;
     }
+    case "field_options":
+      return backend.options[payload.fieldId] ?? null;
+    case "find_field_options":
+      return backend.onFindOptions(query);
     case "read_issue":
       return readIssue(id, issues);
     case "load_issue":
@@ -626,9 +656,15 @@ async function answer(command: string, payload: Payload) {
       return issues.filter(
         (issue) => issue.id !== id && issue.summary.toLowerCase().includes(query.toLowerCase()),
       );
+    case "unfinished_fields":
+      if (backend.draftError) throw backend.draftError;
+      return Object.keys(backend.drafts).flatMap((key) => {
+        const [field] = key.split(" ");
+        return key === draftKey(payload.account, field, id) ? field : [];
+      });
     case "read_draft":
       if (backend.draftError) throw backend.draftError;
-      return backend.drafts[draftKey(payload)] ?? null;
+      return backend.drafts[draftKey(payload.account, payload.field, payload.id)] ?? null;
     case "save_draft":
       await backend.onSaveDraft();
       if (backend.draftError) throw backend.draftError;
@@ -731,7 +767,7 @@ export function useBackend() {
     HTMLDialogElement.prototype.showModal = function () {
       this.open = true;
       focusedBefore.set(this, document.activeElement);
-      this.querySelector<HTMLElement>("input, button")?.focus();
+      this.querySelector<HTMLElement>("input, textarea, button")?.focus();
     };
     HTMLDialogElement.prototype.close = function () {
       this.open = false;

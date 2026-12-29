@@ -135,6 +135,11 @@ export interface Form {
   fields: FormField[];
   /** Whether there is anything to change at all, also in fields that have their own place. */
   canEdit: boolean;
+  /**
+   * Belongs to another issue of the same project and type, which can have other rules. `loadIssue`
+   * loads the one of the issue itself.
+   */
+  isGeneral: boolean;
 }
 
 export interface FormField extends Field {
@@ -184,6 +189,12 @@ export type FieldValue =
 export interface Choice {
   id: string;
   name: string;
+}
+
+/** What the user can choose for a field. */
+export interface FieldOption extends Choice {
+  /** Only in a cascade. */
+  below?: Choice[];
 }
 
 /** Like "2d 4h". */
@@ -267,10 +278,14 @@ export type Edit =
   /** Only what the user has changed, so that labels added by others stay. */
   | { field: "labels"; value: { added: string[]; removed: string[] } }
   | { field: "due"; value: string | null }
-  | { field: "parent"; value: Parent | null };
+  | { field: "parent"; value: Parent | null }
+  /** A field that Fettle only knows by its type. `null` empties it. */
+  | { field: "field"; value: Field & { value: FieldValue | null } }
+  /** The same for a field with several values. Only what the user has changed, like for labels. */
+  | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
-/** The fields that take a while to write. */
-export type DraftField = "summary" | "description" | "comment";
+/** "summary", "description", "comment" or the ID of a field with a long text. */
+export type DraftField = string;
 
 /** A text the user has not finished yet. */
 export interface Draft {
@@ -734,6 +749,17 @@ export const readStatusOrder = () => invoke<KnownStatus[] | null>("read_status_o
 export const saveStatusOrder = (account: string, order: KnownStatus[]) =>
   invoke<void>("save_status_order", { account, order });
 
+/**
+ * What the user can choose for a field of the issue, as Fettle remembers it. `null` until it was
+ * loaded once.
+ */
+export const fieldOptions = (id: string, fieldId: string) =>
+  invoke<FieldOption[] | null>("field_options", { id, fieldId });
+
+/** Asks Jira for them. The query only matters for fields with too many of them to load. */
+export const findFieldOptions = (id: string, { id: fieldId, name, type }: Field, query: string) =>
+  invoke<FieldOption[]>("find_field_options", { id, field: { id: fieldId, name, type }, query });
+
 /** Every priority of the site, the highest first. */
 export const listPriorities = () => invoke<Priority[]>("list_priorities");
 
@@ -760,6 +786,10 @@ export const listChanges = () => invoke<Changes>("list_changes");
  */
 export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
   invoke<void>("change_issue", { account, id, edit, before });
+
+/** The fields of the issue with an unfinished text, whether or not the issue still has them. */
+export const unfinishedFields = (account: string, id: string) =>
+  invoke<DraftField[]>("unfinished_fields", { account, id });
 
 export const readDraft = (account: string, id: string, field: DraftField) =>
   invoke<Draft | null>("read_draft", { account, id, field });

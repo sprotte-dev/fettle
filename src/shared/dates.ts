@@ -9,6 +9,9 @@ export function shortDate(iso: string, now = new Date()) {
   return date.toDateString() === now.toDateString() ? time.format(date) : dayOf(date, now);
 }
 
+/** Like "09:30", in 24 hours. */
+export const toTime = (date: Date) => time.format(date);
+
 /** The same for a day like "2027-01-31", which has no time and no time zone. */
 export const shortDay = (date: string, now = new Date()) => dayOf(toDate(date), now);
 

@@ -4,6 +4,8 @@ import {
   openInJira,
   readIssue,
   retryChange,
+  type Draft,
+  type DraftField,
   type Edit,
   type IssueDetails,
   type RejectedChange,
@@ -11,6 +13,7 @@ import {
 } from "../backend";
 import { useActions } from "../shared/actions";
 import { DraftsContext } from "../shared/drafts";
+import { valueText } from "../shared/fieldText";
 import { asksResolution, findTransition, ResolutionPicker } from "../shared/pickers";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
@@ -67,11 +70,11 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }
 
   /** Makes the text a draft again, so that the user can change it. */
-  async function editAgain({ field, ...written }: Written) {
+  async function editAgain({ field, name = field, ...written }: Written) {
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, field);
-    if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${field} first.`;
+    if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${name} first.`;
     // Not what Jira has now. Otherwise, sending it would silently replace what someone else wrote.
     drafts.change(issueId, field, { ...written, before: change.before });
     await drafts.flush();
@@ -109,9 +112,12 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   );
 }
 
-type Written = NonNullable<ReturnType<typeof writtenIn>>;
+interface Written extends Omit<Draft, "before"> {
+  field: DraftField;
+  name?: string;
+}
 
-function writtenIn(edit: Edit) {
+function writtenIn(edit: Edit): Written | undefined {
   switch (edit.field) {
     case "summary":
       return { field: edit.field, text: edit.value };
@@ -121,6 +127,11 @@ function writtenIn(edit: Edit) {
     }
     case "description":
       return { field: edit.field, text: toText(edit.value), document: edit.value };
+    case "field": {
+      const { id, name, value } = edit.value;
+      if (value?.kind !== "longText") return;
+      return { field: id, name, text: toText(value.content), document: value.content };
+    }
   }
 }
 
@@ -144,5 +155,13 @@ function describe({ edit, hasArrived }: RejectedChange) {
       return edit.value ? `Due date not changed to ${edit.value}.` : "Due date not removed.";
     case "parent":
       return edit.value ? `Not moved to ${edit.value.key}.` : "Parent not removed.";
+    case "entries":
+      return `${edit.value.name} not changed.`;
+    case "field": {
+      const { name, type, value } = edit.value;
+      if (!value) return `${name} not emptied.`;
+      if (value.kind === "longText") return `${name} not changed.`;
+      return `${name} not changed to ${valueText(value, type)}.`;
+    }
   }
 }

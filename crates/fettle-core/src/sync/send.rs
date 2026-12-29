@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{SyncError, Syncer};
 use crate::{
-    change::{Audience, Change, Edit, NewComment, NewStatus, Rejection},
+    change::{Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection},
     issue::IssueDetails,
     jira::{JiraError, edit::Sent},
     store::queue::Outcome,
@@ -163,7 +163,8 @@ impl Syncer {
         if change.edit.is_in(&current) {
             return Ok(Some(Outcome::Confirmed(Box::new(current))));
         }
-        // Labels are only added and removed, so they never replace the change of someone else.
+        // What is only added and removed, such as labels, never replaces the change of someone
+        // else.
         if let Some(value) = change.edit.current(&current) {
             let before = change.before.as_ref();
             if !before.is_some_and(|before| before.is_same_value(Some(&value))) {
@@ -272,7 +273,14 @@ fn conflict(current: &Edit) -> String {
         Edit::Due(None) => "removed the due date".to_owned(),
         Edit::Parent(Some(parent)) => format!("moved it to {}", parent.key),
         Edit::Parent(None) => "removed the parent".to_owned(),
-        Edit::Comment(_) | Edit::Labels(_) => "changed it".to_owned(),
+        Edit::Field(FieldEdit { field, value }) => match value {
+            None => format!("emptied {}", field.name),
+            Some(value) => match value.short_text() {
+                Some(text) => format!("changed {} to {text}", field.name),
+                None => format!("changed {}", field.name),
+            },
+        },
+        Edit::Comment(_) | Edit::Labels(_) | Edit::Entries(_) => "changed it".to_owned(),
     };
     format!("Someone else {what}.")
 }

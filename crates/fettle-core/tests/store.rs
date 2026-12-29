@@ -334,10 +334,22 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     assert!(store.issue("1").unwrap().is_none());
     assert!(store.issue("2").unwrap().is_some());
     assert_eq!(
-        store.draft_of("work", "2", DraftField::Comment).unwrap(),
+        store.draft_of("work", "2", &DraftField::Comment).unwrap(),
         None
     );
-    assert_eq!(store.draft("2", DraftField::Comment).unwrap(), Some(draft));
+    assert_eq!(
+        store.draft("2", DraftField::Comment).unwrap(),
+        Some(draft.clone())
+    );
+
+    let notes = DraftField::Field("customfield_1".into());
+    store.save_draft("2", notes.clone(), Some(&draft)).unwrap();
+    let mut unfinished = store
+        .unfinished_fields(&store.sync_state().unwrap().unwrap().account, "2")
+        .unwrap();
+    unfinished.sort_by_key(|field| *field == notes);
+    assert_eq!(unfinished, [DraftField::Comment, notes.clone()]);
+    store.save_draft("2", notes, None).unwrap();
 
     store.save_draft("2", DraftField::Comment, None).unwrap();
     store.save_list(&board, &[]).unwrap();
@@ -827,6 +839,8 @@ fn remembers_what_can_be_changed_until_the_issue_changes() {
         ..Default::default()
     };
     let form = Form {
+        is_general: false,
+        options: None,
         fields: vec![FormField {
             field: Field {
                 id: "customfield_7".into(),

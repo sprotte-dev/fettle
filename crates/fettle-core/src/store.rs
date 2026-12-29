@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod create;
+mod fields;
 mod filters;
 pub(crate) mod inbox;
 mod issues;
@@ -509,7 +510,9 @@ fn choice<T: DeserializeOwned>(db: &Connection, what: &str) -> Result<Option<T>,
 
 fn save_choices(db: &Connection, what: &str, choices: &impl Serialize) -> Result<(), StoreError> {
     db.execute(
-        "INSERT OR REPLACE INTO choices (what, choices) VALUES (?1, ?2)",
+        "INSERT INTO choices (what, choices) VALUES (?1, ?2)
+         ON CONFLICT (what) DO UPDATE SET choices = excluded.choices
+         WHERE choices.choices != excluded.choices",
         [what, &json(choices)],
     )?;
     Ok(())

@@ -13,7 +13,6 @@ import {
   type Person,
   type Transition,
 } from "../backend";
-import type { Field } from "./actions";
 import { Avatar } from "./Avatar";
 import { DayPicker } from "./DayPicker";
 import { findChoices, Picker, type Choice } from "./Picker";
@@ -21,30 +20,13 @@ import type { Anchor } from "./Popover";
 import { saveEdit, useAccount, useSaved } from "./saved";
 import { StatusIcon } from "./StatusIcon";
 
-interface Props {
+export interface PickerProps {
   issue: Issue;
   anchor?: Anchor;
   onClose: () => void;
 }
 
-export function FieldPicker({ field, ...props }: Props & { field: Field }) {
-  switch (field) {
-    case "status":
-      return <StatusPicker {...props} />;
-    case "assignee":
-      return <PersonPicker {...props} />;
-    case "priority":
-      return <PriorityPicker {...props} />;
-    case "labels":
-      return <LabelsPicker {...props} />;
-    case "due":
-      return <DuePicker {...props} />;
-    case "parent":
-      return <ParentPicker {...props} />;
-  }
-}
-
-interface StatusProps extends Props {
+interface StatusProps extends PickerProps {
   /** Leaves out all other statuses. */
   statusIds?: string[];
 }
@@ -115,7 +97,7 @@ export function ResolutionPicker({
   transition: { to, resolutions },
   anchor,
   onClose,
-}: Props & { transition: Transition }) {
+}: PickerProps & { transition: Transition }) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   return (
@@ -144,7 +126,7 @@ export const personChoice = (person: Person) => ({
   value: person,
 });
 
-export function PersonPicker({ issue, anchor, onClose }: Props) {
+export function PersonPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () => {
@@ -172,7 +154,7 @@ export function PersonPicker({ issue, anchor, onClose }: Props) {
   );
 }
 
-export function PriorityPicker({ issue, anchor, onClose }: Props) {
+export function PriorityPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () =>
@@ -197,33 +179,21 @@ export function PriorityPicker({ issue, anchor, onClose }: Props) {
 }
 
 /** Every choice counts at once. */
-export function LabelsPicker({ issue, anchor, onClose }: Props) {
+export function LabelsPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
-  const [chosen, setChosen] = useState(issue.labels);
-  const [saveError, setSaveError] = useState<string>();
-
-  async function toggle(label: string) {
-    const change = (labels: string[], isAdded: boolean) =>
-      isAdded ? [...labels, label] : labels.filter((other) => other !== label);
-    const isAdded = !chosen.includes(label);
-    setChosen((labels) => change(labels, isAdded));
-    setSaveError(undefined);
-    try {
-      const value = isAdded ? { added: [label], removed: [] } : { added: [], removed: [label] };
-      await saveEdit(account, issue.id, { field: "labels", value });
-    } catch (error) {
-      setChosen((labels) => change(labels, !isAdded));
-      setSaveError(String(error));
-    }
-  }
+  const { chosen, toggle, error, setError } = useToggling(
+    issue.labels,
+    (label) => label,
+    (value) => saveEdit(account, issue.id, { field: "labels", value }),
+  );
 
   return (
     <LabelChoices
       label={`Change labels of ${issue.key}`}
       anchor={anchor}
       chosen={chosen}
-      error={saveError}
-      onQuery={() => setSaveError(undefined)}
+      error={error}
+      onQuery={() => setError(undefined)}
       onToggle={toggle}
       onClose={onClose}
     />
@@ -239,6 +209,19 @@ interface LabelChoicesProps {
   onQuery?: () => void;
   onToggle: (label: string) => void;
   onClose: () => void;
+}
+
+/** Adds what the user has typed to the `found` ones, unless it is one of `all`. */
+export function withNewLabel<T>(
+  found: Choice<T>[],
+  all: Choice<T>[],
+  query: string,
+  toValue: (label: string) => T,
+): Choice<T>[] {
+  // Jira does not allow spaces in a label.
+  const label = query.trim().replace(/\s+/g, "-");
+  if (all.some(({ id }) => id === label)) return found;
+  return [...found, { id: `new ${label}`, label: `Add "${label}"`, value: toValue(label) }];
 }
 
 /** Stays open, so that several labels can be chosen. */
@@ -257,21 +240,14 @@ export function LabelChoices(props: LabelChoicesProps) {
       isChosen: chosen.includes(choice.id),
     }));
 
-  function find(query: string): Choice<string>[] | undefined {
-    if (!choices) return;
-    // Jira does not allow spaces in a label.
-    const label = query.trim().replace(/\s+/g, "-");
-    const found = findChoices(choices, query);
-    if (choices.some(({ id }) => id === label)) return found;
-    return [...found, { id: `new ${label}`, label: `Add "${label}"`, value: label }];
-  }
-
   return (
     <Picker
       label={label}
       anchor={anchor}
       choices={choices}
-      find={find}
+      find={(query) =>
+        choices && withNewLabel(findChoices(choices, query), choices, query, (label) => label)
+      }
       onQuery={props.onQuery}
       error={loaded.error ?? error}
       empty="Type to add the first label"
@@ -281,12 +257,13 @@ export function LabelChoices(props: LabelChoicesProps) {
   );
 }
 
-export function DuePicker({ issue, anchor, onClose }: Props) {
+export function DuePicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, run } = useChoosing(onClose);
   return (
     <DayPicker
       label={`Change due date of ${issue.key}`}
+      name="due date"
       value={issue.due}
       anchor={anchor}
       error={error}
@@ -297,7 +274,7 @@ export function DuePicker({ issue, anchor, onClose }: Props) {
 }
 
 /** Searches the saved issues of the same project. */
-export function ParentPicker({ issue, anchor, onClose }: Props) {
+export function ParentPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   return (
@@ -445,5 +422,31 @@ export function useChoosing(onClose: () => void) {
     }
     setBusy(false);
   }
-  return { error, isBusy, run, clearError: () => setError(undefined) };
+  return { error, isBusy, run, setError, clearError: () => setError(undefined) };
+}
+
+/** Takes any number of choices, each of which counts at once. */
+export function useToggling<T>(
+  first: T[],
+  idOf: (entry: T) => string,
+  save: (change: { added: T[]; removed: T[] }) => Promise<unknown>,
+) {
+  const [chosen, setChosen] = useState(first);
+  const [error, setError] = useState<string>();
+
+  async function toggle(entry: T) {
+    const id = idOf(entry);
+    const change = (entries: T[], isAdded: boolean) =>
+      isAdded ? [...entries, entry] : entries.filter((other) => idOf(other) !== id);
+    const isAdded = !chosen.some((other) => idOf(other) === id);
+    setChosen((entries) => change(entries, isAdded));
+    setError(undefined);
+    try {
+      await save(isAdded ? { added: [entry], removed: [] } : { added: [], removed: [entry] });
+    } catch (error) {
+      setChosen((entries) => change(entries, !isAdded));
+      setError(String(error));
+    }
+  }
+  return { chosen, toggle, error, setError };
 }

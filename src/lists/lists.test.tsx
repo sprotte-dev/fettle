@@ -200,6 +200,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     "Change labels L",
     "Change due date D",
     "Change parent ⇧P",
+    "Change another field ⇧F",
     "Copy key Y",
     "Copy link ⇧Y",
     "Open in Jira O",

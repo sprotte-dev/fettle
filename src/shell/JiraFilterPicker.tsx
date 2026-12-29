@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { chooseFilter, findFilters, type FilterChoice, type SyncStatus } from "../backend";
 import { findChoices, Picker, type Choice } from "../shared/Picker";
-import { SHORTEST_QUERY, useInitiallyChosen, useJira } from "./jira";
+import { SHORTEST_QUERY, useJira } from "../shared/useJira";
+import { useInitiallyChosen } from "./jira";
 
 interface Props {
   /** The favourites and the chosen ones. Missing while they are read. */

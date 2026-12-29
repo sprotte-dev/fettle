@@ -7,11 +7,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    JiraClient, JiraError,
+    JiraClient, JiraError, fields,
     raw::{RawComment, RawComments, has_customers},
 };
 use crate::{
-    change::{Audience, Edit, LabelChange, NewComment, legacy_plain_text, plain_text},
+    change::{
+        Audience, Edit, EntriesEdit, FieldEdit, LabelChange, NewComment, legacy_plain_text,
+        plain_text,
+    },
+    fields::Choice,
     issue::{Comment, Person, Resolution},
 };
 
@@ -26,6 +30,15 @@ pub(crate) enum Sent {
     /// The ID of an internal comment that still needs its formatting.
     Unformatted(String),
     Ambiguous,
+}
+
+/// Leaves everything else in the field as it is.
+fn additions<T>(added: &[T], removed: &[T], write: impl Fn(&T) -> Value) -> Vec<Value> {
+    let add = added.iter().map(|entry| json!({ "add": write(entry) }));
+    let remove = removed
+        .iter()
+        .map(|entry| json!({ "remove": write(entry) }));
+    add.chain(remove).collect()
 }
 
 impl JiraClient {
@@ -63,9 +76,21 @@ impl JiraClient {
             Edit::Due(due) => json!({ "fields": { "duedate": due } }),
             Edit::Parent(parent) => json!({ "fields": { "parent": by_id(parent, |p| &p.id) } }),
             Edit::Labels(LabelChange { added, removed }) => {
-                let add = added.iter().map(|label| json!({ "add": label }));
-                let remove = removed.iter().map(|label| json!({ "remove": label }));
-                json!({ "update": { "labels": add.chain(remove).collect::<Vec<_>>() } })
+                let label = |label: &String| json!(label);
+                json!({ "update": { "labels": additions(added, removed, label) } })
+            }
+            Edit::Field(FieldEdit { field, value }) => {
+                let value = fields::write(field.kind, value.as_ref());
+                json!({ "fields": { (field.id.as_str()): value } })
+            }
+            Edit::Entries(EntriesEdit {
+                field,
+                added,
+                removed,
+            }) => {
+                let entry = |entry: &Choice| fields::write_entry(field.kind, entry);
+                let changes = additions(added, removed, entry);
+                json!({ "update": { (field.id.as_str()): changes } })
             }
             Edit::Status(_) | Edit::Assignee(_) | Edit::Comment(_) => {
                 unreachable!("these have requests of their own")

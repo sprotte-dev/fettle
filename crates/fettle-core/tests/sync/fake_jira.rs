@@ -124,6 +124,8 @@ pub struct FakeJira {
     pub new_links: Vec<Value>,
     /// Nobody can watch issues.
     pub has_no_watching: bool,
+    /// Issues whose fields nobody can change.
+    pub locked: Vec<u64>,
     /// A project that is gone. Jira refuses every search that names it.
     pub gone_project: Option<u64>,
     /// The JQL of every search that loaded full issues.
@@ -245,9 +247,13 @@ impl FakeJira {
             answer["schema"] = describe(&|_, schema| schema);
         }
         if expands(request, "editmeta") {
-            let fields = describe(
-                &|name, schema| json!({ "name": name, "schema": schema, "required": false }),
-            );
+            let fields = describe(&|name, schema| {
+                let options = json!([{ "id": "1", "value": "Option 1" }]);
+                json!({
+                    "name": name, "schema": schema, "required": false,
+                    "operations": ["add", "set", "remove"], "allowedValues": options,
+                })
+            });
             answer["editmeta"] = json!({ "fields": fields });
         }
     }

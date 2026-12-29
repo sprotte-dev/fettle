@@ -5,7 +5,9 @@ import {
   issueUrl,
   openInJira,
   type Dashboard,
+  type FieldValue,
   type FilterView,
+  type FormField,
   type Issue,
   type ListId,
   type SavedFilter,
@@ -19,6 +21,9 @@ import { listKey } from "./saved";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
 export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "parent";
+
+/** A field that Fettle only knows by its type, with what it contains. */
+export type OtherField = FormField & { value?: FieldValue };
 
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
 export const isLoaded = (issue: Issue, field: Field) =>
@@ -35,8 +40,11 @@ export interface Shell {
    */
   open: (issue: Issue, takesFocus: boolean, commentId?: string) => void;
   closeIssue: () => void;
-  /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
-  pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
+  /**
+   * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
+   * for the field first.
+   */
+  pick: (field: Field | OtherField | "any", issue: Issue, anchor?: Anchor) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   /** Opens the dialog for a new issue, or goes on with the unfinished one. */
   create: (parent?: Issue) => void;
@@ -122,6 +130,8 @@ export interface Panel {
   editSummary?: () => void;
   editDescription?: () => void;
   comment?: () => void;
+  /** Opens the editor for a field with a long text, by its ID. */
+  editField?: (id: string) => void;
   /** Goes back to a text that is not sent yet. */
   continueText?: () => void;
   openParent?: () => void;
@@ -222,7 +232,7 @@ const pick = (name: string, field: Field, key: string): Action => ({
 /** Only for the open issue. */
 const onPage = (
   name: string,
-  act: Exclude<keyof Panel, "issue" | "focus" | "coversView">,
+  act: Exclude<keyof Panel, "issue" | "focus" | "coversView" | "editField">,
   key?: string,
 ): Action => ({
   name,
@@ -279,6 +289,12 @@ const ALL = {
   labels: pick("Change labels", "labels", "l"),
   due: pick("Change due date", "due", "d"),
   parent: pick("Change parent", "parent", "shift+p"),
+  otherField: {
+    name: "Change another field",
+    keys: ["shift+f"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) => issue && (() => shell.pick("any", issue)),
+  },
   createSubtask: {
     name: "Create subtask",
     keys: ["shift+n"],

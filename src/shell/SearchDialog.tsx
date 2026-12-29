@@ -12,7 +12,8 @@ import { IssueList, type IssueGroup } from "../lists/IssueList";
 import { actionKey, useActions, type Action } from "../shared/actions";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
-import { findKey, SHORTEST_QUERY, useJira } from "./jira";
+import { SHORTEST_QUERY, useJira } from "../shared/useJira";
+import { findKey } from "./jira";
 
 /** More would push the issues out of sight. */
 const MOST_ACTIONS = 5;

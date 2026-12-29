@@ -50,7 +50,6 @@ import {
   goToDashboard,
   goToFilter,
   type ActionId,
-  type Field,
   type Shell,
 } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
@@ -66,7 +65,7 @@ import { useMouseMark } from "../shared/hover";
 import { TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
-import { FieldPicker } from "../shared/pickers";
+import { FieldPicker, type Picked } from "../shared/FieldPicker";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
@@ -229,7 +228,7 @@ function Window({ savers, session, isNew }: Props) {
   const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
-  const [picker, setPicker] = useState<{ field: Field; issue: Issue; anchor?: Anchor }>();
+  const [picker, setPicker] = useState<Picked>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
   const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
@@ -272,7 +271,12 @@ function Window({ savers, session, isNew }: Props) {
         if (takesFocus || narrow().matches) actions.parts.panel?.focus();
       },
       closeIssue: () => setRoute((route) => ({ ...route, issueId: undefined })),
-      pick: (field, issue, anchor = findField(issue, field)) => setPicker({ field, issue, anchor }),
+      pick(field, issue, anchor) {
+        if (typeof field === "object" && field.type === "longText") {
+          return actions.parts.panel?.editField?.(field.id);
+        }
+        setPicker({ field, issue, anchor: anchor ?? findField(issue, field) });
+      },
       create: (parent) => setCreating({ parent }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done) =>
@@ -750,12 +754,14 @@ function onWidthChange(handle: () => void) {
  * Where the window shows a field of the issue. The open issue comes before its row or card. On a
  * dashboard, it can have several rows, and the selected one comes first.
  */
-function findField(issue: Issue, field: Field) {
+function findField(issue: Issue, field: Picked["field"]) {
+  if (field === "any") return;
+  const id = typeof field === "object" ? field.id : field;
   const order = (place: Element) => ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
   const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].sort(
     (a, b) => order(a) - order(b),
   );
   const isVisible = (element: Element) => element.getClientRects().length > 0;
-  const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${field}"]`)]);
+  const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${id}"]`)]);
   return fields.find(isVisible) ?? places.find(isVisible);
 }
