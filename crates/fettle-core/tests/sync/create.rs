@@ -49,6 +49,7 @@ fn new_issue() -> NewIssue {
         labels: Vec::new(),
         parent: None,
         fields: Vec::new(),
+        emptied: Vec::new(),
         needs_reporter: false,
     }
 }
@@ -116,8 +117,23 @@ async fn finds_out_what_jira_asks_for() {
         [
             ("customfield_3", FieldType::Choice, true),
             ("customfield_4", FieldType::People, false),
+            ("customfield_5", FieldType::Choice, true),
+            // Jira fills it in, but not with anything that Fettle can show.
+            ("customfield_6", FieldType::Choice, false),
             ("duedate", FieldType::Date, false),
         ]
+    );
+    let default = |id: &str, name: &str| {
+        let (id, name) = (id.into(), name.into());
+        FieldValue::Choices(vec![Choice { id, name }])
+    };
+    assert_eq!(
+        form.defaults,
+        [
+            ("customfield_5".into(), default("1", "Option 1")),
+            ("priority".into(), default("2", "High")),
+        ]
+        .into()
     );
     assert_eq!(form.options["customfield_3"][0].choice.name, "Option 1");
     assert_eq!(form.priorities[0].name, "High");
@@ -157,6 +173,11 @@ async fn sends_other_fields_in_the_format_of_their_type() {
                 FieldValue::Date("2027-01-31".parse().unwrap()),
             ),
         ],
+        emptied: vec![Field {
+            id: "customfield_5".into(),
+            name: "Name of customfield_5".into(),
+            kind: FieldType::Choice,
+        }],
         ..new_issue()
     };
     assert!(matches!(
@@ -172,6 +193,8 @@ async fn sends_other_fields_in_the_format_of_their_type() {
         json!([{ "accountId": me().id }, { "accountId": sam().id }])
     );
     assert_eq!(sent["duedate"], "2027-01-31");
+    // Jira would replace `null` with the default value.
+    assert_eq!(sent["customfield_5"], json!({ "id": "-1" }));
 }
 
 #[tokio::test]

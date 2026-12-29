@@ -1,7 +1,14 @@
-import type { CreateField, CreateForm, CreateType, NewIssue, Project } from "../backend";
+import type {
+  CreateField,
+  CreateForm,
+  CreateType,
+  FilledField,
+  NewIssue,
+  Project,
+} from "../backend";
 import { trim } from "../editor/document";
-import { missingIn, REQUIRED, toSend } from "../shared/filled";
-import type { Draft } from "./newIssue";
+import { missingIn, REQUIRED, toSend, valueOf } from "../shared/filled";
+import { isIn, type Draft } from "./newIssue";
 
 /** Jira does not accept more. */
 const LONGEST_SUMMARY = 255;
@@ -9,7 +16,38 @@ const LONGEST_SUMMARY = 255;
 export const hasField = (form: CreateForm, type: CreateType, field: CreateField) =>
   form.fields.includes(field) || (field === "parent" && type.isSubtask);
 
-/** What Jira gets, and what has to be different before, by the ID of the field. */
+/** Adds the default values of all fields that the user has left alone. */
+export function withDefaults(draft: Draft, { defaults, others }: CreateForm): Draft {
+  const defaultOf = (id: string) => (isIn(draft.emptied, id) ? undefined : defaults[id]);
+  const description = defaultOf("description");
+  // Jira does not allow an empty priority.
+  const { priority } = defaults;
+  const untouched = others.flatMap(({ id, name, type }): FilledField[] => {
+    const value = valueOf(draft.fields, id) ? undefined : defaultOf(id);
+    return value ? [{ id, name, type, value }] : [];
+  });
+  return {
+    ...draft,
+    description:
+      draft.description ?? (description?.kind === "longText" ? description.content : null),
+    priority: draft.priority ?? (priority?.kind === "choices" ? priority.content[0] : null),
+    fields: [...draft.fields, ...untouched],
+  };
+}
+
+/** The emptied fields that Jira would fill in, by whether Fettle can tell it to leave them empty. */
+export function emptiedIn({ emptied }: Draft, { defaults }: CreateForm) {
+  const relevant = emptied.filter(({ id }) => defaults[id]);
+  return {
+    staysEmpty: relevant.filter(({ type }) => type === "choice"),
+    isRefilled: relevant.filter(({ type }) => type !== "choice"),
+  };
+}
+
+/**
+ * What Jira gets, and what has to be different before, by the ID of the field. The draft already
+ * has the default values.
+ */
 export function check(draft: Draft, project: Project, type: CreateType, form: CreateForm) {
   const has = (field: CreateField) => hasField(form, type, field);
   const { assignee, priority, labels, parent } = draft;
@@ -25,6 +63,7 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
     parent:
       has("parent") && parent ? { id: parent.id, key: parent.key, summary: parent.summary } : null,
     fields: toSend(draft.fields, form.others),
+    emptied: emptiedIn(draft, form).staysEmpty,
     needsReporter: form.needsReporter,
   };
 

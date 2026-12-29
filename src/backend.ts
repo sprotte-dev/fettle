@@ -545,12 +545,17 @@ export type CreateField = "summary" | "description" | "assignee" | "priority" | 
 /** What Jira asks for when the user creates an issue of a certain type in a project. */
 export interface CreateForm {
   fields: CreateField[];
-  /** Those of `fields` that Jira requires and does not fill in itself. */
+  /** Those of `fields` that Jira requires, unless it fills them in with a value it does not tell. */
   required: CreateField[];
   /** The priorities of this project. Empty when Jira does not list them. */
   priorities: Priority[];
   /** Everything else that Fettle can fill in, by name. */
   others: FormField[];
+  /**
+   * What Jira fills in when the user does not, by the ID of the field. Only for the description, the
+   * priority and `others`, and only if Jira tells the value.
+   */
+  defaults: Record<string, FieldValue>;
   /** The names of required fields that Fettle cannot fill in. */
   unsupported: string[];
   /** Has to be sent along with the issue. */
@@ -569,6 +574,8 @@ export interface NewIssue {
   parent: Parent | null;
   /** All others that have a value. */
   fields: FilledField[];
+  /** Fields of the type "choice" that stay empty although Jira has a default value for them. */
+  emptied: Field[];
   needsReporter: boolean;
 }
 

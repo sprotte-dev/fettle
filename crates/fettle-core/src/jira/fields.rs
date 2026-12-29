@@ -116,6 +116,21 @@ impl FieldMeta {
         self.read_as(kind.unwrap_or(FieldType::Other), id, &["set"], options)
     }
 
+    /// What Jira fills in by default, if Fettle can show and send it like a value from the user.
+    pub(super) fn read_default(&self, id: &str, value: Value) -> Option<FieldValue> {
+        let kind = own_kind(id).or_else(|| self.schema.kind())?;
+        let value = self.schema.read(value)?;
+        // Jira would refuse an option that nobody should choose any more.
+        let offered: Vec<_> = self.allowed_values.iter().filter_map(option).collect();
+        let is_offered = |entry: &Choice| {
+            let mut all = offered
+                .iter()
+                .flat_map(|option| option.below.iter().chain([&option.choice]));
+            self.allowed_values.is_empty() || all.any(|offered| offered.id == entry.id)
+        };
+        (kind.fits(&value) && value.entries().iter().all(is_offered)).then_some(value)
+    }
+
     fn read_as(
         self,
         kind: FieldType,
@@ -683,6 +698,49 @@ mod tests {
             name: "Sam Potter".into(),
             picture: None,
         }
+    }
+
+    #[test]
+    fn reads_only_default_values_that_the_user_could_have_entered() {
+        let default = |kind: &str, custom: &str, allowed: Value, value: Value| {
+            let meta: FieldMeta = serde_json::from_value(json!({
+                "schema": { "type": kind, "custom": format!("{JIRA}{custom}") },
+                "allowedValues": allowed,
+            }))
+            .unwrap();
+            meta.read_default("customfield_1", value)
+        };
+        let none = || json!([]);
+        assert_eq!(
+            default("date", "datepicker", none(), json!("2027-01-31")),
+            Some(FieldValue::Date("2027-01-31".parse().unwrap()))
+        );
+        let document = json!({ "type": "doc", "version": 1, "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Boil it" }] },
+        ] });
+        assert_eq!(
+            default("string", "textarea", none(), document.clone()),
+            Some(FieldValue::LongText(document))
+        );
+        // Jira would refuse a long text without its format.
+        assert_eq!(
+            default("string", "textarea", none(), json!("Boil it")),
+            None
+        );
+        assert_eq!(default("number", "float", none(), json!("many")), None);
+
+        let teas = json!([
+            { "id": "1", "value": "Green", "children": [{ "id": "2", "value": "Sencha" }] },
+            { "id": "3", "value": "Black", "disabled": true },
+        ]);
+        let sencha =
+            json!({ "id": "1", "value": "Green", "child": { "id": "2", "value": "Sencha" } });
+        assert_eq!(
+            default("option-with-child", "cascadingselect", teas.clone(), sencha),
+            Some(choices(&[("1", "Green"), ("2", "Sencha")]))
+        );
+        let black = json!([{ "id": "3", "value": "Black" }]);
+        assert_eq!(default("array", "multiselect", teas, black), None);
     }
 
     #[test]

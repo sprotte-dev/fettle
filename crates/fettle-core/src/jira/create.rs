@@ -24,6 +24,8 @@ const PAGE_SIZE: usize = 200;
 const ISSUE_MARK: &str = "dev.sprotte.fettle";
 /// The clocks of Jira's servers can differ a little.
 const OVERLAP_MINUTES: i64 = 5;
+/// Leaves an option field empty. Jira replaces `null` with the default value.
+const NO_OPTION: &str = "-1";
 
 pub(crate) enum Sent {
     Created { id: String, key: String },
@@ -189,14 +191,29 @@ fn fields(new: &NewIssue, user_id: &str) -> Value {
     for FilledField { field, value } in &new.fields {
         fields[&field.id] = write(field.kind, Some(value));
     }
+    for field in &new.emptied {
+        fields[&field.id] = json!({ "id": NO_OPTION });
+    }
     fields
 }
 
 fn form(raw: Vec<RawField>) -> CreateForm {
     let mut form = CreateForm::default();
-    for field in raw {
-        let is_required = field.meta.required && !field.has_default_value;
-        let known = match field.field_id.as_str() {
+    for RawField {
+        field_id: id,
+        has_default_value,
+        default_value,
+        meta,
+    } in raw
+    {
+        // The window only shows the default values of the other fields.
+        let default = default_value
+            .filter(|_| !matches!(id.as_str(), "assignee" | "labels"))
+            .and_then(|value| meta.read_default(&id, value));
+        // Whoever sees the default value can also remove it, and Jira requires one anyway.
+        let is_missing = meta.required && !has_default_value;
+        let is_required = is_missing || meta.required && default.is_some();
+        let known = match id.as_str() {
             "summary" => CreateField::Summary,
             "description" => CreateField::Description,
             "assignee" => CreateField::Assignee,
@@ -209,35 +226,38 @@ fn form(raw: Vec<RawField>) -> CreateForm {
                 form.needs_reporter = is_required;
                 continue;
             }
-            // It has its own place in an issue, but not in a new one.
-            DUE => {
-                form.others.push(FormField {
-                    field: Field::due(field.meta.name),
-                    is_required,
-                });
-                continue;
-            }
             _ => {
-                let name = field.meta.name.clone();
-                match field.meta.read(field.field_id, &["set"], &mut form.options) {
+                let name = meta.name.clone();
+                let other = if id == DUE {
+                    // It has its own place in an issue, but not in a new one.
+                    Some(FormField {
+                        field: Field::due(meta.name),
+                        is_required,
+                    })
+                } else {
+                    meta.read(id.clone(), &["set"], &mut form.options)
+                };
+                match other {
                     Some(other) if other.field.kind != FieldType::Other => {
+                        form.defaults.extend(default.map(|value| (id, value)));
                         form.others.push(FormField {
                             is_required,
                             ..other
                         });
                     }
                     // Only a problem when Jira insists on it.
-                    _ => form.unsupported.extend(is_required.then_some(name)),
+                    _ => form.unsupported.extend(is_missing.then_some(name)),
                 }
                 continue;
             }
         };
         if known == CreateField::Priority {
-            let values = field.meta.allowed_values.into_iter();
+            let values = meta.allowed_values.into_iter();
             form.priorities = values
                 .filter_map(|value| serde_json::from_value(value).ok())
                 .collect::<Vec<Priority>>();
         }
+        form.defaults.extend(default.map(|value| (id, value)));
         form.fields.push(known);
         if is_required {
             form.required.push(known);
@@ -276,6 +296,8 @@ struct RawField {
     field_id: String,
     #[serde(default)]
     has_default_value: bool,
+    /// Missing for some fields that have one, such as people.
+    default_value: Option<Value>,
     #[serde(flatten)]
     meta: FieldMeta,
 }

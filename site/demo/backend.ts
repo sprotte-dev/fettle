@@ -229,6 +229,7 @@ const FORM: CreateForm = {
   required: ["summary"],
   priorities: PRIORITIES,
   others: [],
+  defaults: {},
   unsupported: [],
   needsReporter: false,
 };

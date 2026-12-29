@@ -257,6 +257,36 @@ impl FieldType {
         matches!(self, Self::Person | Self::People)
     }
 
+    /// Whether the user could have entered this value.
+    pub(crate) fn fits(self, value: &FieldValue) -> bool {
+        match value {
+            FieldValue::Text(_) => self == Self::Text,
+            FieldValue::LongText(_) => self == Self::LongText,
+            FieldValue::Number(_) => self == Self::Number,
+            FieldValue::Date(_) => self == Self::Date,
+            FieldValue::Time(_) => self == Self::DateTime,
+            FieldValue::Url(_) => self == Self::Url,
+            FieldValue::People(_) => self.is_person(),
+            FieldValue::TimeTracking { .. } => self == Self::TimeTracking,
+            FieldValue::Choices(_) => matches!(
+                self,
+                Self::Choice
+                    | Self::Choices
+                    | Self::Cascade
+                    | Self::Labels
+                    | Self::Group
+                    | Self::Groups
+                    | Self::Version
+                    | Self::Versions
+                    | Self::Components
+                    | Self::Project
+                    | Self::Sprint
+                    | Self::Team
+            ),
+            FieldValue::Unreadable => false,
+        }
+    }
+
     /// Whether the user adds and removes values one by one.
     pub(crate) fn has_several(self) -> bool {
         matches!(
