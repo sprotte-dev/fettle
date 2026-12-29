@@ -56,7 +56,13 @@ jobs:
             case "$file" in
               docs/*|site/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
                 ;;
-              src/*|scripts/*|index.html|package.json|bun.lock|tsconfig.json|tsconfig.node.json|vite.config.ts)
+              # Shared across Rust and the frontend (src/shared/emojis.ts imports emojis.json;
+              # package.json and bun.lock control @tauri-apps/cli and scripts.build).
+              crates/fettle-core/src/emojis.json|package.json|bun.lock)
+                frontend=true
+                rust=true
+                ;;
+              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts)
                 frontend=true
                 ;;
               crates/*|src-tauri/*|Cargo.toml|Cargo.lock)
