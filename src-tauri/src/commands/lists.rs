@@ -22,10 +22,10 @@ pub fn list_states(store: State<LocalStore>) -> Result<Vec<(ListId, ListState)>,
     store.with(|store| store.list_states())
 }
 
-/// Tells the sync which list the user is looking at.
+/// Tells the sync which lists the user is looking at.
 #[tauri::command(async)]
-pub fn show_list(background: State<sync::Background>, list: ListId) {
-    background.list_shown(list);
+pub fn show_lists(background: State<sync::Background>, lists: Vec<ListId>) {
+    background.lists_shown(lists);
 }
 
 #[tauri::command(async)]

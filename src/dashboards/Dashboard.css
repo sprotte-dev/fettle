@@ -1,0 +1,166 @@
+.dashboard {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px;
+  overflow: hidden auto;
+  scroll-padding: 12px;
+  container-type: inline-size;
+}
+
+.dashboard:focus-visible {
+  outline: none;
+}
+
+.dashboard-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dashboard-column {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The same width as in DashboardPage.tsx */
+@container (max-width: 720px) {
+  .dashboard-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .dashboard-column + .dashboard-column > .gap:first-child {
+    display: none;
+  }
+
+  .empty-column {
+    display: none;
+  }
+}
+
+.gap {
+  flex-shrink: 0;
+  position: relative;
+  height: 12px;
+}
+
+.gap[data-over]::after {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
+  border-radius: 1px;
+  background: var(--patina);
+}
+
+.empty-column {
+  padding: 20px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+
+.tile {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.tile header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 6px 0 8px;
+  white-space: nowrap;
+  background: var(--chrome);
+  cursor: grab;
+}
+
+.tile h2 {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.tile h2 button {
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.tile h2:not(:has(button)) {
+  padding: 0 8px;
+}
+
+.tile .source {
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.tile-list {
+  display: grid;
+}
+
+/* It is exactly as high as its rows. */
+.tile-list .list {
+  overflow: hidden;
+}
+
+.tile-note {
+  padding: 8px 16px;
+}
+
+.tile .more {
+  display: block;
+  width: 100%;
+  padding: 5px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 12px;
+  text-align: left;
+}
+
+/* In half of the window, the summary needs the space more than names do. */
+@container (max-width: 700px) {
+  .tile .row {
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 56px;
+  }
+
+  .tile .with-assignee .row {
+    grid-template-columns: 14px var(--key-width) minmax(0, 1fr) 18px 56px;
+  }
+
+  .tile .row .priority,
+  .tile .row .person > :last-child {
+    display: none;
+  }
+
+  .tile .row :is(.assignee, time) {
+    display: block;
+  }
+}
+
+.tile[data-dragged] {
+  opacity: 0.35;
+}
+
+.tile.ghost {
+  position: fixed;
+  z-index: 3;
+  inset: 0 auto auto 0;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.dashboard[data-dragging],
+.dashboard[data-dragging] * {
+  cursor: grabbing;
+}

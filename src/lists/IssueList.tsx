@@ -17,7 +17,7 @@ import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
 import "./IssueList.css";
 
-const ROW_HEIGHT = 32;
+export const ROW_HEIGHT = 32;
 
 export interface IssueGroup {
   /** Different for every group, unlike the title. */

@@ -490,6 +490,19 @@ fn setting<T: DeserializeOwned>(
     Ok(value)
 }
 
+fn save_setting(
+    db: &Connection,
+    account: &str,
+    name: &str,
+    value: &impl Serialize,
+) -> Result<(), StoreError> {
+    db.execute(
+        "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
+        [account, name, &json(value)],
+    )?;
+    Ok(())
+}
+
 fn read_ids<C: FromIterator<String>>(
     db: &Connection,
     sql: &str,

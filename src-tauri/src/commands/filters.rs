@@ -60,3 +60,18 @@ pub fn save_view(
 pub fn delete_view(store: State<LocalStore>, id: i64) -> Result<(), String> {
     store.with(|store| store.delete_view(id))
 }
+
+/// `None` when the user has never had one.
+#[tauri::command(async)]
+pub fn read_dashboards(store: State<LocalStore>) -> Result<Option<Value>, String> {
+    store.with(|store| store.dashboards())
+}
+
+#[tauri::command(async)]
+pub fn save_dashboards(
+    store: State<LocalStore>,
+    account: &str,
+    dashboards: Value,
+) -> Result<(), String> {
+    store.with(|store| store.save_dashboards(account, &dashboards))
+}

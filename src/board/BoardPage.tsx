@@ -24,7 +24,7 @@ import { useActions, useProvide, type Field, type Side } from "../shared/actions
 import { filterIssues, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
-import { FilterIcon } from "../shared/icons";
+import { DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
@@ -32,12 +32,12 @@ import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
 import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
 import { ActionButton } from "../shared/Tooltip";
-import { pageKey, useFilter } from "../shared/useFilter";
+import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
 import { fillColumns, findCard, nextFilled, waysInto, type Position } from "./columns";
 import { useBoard, useSprint } from "./useBoard";
 import { useCardSelection } from "./useCardSelection";
-import { useDrag } from "./useDrag";
+import { useDrag } from "../shared/useDrag";
 import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
 
@@ -145,13 +145,17 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
   };
 
   useDrag({
-    board: scroller,
+    area: scroller,
     ghost,
-    onStart(issueId, card) {
+    handle: "[data-issue]",
+    inner: ".cards",
+    findTarget: (x, y) => document.elementFromPoint(x, y)?.closest("[data-column]") ?? null,
+    onStart(card) {
+      const issueId = card.getAttribute("data-issue")!;
       const position = findCard(columns, issueId);
       if (!position) return false;
       const issue = select(position);
-      flushSync(() => setDrag({ issue, width: card.width, board, issues, moves }));
+      flushSync(() => setDrag({ issue, width: card.getBoundingClientRect().width, board, issues, moves }));
       allowedTransitions(issueId).then(
         (transitions) => setDrag((drag) => (drag?.issue === issue ? { ...drag, transitions } : drag)),
         // Dropping the card tries again and then says why it failed.
@@ -159,11 +163,12 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
       );
       return true;
     },
-    onEnd(column) {
+    onEnd(target) {
       setDrag(undefined);
       // The sync can have changed or removed it meanwhile.
       const issue = savedIssues.find((issue) => issue.id === drag?.issue.id);
-      if (!issue || column === undefined) return;
+      if (!issue || !target) return;
+      const column = Number(target.getAttribute("data-column"));
       const drop = dropOn(column);
       if (drop === "allowed" || drop === "browser") move(issue, column);
     },
@@ -240,6 +245,8 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
     switchLayout: arranging?.onSwitchLayout,
     savedFilter,
     unsaved: toSave,
+    addToDashboard: () =>
+      actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
     leave: waiting || problem !== undefined || isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
@@ -350,6 +357,9 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, arra
             <FilterIcon />
           </ActionButton>
           {arrangementPicker.button}
+          <ActionButton action="addToDashboard">
+            <DashboardIcon />
+          </ActionButton>
         </>
       }
     >

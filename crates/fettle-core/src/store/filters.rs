@@ -1,4 +1,4 @@
-//! Filters that are saved in Jira, and those that are saved in Fettle.
+//! Filters that are saved in Jira, those that are saved in Fettle, and dashboards.
 
 use std::collections::HashMap;
 
@@ -8,12 +8,15 @@ use serde_json::Value;
 use super::{
     Changed, Store, StoreError, json,
     lists::{account, remove_unused_lists},
-    read_json,
+    read_json, save_setting, setting,
 };
 use crate::{
     jira::filter::Filter,
     list::{FilterChoice, View},
 };
+
+/// The setting with all dashboards of the user.
+const DASHBOARDS: &str = "dashboards";
 
 impl Store {
     /// The user's favourites and the filters they have chosen, by name.
@@ -158,5 +161,16 @@ impl Store {
             [id],
         )?;
         Ok(())
+    }
+
+    /// Every dashboard of the user. Only the window reads what is in there.
+    pub fn dashboards(&self) -> Result<Option<Value>, StoreError> {
+        setting(&self.db, &account(&self.db)?, DASHBOARDS)
+    }
+
+    /// Replaces all dashboards. The user can have switched to another account meanwhile, which must
+    /// not get them.
+    pub fn save_dashboards(&self, account: &str, dashboards: &Value) -> Result<(), StoreError> {
+        save_setting(&self.db, account, DASHBOARDS, dashboards)
     }
 }

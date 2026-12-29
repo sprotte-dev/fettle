@@ -10,13 +10,19 @@ import {
   onSettings,
   readInbox,
   readIssue,
+  showLists,
   takeClick,
+  type Dashboard,
   type Issue,
-  type ListId,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
 import { Create, type Start } from "../create/Create";
+import { DashboardDialog, type DashboardTask } from "../dashboards/DashboardDialogs";
+import { DashboardPage } from "../dashboards/DashboardPage";
+import { removeTile } from "../dashboards/layout";
+import { findSource, type Sources } from "../dashboards/sources";
+import { useDashboards } from "../dashboards/useDashboards";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { InboxPage } from "../inbox/InboxPage";
 import { isUnread } from "../inbox/news";
@@ -25,6 +31,7 @@ import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ArrangedPage } from "../lists/ArrangedPage";
+import { isKnown, titleOf } from "../lists/names";
 import { useRank } from "../lists/useArrangement";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
@@ -35,9 +42,11 @@ import {
   Actions,
   ActionsContext,
   goTo,
+  goToDashboard,
   goToFilter,
   type ActionId,
   type Field,
+  type Shell,
 } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
 import {
@@ -50,11 +59,13 @@ import {
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
 import { TEXT_FIELDS } from "../shared/keys";
-import { Menu } from "../shared/Menu";
+import { Menu, MenuItems } from "../shared/Menu";
+import { Message, Page } from "../shared/Page";
 import { FieldPicker } from "../shared/pickers";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
+  listKey,
   Memory,
   MemoryContext,
   useChanged,
@@ -69,15 +80,14 @@ import { JiraFilterPicker } from "./JiraFilterPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import { Shortcuts } from "./Shortcuts";
-import { isKnown, Sidebar, titleOf } from "./Sidebar";
+import { Sidebar, type Place } from "./Sidebar";
 import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
 import "./App.css";
 
 /** What the window shows. */
 interface Route {
-  /** A list or a board. */
-  list: ListId;
+  place: Place;
   /** The saved filter through which the user looks at it. */
   filterId?: number;
   /** The open issue next to it. */
@@ -97,6 +107,10 @@ type Dialog =
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
 
+const MINE: Place = { kind: "mine" };
+/** Where the dashboard is saved that Fettle starts with. Empty for "My issues". */
+const START = "start";
+
 const NOTICE_TIME = 4000;
 /** By then, the first list is on the screen. */
 const EDITOR_DELAY = 500;
@@ -105,9 +119,11 @@ const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const PROJECT_HINTS: ActionId[] = ["open", "status", "filter", "switchLayout"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const INBOX_HINTS: ActionId[] = ["open", "preview", "read", "readAll"];
+const DASHBOARD_HINTS: ActionId[] = ["open", "status", "columnRight", "tileMenu", "addToDashboard"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
 
-function hintsFor({ kind }: ListId) {
+function hintsFor({ kind }: Place) {
+  if (kind === "dashboard") return DASHBOARD_HINTS;
   if (kind === "board") return BOARD_HINTS;
   if (kind === "inbox") return INBOX_HINTS;
   return kind === "project" ? PROJECT_HINTS : LIST_HINTS;
@@ -163,7 +179,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window memory={memory} session={session} isNew={isNew} />
+              <Window {...{ account, memory, session, isNew }} />
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -172,17 +188,22 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   );
 }
 
-interface Props extends Omit<AccountProps, "account"> {
+interface Props extends AccountProps {
   memory: Memory;
 }
 
-function Window({ memory, session, isNew }: Props) {
+function Window({ account, memory, session, isNew }: Props) {
   const unfinished = use(UnfinishedContext);
-  const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
+  const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
+  const [route, setRoute] = useState<Route>(() => ({
+    place: startId === undefined ? MINE : { kind: "dashboard", id: startId },
+  }));
   /** What the list or the search knew about the open issue. */
   const [known, setKnown] = useState<Issue>();
   const [dialog, setDialog] = useState<Dialog>();
   const [filterTask, setFilterTask] = useState<FilterTask>();
+  const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
+  const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
   const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
@@ -196,19 +217,24 @@ function Window({ memory, session, isNew }: Props) {
   useChanged((changed) => memory.outdate(changed));
   useMouseMark();
 
+  function saveStart(id: string | undefined) {
+    memory.store(START, id ?? "");
+    setStartId(id);
+  }
+
   const [actions] = useState(() => {
     const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
     const toggle = (dialog: Dialog) =>
       setDialog((open) => (open === dialog ? undefined : dialog));
     const actions: Actions = new Actions({
       showList(list) {
-        setRoute({ list });
+        setRoute({ place: list });
         hideOverlay();
       },
       showFilter({ id, view }) {
         memory.places.delete(`filter:${pageKey(view.list, id)}`);
         setVisit((visit) => visit + 1);
-        setRoute({ list: view.list, filterId: id });
+        setRoute({ place: view.list, filterId: id });
         hideOverlay();
       },
       open(issue, takesFocus) {
@@ -231,6 +257,20 @@ function Window({ memory, session, isNew }: Props) {
       saveFilter: (view, current) => setFilterTask({ kind: "save", view, current }),
       renameFilter: (filter) => setFilterTask({ kind: "rename", filter }),
       deleteFilter: (filter) => setFilterTask({ kind: "delete", filter }),
+      showDashboard(id) {
+        setRoute({ place: { kind: "dashboard", id } });
+        hideOverlay();
+      },
+      createDashboard: () => setDashboardTask({ kind: "create" }),
+      renameDashboard: (dashboard) => setDashboardTask({ kind: "rename", dashboard }),
+      deleteDashboard: (dashboard) => setDashboardTask({ kind: "delete", dashboard }),
+      startWith(dashboard) {
+        saveStart(dashboard?.id);
+        setNotice({ text: `Fettle now starts with ${dashboard?.name ?? "My issues"}` });
+      },
+      showDashboardMenu: (dashboard, anchor) => setDashboardMenu({ dashboard, anchor }),
+      addToDashboard: (source, hasUnsaved) =>
+        setDashboardTask({ kind: "add", source, hasUnsaved }),
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
@@ -250,7 +290,7 @@ function Window({ memory, session, isNew }: Props) {
   useSettingsMenu(actions);
   useNotifications(actions);
 
-  const { value: allProjects } = useSaved({
+  const { value: allProjects, error: databaseError } = useSaved({
     key: "projects",
     read: listProjects,
     isAffected: (changed) => changed.projects ?? false,
@@ -275,6 +315,12 @@ function Window({ memory, session, isNew }: Props) {
     read: readInbox,
     isAffected: (changed) => changed.lists.some(({ kind }) => kind === "inbox"),
   });
+  const {
+    dashboards,
+    error: dashboardsError,
+    change: changeDashboards,
+    changeOne: changeDashboard,
+  } = useDashboards(account, actions.shell.tell);
   const rank = useRank();
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
@@ -298,18 +344,42 @@ function Window({ memory, session, isNew }: Props) {
       ]),
       ...jiraFilters.map(({ id, name }) => goTo(name, { kind: "filter", id })),
       ...filters.map(goToFilter),
+      ...(dashboards ?? []).map(goToDashboard),
     ],
-    [projects, jiraFilters, filters],
+    [projects, jiraFilters, filters, dashboards],
   );
+  const sources: Sources = { projects, jiraFilters, filters };
+  /** Also what the user has removed from the sidebar. Missing while anything is read. */
+  const knownSources: Sources | undefined = allProjects &&
+    allJiraFilters &&
+    allFilters && { projects: allProjects, jiraFilters: allJiraFilters, filters: allFilters };
 
-  const { list, issueId, filterId } = route;
+  const { place, issueId, filterId } = route;
   const filter = filters.find(({ id }) => id === filterId);
+  const dashboard =
+    place.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
   // The user or Jira can remove what is on the screen.
-  if (allProjects && allJiraFilters && !isKnown(list, projects, jiraFilters)) {
-    setRoute({ list: { kind: "mine" } });
+  if (place.kind === "dashboard") {
+    if (dashboards && !dashboard) setRoute({ place: MINE, issueId });
+  } else if (allProjects && allJiraFilters && !isKnown(place, projects, jiraFilters)) {
+    setRoute({ place: MINE });
   } else if (allFilters && filterId !== undefined && !filter) {
-    setRoute({ list, issueId });
+    setRoute({ place, issueId });
   }
+
+  const shown =
+    place.kind === "dashboard"
+      ? (dashboard?.columns.flat() ?? []).flatMap(
+          ({ source }) => findSource(source, sources)?.list ?? [],
+        )
+      : [place];
+  const visible = new Map(shown.map((list) => [listKey(list), list]));
+  const showVisible = useEffectEvent(() => {
+    showLists([...visible.values()]);
+  });
+  // Another order is no reason to tell the sync.
+  const visibleKeys = [...visible.keys()].sort().join(" ");
+  useEffect(() => showVisible(), [visibleKeys]);
 
   const mustLogIn = needsLogin(session);
   const askForLogin = useEffectEvent(() => {
@@ -344,22 +414,69 @@ function Window({ memory, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (!dialog && !filterTask && document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, filterTask, actions]);
+    if (!dialog && !filterTask && !dashboardTask && document.activeElement === document.body) actions.parts.view?.focus?.();
+  }, [dialog, filterTask, dashboardTask, actions]);
 
   if (!isListening || !rank) return null;
 
-  const title = titleOf(list, projects, jiraFilters);
-  const page = {
+  const title =
+    place.kind === "dashboard"
+      ? (dashboard?.name ?? "")
+      : titleOf(place, projects, jiraFilters);
+  const shared = { title, openId: issueId, marked: menu?.issue, sync };
+
+  function page() {
+    if (place.kind === "dashboard") {
+      if (dashboard && knownSources && rank) {
+        return (
+          <DashboardPage
+            {...shared}
+            key={dashboard.id}
+            dashboard={dashboard}
+            isStart={dashboard.id === startId}
+            sources={sources}
+            knownSources={knownSources}
+            rank={rank}
+            onChange={(columns) =>
+              changeDashboard(dashboard.id, (dashboard) => ({ ...dashboard, columns }))
+            }
+          />
+        );
+      }
+      const error = dashboardsError ?? databaseError;
+      return (
+        <Page title={title}>
+          {error !== undefined && (
+            <Message title="The dashboard could not be loaded" text={error} />
+          )}
+        </Page>
+      );
+    }
+    if (place.kind === "inbox") {
+      return (
+        <InboxPage
+          {...shared}
+          items={inbox.value}
+          error={inbox.error}
+          state={states?.find(([{ kind }]) => kind === "inbox")?.[1]}
+        />
+      );
+    }
     // Another list or filter needs another page.
-    key: `${pageKey(list, filterId)} ${visit}`,
-    list,
-    title,
-    savedFilter: filter,
-    openId: issueId,
-    marked: menu?.issue,
-    sync,
-  };
+    const key = `${pageKey(place, filterId)} ${visit}`;
+    const list = { ...shared, list: place, savedFilter: filter };
+    return place.kind === "board" ? (
+      <BoardPage {...list} key={key} />
+    ) : (
+      <ArrangedPage
+        {...list}
+        key={key}
+        rank={rank!}
+        isWithoutProjects={allProjects !== undefined && projects.length === 0}
+      />
+    );
+  }
+
   const closeDialog = () => setDialog(undefined);
   const isCovered = isNarrow && issueId !== undefined;
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
@@ -368,10 +485,11 @@ function Window({ memory, session, isNew }: Props) {
       <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
         {isSidebarShown && (
           <Sidebar
-            current={list}
+            current={place}
             currentFilter={filter}
             projects={projects}
             filters={filters}
+            dashboards={dashboards ?? []}
             jiraFilters={jiraFilters}
             states={states}
             unread={inbox.value?.filter(isUnread).length ?? 0}
@@ -381,26 +499,7 @@ function Window({ memory, session, isNew }: Props) {
         )}
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
-          {list.kind === "inbox" ? (
-            <InboxPage
-              title={title}
-              items={inbox.value}
-              error={inbox.error}
-              state={states?.find(([{ kind }]) => kind === "inbox")?.[1]}
-              openId={issueId}
-              marked={menu?.issue}
-              sync={sync}
-            />
-          ) : list.kind === "board" ? (
-            <BoardPage {...page} key={page.key} />
-          ) : (
-            <ArrangedPage
-              {...page}
-              key={page.key}
-              rank={rank}
-              isWithoutProjects={allProjects !== undefined && projects.length === 0}
-            />
-          )}
+          {page()}
         </main>
         {issueId !== undefined && (
           <IssuePanel
@@ -412,7 +511,7 @@ function Window({ memory, session, isNew }: Props) {
         )}
         <Footer
           notice={notice?.text}
-          hints={issueId !== undefined ? ISSUE_HINTS : hintsFor(list)}
+          hints={issueId !== undefined ? ISSUE_HINTS : hintsFor(place)}
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}
@@ -473,19 +572,48 @@ function Window({ memory, session, isNew }: Props) {
           filters={filters}
           // An updated one is on the screen already.
           onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
-          onDeleted={({ id }) =>
-            setRoute((route) => (route.filterId === id ? { ...route, filterId: undefined } : route))
-          }
+          onDeleted={({ id }) => {
+            setRoute((route) => (route.filterId === id ? { ...route, filterId: undefined } : route));
+            changeDashboards((dashboards) =>
+              dashboards.map((dashboard) => ({
+                ...dashboard,
+                columns: removeTile(dashboard.columns, { kind: "saved", id }),
+              })),
+            );
+          }}
           onClose={() => setFilterTask(undefined)}
+        />
+      )}
+      {dashboardMenu && (
+        <MenuItems
+          name={dashboardMenu.dashboard.name}
+          items={itemsFor(dashboardMenu.dashboard, startId, actions.shell)}
+          anchor={dashboardMenu.anchor}
+          onClose={() => setDashboardMenu(undefined)}
+        />
+      )}
+      {dashboardTask && dashboards && (
+        <DashboardDialog
+          key={dashboardTask.kind}
+          task={dashboardTask}
+          title={filter?.name ?? title}
+          dashboards={dashboards}
+          onChange={changeDashboards}
+          onChangeOne={changeDashboard}
+          onCreate={(source) => setDashboardTask({ kind: "create", source })}
+          onCreated={actions.shell.showDashboard}
+          onDeleted={(id) => id === startId && saveStart(undefined)}
+          onTell={(text) => setNotice({ text })}
+          onClose={() => setDashboardTask(undefined)}
         />
       )}
       <Create
         start={creating}
         projects={projects}
         current={projects.find(({ id, boards }) =>
-          list.kind === "project"
-            ? id === list.id
-            : list.kind === "board" && boards.some((board) => board.id === list.id),
+          place.kind === "project"
+            ? id === place.id
+            : place.kind === "board" && boards.some((board) => board.id === place.id),
         )}
         onClose={() => setCreating(undefined)}
       />
@@ -493,6 +621,15 @@ function Window({ memory, session, isNew }: Props) {
     </ActionsContext>
   );
 }
+
+/** The right-click menu of a dashboard. */
+const itemsFor = (dashboard: Dashboard, startId: string | undefined, shell: Shell) => [
+  dashboard.id === startId
+    ? { name: ACTIONS.startWithMine.name, run: () => shell.startWith(undefined) }
+    : { name: ACTIONS.startHere.name, run: () => shell.startWith(dashboard) },
+  { name: "Rename", run: () => shell.renameDashboard(dashboard) },
+  { name: "Delete", run: () => shell.deleteDashboard(dashboard) },
+];
 
 /** Opens the settings from the menu of the app, unless something else is open. */
 function useSettingsMenu(actions: Actions) {
@@ -539,7 +676,7 @@ async function readSavedFilters({ names }: Memory) {
 }
 
 const logOutText = (unsent: number) =>
-  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts and saved filters stay for your return."}`;
+  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts, saved filters and dashboards stay for your return."}`;
 
 function onWidthChange(handle: () => void) {
   const query = narrow();
@@ -547,9 +684,15 @@ function onWidthChange(handle: () => void) {
   return () => query.removeEventListener("change", handle);
 }
 
-/** Where the window shows a field of the issue. The open issue comes before its row or card. */
+/**
+ * Where the window shows a field of the issue. The open issue comes before its row or card. On a
+ * dashboard, it can have several rows, and the selected one comes first.
+ */
 function findField(issue: Issue, field: Field) {
-  const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].reverse();
+  const order = (place: Element) => ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
+  const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].sort(
+    (a, b) => order(a) - order(b),
+  );
   const isVisible = (element: Element) => element.getClientRects().length > 0;
   const fields = places.flatMap((place) => [...place.querySelectorAll(`[data-field="${field}"]`)]);
   return fields.find(isVisible) ?? places.find(isVisible);

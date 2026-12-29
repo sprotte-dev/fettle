@@ -14,6 +14,7 @@ import type {
   CreateForm,
   CreateType,
   Creation,
+  Dashboard,
   Draft,
   Edit,
   FilterChoice,
@@ -130,6 +131,8 @@ export const backend = {
   /** What a search for filters in Jira finds, or why it fails. */
   foundFilters: [] as FilterChoice[] | Error,
   savedFilters: [] as SavedFilter[],
+  /** Saved by the account in `SESSION`. */
+  dashboards: null as Dashboard[] | null,
   boards: [] as Board[],
   /** The projects as boards, by ID. */
   projectBoards: {} as Record<string, Board>,
@@ -186,6 +189,8 @@ export const backend = {
   onFindPeople: (_query: string): Person[] | Promise<Person[]> => [],
   /** Every edit, retry and discard the app has asked for. */
   requests: [] as unknown[],
+  /** The lists on the screen, as the sync knows them. */
+  visible: [] as string[],
   /** The lists the app has read. */
   read: [] as string[],
   loaded: [] as string[],
@@ -333,6 +338,8 @@ type Payload = Record<string, string> & {
   edit: Edit;
   before?: Edit;
   list: ListId;
+  lists: ListId[];
+  dashboards: Dashboard[];
   draft: Draft | null;
   isChosen: boolean;
   ids: string[];
@@ -359,7 +366,10 @@ async function create(find: () => Creation | null | Promise<Creation | null>) {
 
 async function answer(command: string, payload: Payload) {
   if (command === "sync_status") return backend.status;
-  if (command === "show_list") return;
+  if (command === "show_lists") {
+    backend.visible = payload.lists.map(listKey);
+    return;
+  }
   if (command === "read_session") return backend.session;
   if (command === "take_click") {
     const { click } = backend;
@@ -425,6 +435,13 @@ async function answer(command: string, payload: Payload) {
     }
     case "delete_view":
       backend.savedFilters = backend.savedFilters.filter((filter) => filter.id !== Number(id));
+      return;
+    case "read_dashboards":
+      return backend.dashboards;
+    case "save_dashboards":
+      await backend.onSave();
+      // The database only keeps text.
+      backend.dashboards = JSON.parse(JSON.stringify(payload.dashboards));
       return;
     case "check_login": {
       const { site, email, token } = payload;
@@ -628,6 +645,8 @@ export function useBackend() {
       jiraFilters: [],
       foundFilters: [],
       savedFilters: [],
+      dashboards: null,
+      visible: [],
       boards: [],
       projectBoards: {},
       priorities: PRIORITIES,

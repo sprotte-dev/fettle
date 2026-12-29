@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type {
+  Dashboard,
   FilterChoice,
   ListId,
   ListState,
@@ -7,20 +8,21 @@ import type {
   SavedFilter,
   SyncStatus,
 } from "../backend";
+import { titleOf } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId } from "../shared/actions";
 import { PlusIcon, SettingsIcon, StateIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
-import { tip } from "../shared/Tooltip";
+import { ActionButton, tip } from "../shared/Tooltip";
 import { savedWidth, SidebarEdge } from "./SidebarEdge";
 import "./Sidebar.css";
 
-const OWN_LISTS: [ActionId, string, ListId][] = [
-  ["inbox", "Inbox", { kind: "inbox" }],
-  ["mine", "My issues", { kind: "mine" }],
-  ["sprint", "Current sprint", { kind: "sprint" }],
-  ["recent", "Recently opened", { kind: "recent" }],
+const OWN_LISTS: [ActionId, ListId][] = [
+  ["inbox", { kind: "inbox" }],
+  ["mine", { kind: "mine" }],
+  ["sprint", { kind: "sprint" }],
+  ["recent", { kind: "recent" }],
 ];
 
 const SETUP: [ActionId, () => ReactNode][] = [
@@ -29,36 +31,11 @@ const SETUP: [ActionId, () => ReactNode][] = [
   ["settings", SettingsIcon],
 ];
 
-/** The name of a list or board, as the sidebar shows it. */
-export function titleOf(list: ListId, projects: ProjectChoice[], jiraFilters: FilterChoice[]) {
-  switch (list.kind) {
-    case "project":
-      return projects.find(({ id }) => id === list.id)?.name ?? "";
-    case "board":
-      return projects.flatMap(({ boards }) => boards).find(({ id }) => id === list.id)?.name ?? "";
-    case "filter":
-      return jiraFilters.find(({ id }) => id === list.id)?.name ?? "";
-    default:
-      return OWN_LISTS.find(([, , { kind }]) => kind === list.kind)![1];
-  }
-}
-
-/** Whether the user can still go there. */
-export function isKnown(list: ListId, projects: ProjectChoice[], jiraFilters: FilterChoice[]) {
-  switch (list.kind) {
-    case "project":
-      return projects.some(({ id }) => id === list.id);
-    case "board":
-      return projects.some(({ boards }) => boards.some(({ id }) => id === list.id));
-    case "filter":
-      return jiraFilters.some(({ id }) => id === list.id);
-    default:
-      return true;
-  }
-}
+/** A list, a board or a dashboard. */
+export type Place = ListId | { kind: "dashboard"; id: string };
 
 interface Props {
-  current: ListId;
+  current: Place;
   /** The saved filter on the screen, which belongs to `current`. */
   currentFilter: SavedFilter | undefined;
   /** Those the user has chosen. */
@@ -66,6 +43,7 @@ interface Props {
   jiraFilters: FilterChoice[];
   /** Those the user has saved in Fettle. */
   filters: SavedFilter[];
+  dashboards: Dashboard[];
   /** Missing while they are read. */
   states: [ListId, ListState][] | undefined;
   /** The number of issues with news. */
@@ -76,7 +54,8 @@ interface Props {
 }
 
 export function Sidebar(props: Props) {
-  const { current, currentFilter, projects, jiraFilters, filters, states, unread, sync, isOverlay } = props;
+  const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
+  const { unread, sync, isOverlay } = props;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -116,9 +95,33 @@ export function Sidebar(props: Props) {
       <nav ref={nav} className="sidebar" aria-label="Lists" style={{ width }}>
         <div className="window-buttons" data-tauri-drag-region />
         <div className="items">
-          {OWN_LISTS.map(([action, name, list]) => (
-            <Fragment key={action}>{item(list, name, action)}</Fragment>
+          {OWN_LISTS.map(([action, list]) => (
+            <Fragment key={action}>{item(list, titleOf(list, projects, jiraFilters), action)}</Fragment>
           ))}
+          <section aria-label="Dashboards">
+            <h2>
+              Dashboards
+              <ActionButton action="createDashboard">
+                <PlusIcon />
+              </ActionButton>
+            </h2>
+            {dashboards.map((dashboard) => (
+              <button
+                key={dashboard.id}
+                type="button"
+                aria-current={
+                  current.kind === "dashboard" && current.id === dashboard.id ? "page" : undefined
+                }
+                onClick={() => shell.showDashboard(dashboard.id)}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  shell.showDashboardMenu(dashboard, { x: event.clientX, y: event.clientY });
+                }}
+              >
+                <span className="name">{dashboard.name}</span>
+              </button>
+            ))}
+          </section>
           {filters.length > 0 && (
             <section aria-label="Saved filters">
               <h2>Saved filters</h2>

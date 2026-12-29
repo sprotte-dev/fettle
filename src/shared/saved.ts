@@ -1,6 +1,6 @@
 // Reads from the database and reads again when something has changed there.
 import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
-import { changeIssue, type Edit, type ListId, type SyncEvent } from "../backend";
+import { changeIssue, type Edit, type SyncEvent } from "../backend";
 
 /** What changes without a sync. */
 type Local = "session" | "savedFilters";
@@ -104,7 +104,9 @@ export function useRemembered<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
-export const listKey = (list: ListId) => ("id" in list ? `${list.kind}:${list.id}` : list.kind);
+/** Names a list, or anything else that is like one. */
+export const listKey = (list: { kind: string; id?: string | number }) =>
+  "id" in list ? `${list.kind}:${list.id}` : list.kind;
 
 interface Options<T> {
   /** Names what is read. A new key reads again. */

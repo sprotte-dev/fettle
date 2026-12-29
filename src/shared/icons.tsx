@@ -34,6 +34,21 @@ export const PlusIcon = () => (
   </svg>
 );
 
+export const MoreIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path strokeWidth="2" d="M3.5 8h.01M8 8h.01M12.5 8h.01" />
+  </svg>
+);
+
+export const DashboardIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <rect x="2.5" y="2.5" width="4.6" height="6.4" rx="1" />
+    <rect x="8.9" y="2.5" width="4.6" height="3.4" rx="1" />
+    <rect x="2.5" y="10.7" width="4.6" height="2.8" rx="1" />
+    <rect x="8.9" y="7.7" width="4.6" height="5.8" rx="1" />
+  </svg>
+);
+
 export const ReadIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m1.8 8.6 2.9 2.9 6-6.6M8.2 11.2l.3.3 6-6.6" />

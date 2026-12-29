@@ -23,10 +23,14 @@ export const GROUPS: [string, ActionId[]][] = [
       "saveFilter",
       "arrange",
       "switchLayout",
+      "addToDashboard",
     ],
   ],
   ["Inbox", ["read", "readAll"]],
-  ["Boards", ["columnLeft", "columnRight", "cardLeft", "cardRight"]],
+  [
+    "Boards and dashboards",
+    ["columnLeft", "columnRight", "cardLeft", "cardRight", "tileUp", "tileDown", "tileMenu"],
+  ],
   [
     "Selected or open issue",
     [
