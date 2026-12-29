@@ -15,7 +15,8 @@ concurrency:
 jobs:
   linux:
     name: Interface and formatting
-    runs-on: ubuntu-latest
+    # Pull requests from forks stay on GitHub's free runners so strangers cannot cause costs.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,9 +24,35 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bun install --frozen-lockfile
-      - run: bunx tsc
-      - run: bun run test
-      - run: cargo fmt --all --check
+      # These checks only read the checkout and touch separate caches, so run them together.
+      - name: Type check, interface tests, and Rust formatting
+        run: |
+          log_dir=$(mktemp -d)
+          pids=() titles=()
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "TypeScript check" bunx tsc
+          start "Interface tests" bun run test
+          start "Rust formatting" cargo fmt --all --check
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit $status, ${SECONDS}s)"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
 
   macos:
     name: Rust and desktop app
