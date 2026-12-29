@@ -343,7 +343,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 
 - Fettle asks GitHub for `latest.json` of the latest release once a day, and after a failure again within an hour. A new version appears as one quiet line in the sidebar. A click shows the news and "Update and restart". Nothing is installed without that click.
 - Asking GitHub, checking the signature and installing run in Rust. The window gets commands of our own and no permission of the updater, and the address is fixed in the app.
-- The request contains the name "Fettle" and, as with every request, the IP address. Nothing about the user, their Jira or their version of Fettle. A setting turns the check off. The privacy policy of the website does not cover the app today, so it gets a section about this request before the first release. Tony decides about its text.
+- The request contains the name "Fettle" and, as with every request, the IP address. Nothing about the user, their Jira or their version of Fettle. A setting turns the check off. The privacy policy of the website has a section about this request.
 - Before an update, Fettle saves unfinished texts. While a file is uploading, it does not install the update and says so.
 - If Fettle cannot replace itself, it says so and links to the download. If macOS runs it from a hidden, read-only place, as it does with a new download that nobody has moved, it asks the user to move it to Applications.
 - Only the download looks for updates. The workflow adds the public key when it builds, with `--config src-tauri/release.conf.json`. It never goes into `tauri.conf.json`, because then versions in development and self-built ones would look too.
@@ -366,7 +366,7 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 - [x] The updater, tested from one version to the next with its own identifier, a throwaway key and made-up data
 - [ ] The workflow for releases, tested up to a draft
 - [x] Key of the updater, environment "release"
-- [ ] Section about updates in the privacy policy
+- [x] Section about updates in the privacy policy
 - [ ] First release, after Tony has approved it
 - [ ] README, manual and development docs, after the download exists
 - [ ] Tony: Apple account and certificate. Then a signed release and the button on the website.
