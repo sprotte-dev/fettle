@@ -6,6 +6,7 @@ import type { AdfNode } from "../shared/RichText";
 import {
   attachment,
   backend,
+  EMPTY_CONTENT,
   finishSync,
   issue,
   ISSUES,
@@ -18,8 +19,6 @@ import {
 import { Uploads } from "./uploads";
 
 useBackend();
-
-const EMPTY: Content = { attachments: [], links: [], subtasks: [] };
 
 const linked = (id: number, summary: string, status = STATUSES[0]): LinkedIssue => ({
   id: String(id),
@@ -36,7 +35,7 @@ const blockedBy = (id: number, summary: string) => ({
 
 /** Opens DEMO-2 with this content. */
 async function open(content: Partial<Content> = {}) {
-  backend.contents["2"] = { ...EMPTY, ...content };
+  backend.contents["2"] = { ...EMPTY_CONTENT, ...content };
   const user = await renderApp();
   await user.keyboard("{Enter}");
   await screen.findByRole("region", { name: "Comments" });
@@ -113,7 +112,7 @@ test("opens Jira for an image it cannot show and tries again when the files chan
   await user.click(missing);
   expect(backend.opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]);
 
-  backend.contents["2"] = { ...EMPTY, attachments: [attachment("7", "kettle.png")] };
+  backend.contents["2"] = { ...EMPTY_CONTENT, attachments: [attachment("7", "kettle.png")] };
   await finishSync({ changed: { issues: ["2"] } });
   await waitFor(() => expect(missing.querySelector("img")).toBeTruthy());
   fireEvent.load(missing.querySelector("img")!);
@@ -145,7 +144,7 @@ test("opens a file in a text, but Jira when two files have its name", async () =
   expect(backend.requests).toEqual([["open_attachment", "7"]]);
 
   const attachments = [attachment("7", "menu.pdf"), attachment("8", "menu.pdf")];
-  backend.contents["2"] = { ...EMPTY, attachments };
+  backend.contents["2"] = { ...EMPTY_CONTENT, attachments };
   await finishSync({ changed: { issues: ["2"] } });
   await waitFor(() => expect(files().getAllByRole("listitem")).toHaveLength(2));
   await user.click(inText());
@@ -479,7 +478,7 @@ test("shows a new status of a linked issue", async () => {
   await open({ subtasks: [linked(3, "Descale the kettle")] });
 
   backend.contents["2"] = {
-    ...EMPTY,
+    ...EMPTY_CONTENT,
     subtasks: [linked(3, "Descale the kettle", STATUSES[2])],
   };
   await finishSync({ changed: { issues: ["3"] } });
@@ -576,7 +575,7 @@ test("closes the menu of a link that a sync has removed", async () => {
   await user.pointer({ keys: "[MouseRight]", target: linkedRow(3) });
   screen.getByRole("menu");
 
-  backend.contents["2"] = EMPTY;
+  backend.contents["2"] = EMPTY_CONTENT;
   await finishSync({ changed: { issues: ["2"] } });
 
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

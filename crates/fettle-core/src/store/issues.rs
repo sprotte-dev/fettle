@@ -5,6 +5,7 @@ use std::{
     slice,
 };
 
+use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::pictures::save_pictures;
@@ -183,14 +184,15 @@ impl Store {
         )
     }
 
-    /// Only issues in the previous sync were checked for updates during the whole interval.
+    /// Only issues in the previous sync were checked for updates during the whole interval. Older
+    /// versions of Fettle have not saved the fields.
     pub(crate) fn ids_with_current_details(&self) -> Result<HashSet<String>, StoreError> {
         read_ids(
             &self.db,
-            "SELECT id FROM issues JOIN issue_details ON issue_id = id
-             WHERE details_ms >= updated_ms AND content IS NOT NULL
+            r#"SELECT id FROM issues JOIN issue_details ON issue_id = id
+             WHERE details_ms >= updated_ms AND instr(content, '"fields":[') > 0
                AND id IN (SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
-                          WHERE name IN (?1, ?2))",
+                          WHERE name IN (?1, ?2))"#,
             [json(&ListId::Mine), json(&ListId::Sprint)],
         )
     }
@@ -450,7 +452,9 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         return Ok(false);
     }
     let authors = details.comments.iter().flat_map(|comment| &comment.author);
-    save_pictures(db, issue.people().chain(authors))?;
+    let fields = details.content.iter().flat_map(|content| &content.fields);
+    let in_fields = fields.flatten().flat_map(|field| field.value.people());
+    save_pictures(db, issue.people().chain(authors).chain(in_fields))?;
     let transitions = match &details.transitions {
         Some(transitions) => Some(add_known_forms(db, &issue.id, transitions)?),
         // Another status allows other changes.
@@ -498,7 +502,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
     }
     if let Some(details_from) = details.details_from {
         let content = match &details.content {
-            Some(content) => Some(add_known_media(db, &issue.id, content)?),
+            Some(content) => Some(add_known_content(db, &issue.id, details_from, content)?),
             None => None,
         };
         let mut upsert = db.prepare_cached(
@@ -564,14 +568,20 @@ fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreErro
 }
 
 /// Jira does not send how texts refer to attachments, and finding out again takes a request for
-/// each of them.
-fn add_known_media(db: &Connection, issue_id: &str, new: &Content) -> Result<Content, StoreError> {
+/// each of them. What the user can change is only known from requests for single issues.
+fn add_known_content(
+    db: &Connection,
+    issue_id: &str,
+    details_from: Timestamp,
+    new: &Content,
+) -> Result<Content, StoreError> {
     let mut new = new.clone();
-    if new.attachments.is_empty() {
+    if new.attachments.is_empty() && new.form.is_some() {
         return Ok(new);
     }
-    let known = content(db, issue_id)?.unwrap_or_default().attachments;
+    let known = content(db, issue_id)?.unwrap_or_default();
     let mut media_ids: HashMap<String, String> = known
+        .attachments
         .into_iter()
         .filter_map(|known| Some((known.id, known.media_id?)))
         .collect();
@@ -580,6 +590,15 @@ fn add_known_media(db: &Connection, issue_id: &str, new: &Content) -> Result<Con
             .media_id
             .take()
             .or_else(|| media_ids.remove(&attachment.id));
+    }
+    // A change can have moved the issue to another project or type, or finished it.
+    if new.form.is_none() {
+        let mut same_version = db.prepare_cached(
+            "SELECT 1 FROM issue_details WHERE issue_id = ?1 AND details_ms = ?2",
+        )?;
+        if same_version.exists(params![issue_id, details_from.as_millisecond()])? {
+            new.form = known.form;
+        }
     }
     Ok(new)
 }

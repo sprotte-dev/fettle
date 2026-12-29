@@ -56,6 +56,7 @@ impl FakeJira {
             if let Some(transitions) = body["transitions"].as_array_mut() {
                 transitions.retain(|way| way["to"]["id"].as_str() != self.forbidden_status);
             }
+            self.describe_fields(request, &mut body);
             return ok(body);
         }
         let write = match (method, suffix) {
