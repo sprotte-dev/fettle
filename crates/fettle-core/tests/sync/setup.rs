@@ -59,6 +59,7 @@ pub(super) fn draft() -> Draft {
         text: "Not finished".into(),
         document: None,
         audience: None,
+        status: None,
         before: None,
     }
 }

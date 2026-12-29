@@ -307,10 +307,13 @@ export type Edit =
   /** The same for a field with several values. Only what the user has changed, like for labels. */
   | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
-/** "summary", "description", "comment" or the ID of a field with a long text. */
+/**
+ * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm` in
+ * `drafts.ts` returns.
+ */
 export type DraftField = string;
 
-/** A text the user has not finished yet. */
+/** A text or the form of a status that the user has not finished yet. */
 export interface Draft {
   /** Without formatting. */
   text: string;
@@ -318,7 +321,12 @@ export interface Draft {
   document?: AdfNode | null;
   /** Only for a comment in a service project. */
   audience?: Audience;
-  /** What the field contained when the user began to write. `null` for a comment. */
+  /** Only for the form of a status, which has no text. */
+  status?: NewStatus;
+  /**
+   * What the field contained when the user began to write. `null` for a comment. For the form of a
+   * status, the rejected change that it started with.
+   */
   before: Edit | null;
 }
 

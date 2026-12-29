@@ -69,6 +69,7 @@ import { Confirm } from "../shared/Confirm";
 import {
   Drafts,
   DraftsContext,
+  statusForm,
   UnfinishedContext,
   useDraftSaving,
   type Unfinished,
@@ -87,6 +88,7 @@ import {
   Memory,
   MemoryContext,
   useChanged,
+  useEdited,
   useSaved,
   useUnchanged,
 } from "../shared/saved";
@@ -209,6 +211,9 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
     };
   });
   useDraftSaving(unfinished);
+  useEdited((issueId, edit) => {
+    if (edit.field === "status") drafts.forget(issueId, statusForm(edit.value.id));
+  });
   useDropGuard();
   useEffect(() => {
     const timer = setTimeout(loadEditor, EDITOR_DELAY);

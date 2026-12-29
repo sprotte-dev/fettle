@@ -1,6 +1,17 @@
-import { useState } from "react";
-import type { FieldValue, FormField, Issue, NewStatus, Resolution, Transition } from "../backend";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
+import type {
+  Draft,
+  Edit,
+  FieldValue,
+  FilledField,
+  FormField,
+  Issue,
+  NewStatus,
+  Resolution,
+  Transition,
+} from "../backend";
 import { ACTIONS, actionKey, isActionKey } from "./actions";
+import { DraftsContext, statusForm, type DraftState } from "./drafts";
 import { missingIn, REQUIRED, toSend, valueOf, withValue } from "./filled";
 import { describe, filledText, LongText, OtherFieldPicker, PickerButton, Star } from "./FormFields";
 import { isComposing } from "./keys";
@@ -25,13 +36,79 @@ interface Props {
 
 const RESOLUTION = "resolution";
 
-/** Asks for everything that Jira requires for a status, and then changes it. */
-export function StatusForm({ issue, transition, given, onSaved, onClose }: Props) {
+/** What the user has filled in. */
+interface Filled {
+  fields: FilledField[];
+  resolution?: Resolution;
+}
+
+/**
+ * Asks for everything that Jira requires for a status, and then changes it. What is filled in stays
+ * as a draft until then.
+ */
+export function StatusForm(props: Props) {
+  const drafts = use(DraftsContext);
+  const issueId = props.issue.id;
+  const field = statusForm(props.transition.to.id);
+  /** When the form opens. Later on, it only repeats what is in the form. */
+  const [kept, setKept] = useState<DraftState>();
+  useEffect(() => {
+    drafts.read(issueId, field).then(() => setKept(drafts.state(issueId, field)));
+    return () => {
+      drafts.flush();
+    };
+  }, [drafts, issueId, field]);
+  return kept && <Form {...props} kept={kept} />;
+}
+
+/** Without what Jira does not ask for any more. The fields of a rejected change stay. */
+function stillAsked({ fields = [], resolution }: Partial<Filled>, props: Props): Filled {
+  const { transition, given } = props;
+  // Jira decides about the type, as long as it asks for the field.
+  const known = [...transition.fields, ...(given?.fields ?? [])];
+  const isAsked = ({ id, type }: FilledField) =>
+    known.find((field) => field.id === id)?.type === type;
+  return {
+    fields: fields.filter(isAsked),
+    resolution: transition.resolutions.find(({ id }) => id === resolution?.id),
+  };
+}
+
+function continued({ status, before }: Draft, start: Filled, props: Props): Filled {
+  const filled = stillAsked(status ?? {}, props);
+  const { given } = props;
+  if (!given || JSON.stringify(before) === JSON.stringify(startedWith(given))) return filled;
+  // It was filled in after the rejected change, but without its values. They would get lost.
+  return {
+    fields: [...start.fields.filter(({ id }) => !valueOf(filled.fields, id)), ...filled.fields],
+    resolution: filled.resolution ?? start.resolution,
+  };
+}
+
+const startedWith = (given: NewStatus | undefined): Edit | null =>
+  given ? { field: "status", value: given } : null;
+
+/** The order of the fields is the one in which they were filled in. */
+const asText = ({ fields, resolution }: Filled) =>
+  JSON.stringify([fields.toSorted((a, b) => a.id.localeCompare(b.id)), resolution]);
+
+function Form({ kept, ...props }: Props & { kept: DraftState }) {
+  const { issue, transition, given, onSaved, onClose } = props;
   const { to, resolutions } = transition;
   const account = useAccount();
   const { error, isBusy, run } = useChoosing(onClose);
-  const [filled, setFilled] = useState(given?.fields ?? []);
-  const [resolution, setResolution] = useState<Resolution | undefined>(given?.resolution);
+  const drafts = use(DraftsContext);
+  const { draft } = kept;
+  const isReadable = draft !== undefined;
+  const [start] = useState(() => stillAsked(given ?? {}, props));
+  const [first] = useState(() => (draft ? continued(draft, start, props) : start));
+  const [filled, setFilled] = useState(first);
+  const { resolution } = filled;
+  const isChanged = asText(filled) !== asText(start);
+  const saveError = useSyncExternalStore(
+    drafts.subscribe,
+    () => drafts.state(issue.id, statusForm(to.id)).error,
+  );
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<{ id: string; anchor: Element }>();
   // Nobody could reach the others any more, and they may hold a long text.
@@ -41,15 +118,31 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
   const fields: FormField[] = [...transition.fields, ...others];
   const picked = fields.find(({ id }) => id === picker?.id);
 
+  useEffect(() => {
+    // One that nobody has seen must not be replaced.
+    if (filled === first || !isReadable) return;
+    const status = { ...to, ...filled };
+    const next = isChanged ? { text: "", status, before: startedWith(given) } : null;
+    drafts.change(issue.id, statusForm(to.id), next);
+  }, [filled]);
+
+  function discard() {
+    if (isReadable) drafts.change(issue.id, statusForm(to.id), null);
+    onClose();
+  }
+
   const forget = (id: string) => setProblems(({ [id]: _, ...others }) => others);
 
   function change(field: FormField, update: (value: FieldValue | undefined) => FieldValue | null) {
-    setFilled((filled) => withValue(filled, field, update(valueOf(filled, field.id))));
+    setFilled(({ fields, resolution }) => ({
+      fields: withValue(fields, field, update(valueOf(fields, field.id))),
+      resolution,
+    }));
     forget(field.id);
   }
 
   function save() {
-    const sent = toSend(filled, fields);
+    const sent = toSend(filled.fields, fields);
     const missing = missingIn(sent, fields);
     if (resolutions.length > 0 && !resolution) missing[RESOLUTION] = REQUIRED;
     setProblems(missing);
@@ -62,6 +155,10 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
       await onSaved?.();
     });
   }
+
+  const notKept = isReadable
+    ? saveError && `This is not saved yet: ${saveError}`
+    : `Fettle cannot save this form until you change the status: ${kept.error}`;
 
   const pickerProps = picker && { anchor: picker.anchor, onClose: () => setPicker(undefined) };
 
@@ -104,7 +201,7 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
           <p className="muted">Jira needs this for the new status.</p>
           {resolutions.length > 0 && row(RESOLUTION, "Resolution", resolution?.name)}
           {fields.map((field) => {
-            const value = valueOf(filled, field.id);
+            const value = valueOf(filled.fields, field.id);
             if (field.type !== "longText") {
               const text = filledText(value, field.type);
               return row(field.id, field.name, text, field.isRequired && !text);
@@ -124,8 +221,13 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
               />
             );
           })}
-          <Problem text={error} />
+          <Problem text={error ?? notKept} />
           <div className="buttons">
+            {isChanged && (
+              <button type="button" className="discard" disabled={isBusy} onClick={discard}>
+                Discard
+              </button>
+            )}
             <button type="button" disabled={isBusy} onClick={onClose}>
               Cancel
             </button>
@@ -143,7 +245,7 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
           choices={resolutions.map(resolutionChoice)}
           empty=""
           onChoose={(resolution) => {
-            setResolution(resolution);
+            setFilled(({ fields }) => ({ fields, resolution }));
             forget(RESOLUTION);
             setPicker(undefined);
           }}
@@ -153,7 +255,7 @@ export function StatusForm({ issue, transition, given, onSaved, onClose }: Props
       {pickerProps && picked && (
         <OtherFieldPicker
           field={picked}
-          valueOf={({ id }) => valueOf(filled, id)}
+          valueOf={({ id }) => valueOf(filled.fields, id)}
           optionsOf={(field) => optionsOf(issue.id, field)}
           onChange={change}
           {...pickerProps}

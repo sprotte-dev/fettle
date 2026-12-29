@@ -32,6 +32,16 @@ test("a later saved text supersedes an earlier failed write", async () => {
   expect(drafts.state("2", "comment").error).toBeUndefined();
 });
 
+test("forgets a draft that cannot be read", async () => {
+  const drafts = new Drafts(backend.session.account!);
+  backend.drafts["status:3 2"] = { text: "", before: null };
+  vi.spyOn(api, "readDraft").mockRejectedValueOnce("Disk busy");
+  await drafts.forget("2", "status:3");
+  await drafts.flushAll();
+  expect(backend.drafts).toEqual({});
+  expect(drafts.state("2", "status:3")).toEqual({ draft: null, error: undefined });
+});
+
 test("a later saved issue supersedes an earlier failed write", async () => {
   const store = new NewIssueStore();
   await store.begin(blank(project));

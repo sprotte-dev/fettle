@@ -1,4 +1,4 @@
-// Texts the user has not finished yet. They survive closing the issue and the app.
+// Texts and forms the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
 import { createListeners } from "./listeners";
@@ -6,7 +6,7 @@ import { createListeners } from "./listeners";
 /** How long typing has to stop before the text is saved. */
 const PAUSE = 300;
 
-interface State {
+export interface DraftState {
   /** `undefined` until it is read, `null` when there is none. */
   draft?: Draft | null;
   /** Why it could not be read, or why the latest text is only here and not in the database. */
@@ -16,7 +16,7 @@ interface State {
 interface Entry {
   issueId: string;
   field: DraftField;
-  state: State;
+  state: DraftState;
   isSaved: boolean;
   timer?: number;
   reading: Promise<void>;
@@ -25,9 +25,15 @@ interface Entry {
   sending?: Promise<boolean>;
 }
 
-const UNREAD: State = {};
+const UNREAD: DraftState = {};
 /** Others come after them. */
 const FIRST: DraftField[] = ["comment", "description", "summary"];
+
+const STATUS_FORM = "status:";
+
+/** Names the unfinished form of a status. */
+export const statusForm = (statusId: string): DraftField => STATUS_FORM + statusId;
+const isStatusForm = (field: DraftField) => field.startsWith(STATUS_FORM);
 
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
@@ -71,10 +77,12 @@ export class Drafts {
     for (const field of await unfinishedFields(this.account, issueId)) this.read(issueId, field);
   }
 
+  /** The texts of the issue. The form of a status only returns when the user chooses it again. */
   unfinished(issueId: string) {
     const place = ({ field }: Entry) => FIRST.indexOf(field);
     return [...this.entries.values()]
       .filter((entry) => entry.issueId === issueId && entry.state.draft)
+      .filter(({ field }) => !isStatusForm(field))
       .sort((a, b) => place(b) - place(a))
       .map(({ field }) => field);
   }
@@ -83,6 +91,17 @@ export class Drafts {
   change(issueId: string, field: DraftField, draft: Draft | null) {
     const entry = this.entries.get(keyOf(issueId, field));
     if (entry?.state.draft === undefined) return;
+    this.replace(entry, draft);
+  }
+
+  /** Removes a draft, even one that cannot be read. */
+  async forget(issueId: string, field: DraftField) {
+    await this.read(issueId, field);
+    const entry = this.entries.get(keyOf(issueId, field))!;
+    if (entry.state.draft !== null) this.replace(entry, null);
+  }
+
+  private replace(entry: Entry, draft: Draft | null) {
     entry.isSaved = false;
     this.show(entry, { ...entry.state, draft });
     clearTimeout(entry.timer);
@@ -121,7 +140,9 @@ export class Drafts {
   async flushAll() {
     await this.flush();
     const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
-    if (unsaved) throw `An unfinished ${unsaved.field} could not be saved: ${unsaved.state.error}`;
+    if (!unsaved) return;
+    const name = isStatusForm(unsaved.field) ? "status change" : unsaved.field;
+    throw `An unfinished ${name} could not be saved: ${unsaved.state.error}`;
   }
 
   private save(entry: Entry) {
@@ -145,7 +166,7 @@ export class Drafts {
     return saving;
   }
 
-  private show(entry: Entry, state: State) {
+  private show(entry: Entry, state: DraftState) {
     entry.state = state;
     this.listeners.notify();
   }

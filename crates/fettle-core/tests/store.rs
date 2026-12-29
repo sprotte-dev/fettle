@@ -325,6 +325,7 @@ fn an_issue_stays_as_long_as_something_needs_it() {
         text: "Green or".into(),
         document: None,
         audience: None,
+        status: None,
         before: None,
     };
     store
@@ -350,6 +351,18 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     unfinished.sort_by_key(|field| *field == notes);
     assert_eq!(unfinished, [DraftField::Comment, notes.clone()]);
     store.save_draft("2", notes, None).unwrap();
+
+    let form = DraftField::Field("status:3".into());
+    let status = json!({ "id": "3", "name": "Done", "category": "done",
+        "resolution": { "id": "10", "name": "Fixed" } });
+    let filled = Draft {
+        text: String::new(),
+        status: Some(serde_json::from_value(status).unwrap()),
+        ..draft.clone()
+    };
+    store.save_draft("2", form.clone(), Some(&filled)).unwrap();
+    assert_eq!(store.draft("2", form.clone()).unwrap(), Some(filled));
+    store.save_draft("2", form, None).unwrap();
 
     store.save_draft("2", DraftField::Comment, None).unwrap();
     store.save_list(&board, &[]).unwrap();
