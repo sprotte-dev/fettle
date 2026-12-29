@@ -272,7 +272,7 @@ Candidates: ranking, backlog and sprint planning, changing several issues at onc
 
 Until now, everyone has to build Fettle. The goal: download it, drag it into Applications, start it. After that, Fettle finds new versions itself and installs them when the user wants to. The login, the saved issues and unsent changes stay.
 
-**Status:** proposal of 2026-12-29. Points marked "Tony decides" are open. No release, tag, certificate, key or secret exists yet.
+**Status:** decided by Tony on 2026-12-29: releases start without an Apple account, the account comes before the download button on the website, and Fettle looks for updates once a day. Points marked "Tony decides" are open. No release, tag, certificate, key or secret exists yet.
 
 ### The signature
 
@@ -287,14 +287,14 @@ macOS treats a download by who has signed it. Checked on 2026-12-29 for macOS 27
 
 The last but one row is about the Keychain. It notes for each login which programs may read it: those of a team with an Apple certificate, or else exactly one build. "Always Allow" only adds the build that has asked. A self-made certificate does not help, as `bun run install-app` already shows with its question for the password. Another Tauri app has [traced this](https://github.com/sunerpy/voltip/pull/38) to Apple's source code and avoids the question for free: the old version hands the login to the new one while it restarts. That is a lot of security-critical code for one missing certificate, it does not help when somebody installs a version by hand, and the first start stays as bad as it is.
 
-**Recommendation:** the Apple account. An app that asks for an API token should not begin with instructions for getting around a security warning. Tony decides.
+**Decision:** free at first, while only few people use Fettle. An app that asks for an API token should not greet everyone with a security warning, so the account comes before the website offers the download. The next version is then signed with it, macOS asks about the login one last time, and no data moves. There is no cheaper way: Apple's [fee waiver](https://developer.apple.com/help/account/membership/fee-waivers/) excludes individuals and one-person businesses.
 
 If the membership ends, installed versions [keep working](https://developer.apple.com/support/certificates/), only new ones cannot be signed. Apple says that the certificate [must be renewed every year](https://developer.apple.com/news/?id=w4atic4c), and that a new one has to come from the "G2 Sub-CA".
 
 ### How a release happens
 
 1. A pull request raises the version in `Cargo.toml` and describes the news in `CHANGELOG.md`, in words for users.
-2. After the merge, somebody starts the workflow "Release" on GitHub. It builds, signs and has Apple check the app, then creates a **draft** that only the team can see.
+2. After the merge, somebody starts the workflow "Release" on GitHub. It builds and signs the app, later also has Apple check it, then creates a **draft** that only the team can see.
 3. Tony tries the draft and publishes it with one click. Only then do the tag and the download exist, and Fettle offers the update.
 
 - **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half gets tested with Rosetta before the first release.
@@ -304,12 +304,12 @@ If the membership ends, installed versions [keep working](https://developer.appl
 
 ### How Fettle updates itself
 
-- Fettle asks GitHub for `latest.json` of the latest release, at the start and then once a day. A new version appears as one quiet line in the sidebar. A click shows the news and "Update and restart". Nothing is installed without that click.
+- Fettle asks GitHub for `latest.json` of the latest release once a day. A new version appears as one quiet line in the sidebar. A click shows the news and "Update and restart". Nothing is installed without that click.
 - Everything runs in Rust. The window gets commands of our own and no permission of the updater, and the address is fixed in the app.
 - The request contains the name of the updater and, as with every request, the IP address. Nothing about the user, their Jira or their version of Fettle. A setting turns the check off. The privacy policy of the website does not cover the app today, so it gets a section about this request before the first release. Tony decides about its text.
 - An update waits until files have finished uploading and texts are saved.
 - If Fettle cannot replace itself, for example because it runs from the Downloads folder, it says so and links to the download.
-- Versions in development never look for updates.
+- Only the download looks for updates. Versions in development and self-built ones have no key and never do.
 
 **The key of the updater:** every update carries a signature that installed versions check. If its private key gets lost, they never accept an update again, and everyone has to download Fettle by hand. It therefore exists twice: as a secret on GitHub, which nobody can read back, and with its password in Tony's password manager. Tony decides when it is created.
 
@@ -325,15 +325,16 @@ The download has the same identifier, so it finds the same database and login. Q
 
 ### Steps
 
-- [ ] One version number, and a copy of the database before every upgrade
+- [x] One version number, and a copy of the database before every upgrade
 - [ ] The updater, tested from one version to the next with its own identifier, a throwaway key and made-up data
 - [ ] The workflow for releases, tested up to a draft
-- [ ] Tony: Apple account, certificate, key of the updater, environment "release"
+- [ ] Tony: key of the updater, environment "release"
 - [ ] Section about updates in the privacy policy
 - [ ] First release, after Tony has approved it
-- [ ] README, manual, development docs and the button on the website, after the download exists
+- [ ] README, manual and development docs, after the download exists
+- [ ] Tony: Apple account and certificate. Then a signed release and the button on the website.
 
-**Done when:** a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
+**Done when:** with the certificate, a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
 
 ## Later: Windows
 
@@ -446,3 +447,4 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |
 | 2026-12-29 | Jira's own emojis are shown as characters from a built-in table, Jira's logos keep their names | It works offline and copies no artwork of Atlassian |
 | 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |
+| 2026-12-29 | Releases start without an Apple certificate, which comes before the download button on the website | It costs 99 USD a year, and only few people use Fettle so far |
