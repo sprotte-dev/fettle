@@ -50,6 +50,18 @@ test("shows tasks as checkboxes that cannot be changed", () => {
   expect(boxes.every((box) => box.disabled)).toBe(true);
 });
 
+test("shows a character for the emojis of Jira", () => {
+  const emoji = (name: string) => ({
+    type: "emoji",
+    attrs: { id: `atlassian-${name}`, shortName: `:${name}:`, text: `:${name}:` },
+  });
+  const { container } = render(
+    <RichText node={{ type: "doc", content: [emoji("check_mark"), emoji("logo_jira")] }} />,
+  );
+
+  expect(container.textContent).toBe("✅:logo_jira:");
+});
+
 test("keeps the text of unknown nodes", () => {
   expect(html({ type: "somethingNew", content: [text("Still readable")] })).toBe("Still readable");
 });

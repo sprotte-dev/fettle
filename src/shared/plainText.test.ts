@@ -18,6 +18,24 @@ test("turns text into paragraphs and lines and back", () => {
   }
 });
 
+test("shows emojis as characters where one exists", () => {
+  const emoji = (id: string | undefined, shortName: string, text?: string): AdfNode => ({
+    type: "emoji",
+    attrs: { id, shortName, text },
+  });
+  const own = (name: string) => emoji(`atlassian-${name}`, `:${name}:`, `:${name}:`);
+
+  expect(toText(own("check_mark"))).toBe("✅");
+  expect(toText(own("1_one_circle_red"))).toBe("1️⃣");
+  expect(toText(own("12_twelve_square_teal"))).toBe("⑫");
+  expect(toText(emoji("1f375", ":tea:", "🍵"))).toBe("🍵");
+  expect(toText(emoji(undefined, ":info:", ""))).toBe("ℹ️");
+  // Fettle has no character for a logo, and does not know what a company has added.
+  expect(toText(own("logo_jira"))).toBe(":logo_jira:");
+  expect(toText(emoji("5f1c-kettle", ":check_mark:", ":check_mark:"))).toBe(":check_mark:");
+  expect(toText(emoji(undefined, ":constructor:"))).toBe(":constructor:");
+});
+
 test("shows formatted text without its formatting", () => {
   const item = (words: string) => ({ type: "listItem", content: [paragraph(text(words))] });
   const document = doc(

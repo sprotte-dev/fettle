@@ -104,6 +104,7 @@ fn image(id: &str, name: &str) -> Value {
 
 pub(super) fn description() -> Value {
     json!({ "type": "doc", "version": 1, "content": [
+        checked("The handle gets hot", "warning"),
         paragraph("The water boils, but nobody hears it. This is the one in the kitchen:"),
         image("1", "kettle.png"),
         paragraph("It looked different last year, but that picture is gone:"),
@@ -114,6 +115,17 @@ pub(super) fn description() -> Value {
                 "type": "file", "id": media_id("4"), "collection": "", "alt": "Tea menu.pdf",
             } },
         ] },
+    ] })
+}
+
+/// With one of the emojis that only Jira has.
+fn checked(what: &str, emoji: &str) -> Value {
+    let name = format!(":{emoji}:");
+    json!({ "type": "paragraph", "content": [
+        { "type": "text", "text": format!("{what} ") },
+        { "type": "emoji", "attrs": {
+            "id": format!("atlassian-{emoji}"), "shortName": name, "text": name,
+        } },
     ] })
 }
 
@@ -132,6 +144,14 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
             match index {
                 5 => content.push(image("7", "cupboard.png")),
                 34 => content.push(image("3", "steam.png")),
+                36 => content.extend([
+                    checked("Lid closed", "check_mark"),
+                    checked("Water boils", "check_mark"),
+                    checked("Whistle", "cross_mark"),
+                    checked("Taste of the tea", "green_star"),
+                    checked("Taste of the water", "red_star"),
+                    checked("Approved by", "logo_jira"),
+                ]),
                 _ => {}
             }
             Comment {

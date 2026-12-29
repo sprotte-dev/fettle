@@ -6,7 +6,10 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status};
+use crate::{
+    emojis::emoji_text,
+    issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
+};
 
 /// What the user wants an issue to look like.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -313,33 +316,44 @@ pub(crate) fn document(text: &str) -> Value {
     json!({ "type": "doc", "version": 1, "content": paragraphs })
 }
 
-/// Text without formatting, for requests that accept nothing else.
+/// Text without formatting, for people.
+pub(crate) fn readable_text(node: &Value) -> String {
+    plain_text_with(node, &|node| match node["type"].as_str() {
+        Some("emoji") => emoji_text(&node["attrs"]),
+        _ => attribute(node, &NAMES),
+    })
+}
+
+/// Text without formatting, for requests that accept nothing else. Fettle recognizes a comment by
+/// it after a lost response, so another version must not write the same document differently.
 pub(crate) fn plain_text(node: &Value) -> String {
-    plain_text_with(node, &["text", "shortName", "url", "alt"])
+    plain_text_with(node, &|node| attribute(node, &NAMES))
 }
 
 /// Older versions sent only the text attribute of inline nodes to the service desk.
 pub(crate) fn legacy_plain_text(node: &Value) -> String {
-    plain_text_with(node, &["text"])
+    plain_text_with(node, &|node| attribute(node, &["text"]))
 }
 
-fn plain_text_with(node: &Value, attributes: &[&str]) -> String {
+/// The attributes with which mentions, links and the like name themselves.
+const NAMES: [&str; 4] = ["text", "shortName", "url", "alt"];
+
+fn attribute<'a>(node: &'a Value, names: &[&str]) -> &'a str {
+    let mut names = names.iter();
+    names
+        .find_map(|&name| node["attrs"][name].as_str())
+        .unwrap_or_default()
+}
+
+/// `name` returns the text of a node without content.
+fn plain_text_with(node: &Value, name: &dyn Fn(&Value) -> &str) -> String {
     let children = node["content"].as_array().map_or(&[][..], Vec::as_slice);
-    let text = || {
-        children
-            .iter()
-            .map(|child| plain_text_with(child, attributes))
-    };
+    let text = || children.iter().map(|child| plain_text_with(child, name));
     match node["type"].as_str() {
         Some("text") => node["text"].as_str().unwrap_or_default().to_owned(),
         Some("hardBreak") => "\n".to_owned(),
         Some("paragraph" | "heading" | "taskItem" | "codeBlock") => text().collect(),
-        // Mentions, emojis and the like name themselves.
-        _ if children.is_empty() => attributes
-            .iter()
-            .find_map(|&name| node["attrs"][name].as_str())
-            .unwrap_or_default()
-            .to_owned(),
+        _ if children.is_empty() => name(node).to_owned(),
         kind => {
             let separator = if kind == Some("doc") { "\n\n" } else { "\n" };
             let blocks: Vec<_> = text().collect();
@@ -523,5 +537,17 @@ mod tests {
             plain_text(&document),
             "@Sam:tea:https://tea.example\n\nFill it\nSwitch it on"
         );
+    }
+
+    #[test]
+    fn only_people_get_characters_for_the_emojis_of_jira() {
+        let name = ":check_mark:";
+        let attrs = json!({ "id": "atlassian-check_mark", "shortName": name, "text": name });
+        let document = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "Lid " },
+            { "type": "emoji", "attrs": attrs },
+        ] }] });
+        assert_eq!(readable_text(&document), "Lid ✅");
+        assert_eq!(plain_text(&document), "Lid :check_mark:");
     }
 }

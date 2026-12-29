@@ -1,4 +1,5 @@
 // Turns documents into plain text and back. `document` in change.rs does the same for old comments.
+import { emojiText } from "./emojis";
 import type { AdfNode } from "./RichText";
 
 /** An empty line separates paragraphs. Formatting gets lost, so this is only for showing the text. */
@@ -25,9 +26,11 @@ export function toText(node: AdfNode | null): string {
       return parts.map((part) => `- ${part}`).join("\n");
     case "orderedList":
       return parts.map((part, index) => `${Number(attrs.order ?? 1) + index}. ${part}`).join("\n");
+    case "emoji":
+      return emojiText(attrs);
   }
-  // Mentions, emojis, links and the like name themselves.
-  const name = attrs.text ?? attrs.shortName ?? attrs.url ?? attrs.alt ?? "";
+  // Mentions, links and the like name themselves.
+  const name = attrs.text ?? attrs.url ?? attrs.alt ?? "";
   return parts.length > 0 ? parts.join("\n") : String(name);
 }
 

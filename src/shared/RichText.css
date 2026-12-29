@@ -107,6 +107,47 @@
   font-weight: 600;
 }
 
+/* The stars of Jira. They only differ in their color, for which there are no characters. */
+.rich-text .emoji[data-name=":red_star:"] {
+  color: light-dark(#d32f2f, #f1726b);
+}
+
+.rich-text .emoji[data-name=":orange_star:"] {
+  color: light-dark(#d9730d, #f0954a);
+}
+
+.rich-text .emoji[data-name=":yellow_star:"] {
+  color: light-dark(#b38600, #e2b93b);
+}
+
+.rich-text .emoji[data-name=":lime_star:"] {
+  color: light-dark(#5f8f1a, #a3cf55);
+}
+
+.rich-text .emoji[data-name=":green_star:"] {
+  color: light-dark(#1f8a55, #55c48c);
+}
+
+.rich-text .emoji[data-name=":teal_star:"] {
+  color: light-dark(#1b8ba3, #5cc3d9);
+}
+
+.rich-text .emoji[data-name=":blue_star:"] {
+  color: light-dark(#2670d9, #75a9f5);
+}
+
+.rich-text .emoji[data-name=":purple_star:"] {
+  color: light-dark(#9447d1, #c08cf0);
+}
+
+.rich-text .emoji[data-name=":magenta_star:"] {
+  color: light-dark(#c2478f, #eb85bd);
+}
+
+.rich-text .emoji[data-name=":gray_star:"] {
+  color: var(--muted);
+}
+
 .rich-text .lozenge {
   padding: 1px 6px;
   border-radius: 4px;

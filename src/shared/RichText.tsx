@@ -1,5 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
+import { emojiText } from "./emojis";
 import { Media } from "./Media";
 import "./RichText.css";
 
@@ -90,7 +91,11 @@ export function RichText({ node }: { node: AdfNode }) {
     case "mention":
       return <span className="mention">{attr("text") ?? "@unknown"}</span>;
     case "emoji":
-      return attr("text") ?? attr("shortName");
+      return (
+        <span className="emoji" data-name={attr("shortName")}>
+          {emojiText(node.attrs ?? {})}
+        </span>
+      );
     case "status":
       return <span className="lozenge">{attr("text")}</span>;
     case "date":
