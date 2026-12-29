@@ -369,6 +369,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
     let id = number.to_string();
     let key = format!("{}-{number}", new.project.key);
     let form = fields::form(&new.project);
+    let (due, others) = fields::split_due(new.fields);
     let details = IssueDetails {
         issue: Issue {
             id: id.clone(),
@@ -384,7 +385,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 kind: Some(new.kind),
                 labels: new.labels,
                 parent: new.parent,
-                due: None,
+                due,
                 reporter: Some(me()),
                 creator: Some(me()),
                 created: Some(now),
@@ -395,7 +396,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         },
         details_from: Some(now),
         content: Some(Content {
-            fields: Some(Vec::new()),
+            fields: Some(others),
             form: Some(form),
             ..Default::default()
         }),
@@ -430,7 +431,10 @@ fn create_types() -> Vec<CreateType> {
 fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
     use CreateField::{Assignee, Description, Labels, Parent, Priority, Summary};
     let name = kind.kind.name.as_str();
+    let (others, options) = fields::for_new(project, name);
     CreateForm {
+        others,
+        options,
         fields: match name {
             "Epic" => vec![Summary, Description, Assignee],
             _ => vec![Summary, Description, Assignee, Priority, Labels, Parent],
@@ -439,7 +443,7 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
         priorities: priorities(),
         // Fettle cannot create these.
         unsupported: match (name, project.key.as_str()) {
-            ("Bug", "TEA") => vec!["Severity".into()],
+            ("Epic", "TEA") => vec!["Affected devices".into()],
             _ => Vec::new(),
         },
         needs_reporter: false,
@@ -651,6 +655,7 @@ mod tests {
             priority: None,
             labels: Vec::new(),
             parent: None,
+            fields: Vec::new(),
             needs_reporter: false,
         };
         let (Creation::Created { id: Some(id), .. }, _) = create(&mut store, new).unwrap() else {

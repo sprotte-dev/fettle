@@ -165,8 +165,25 @@ impl JiraClient {
     /// People who can see the issue, by the beginning of their name or email address. Nobody when
     /// the user may not look for others.
     pub async fn find_people(&self, key: &str, query: &str) -> Result<Vec<Person>, JiraError> {
+        self.search_people(("issueKey", key), query).await
+    }
+
+    /// The same for all issues of a project.
+    pub async fn find_people_in_project(
+        &self,
+        project_key: &str,
+        query: &str,
+    ) -> Result<Vec<Person>, JiraError> {
+        self.search_people(("projectKey", project_key), query).await
+    }
+
+    async fn search_people(
+        &self,
+        place: (&str, &str),
+        query: &str,
+    ) -> Result<Vec<Person>, JiraError> {
         let request = self.get("/rest/api/3/user/viewissue/search").query(&[
-            ("issueKey", key),
+            place,
             ("query", query),
             ("maxResults", "20"),
         ]);

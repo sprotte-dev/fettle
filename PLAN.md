@@ -216,7 +216,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 **8A Create** (`src/create`, `jira/create.rs`, `commands/create.rs`)
 
 - [x] Create an issue with N: project, type, summary, description with formatting and mentions, assignee, priority, labels, parent, also for subtasks. Needs a connection.
-- [x] Types with other required fields open the project in Jira. A link to the filled create page is not documented for Jira Cloud.
+- [x] Types with required fields that Fettle cannot fill in open the project in Jira. A link to the filled create page is not documented for Jira Cloud.
 - [x] An unfinished new issue survives closing the dialog and the app (table `settings`).
 
 **8B Content** (`src/issue/{Comments,Attachments,Links}.tsx`, `src/shared/RichText.tsx`, `jira/files.rs`, `commands/files.rs`)
@@ -283,9 +283,9 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 - [x] Fields with several values send what was added and removed, so that the additions of others stay
 - [x] Choices and rights come from Jira for every issue, and the choices of a project and type are saved for work without a connection
 
-**10C Forms** (`create.rs`, `src/create`, `src/shared/actions.ts`)
+**10C Forms** (`create.rs`, `jira/create.rs`, `src/create/OtherFields.tsx`, `src/shared/ValueInput.tsx`)
 
-- [ ] Fill in required fields when creating an issue, and optional ones on request
+- [x] Fill in required fields when creating an issue, and optional ones on request
 - [ ] The same for status changes that require more than a resolution
 
 **10D Find** (`src/shared/filter.ts`, `src/lists`, `src/board`)

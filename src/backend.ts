@@ -503,7 +503,7 @@ export interface CreateType extends Kind {
   level: number | null;
 }
 
-/** The fields of a new issue that Fettle can fill in. */
+/** The fields of a new issue that have a place of their own. */
 export type CreateField = "summary" | "description" | "assignee" | "priority" | "labels" | "parent";
 
 /** What Jira asks for when the user creates an issue of a certain type in a project. */
@@ -513,6 +513,8 @@ export interface CreateForm {
   required: CreateField[];
   /** The priorities of this project. Empty when Jira does not list them. */
   priorities: Priority[];
+  /** Everything else that Fettle can fill in, by name. */
+  others: FormField[];
   /** The names of required fields that Fettle cannot fill in. */
   unsupported: string[];
   /** Has to be sent along with the issue. */
@@ -529,6 +531,8 @@ export interface NewIssue {
   priority: Priority | null;
   labels: string[];
   parent: Parent | null;
+  /** All others that have a value. */
+  fields: FilledField[];
   needsReporter: boolean;
 }
 
@@ -833,6 +837,28 @@ export const loadCreateForm = (projectId: string, typeId: string) =>
 /** Everyone who can work on the project, the user first. */
 export const peopleInProject = (project: Project) =>
   invoke<Person[]>("people_in_project", { project });
+
+/** Asks Jira for people who can see the issues of the project. */
+export const findPeopleInProject = (project: Project, query: string) =>
+  invoke<Person[]>("find_people_in_project", { project, query });
+
+/** Like `fieldOptions`, for a new issue. */
+export const optionsForNew = (projectId: string, typeId: string, fieldId: string) =>
+  invoke<FieldOption[] | null>("options_for_new", { projectId, typeId, fieldId });
+
+/** Like `findFieldOptions`, for a new issue. */
+export const findOptionsForNew = (
+  projectId: string,
+  typeId: string,
+  { id, name, type }: Field,
+  query: string,
+) =>
+  invoke<FieldOption[]>("find_options_for_new", {
+    projectId,
+    typeId,
+    field: { id, name, type },
+    query,
+  });
 
 /**
  * Saved issues of the project that a new one can belong to, at most 100. Those of the preferred

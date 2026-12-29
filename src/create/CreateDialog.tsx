@@ -10,35 +10,48 @@ import {
 import {
   createForm,
   createTypes,
+  findOptionsForNew,
+  findPeopleInProject,
   loadCreateForm,
   loadCreateTypes,
   openProjectInJira,
+  optionsForNew,
   parentsInProject,
   peopleInProject,
   type CreateField,
   type Creation,
+  type FieldType,
+  type FormField,
   type Issue,
-  type NewIssue,
   type ProjectChoice,
 } from "../backend";
-import { isBlank, trim } from "../editor/document";
+import { isBlank } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { CloseIcon } from "../shared/icons";
+import { isPerson } from "../shared/fieldText";
 import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { tip } from "../shared/Tooltip";
+import type { OptionSource } from "../shared/ValueInput";
+import { check, hasField } from "./check";
 import type { Start } from "./Create";
 import { lastUsed, remember } from "./lastUsed";
-import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
+import { blank, hasContent, NewIssueContext, valueOf, type Draft } from "./newIssue";
+import {
+  FieldButton,
+  LongText,
+  MoreFieldsPicker,
+  OtherFieldButton,
+  OtherFieldPicker,
+  PickerButton,
+} from "./OtherFields";
 import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pickers";
+import { Problem } from "./Problem";
 import { fittingTypes, parentTypes, pickType } from "./types";
 import { useOffer } from "./useOffer";
-
-/** Jira does not accept more. */
-const LONGEST_SUMMARY = 255;
 
 const NAMES: Record<Choosable, string> = {
   assignee: "Assignee",
@@ -46,9 +59,15 @@ const NAMES: Record<Choosable, string> = {
   labels: "Labels",
   parent: "Parent",
 };
+/** What a button opens. Fields without a place of their own are there as a whole. */
+type What = "project" | "type" | "more" | Choosable | FormField;
+
 const CHOOSABLE = Object.keys(NAMES) as Choosable[];
 
 type Choosable = Exclude<CreateField, "summary" | "description">;
+
+/** What each project has for itself. */
+const OF_PROJECT: FieldType[] = ["components", "version", "versions", "sprint"];
 
 interface Props {
   start: Start;
@@ -65,7 +84,11 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const state = useSyncExternalStore(newIssue.subscribe, newIssue.read);
   const { draft, phase, problem, problems, storageError } = state;
   const [last] = useState(lastUsed);
-  const [picker, setPicker] = useState<{ what: "project" | "type" | Choosable; anchor: Element }>();
+  const [picker, setPicker] = useState<{ what: What; anchor: Element }>();
+  /** The long texts that stay in sight although they are empty. */
+  const [opened, setOpened] = useState<string[]>([]);
+  /** The long text that the user has just asked for. */
+  const [asked, setAsked] = useState<string>();
   const summaryField = useRef<HTMLTextAreaElement>(null);
   const descriptionField = useRef<EditorHandle>(null);
   const isLocked = phase !== "editing" || !draft;
@@ -113,8 +136,16 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   /** Until Jira has said what it asks for, only the texts are there, so that typing can begin. */
   const has = (field: CreateField) =>
     form.value
-      ? form.value.fields.includes(field) || (field === "parent" && type!.isSubtask)
+      ? hasField(form.value, type!, field)
       : field === "summary" || field === "description";
+
+  const fields = draft?.fields ?? [];
+  const others = form.value?.others ?? [];
+  const isShown = ({ id, isRequired }: FormField) =>
+    isRequired || valueOf(fields, id) !== undefined || opened.includes(id);
+  const longTexts = others.filter((field) => field.type === "longText" && isShown(field));
+  const shown = others.filter((field) => field.type !== "longText" && isShown(field));
+  const optional = others.filter((field) => !isShown(field));
 
   const isReplaceable =
     phase === "editing" &&
@@ -127,11 +158,16 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const canCreate = Boolean(form.value) && unsupported.length === 0;
   const leftOut =
     form.value && draft
-      ? (["description", ...CHOOSABLE] as const).filter((field) => {
-          const isSet =
-            field === "description" ? !isBlank(draft.description) : describe(draft, field);
-          return isSet && !has(field);
-        })
+      ? [
+          ...(["description", ...CHOOSABLE] as const).filter((field) => {
+            const isSet =
+              field === "description" ? !isBlank(draft.description) : describe(draft, field);
+            return isSet && !has(field);
+          }),
+          ...fields
+            .filter(({ id }) => !others.some((field) => field.id === id))
+            .map(({ name }) => name),
+        ]
       : [];
 
   // What had the focus can be gone, like a description that the chosen type does not have.
@@ -142,42 +178,16 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const people: People | undefined = project && {
     scope: project.id,
     saved: () => peopleInProject(project),
-    // Jira only finds others for an issue that is there already.
-    find: () => Promise.resolve([]),
+    find: (query) => findPeopleInProject(project, query),
   };
 
   /** What Jira gets, or nothing when something is missing. */
-  function complete(): NewIssue | undefined {
+  function complete() {
     if (!draft || !project || !type || !form.value || !canCreate) return;
-    const { assignee, priority, labels, parent } = draft;
-    const summary = draft.summary.trim();
-    const issue: NewIssue = {
-      project,
-      kind: { id: type.id, name: type.name, isSubtask: type.isSubtask },
-      summary,
-      description: has("description") ? trim(draft.description) : null,
-      assignee: has("assignee") ? assignee : null,
-      priority: has("priority") ? priority : null,
-      labels: has("labels") ? labels : [],
-      parent:
-        has("parent") && parent
-          ? { id: parent.id, key: parent.key, summary: parent.summary }
-          : null,
-      needsReporter: form.value.needsReporter,
-    };
-    const isEmpty = (field: CreateField) => {
-      const value = issue[field];
-      return Array.isArray(value) ? value.length === 0 : !value;
-    };
-    const missing = form.value.required.filter(isEmpty);
-    const found = Object.fromEntries(missing.map((field) => [field, "Jira requires this."]));
-    if (!summary) found.summary = "The summary cannot be empty.";
-    if (summary.length > LONGEST_SUMMARY) {
-      found.summary = `Jira allows ${LONGEST_SUMMARY} characters, this has ${summary.length}.`;
-    }
-    if (Object.keys(found).length === 0) return issue;
-    newIssue.complain(found);
-    if (found.summary) summaryField.current?.focus();
+    const { issue, problems } = check(draft, project, type, form.value);
+    if (Object.keys(problems).length === 0) return issue;
+    newIssue.complain(problems);
+    if (problems.summary) summaryField.current?.focus();
   }
 
   function send(isAgain = false) {
@@ -196,6 +206,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   async function replace() {
     await newIssue.discard();
     await newIssue.begin(fresh());
+    setOpened([]);
+    setAsked(undefined);
     summaryField.current?.focus();
   }
 
@@ -215,25 +227,40 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   function choose(change: Partial<Draft>) {
     newIssue.change(change);
     setPicker(undefined);
+    // The form of another type must not take the focus.
+    setAsked(undefined);
   }
 
   const button = (what: "project" | "type", label: string, isMissing: boolean) => (
-    <button
-      type="button"
+    <PickerButton
       className={isMissing ? undefined : "set"}
-      aria-haspopup="dialog"
-      aria-disabled={isLocked}
+      isLocked={isLocked}
       {...tip(what === "project" ? "Choose project" : "Choose type")}
-      onClick={(event) => !isLocked && setPicker({ what, anchor: event.currentTarget })}
+      onOpen={(anchor) => setPicker({ what, anchor })}
     >
       {label}
-    </button>
+    </PickerButton>
   );
 
   const pickerProps = picker && {
     anchor: picker.anchor,
     onClose: () => setPicker(undefined),
   };
+
+  const otherProps = pickerProps &&
+    project &&
+    type && {
+      ...pickerProps,
+      valueOf: ({ id }: FormField) => valueOf(fields, id),
+      optionsOf: (field: FormField): OptionSource =>
+        isPerson(field.type)
+          ? { known: people!.saved, find: people!.find }
+          : {
+              known: () => optionsForNew(project.id, type.id, field.id),
+              find: (query) => findOptionsForNew(project.id, type.id, field, query),
+            },
+      onChange: newIssue.changeField,
+    };
 
   return (
     <>
@@ -294,36 +321,72 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             )}
             <Problem text={problems.description} />
 
+            {longTexts.map((field) => (
+              <LongText
+                key={field.id}
+                field={field}
+                value={valueOf(fields, field.id)}
+                problem={problems[field.id]}
+                people={people}
+                isLocked={isLocked}
+                takesFocus={field.id === asked}
+                onChange={(value) => {
+                  // It stays while the user writes it anew.
+                  if (!opened.includes(field.id)) setOpened([...opened, field.id]);
+                  newIssue.changeField(field, () => value);
+                }}
+                onSend={() => send()}
+                onCancel={onClose}
+              />
+            ))}
+
             {form.value && draft && (
               <div className="values">
                 {CHOOSABLE.filter(has).map((field) => {
                   const value = describe(draft, field);
                   return (
-                    <button
+                    <FieldButton
                       key={field}
-                      type="button"
-                      className={value ? "set" : undefined}
-                      aria-label={`${NAMES[field]}: ${value ?? "not set"}`}
-                      aria-haspopup="dialog"
-                      aria-disabled={isLocked}
-                      {...tip(value ? NAMES[field] : `Choose ${NAMES[field].toLowerCase()}`)}
-                      onClick={(event) =>
-                        !isLocked && setPicker({ what: field, anchor: event.currentTarget })
-                      }
+                      name={NAMES[field]}
+                      value={value}
+                      isRequired={form.value!.required.includes(field)}
+                      isLocked={isLocked}
+                      onOpen={(anchor) => setPicker({ what: field, anchor })}
                     >
-                      {field === "assignee" && draft.assignee ? (
+                      {field === "assignee" && draft.assignee && (
                         <PersonName person={draft.assignee} />
-                      ) : (
-                        (value ?? NAMES[field])
                       )}
-                    </button>
+                    </FieldButton>
                   );
                 })}
+                {shown.map((field) => (
+                  <OtherFieldButton
+                    key={field.id}
+                    field={field}
+                    value={valueOf(fields, field.id)}
+                    isLocked={isLocked}
+                    onOpen={(anchor) => setPicker({ what: field, anchor })}
+                  />
+                ))}
+                {optional.length > 0 && (
+                  <PickerButton
+                    className="more"
+                    isLocked={isLocked}
+                    onOpen={(anchor) => setPicker({ what: "more", anchor })}
+                  >
+                    More fields
+                  </PickerButton>
+                )}
               </div>
             )}
             {CHOOSABLE.map((field) => (
               <Problem key={field} text={problems[field] && `${NAMES[field]}: ${problems[field]}`} />
             ))}
+            {others
+              .filter(({ id }) => problems[id] && !longTexts.some((field) => field.id === id))
+              .map(({ id, name }) => (
+                <Problem key={id} text={`${name}: ${problems[id]}`} />
+              ))}
 
             {leftOut.length > 0 && (
               <p className="muted">
@@ -363,7 +426,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 </button>
               </p>
             )}
-            <Problem text={otherProblems(problems)} />
+            <Problem text={otherProblems(problems, others)} />
             <Problem text={phase === "unknown" ? undefined : problem} />
             <Problem text={types.error ?? form.error} hint="What you type is kept." />
             <Problem
@@ -430,7 +493,13 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             choose(
               project.id === draft.project?.id
                 ? {}
-                : { project, parent: null, priority: null, assignee: null },
+                : {
+                    project,
+                    parent: null,
+                    priority: null,
+                    assignee: null,
+                    fields: draft.fields.filter(({ type }) => !OF_PROJECT.includes(type)),
+                  },
             )
           }
           {...pickerProps}
@@ -473,6 +542,20 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
           {...pickerProps}
         />
       )}
+      {otherProps && picker?.what === "more" && (
+        <MoreFieldsPicker
+          {...otherProps}
+          fields={optional}
+          onLongText={({ id }) => {
+            setOpened([...opened, id]);
+            setAsked(id);
+            setPicker(undefined);
+          }}
+        />
+      )}
+      {otherProps && typeof picker?.what === "object" && (
+        <OtherFieldPicker {...otherProps} field={picker.what} />
+      )}
       {pickerProps && draft && project && type && picker.what === "parent" && (
         <ParentChoices
           label="Parent"
@@ -487,16 +570,6 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
         />
       )}
     </>
-  );
-}
-
-function Problem({ text, hint }: { text: string | undefined; hint?: string }) {
-  return (
-    text && (
-      <p className="problem" role="alert">
-        {text} {hint}
-      </p>
-    )
   );
 }
 
@@ -516,8 +589,14 @@ function describe(draft: Draft, field: Choosable) {
 }
 
 /** Reasons for fields that have no place in the dialog. */
-const otherProblems = (problems: Record<string, string>) =>
+const otherProblems = (problems: Record<string, string>, others: FormField[]) =>
   Object.entries(problems)
-    .filter(([field]) => field !== "summary" && field !== "description" && !(field in NAMES))
+    .filter(
+      ([field]) =>
+        field !== "summary" &&
+        field !== "description" &&
+        !(field in NAMES) &&
+        !others.some(({ id }) => id === field),
+    )
     .map(([, reason]) => reason)
     .join(" ") || undefined;

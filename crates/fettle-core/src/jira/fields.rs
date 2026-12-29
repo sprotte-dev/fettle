@@ -17,7 +17,7 @@ use super::{
 use crate::{
     fields::{
         Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, NO_TIME,
-        sort,
+        Options, sort,
     },
     issue::Person,
 };
@@ -78,49 +78,69 @@ pub(super) struct EditMeta {
     fields: HashMap<String, FieldMeta>,
 }
 
+/// What Jira tells about a field of a form.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct FieldMeta {
+pub(super) struct FieldMeta {
     #[serde(default)]
-    required: bool,
+    pub(super) required: bool,
     #[serde(default)]
-    name: String,
+    pub(super) name: String,
     #[serde(default)]
     schema: Schema,
     #[serde(default)]
     operations: Vec<String>,
     #[serde(default)]
-    allowed_values: Vec<Value>,
+    pub(super) allowed_values: Vec<Value>,
+}
+
+impl FieldMeta {
+    /// Adds what the user can choose to the `options`, if Jira lists it. `None` for fields that
+    /// Fettle leaves out. One that Jira does not let Fettle change is of the type `Other`.
+    /// `several` are the operations for fields with several entries.
+    pub(super) fn read(
+        self,
+        id: String,
+        several: &[&str],
+        options: &mut Options,
+    ) -> Option<FormField> {
+        let mut field = self.schema.field(id, &self.name)?;
+        let can = |operation: &&str| self.operations.iter().any(|known| known == operation);
+        let needed = if field.kind.has_several() {
+            several
+        } else {
+            &["set"]
+        };
+        if !needed.iter().all(can) {
+            field.kind = FieldType::Other;
+        }
+        if field.kind != FieldType::Other && !self.allowed_values.is_empty() {
+            let allowed = self.allowed_values.iter().filter_map(option).collect();
+            options.insert(field.id.clone(), allowed);
+        }
+        Some(FormField {
+            field,
+            is_required: self.required,
+        })
+    }
+}
+
+pub(super) fn sort_form(fields: &mut [FormField]) {
+    fields.sort_by_cached_key(|FormField { field, .. }| {
+        (field.name.to_lowercase(), field.id.clone())
+    });
 }
 
 impl EditMeta {
     pub(super) fn read(self) -> Form {
         let can_edit = !self.fields.is_empty();
         let mut options = BTreeMap::new();
-        let fields = self.fields.into_iter().filter_map(|(id, meta)| {
-            let mut field = meta.schema.field(id, &meta.name)?;
-            let needed: &[&str] = if field.kind.has_several() {
-                &["add", "remove"]
-            } else {
-                &["set"]
-            };
-            let can = |operation: &&str| meta.operations.iter().any(|known| known == operation);
-            if !needed.iter().all(can) {
-                field.kind = FieldType::Other;
-            }
-            if field.kind != FieldType::Other && !meta.allowed_values.is_empty() {
-                let allowed = meta.allowed_values.iter().filter_map(option);
-                options.insert(field.id.clone(), allowed.collect());
-            }
-            Some(FormField {
-                field,
-                is_required: meta.required,
-            })
-        });
+        let fields = self
+            .fields
+            .into_iter()
+            .filter_map(|(id, meta)| meta.read(id, &["add", "remove"], &mut options));
         let mut fields: Vec<_> = fields.collect();
-        fields.sort_by_cached_key(|FormField { field, .. }| {
-            (field.name.to_lowercase(), field.id.clone())
-        });
+        sort_form(&mut fields);
         Form {
             fields,
             can_edit,
@@ -159,6 +179,10 @@ pub(super) fn write(kind: FieldType, value: Option<&FieldValue>) -> Value {
         Some(FieldValue::Time(time)) => json!(time),
         Some(value) => match (kind, &value.entries()[..]) {
             (_, []) => Value::Null,
+            (_, entries) if kind.has_several() => entries
+                .iter()
+                .map(|entry| write_entry(kind, entry))
+                .collect(),
             (FieldType::Cascade, [above, below, ..]) => {
                 json!({ "id": above.id, "child": { "id": below.id } })
             }

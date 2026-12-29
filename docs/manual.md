@@ -113,7 +113,7 @@ Click a value to change it, or press Shift+F and type the name of the field, whi
 
 Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
 
-A new issue shows the fields that Jira offers for its project and type. Its description has the same formatting and mentions as a comment. If a type requires something Fettle cannot fill in, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
+A new issue shows the fields that Jira offers for its project and type. Its description has the same formatting and mentions as a comment. Fields that Jira requires have a star, and "More fields" has all others, such as components, a due date or fields that your team has added. If a type requires something Fettle cannot fill in, such as a field of another app, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
 
 ## Changes
 

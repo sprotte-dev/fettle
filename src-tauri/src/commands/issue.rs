@@ -129,14 +129,16 @@ pub async fn find_field_options(
     let Some(details) = store.with(|store| store.issue(&id))? else {
         return Ok(Vec::new());
     };
-    let found = login.find_options(&details.issue, &field, &query).await;
+    let project = details.issue.fields.project.as_ref();
+    let project_id = project.map_or("", |project| &project.id);
+    let found = login.find_options(project_id, &field, &query).await;
     let Some(options) = found.map_err(|error| error.to_string())? else {
         load(&app, &store, &login, &id).await?;
         return saved(&store);
     };
     if query.is_empty() {
         store.with(|store| {
-            store.save_field_options(login.account(), &details.issue, &field.id, &options)
+            store.save_field_options(login.account(), project_id, &field.id, &options)
         })?;
     }
     Ok(options)

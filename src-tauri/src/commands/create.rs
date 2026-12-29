@@ -2,6 +2,7 @@
 use fettle_core::demo;
 use fettle_core::{
     create::{CreateForm, CreateType, Creation, NewIssue, Unfinished},
+    fields::{Field, FieldOption, Options},
     issue::{Issue, Person, Project},
     sync::create::Answer,
 };
@@ -50,13 +51,15 @@ pub async fn load_create_types(
     Ok(types)
 }
 
+/// The window asks for the options of a field once it needs them, because there can be thousands.
 #[tauri::command(async)]
 pub fn create_form(
     store: State<LocalStore>,
     project_id: &str,
     type_id: &str,
 ) -> Result<Option<CreateForm>, String> {
-    store.with(|store| store.create_form(project_id, type_id))
+    let form = store.with(|store| store.create_form(project_id, type_id))?;
+    Ok(form.map(without_options))
 }
 
 #[tauri::command]
@@ -67,15 +70,21 @@ pub async fn load_create_form(
     type_id: String,
 ) -> Result<CreateForm, String> {
     if is_demo() {
-        return Ok(store
-            .with(|store| store.create_form(&project_id, &type_id))?
-            .unwrap_or_default());
+        let form = store.with(|store| store.create_form(&project_id, &type_id))?;
+        return Ok(without_options(form.unwrap_or_default()));
     }
     let login = background.login()?;
     let form = login.create_form(&project_id, &type_id).await;
     let form = form.map_err(|error| error.to_string())?;
     store.with(|store| store.save_create_form(login.account(), &project_id, &type_id, &form))?;
-    Ok(form)
+    Ok(without_options(form))
+}
+
+fn without_options(form: CreateForm) -> CreateForm {
+    CreateForm {
+        options: Options::default(),
+        ..form
+    }
 }
 
 /// Everyone who can work on the project, the user first.
@@ -93,6 +102,66 @@ pub async fn people_in_project(
     let people = login.assignable_people(&project.key).await;
     let people = people.map_err(|error| error.to_string())?;
     store.with(|store| store.save_people_for(login.account(), &project.key, people))
+}
+
+/// Everyone who can see the project, by the beginning of their name.
+#[tauri::command]
+pub async fn find_people_in_project(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    project: Project,
+    query: String,
+) -> Result<Vec<Person>, String> {
+    if is_demo() {
+        return Ok(Vec::new());
+    }
+    let login = background.login()?;
+    let found = login.people_of_project(&project.key, &query).await;
+    let people = found.map_err(|error| error.to_string())?;
+    store.with(|store| store.save_pictures(login.account(), &people))?;
+    Ok(people)
+}
+
+/// What the user can choose for a field, as Fettle remembers it. `None` until it was loaded once.
+#[tauri::command(async)]
+pub fn options_for_new(
+    store: State<LocalStore>,
+    project_id: &str,
+    type_id: &str,
+    field_id: &str,
+) -> Result<Option<Vec<FieldOption>>, String> {
+    store.with(|store| store.options_for_new(project_id, type_id, field_id))
+}
+
+/// Asks Jira what the user can choose for a field. What only the form tells is known already.
+#[tauri::command]
+pub async fn find_options_for_new(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    project_id: String,
+    type_id: String,
+    field: Field,
+    query: String,
+) -> Result<Vec<FieldOption>, String> {
+    let saved = || {
+        let options =
+            store.with(|store| store.options_for_new(&project_id, &type_id, &field.id))?;
+        Ok(options.unwrap_or_default())
+    };
+    if is_demo() {
+        return saved();
+    }
+    let login = background.login()?;
+    let found = login.find_options(&project_id, &field, &query).await;
+    let Some(options) = found.map_err(|error| error.to_string())? else {
+        return saved();
+    };
+    if query.is_empty() {
+        store.with(|store| {
+            store.save_field_options(login.account(), &project_id, &field.id, &options)
+        })?;
+    }
+    Ok(options)
 }
 
 #[tauri::command(async)]

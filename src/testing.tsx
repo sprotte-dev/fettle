@@ -607,8 +607,10 @@ async function answer(command: string, payload: Payload) {
       return loaded.id;
     }
     case "field_options":
+    case "options_for_new":
       return backend.options[payload.fieldId] ?? null;
     case "find_field_options":
+    case "find_options_for_new":
       return backend.onFindOptions(query);
     case "read_issue":
       return readIssue(id, issues);
@@ -647,6 +649,7 @@ async function answer(command: string, payload: Payload) {
     case "people_in_project":
       return backend.session.user ? [backend.session.user, SAM] : [];
     case "find_people":
+    case "find_people_in_project":
       return backend.onFindPeople(query);
     case "list_priorities":
       return backend.priorities;

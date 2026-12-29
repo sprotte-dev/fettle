@@ -2,7 +2,16 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import type { CreateForm, CreateType, Creation, Issue, ProjectChoice } from "../backend";
+import type {
+  CreateForm,
+  CreateType,
+  Creation,
+  FieldType,
+  FormField,
+  Issue,
+  NewIssue,
+  ProjectChoice,
+} from "../backend";
 import {
   backend,
   finishSync,
@@ -27,6 +36,7 @@ const FORM: CreateForm = {
   fields: ["summary", "description", "assignee", "priority", "labels", "parent"],
   required: ["summary"],
   priorities: [{ id: "2", name: "High" }],
+  others: [],
   unsupported: [],
   needsReporter: false,
 };
@@ -39,12 +49,34 @@ const project = (id: string, name: string, isChosen = true): ProjectChoice => ({
   isChosen,
   boards: [],
 });
+const field = (id: string, name: string, type: FieldType, isRequired = false): FormField => ({
+  id,
+  name,
+  type,
+  isRequired,
+});
+const SEVERITY = field("10", "Severity", "choice", true);
+const REVIEWER = field("11", "Reviewer", "people");
+const NOTES = field("12", "Test notes", "longText");
+const COMPONENTS = field("components", "Components", "components");
+const DUE = field("duedate", "Due date", "date");
+const POINTS = field("13", "Story points", "number");
+const OTHERS: Partial<CreateForm> = {
+  others: [COMPONENTS, DUE, REVIEWER, SEVERITY, POINTS, NOTES],
+};
 const TEA = { id: "2", key: "TEA", name: "Tea" };
 const LOST: Creation = { result: "unknown", reason: "Jira took too long." };
 
 beforeEach(() => {
   backend.projects = [project("1", "Kitchen"), project("2", "Tea"), project("3", "Attic", false)];
   backend.offered = { types: TYPES, forms: forms() };
+  backend.options = {
+    [SEVERITY.id]: [
+      { id: "1", name: "Harmless" },
+      { id: "2", name: "Critical" },
+    ],
+    [COMPONENTS.id]: [{ id: "3", name: "Grinder" }],
+  };
 });
 
 const dialog = () => screen.getByRole("dialog", { name: "New issue" });
@@ -111,6 +143,7 @@ test("creates an issue by keyboard alone and opens it", async () => {
       priority: { id: "2", name: "High" },
       labels: ["kitchen", "Very-wet"],
       parent: null,
+      fields: [],
       needsReporter: false,
     },
   ]);
@@ -248,6 +281,157 @@ test("shows and sends only what is on the form", async () => {
 
   await screen.findByText("Created DEMO-9");
   expect(backend.requests).toMatchObject([{ description: null, labels: [], needsReporter: true }]);
+});
+
+/** Opens the picker of a field that is not in sight yet. */
+async function pickMore(user: UserEvent, name: string) {
+  await user.click(button("More fields"));
+  await user.click(await screen.findByRole("option", { name }));
+}
+
+test("asks for the fields that Jira requires", async () => {
+  backend.offered = { types: TYPES, forms: forms({ Task: OTHERS }) };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  expect(within(dialog()).queryByRole("button", { name: /^Story points/ })).toBeNull();
+  await press(user);
+  screen.getByText("Severity: Jira requires this.");
+  expect(backend.requests).toEqual([]);
+
+  await user.click(button("Severity: not set, required"));
+  await user.click(await screen.findByRole("option", { name: "Critical" }));
+  expect(screen.queryByText("Severity: Jira requires this.")).toBeNull();
+  expect(button("Severity: Critical").textContent).toBe("Severity Critical");
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  const { isRequired: _, ...severity } = SEVERITY;
+  expect(backend.requests).toMatchObject([
+    {
+      fields: [
+        { ...severity, value: { kind: "choices", content: [{ id: "2", name: "Critical" }] } },
+      ],
+    },
+  ]);
+});
+
+test("fills in other fields on request", async () => {
+  backend.offered = { types: TYPES, forms: forms({ Task: OTHERS }) };
+  backend.onFindPeople = () => [{ id: "7", name: "Robin" }];
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await user.click(button("Severity: not set, required"));
+  await user.click(await screen.findByRole("option", { name: "Harmless" }));
+
+  await pickMore(user, "Story points");
+  await user.keyboard("2,5{Enter}");
+  button("Story points: 2.5");
+
+  await pickMore(user, "Reviewer");
+  await user.click(await screen.findByRole("option", { name: /^Sam/ }));
+  await user.keyboard("Rob");
+  await user.click(await screen.findByRole("option", { name: "Robin" }));
+  escape(screen.getByRole("dialog", { name: "Reviewer" }));
+  button(`Reviewer: ${SAM.name}, Robin`);
+
+  await pickMore(user, "Test notes");
+  const notes = await screen.findByRole("textbox", { name: "Test notes" });
+  await waitFor(() => expect(document.activeElement).toBe(notes));
+  await user.keyboard("Wear");
+  await user.clear(notes);
+  await user.keyboard("Wear gloves");
+
+  // Emptying a field takes it back.
+  await user.click(button("Story points: 2.5"));
+  await user.clear(screen.getByRole("textbox", { name: "Story points" }));
+  await user.keyboard("{Enter}");
+  expect(within(dialog()).queryByRole("button", { name: /^Story points/ })).toBeNull();
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  const [{ fields }] = backend.requests as NewIssue[];
+  expect(fields.map(({ name }) => name)).toEqual(["Severity", "Reviewer", "Test notes"]);
+  expect(fields[1].value).toEqual({ kind: "people", content: [SAM, { id: "7", name: "Robin" }] });
+  expect(JSON.stringify(fields[2].value)).toContain("Wear gloves");
+});
+
+test("keeps what still fits after choosing another project or type", async () => {
+  backend.offered = {
+    types: TYPES,
+    forms: forms({ Task: { others: [COMPONENTS, DUE, POINTS] }, Bug: { others: [DUE] } }),
+  };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await pickMore(user, "Story points");
+  await user.keyboard("3{Enter}");
+  await pickMore(user, "Components");
+  await user.click(await screen.findByRole("option", { name: "Grinder" }));
+  escape(screen.getByRole("dialog", { name: "Components" }));
+
+  await user.click(button("Kitchen"));
+  await user.click(screen.getByRole("option", { name: /^Tea/ }));
+  await waitFor(() => button("Story points: 3"));
+  expect(within(dialog()).queryByRole("button", { name: /^Components/ })).toBeNull();
+
+  await user.click(button("Task"));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await screen.findByText("Bug has no Story points in Jira, so yours will not be sent.");
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ fields: [] }]);
+});
+
+test("the long text of another type does not take the focus", async () => {
+  backend.offered = { types: TYPES, forms: forms({ Task: OTHERS, Bug: { others: [NOTES] } }) };
+  const user = await openDialog();
+  await pickMore(user, "Test notes");
+  const notes = await screen.findByRole("textbox", { name: "Test notes" });
+  await waitFor(() => expect(document.activeElement).toBe(notes));
+  await user.keyboard("Wear gloves");
+
+  await user.click(button("Task"));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await user.click(summary());
+  await screen.findByRole("textbox", { name: "Test notes" });
+  await user.keyboard("Kettle leaks");
+  expect(summary().value).toBe("Kettle leaks");
+});
+
+test("tells an empty time from none at all", async () => {
+  const times = field("timetracking", "Time tracking", "timeTracking");
+  backend.offered = { types: TYPES, forms: forms({ Task: { others: [times] } }) };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await pickMore(user, "Time tracking");
+  await user.keyboard("2d{Tab}0m{Enter}");
+  await user.click(button("Time tracking: 2d estimated"));
+  await user.clear(screen.getByRole("textbox", { name: "Estimated" }));
+  await user.keyboard("{Enter}");
+  button("Time tracking: 0m");
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  const content = { estimate: null, remaining: "0m", spent: null };
+  expect(backend.requests).toMatchObject([{ fields: [{ value: { content } }] }]);
+});
+
+test("names the field that Jira refuses", async () => {
+  backend.offered = { types: TYPES, forms: forms({ Task: { others: [POINTS] } }) };
+  backend.onCreate = () => ({ result: "refused", reason: "", fields: { 13: "Too many." } });
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  await screen.findByText("Story points: Too many.");
+});
+
+test("goes on with a new issue of an older version", async () => {
+  backend.unfinished = {
+    draft: { ...EMPTY, project: TEA, summary: "Kettle leaks" },
+    attempt: null,
+  };
+  const user = await openDialog();
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ summary: "Kettle leaks", fields: [] }]);
 });
 
 test("says when a type needs more than Fettle can fill in", async () => {

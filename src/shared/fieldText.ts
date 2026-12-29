@@ -1,4 +1,4 @@
-import type { Field, FieldValue, TimeTracking } from "../backend";
+import type { Field, FieldType, FieldValue, TimeTracking } from "../backend";
 import { fullDate, longDay } from "./dates";
 import { toText } from "./plainText";
 
@@ -45,3 +45,5 @@ function timeText({ estimate, remaining, spent }: TimeTracking) {
 /** Whether Fettle can change the field without damaging what is in it. */
 export const isEditable = ({ type }: Field, value: FieldValue | undefined) =>
   type !== "other" && value?.kind !== "unreadable";
+
+export const isPerson = (type: FieldType) => type === "person" || type === "people";

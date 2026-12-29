@@ -48,16 +48,23 @@ impl Login {
         self.jira.find_people(key, query).await
     }
 
-    /// What the user can choose for a field of the issue. `None` when only its form tells, see
-    /// `issue`.
+    /// Like `people`, for the issues of a project.
+    pub async fn people_of_project(
+        &self,
+        project_key: &str,
+        query: &str,
+    ) -> Result<Vec<Person>, JiraError> {
+        self.jira.find_people_in_project(project_key, query).await
+    }
+
+    /// What the user can choose for a field in this project. `None` when only the form of an issue
+    /// or a type tells.
     pub async fn find_options(
         &self,
-        issue: &Issue,
+        project_id: &str,
         field: &Field,
         query: &str,
     ) -> Result<Option<Vec<FieldOption>>, JiraError> {
-        let project = issue.fields.project.as_ref();
-        let project_id = project.map_or("", |project| &project.id);
         self.jira.find_options(project_id, field, query).await
     }
 
