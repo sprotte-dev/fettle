@@ -35,13 +35,20 @@ export function withDistinctNames(fields: ListField[], projects: ProjectChoice[]
   return fields.map((field) => {
     if (counts.get(field.name) === 1) return field;
     const project = projects.find(({ id }) => id === field.projectId)?.key;
-    return { ...field, name: `${field.name} (${project ?? TYPES[field.type] ?? "Choice"})` };
+    const isAlone = !fields.some(
+      ({ id, name, projectId }) =>
+        id !== field.id && name === field.name && projectId === field.projectId,
+    );
+    const hints = project && isAlone ? [project] : [TYPES[field.type] ?? "Choice", project];
+    return { ...field, name: `${field.name} (${hints.filter(Boolean).join(", ")})` };
   });
 }
 
 interface Props {
   /** All fields that lists can show. Missing while they are read. */
   fields: ListField[] | undefined;
+  /** Why they could not be read. */
+  loadError?: string;
   /** Every project of the site. */
   projects: ProjectChoice[] | undefined;
   sync: SyncStatus | undefined;
@@ -50,7 +57,7 @@ interface Props {
 }
 
 /** Decides which fields lists and boards show. Stays open, so that several can be chosen. */
-export function ListFieldsPicker({ fields, projects, sync, anchor, onClose }: Props) {
+export function ListFieldsPicker({ fields, loadError, projects, sync, anchor, onClose }: Props) {
   const [error, setError] = useState<string>();
   const first = useInitiallyChosen(fields);
   const choices = useMemo(() => {
@@ -79,7 +86,7 @@ export function ListFieldsPicker({ fields, projects, sync, anchor, onClose }: Pr
       anchor={anchor}
       choices={choices}
       onQuery={() => setError(undefined)}
-      error={error}
+      error={error ?? loadError}
       note="They appear in rows and on cards, and you can filter, sort and group by them."
       empty={sync?.error ?? "The fields of your site are still loading"}
       onChoose={({ id, isChosen }) =>

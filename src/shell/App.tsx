@@ -687,6 +687,7 @@ function Window({ savers, session, isNew }: Props) {
         <ListFieldsPicker
           {...fieldDialog}
           fields={siteFields.value}
+          loadError={siteFields.error}
           projects={allProjects}
           sync={sync}
           onClose={() => setFieldDialog(undefined)}

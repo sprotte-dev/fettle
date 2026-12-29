@@ -120,6 +120,17 @@ test("sorts and groups by the fields that the user has chosen for lists", () => 
   expect(byFields("opened", byField(POINTS))[0]).toBe("2 1");
 });
 
+test("keeps the same people together, even if they share a name", () => {
+  const [a, b] = ["a", "b"].map((id) => ({ id, name: "Sam" }));
+  const issues = [[a, b], [b, a]].map((content, index) => ({
+    ...BASE,
+    id: `${index}`,
+    others: { 7: { kind: "people" as const, content } },
+  }));
+  const arrangement: Arrangement = { sort: "opened", group: byField(REVIEWER) };
+  expect(arrange(issues, arrangement, rank, [REVIEWER])).toHaveLength(1);
+});
+
 test("sorts the names in a field like people do", () => {
   const team = field("9", "Team", "text");
   const names = ["Zoe", "Team 10", "Özil", "Team 9"];

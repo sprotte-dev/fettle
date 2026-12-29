@@ -145,7 +145,10 @@ function groupIn(issue: Issue, field: ListField): Omit<OrderedGroup, "issues"> {
     const { name, person } = nothingIn(field);
     return { key: "", title: name, person, order: Infinity };
   }
-  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+  // Two people can have the same name.
+  const sorted = [...entries].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
+  );
   const [first, ...more] = sorted;
   return {
     key: `field ${sorted.map(({ key }) => key).join("\n")}`,
