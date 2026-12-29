@@ -30,12 +30,15 @@ import { Links } from "./Links";
 import { Summary } from "./Summary";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
+import { useScrollToComment } from "./useScrollToComment";
 import "./IssuePanel.css";
 
 interface Props {
   id: string;
   /** What the list or the search already knows, so that the issue is there at once. */
   known: Issue | undefined;
+  /** Where the page starts instead of at the top. Another object asks for it again. */
+  comment: { id: string } | undefined;
   /** What others have done lately. */
   inboxItem: InboxItem | undefined;
   /** The title of the list that the issue covers in a small window. */
@@ -43,7 +46,7 @@ interface Props {
 }
 
 /** The open issue. It stays the same panel while the user moves through the list. */
-export function IssuePanel({ id, known, inboxItem, back }: Props) {
+export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Props) {
   const actions = useActions();
   const { shell } = actions;
   const memory = use(MemoryContext);
@@ -131,11 +134,6 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
     find: (query) => findPeople(id, query),
   };
 
-  function showComment(id: string) {
-    const comment = scroller.current?.querySelector(`[data-comment="${CSS.escape(id)}"]`);
-    comment?.scrollIntoView({ block: "center" });
-  }
-
   const isGone = details === null;
   const close = useEffectEvent(shell.closeIssue);
   useEffect(() => {
@@ -148,6 +146,7 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
       awaited.current = undefined;
     };
   }, [id]);
+  useScrollToComment(scroller, wanted);
 
   // Issues the user only passes on the way to another one do not count as opened.
   useEffect(() => {
@@ -205,7 +204,10 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
       <article ref={scroller} className="issue" tabIndex={-1} aria-label={issue?.key}>
         {issue && (
           <div className="issue-content" data-issue={id}>
-            <WhatIsNew events={news} onShowComment={showComment} />
+            <WhatIsNew
+              events={news}
+              onShowComment={(commentId) => shell.open(issue, true, commentId)}
+            />
             <Summary
               key={id}
               issue={issue}
@@ -270,7 +272,14 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
                     Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
                   </button>
                 </p>
-                <Comments key={`comments ${id}`} details={details} fresh={freshComments} onLeave={focusPage}>
+                <Comments
+                  key={`comments ${id}`}
+                  details={details}
+                  isCurrent={!isLoading && loadError === undefined}
+                  fresh={freshComments}
+                  wanted={wanted}
+                  onLeave={focusPage}
+                >
                   <CommentForm
                     details={details}
                     people={people}

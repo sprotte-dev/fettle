@@ -1,13 +1,19 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { allComments, type Comment, type IssueDetails } from "../backend";
+import { useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { fullDate } from "../shared/dates";
 import { RichText } from "../shared/RichText";
+import { SETTLED } from "../shared/useIssue";
 
 interface Props {
   details: IssueDetails;
+  /** Whether Jira has nothing newer. */
+  isCurrent: boolean;
   /** The IDs of the comments that the user has not seen before. */
   fresh: ReadonlySet<string>;
+  /** The one that the user wants to see. */
+  wanted: { id: string } | undefined;
   /** Gives the focus back to the page when the button that had it is gone. */
   onLeave: () => void;
   /** Where the user writes a new one. */
@@ -15,11 +21,35 @@ interface Props {
 }
 
 /** An issue comes with its latest comments. The older ones are loaded when the user wants them. */
-export function Comments({ details, fresh, onLeave, children }: Props) {
+export function Comments({ details, isCurrent, fresh, wanted, onLeave, children }: Props) {
+  const { tell } = useActions().shell;
   const { commentCount, comments: latest } = details;
   const { older, error, isLoading, load, section } = useOlder(details, onLeave);
   const comments = [...older, ...latest];
   const missing = commentCount - comments.length;
+  /** The last one that has stood out long enough, or that is missing. */
+  const [done, setDone] = useState<Props["wanted"]>();
+  const sought = wanted === done ? undefined : wanted;
+
+  const find = useEffectEvent(async (sought: { id: string }, isSought: () => boolean) => {
+    const { all, error } = await load();
+    if (!isSought() || all?.some(({ id }) => id === sought.id)) return;
+    if (!all && error === undefined) return;
+    setDone(sought);
+    const reason = all ? "is no longer in Jira" : `could not be loaded: ${error}`;
+    tell(Promise.reject(`The comment ${reason}`));
+  });
+  const isUnknown = isCurrent && sought && !comments.some(({ id }) => id === sought.id);
+  useEffect(() => {
+    if (!isUnknown) return;
+    let isSought = true;
+    const timer = setTimeout(() => find(sought, () => isSought), SETTLED);
+    return () => {
+      clearTimeout(timer);
+      isSought = false;
+    };
+  }, [isUnknown, sought]);
+
   return (
     <section ref={section} className="comments" aria-label="Comments">
       <h2>Comments</h2>
@@ -32,7 +62,12 @@ export function Comments({ details, fresh, onLeave, children }: Props) {
         </button>
       )}
       {comments.map((comment) => (
-        <article key={comment.id} data-comment={comment.id}>
+        <article
+          key={comment.id}
+          data-comment={comment.id}
+          data-wanted={sought?.id === comment.id || undefined}
+          onAnimationEnd={() => setDone(sought)}
+        >
           <p>
             <strong>
               <PersonName person={comment.author} none="Unknown" />
@@ -62,30 +97,35 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, onLeave: () => vo
   /** What the user was looking at when the older ones arrived. */
   const place = useRef<{ comment: Element; top: number; hadFocus: boolean }>(undefined);
 
-  /** Resolves to why it has failed. */
-  async function request() {
+  /** Resolves to all comments or to why it has failed, and to neither after another request. */
+  async function request(): Promise<{ all?: Comment[]; error?: string }> {
     const request = ++latestRequest.current;
     const isLatest = () => request === latestRequest.current;
     try {
       const all = await allComments(id);
-      if (!isLatest()) return;
+      if (!isLatest()) return {};
       const comment = section.current?.querySelector("article");
-      if (comment) {
-        const hadFocus = document.activeElement === section.current?.querySelector("button");
+      const hadFocus = document.activeElement === section.current?.querySelector("button");
+      // Further down, nothing on the screen moves.
+      const isInSight = section.current && section.current.getBoundingClientRect().top < innerHeight;
+      if (comment && (isInSight || hadFocus)) {
         place.current = { comment, top: comment.getBoundingClientRect().top, hadFocus };
       }
       setLoaded(all);
+      return { all };
     } catch (error) {
-      if (isLatest()) return String(error);
+      return isLatest() ? { error: String(error) } : {};
     }
   }
 
   async function load() {
-    if (isLoading) return;
+    if (isLoading) return {};
     setLoading(true);
     setError(undefined);
-    setError(await request());
+    const outcome = await request();
+    setError(outcome.error);
     setLoading(false);
+    return outcome;
   }
 
   // The older ones are not part of the issue, so its new version does not bring them along.

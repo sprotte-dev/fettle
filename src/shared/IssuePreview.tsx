@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
-import type { Issue } from "../backend";
+import type { Issue, Person } from "../backend";
+import { PersonName } from "./Avatar";
 import { RichText } from "./RichText";
-import { shortDay } from "./dates";
+import { shortDate, shortDay } from "./dates";
 import { beside, nextTo } from "./Popover";
 import { StatusIcon } from "./StatusIcon";
 import { useIssue } from "./useIssue";
@@ -10,8 +11,19 @@ import "./IssuePreview.css";
 /** The rest of a long description is one key away. */
 const SIZE = { width: 400, height: 280 };
 
+/** A comment as far as the inbox knows it. */
+export interface Quote {
+  commentId: string;
+  author: Person | null;
+  created: string;
+  /** The beginning, without formatting. */
+  text: string;
+}
+
 interface Props {
   issue: Issue;
+  /** What the row is about. It comes before the description. */
+  quote?: Quote;
   /** Finds what the card belongs to. Called again whenever that may have moved. */
   findAnchor: () => Element | null;
   /** Leaves what is above and below the anchor in sight. */
@@ -19,7 +31,7 @@ interface Props {
 }
 
 /** What a row or card has no space for. It never takes the focus. */
-export function IssuePreview({ issue, findAnchor, isBeside }: Props) {
+export function IssuePreview({ issue, quote, findAnchor, isBeside }: Props) {
   const { details, isLoading } = useIssue(issue.id);
   const [style, setStyle] = useState<CSSProperties>();
 
@@ -58,6 +70,7 @@ export function IssuePreview({ issue, findAnchor, isBeside }: Props) {
     due && `Due ${shortDay(due)}`,
     ...labels,
   ];
+  const comment = details?.comments.find(({ id }) => id === quote?.commentId);
   return (
     <aside className="preview" aria-label={`Preview of ${issue.key}`} style={style}>
       <p className="muted">
@@ -69,6 +82,16 @@ export function IssuePreview({ issue, findAnchor, isBeside }: Props) {
         <StatusIcon category={status.category} />
         {facts.filter(Boolean).join(" · ")}
       </p>
+      {quote && (
+        <div className="quote">
+          <p className="muted">
+            <PersonName person={quote.author} none="Someone" /> {shortDate(quote.created)}
+          </p>
+          <div className="rich-text">
+            {comment ? <RichText node={comment.body} /> : <p>{quote.text}</p>}
+          </div>
+        </div>
+      )}
       {details?.description?.content?.length ? (
         <div className="rich-text">
           <RichText node={details.description} />
