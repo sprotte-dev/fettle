@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, type RefObject } from "react";
 import { isActionKey } from "./actions";
+import "./useDrag.css";
 
 /** A click can move the mouse a little. */
 const THRESHOLD = 4;
@@ -187,4 +188,19 @@ function scrollStep(position: number, start: number, end: number, step: number) 
   return nearStart > nearEnd
     ? -Math.ceil(step * Math.min(nearStart, 1))
     : Math.ceil(step * Math.min(nearEnd, 1));
+}
+
+/** The space between two things that is closest to the mouse. */
+export function closestGap(area: Element, x: number, y: number) {
+  let closest: Element | null = null;
+  let shortest = Infinity;
+  for (const gap of area.querySelectorAll("[data-gap]")) {
+    const { left, right, top, bottom } = gap.getBoundingClientRect();
+    // A dashboard hides one of them in a small window.
+    if (left === right) continue;
+    // First the column, then the height.
+    const distance = Math.max(left - x, x - right, 0) * 1e4 + Math.abs(y - (top + bottom) / 2);
+    if (distance < shortest) [closest, shortest] = [gap, distance];
+  }
+  return closest;
 }

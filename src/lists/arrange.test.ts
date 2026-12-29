@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Issue } from "../backend";
-import { arrange, type Arrangement } from "./arrange";
+import { arrange, type Arrangement, type Rank } from "./arrange";
 
 const BASE: Issue = {
   id: "9",
@@ -47,7 +47,11 @@ const ISSUES: Issue[] = [
 ];
 
 /** Jira's own order, which does not have to follow the IDs. */
-const rank = ({ id }: { id: string }) => ["10000", "10001"].indexOf(id);
+const rank: Rank = {
+  priority: ({ id }) => ["10000", "10001"].indexOf(id),
+  status: ({ id }) => ["2", "1"].indexOf(id),
+  column: () => 0,
+};
 const arranged = (arrangement: Partial<Arrangement>) =>
   arrange(ISSUES, { sort: "opened", group: "none", ...arrangement }, rank).map(
     ({ title, issues }) => [title, ...issues.map(({ id }) => id)].filter(Boolean).join(" "),

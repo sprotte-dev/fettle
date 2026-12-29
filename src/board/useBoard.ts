@@ -1,9 +1,13 @@
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { readBoard, type Board, type ListId } from "../backend";
+import { sortBy, type Rank } from "../lists/arrange";
 import { listKey, MemoryContext, useSaved } from "../shared/saved";
 
-/** The columns and sprints of a board. One seen before is there at once. */
-export function useBoard(list: ListId) {
+/**
+ * The columns and sprints of a board. One seen before is there at once. Jira decides on the order of
+ * its columns, and `rank` on that of a project.
+ */
+export function useBoard(list: ListId, rank: Rank) {
   const { places } = use(MemoryContext);
   const id = listKey(list);
   const key = `columns:${id}`;
@@ -16,7 +20,16 @@ export function useBoard(list: ListId) {
   useEffect(() => {
     if (value !== undefined) places.set(key, value);
   }, [places, key, value]);
-  return { board: value === undefined ? (places.get(key) as Board | null | undefined) : value, error };
+  const saved = value === undefined ? (places.get(key) as Board | null | undefined) : value;
+  const isProject = list.kind === "project";
+  const board = useMemo(
+    () =>
+      isProject && saved?.columns
+        ? { ...saved, columns: sortBy(saved.columns, rank.column) }
+        : saved,
+    [isProject, saved, rank],
+  );
+  return { board, error };
 }
 
 /** The chosen sprint of a Scrum board, also after a restart. */
