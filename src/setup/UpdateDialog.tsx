@@ -2,7 +2,6 @@ import { use, useEffect, useRef, useState } from "react";
 import { downloadUpdate, installUpdate, openDownloads, type NewVersion } from "../backend";
 import { UnfinishedContext } from "../shared/drafts";
 import { Popover } from "../shared/Popover";
-import { useUpdates } from "./updates";
 import "../shared/Sheet.css";
 import "./setup.css";
 
@@ -14,7 +13,6 @@ interface Props {
 /** Says what is new and installs it when the user wants that. */
 export function UpdateDialog({ found, onClose }: Props) {
   const unfinished = use(UnfinishedContext);
-  const { updates } = useUpdates();
   const [percentage, setPercentage] = useState<number>();
   const [isRestarting, setRestarting] = useState(false);
   const [error, setError] = useState<string>();
@@ -23,7 +21,6 @@ export function UpdateDialog({ found, onClose }: Props) {
   const isOpen = useRef(true);
   const isBusy = percentage !== undefined;
 
-  useEffect(() => updates.hold(), [updates]);
   useEffect(() => {
     isOpen.current = true;
     return () => {
@@ -39,14 +36,18 @@ export function UpdateDialog({ found, onClose }: Props) {
     let isLoading = true;
     try {
       // The last message can arrive after the answer.
-      await downloadUpdate((percentage) => isLoading && setPercentage(percentage));
+      await downloadUpdate(
+        found.version,
+        (percentage) => isLoading && setPercentage(percentage),
+      );
       isLoading = false;
+      setPercentage(100);
       // Closing the dialog during the download means "not now".
       if (!isOpen.current) return;
       setRestarting(true);
       await unfinished.flushAll();
       if (!isOpen.current) return;
-      await installUpdate().catch((error) => {
+      await installUpdate(found.version).catch((error) => {
         setStuck(true);
         throw error;
       });
@@ -98,14 +99,15 @@ export function UpdateDialog({ found, onClose }: Props) {
 }
 
 function Notes({ text }: { text: string }) {
-  const blocks = text.trim().split(/\n{2,}/);
+  // Texts that were edited on GitHub have the line ends of Windows.
+  const blocks = text.replaceAll("\r\n", "\n").trim().split(/\n{2,}/).filter(Boolean);
   return (
     <div className="notes">
       {blocks.map((block, index) =>
         block.startsWith("- ") ? (
           <ul key={index}>
-            {block.split(/^- /m).slice(1).map((item) => (
-              <li key={item}>{item}</li>
+            {block.split(/^- /m).slice(1).map((item, index) => (
+              <li key={index}>{item}</li>
             ))}
           </ul>
         ) : (

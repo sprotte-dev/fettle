@@ -9,12 +9,14 @@ use tauri::{AppHandle, State, ipc::Channel};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 const LONGEST_CHECK: Duration = Duration::from_secs(30);
+/// How long GitHub may stay silent. A whole download can take longer.
+const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct Updates {
     /// The newer version that was found last.
     found: Mutex<Option<Update>>,
-    /// What was downloaded last. Another look at GitHub must not take it away.
+    /// What was downloaded last. It can be older than what was found.
     package: Mutex<Option<(Update, Vec<u8>)>>,
 }
 
@@ -42,7 +44,13 @@ pub async fn find_update(
         return Ok(None);
     }
     let check = async {
-        let updater = app.updater_builder().timeout(LONGEST_CHECK).build()?;
+        let updater = app
+            .updater_builder()
+            .timeout(LONGEST_CHECK)
+            // Also for the download. By default, the request names the version of the updater,
+            // which says how old Fettle is.
+            .configure_client(|client| client.user_agent("Fettle").read_timeout(LONGEST_SILENCE))
+            .build()?;
         updater.check().await
     };
     let update = check
@@ -56,10 +64,12 @@ pub async fn find_update(
     Ok(new)
 }
 
-/// Loads the new version and checks its signature. `on_progress` receives the percentage.
+/// Loads the version that the user has chosen and checks its signature. `on_progress` receives the
+/// percentage.
 #[tauri::command]
 pub async fn download_update(
     updates: State<'_, Updates>,
+    version: String,
     on_progress: Channel<u64>,
 ) -> Result<(), String> {
     let update = updates
@@ -67,13 +77,17 @@ pub async fn download_update(
         .lock()
         .expect("nothing panics with it")
         .clone();
-    let update = update.ok_or("There is no newer version.")?;
+    let update = update
+        .filter(|update| update.version == version)
+        .ok_or("This is no longer the latest version. Close this and look for a new one again.")?;
     let is_loaded = updates
         .package
         .lock()
         .expect("nothing panics with it")
         .as_ref()
-        .is_some_and(|(loaded, _)| loaded.signature == update.signature);
+        .is_some_and(|(loaded, _)| {
+            loaded.version == version && loaded.signature == update.signature
+        });
     if is_loaded {
         return Ok(());
     }
@@ -107,13 +121,19 @@ pub async fn download_update(
 
 /// Replaces this version with the downloaded one and starts it. Only returns when that fails.
 #[tauri::command(async)]
-pub fn install_update(app: AppHandle, updates: State<Updates>) -> Result<(), String> {
+pub fn install_update(
+    app: AppHandle,
+    updates: State<Updates>,
+    version: String,
+) -> Result<(), String> {
     let package = updates
         .package
         .lock()
         .expect("nothing panics with it")
         .clone();
-    let (update, package) = package.ok_or("The new version is not downloaded yet.")?;
+    let (update, package) = package
+        .filter(|(update, _)| update.version == version)
+        .ok_or("The new version is not downloaded yet.")?;
     update
         .install(package)
         .map_err(|error| format!("Fettle could not replace itself: {error}"))?;

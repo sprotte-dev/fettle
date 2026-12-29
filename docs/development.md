@@ -17,7 +17,7 @@ GitHub Actions runs the tests, format and lint checks and a debug build for ever
 
 ## Updates
 
-Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look, and the window has no permission for the updater itself.
+Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. That must stay so: an update of `target/debug/fettle` would replace its whole folder. Only the build of a release adds the key, with `--config`. The window has no permission for the updater itself.
 
 To try an update without a release, use a throwaway key, an identifier of its own and made-up data, never the installed app:
 

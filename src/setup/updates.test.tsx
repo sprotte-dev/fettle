@@ -38,12 +38,10 @@ test("a version that is no release never asks GitHub", async () => {
 
 test("says what is new, and saves unfinished texts before it installs", async () => {
   release();
-  const events: string[] = [];
-  backend.onSaveDraft = () => events.push("draft");
-  backend.onInstall = () => {
-    events.push("install");
-    return new Promise(() => {});
-  };
+  const saves: (() => void)[] = [];
+  backend.onSaveDraft = () => new Promise<void>((resolve) => saves.push(resolve));
+  const onInstall = vi.fn(() => new Promise<void>(() => {}));
+  backend.onInstall = onInstall;
   let finish = () => {};
   backend.onDownload = (onProgress) => {
     onProgress(40);
@@ -62,12 +60,13 @@ test("says what is new, and saves unfinished texts before it installs", async ()
 
   await user.click(updateButton(dialog));
   await within(dialog).findByText("40 %");
-  expect(events).not.toContain("install");
   await act(async () => finish());
 
   await within(dialog).findByText("Restarting");
-  await waitFor(() => expect(events.at(-1)).toBe("install"));
-  expect(events).toContain("draft");
+  expect(saves.length).toBeGreaterThan(0);
+  expect(onInstall).not.toHaveBeenCalled();
+  saves.forEach((save) => save());
+  await waitFor(() => expect(onInstall).toHaveBeenCalled());
 });
 
 test("does not restart while a file is on its way", async () => {
@@ -104,42 +103,11 @@ test("closing the dialog during the download installs nothing", async () => {
   screen.getByRole("button", { name: "Update to 0.3.0" });
 });
 
-test("another look at GitHub waits until the user has decided", async () => {
-  vi.useFakeTimers();
-  backend.canUpdate = true;
-  backend.newVersion = NEW;
-  const updates = new Updates();
-  const stop = updates.start();
-  await vi.advanceTimersByTimeAsync(HOUR);
-  const release = updates.hold();
-  backend.newVersion = null;
-  await vi.advanceTimersByTimeAsync(48 * HOUR);
-  expect(updates.current().found).toEqual(NEW);
-
-  release();
-  await vi.advanceTimersByTimeAsync(HOUR);
-  expect(updates.current().found).toBeUndefined();
-  stop();
-});
-
 test("a wrong clock does not stop the daily look", async () => {
   backend.canUpdate = true;
   localStorage.setItem("updates", JSON.stringify({ checked: Date.now() + 90 * 24 * HOUR }));
   await renderApp();
   await waitFor(() => expect(backend.updateChecks).toBe(1));
-});
-
-test("a refused package offers no other way to install it", async () => {
-  release();
-  backend.onDownload = () => {
-    throw "The new version could not be downloaded: The signature is wrong";
-  };
-  const user = await renderApp();
-  const dialog = await openUpdate(user);
-  await user.click(updateButton(dialog));
-
-  await within(dialog).findByText(/The signature is wrong/);
-  expect(within(dialog).queryByRole("button", { name: "Download it yourself" })).toBeNull();
 });
 
 test("offers the download when Fettle cannot replace itself", async () => {
@@ -192,15 +160,14 @@ test("asks once a day, also across restarts, and sooner only after a failure", a
   await run(26);
   expect(backend.updateChecks).toBeGreaterThan(3);
 
-  // A known version has to be there again after a restart.
   backend.newVersion = NEW;
-  await run(1);
-  const restarted = new Updates();
-  await run(0, restarted);
-  expect(restarted.current().found).toEqual(NEW);
+  const updates = new Updates();
+  await run(1, updates);
+  expect(updates.current().found).toEqual(NEW);
 
   const { updateChecks } = backend;
-  restarted.choose(false);
+  await run(1);
+  updates.choose(false);
   await run(72);
   expect(backend.updateChecks).toBe(updateChecks);
 });

@@ -12,8 +12,6 @@ interface Saved {
   isOff?: boolean;
   /** When GitHub has answered last. */
   checked?: number;
-  /** It had a new version then. After a restart, Fettle has to ask again before it can install it. */
-  isWaiting?: boolean;
 }
 
 interface State {
@@ -32,7 +30,7 @@ const save = (change: Saved) =>
 export class Updates {
   private state: State = { isPossible: false, isAutomatic: !saved().isOff };
   private readonly listeners = createListeners();
-  private isHeld = false;
+  private checking?: Promise<NewVersion | undefined>;
 
   readonly current = () => this.state;
 
@@ -41,13 +39,11 @@ export class Updates {
   /** Returns a function that stops it. */
   start() {
     const checkWhenDue = () => {
-      const { checked = 0, isWaiting } = saved();
-      const { isPossible, isAutomatic, found } = this.state;
-      if (!isPossible || !isAutomatic || this.isHeld) return;
+      const { checked = 0 } = saved();
+      if (!this.state.isPossible || !this.state.isAutomatic) return;
       // The clock of the Mac may have been wrong, so the last time can also be in the future.
-      const isDue = Math.abs(Date.now() - checked) >= DAY || (isWaiting && !found);
       // Without a connection, the next try is soon enough.
-      if (isDue) this.check().catch(() => {});
+      if (Math.abs(Date.now() - checked) >= DAY) this.check().catch(() => {});
     };
     about().then(
       ({ canUpdate }) => {
@@ -61,19 +57,16 @@ export class Updates {
   }
 
   /** Rejects when GitHub cannot be reached. */
-  async check() {
-    const found = (await findUpdate()) ?? undefined;
-    this.set({ found });
-    save({ checked: Date.now(), isWaiting: found !== undefined });
-    return found;
+  check() {
+    this.checking ??= this.ask().finally(() => (this.checking = undefined));
+    return this.checking;
   }
 
-  /** The version must not change while the user decides about it. Returns a function that ends it. */
-  hold() {
-    this.isHeld = true;
-    return () => {
-      this.isHeld = false;
-    };
+  private async ask() {
+    const found = (await findUpdate()) ?? undefined;
+    this.set({ found });
+    save({ checked: Date.now() });
+    return found;
   }
 
   choose(isAutomatic: boolean) {

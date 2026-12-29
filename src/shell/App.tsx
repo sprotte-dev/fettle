@@ -14,6 +14,7 @@ import {
   takeClick,
   type Dashboard,
   type Issue,
+  type NewVersion,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
@@ -107,7 +108,8 @@ type Dialog =
   | "settings"
   | "login"
   | "logOut"
-  | "update";
+  /** The one that the user decides about, even when Fettle finds another one meanwhile. */
+  | NewVersion;
 
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
@@ -310,7 +312,7 @@ function Window({ saver, session, isNew }: Props) {
     });
     return actions;
   });
-  useKeyboard(actions, dialog);
+  useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
   useSettingsMenu(actions);
   useNotifications(actions, memory.account);
 
@@ -536,7 +538,7 @@ function Window({ saver, session, isNew }: Props) {
             unread={inbox.value?.filter(isUnread).length ?? 0}
             sync={sync}
             newVersion={newVersion?.version}
-            onUpdate={() => setDialog("update")}
+            onUpdate={() => setDialog(newVersion)}
             isOverlay={isNarrow}
           />
         )}
@@ -593,13 +595,11 @@ function Window({ saver, session, isNew }: Props) {
           onLogOut={() => setDialog("logOut")}
           onProjects={() => setDialog("projects")}
           onJiraFilters={() => setDialog("jiraFilters")}
-          onUpdate={() => setDialog("update")}
+          onUpdate={() => setDialog(newVersion)}
           onClose={closeDialog}
         />
       )}
-      {dialog === "update" && newVersion && (
-        <UpdateDialog found={newVersion} onClose={closeDialog} />
-      )}
+      {typeof dialog === "object" && <UpdateDialog found={dialog} onClose={closeDialog} />}
       {dialog === "login" && <LoginDialog session={session} onClose={closeDialog} />}
       {dialog === "logOut" && (
         <Confirm
