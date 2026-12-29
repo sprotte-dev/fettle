@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Everything else comes from the settings of the organization.
+inheritance: true
+reviews:
+  # No "Summary by CodeRabbit" in the description of a pull request.
+  high_level_summary: false
