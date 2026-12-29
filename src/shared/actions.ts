@@ -43,6 +43,7 @@ export interface Shell {
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
+  toggleShortcuts: () => void;
   openSettings: () => void;
   toggleSidebar: () => void;
 }
@@ -314,6 +315,11 @@ const ALL = {
     name: "Show or hide the sidebar",
     keys: ["mod+b"],
     prepare: ({ shell }) => shell.toggleSidebar,
+  },
+  shortcuts: {
+    name: "Keyboard shortcuts",
+    keys: ["?"],
+    prepare: ({ shell }) => shell.toggleShortcuts,
   },
 } satisfies Record<string, Action>;
 

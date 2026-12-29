@@ -12,6 +12,8 @@
 }
 
 .sheet h1,
+.palette h1,
+.shortcuts h1,
 .login h1 {
   font-size: 15px;
   font-weight: 600;

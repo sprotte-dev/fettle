@@ -30,6 +30,11 @@
   margin: 8px 0 0 -8px;
 }
 
+.login .help {
+  margin-top: 2px;
+  font-size: 12px;
+}
+
 .link svg {
   width: 13px;
   height: 13px;

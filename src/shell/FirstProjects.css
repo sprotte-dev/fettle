@@ -1,0 +1,21 @@
+@import "../shared/Sheet.css";
+
+header.first-projects {
+  padding: 16px 16px 4px;
+}
+
+.palette header.first-projects p {
+  padding: 4px 0 0;
+  color: var(--muted);
+}
+
+.buttons.first-projects {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+}
+
+/* Leaves room for the header and the button in a low window. */
+.palette:has(.first-projects) .palette-content {
+  max-height: min(360px, calc(100vh - 260px));
+}

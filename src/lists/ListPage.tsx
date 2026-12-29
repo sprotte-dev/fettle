@@ -1,4 +1,4 @@
-import { use, useEffect, useMemo, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import type { Issue, ListId, ListState, SavedFilter, SyncStatus } from "../backend";
 import { useActions, useProvide } from "../shared/actions";
@@ -20,17 +20,24 @@ import { shownState } from "./shownState";
 import { useList } from "./useList";
 import { useSelection } from "./useSelection";
 
-const EMPTY: Record<ListId["kind"], { title: string; text?: string }> = {
+const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   mine: { title: "Nothing assigned to you", text: "New issues appear here by themselves." },
   sprint: {
     title: "No current sprint",
     text: "The issues of a running sprint appear here once one of them is assigned to you.",
   },
-  recent: { title: "Nothing opened yet" },
+  recent: {
+    title: "Nothing opened yet",
+    text: "Every issue you open appears here.",
+    action: "search",
+  },
   project: { title: "No issues" },
   board: { title: "No issues" },
   filter: { title: "No issues", text: "In Jira, this filter finds nothing at the moment." },
 };
+
+/** Empty until something is assigned to the user. */
+const NEEDS_ISSUES_OF_USER: ListId["kind"][] = ["mine", "sprint"];
 
 interface Props {
   /** Another list needs another instance. */
@@ -39,6 +46,8 @@ interface Props {
   /** What the user has saved for this list and looks at now. */
   savedFilter: SavedFilter | undefined;
   arranging: Arranging;
+  /** Whether the user has not chosen any project yet. */
+  isWithoutProjects: boolean;
   /** Can also be an issue that is not in the list. */
   openId: string | undefined;
   /** The issue whose menu is open. */
@@ -46,7 +55,8 @@ interface Props {
   sync: SyncStatus | undefined;
 }
 
-export function ListPage({ list, title, savedFilter, openId, marked, sync, arranging }: Props) {
+export function ListPage(props: Props) {
+  const { list, title, savedFilter, openId, marked, sync, arranging, isWithoutProjects } = props;
   const { arrangement, rank, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
@@ -142,7 +152,7 @@ export function ListPage({ list, title, savedFilter, openId, marked, sync, arran
       {error !== undefined ? (
         <Message title="Your issues could not be loaded" text={error} />
       ) : saved && saved.issues.length === 0 ? (
-        <EmptyList list={list} state={saved.state} sync={sync} />
+        <EmptyList {...{ list, sync, isWithoutProjects }} state={saved.state} />
       ) : saved && ordered.length === 0 ? (
         <Message title="No issue matches the filter" />
       ) : (
@@ -184,16 +194,21 @@ export function ListPage({ list, title, savedFilter, openId, marked, sync, arran
   );
 }
 
-interface EmptyProps {
-  list: ListId;
+interface EmptyProps extends Pick<Props, "list" | "sync" | "isWithoutProjects"> {
   state: ListState;
-  sync: SyncStatus | undefined;
 }
 
-function EmptyList({ list, state, sync }: EmptyProps) {
+function EmptyList({ list, state, sync, isWithoutProjects }: EmptyProps) {
   if (state.error) return <Message title="The issues could not be loaded" text={state.error} />;
   // Fettle fills the list of opened issues itself.
-  if (state.synced || list.kind === "recent") return <Message {...EMPTY[list.kind]} />;
+  if (state.synced || list.kind === "recent") {
+    const message = EMPTY[list.kind];
+    if (!isWithoutProjects || !NEEDS_ISSUES_OF_USER.includes(list.kind)) {
+      return <Message {...message} />;
+    }
+    const text = `${message.text} Choose projects to see what others work on.`;
+    return <Message {...message} text={text} action="projects" />;
+  }
   if (sync?.error) return <Message title="No issues yet" text={sync.error} />;
   return <Message title="Loading issues" />;
 }

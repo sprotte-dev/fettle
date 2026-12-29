@@ -151,6 +151,10 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
         >
           Create an API token <ExternalIcon />
         </button>
+        <p className="help muted">
+          A token is like a password that only Fettle uses. Create one without scopes on the page
+          that opens, and paste it above.
+        </p>
         {problem?.field === null && <Problem message={problem.message} />}
         <div className="buttons">
           {onClose && (

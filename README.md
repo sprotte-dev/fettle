@@ -12,7 +12,7 @@ Requires [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command 
 bun run install-app    # builds Fettle, puts it into /Applications and installs fettle-cli
 ```
 
-Then open Fettle and log in with your Jira site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens). To update, quit Fettle and run `bun run install-app` again.
+Then open Fettle and log in with your Jira site, your email and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens) without scopes. Fettle then asks which projects you want to see, those with your issues first. To update, quit Fettle and run `bun run install-app` again.
 
 ### Updates without questions
 
@@ -62,6 +62,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Cmd+P | Choose the projects that the sidebar shows |
 | Shift+Cmd+P | Choose filters from Jira, which become lists in the sidebar |
 | Cmd+B | Show or hide the sidebar |
+| ? | Show all keys |
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type or label |
 | Cmd+S | Save the filter of a list or board under a name |

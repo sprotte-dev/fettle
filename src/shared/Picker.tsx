@@ -20,6 +20,8 @@ export interface Choice<T> {
 
 interface Props<T> {
   label: string;
+  /** In the empty text field. By default, the label. */
+  placeholder?: string;
   anchor?: Anchor;
   /** Missing while they load. */
   choices: Choice<T>[] | undefined;
@@ -35,6 +37,9 @@ interface Props<T> {
   note?: string;
   /** Shown when there is nothing to choose. */
   empty: string;
+  /** Above the text field and below the choices. */
+  header?: ReactNode;
+  footer?: ReactNode;
   /** Closing the picker afterwards is up to the owner. */
   onChoose: (value: T) => void;
   onClose: () => void;
@@ -58,7 +63,7 @@ export function Picker<T>(props: Props<T>) {
   return (
     <Palette
       label={label}
-      placeholder={label}
+      placeholder={props.placeholder ?? label}
       anchor={anchor}
       width={width}
       query={query}
@@ -77,6 +82,8 @@ export function Picker<T>(props: Props<T>) {
         return selected !== undefined;
       }}
       onClose={onClose}
+      header={props.header}
+      footer={props.footer}
     >
       {error !== undefined ? (
         <p role="alert">{error}</p>

@@ -57,10 +57,12 @@ import {
 import { Tooltip } from "../shared/Tooltip";
 import { pageKey } from "../shared/useFilter";
 import { FilterDialog, type FilterTask } from "./FilterDialogs";
+import { FirstProjects } from "./FirstProjects";
 import { Footer } from "./Footer";
 import { JiraFilterPicker } from "./JiraFilterPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
+import { Shortcuts } from "./Shortcuts";
 import { isKnown, Sidebar, titleOf } from "./Sidebar";
 import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
@@ -76,7 +78,15 @@ interface Route {
   issueId?: string;
 }
 
-type Dialog = "search" | "projects" | "jiraFilters" | "settings" | "login" | "logOut";
+type Dialog =
+  | "search"
+  | "firstProjects"
+  | "projects"
+  | "jiraFilters"
+  | "shortcuts"
+  | "settings"
+  | "login"
+  | "logOut";
 
 /** Below this width, the open issue covers everything. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
@@ -97,7 +107,9 @@ function hintsFor({ kind }: ListId) {
 
 export function App() {
   const session = useSession();
+  const [initial, setInitial] = useState<Session>();
   if (!session) return null;
+  if (!initial) setInitial(session);
   const { account, login } = session;
   if (account === null) {
     // The Keychain may be asking the user for permission.
@@ -105,10 +117,24 @@ export function App() {
     if (needsLogin(session)) return <LoginPage session={session} />;
   }
   // Nothing on the screen or in memory may get from one account to another.
-  return <AccountWindow key={account} account={account ?? ""} session={session} />;
+  return (
+    <AccountWindow
+      key={account}
+      account={account ?? ""}
+      session={session}
+      isNew={initial !== undefined && account !== initial.account}
+    />
+  );
 }
 
-function AccountWindow({ account, session }: { account: string; session: Session }) {
+interface AccountProps {
+  account: string;
+  session: Session;
+  /** Whether the user has just logged in with it. */
+  isNew: boolean;
+}
+
+function AccountWindow({ account, session, isNew }: AccountProps) {
   const [memory] = useState(() => new Memory(account));
   const [drafts] = useState(() => new Drafts(account));
   const [newIssue] = useState(() => new NewIssueStore());
@@ -129,7 +155,7 @@ function AccountWindow({ account, session }: { account: string; session: Session
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window memory={memory} session={session} />
+              <Window memory={memory} session={session} isNew={isNew} />
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -138,12 +164,11 @@ function AccountWindow({ account, session }: { account: string; session: Session
   );
 }
 
-interface Props {
+interface Props extends Omit<AccountProps, "account"> {
   memory: Memory;
-  session: Session;
 }
 
-function Window({ memory, session }: Props) {
+function Window({ memory, session, isNew }: Props) {
   const unfinished = use(UnfinishedContext);
   const [route, setRoute] = useState<Route>({ list: { kind: "mine" } });
   /** What the list or the search knew about the open issue. */
@@ -201,6 +226,7 @@ function Window({ memory, session }: Props) {
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
+      toggleShortcuts: () => toggle("shortcuts"),
       // The menu of the app and the window can both react to the same key.
       openSettings: () => setDialog("settings"),
       toggleSidebar: () =>
@@ -282,6 +308,19 @@ function Window({ memory, session }: Props) {
   }, [mustLogIn, isListening]);
 
   useEffect(() => {
+    if (!isNew) return;
+    listProjects().then(
+      (projects) => {
+        // Whoever returns to an account has chosen them before.
+        if (projects.some(({ isChosen }) => isChosen)) return;
+        setDialog((open) => open ?? "firstProjects");
+      },
+      // The list says why the database cannot be read.
+      () => {},
+    );
+  }, [isNew]);
+
+  useEffect(() => {
     const timer = setTimeout(() => setNotice(undefined), NOTICE_TIME);
     return () => clearTimeout(timer);
   }, [notice]);
@@ -330,7 +369,12 @@ function Window({ memory, session }: Props) {
           {list.kind === "board" ? (
             <BoardPage {...page} key={page.key} />
           ) : (
-            <ArrangedPage {...page} key={page.key} rank={rank} />
+            <ArrangedPage
+              {...page}
+              key={page.key}
+              rank={rank}
+              isWithoutProjects={allProjects !== undefined && projects.length === 0}
+            />
           )}
         </main>
         {issueId !== undefined && (
@@ -356,6 +400,10 @@ function Window({ memory, session }: Props) {
       {dialog === "search" && (
         <SearchDialog actions={searchable} projects={allProjects} onClose={closeDialog} />
       )}
+      {dialog === "firstProjects" && (
+        <FirstProjects projects={allProjects} sync={sync} onClose={closeDialog} />
+      )}
+      {dialog === "shortcuts" && <Shortcuts onClose={closeDialog} />}
       {dialog === "projects" && (
         <ProjectPicker projects={allProjects} sync={sync} onClose={closeDialog} />
       )}

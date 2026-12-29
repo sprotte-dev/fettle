@@ -1,0 +1,75 @@
+import { ACTIONS, type ActionId } from "../shared/actions";
+import { keyLabel } from "../shared/keys";
+import { Popover } from "../shared/Popover";
+import "./Shortcuts.css";
+
+/** Every action with a key is in one of them. */
+export const GROUPS: [string, ActionId[]][] = [
+  [
+    "Everywhere",
+    ["search", "create", "mine", "sprint", "recent", "projects", "jiraFilters", "sidebar", "settings", "shortcuts"],
+  ],
+  [
+    "Lists and boards",
+    [
+      "next",
+      "previous",
+      "first",
+      "last",
+      "open",
+      "preview",
+      "close",
+      "filter",
+      "saveFilter",
+      "arrange",
+      "switchLayout",
+    ],
+  ],
+  ["Boards", ["columnLeft", "columnRight", "cardLeft", "cardRight"]],
+  [
+    "Selected or open issue",
+    [
+      "status",
+      "assignee",
+      "priority",
+      "labels",
+      "due",
+      "parent",
+      "createSubtask",
+      "copyKey",
+      "copyLink",
+      "openInJira",
+    ],
+  ],
+  ["Open issue", ["summary", "description", "comment", "send", "attach", "link", "openParent"]],
+];
+
+/** All keys at a glance. */
+export function Shortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <Popover label="Keyboard shortcuts" className="shortcuts" onClose={onClose}>
+      <div className="shortcuts-content">
+        <h1>Keyboard shortcuts</h1>
+        <div className="groups">
+          {GROUPS.map(([title, ids]) => (
+            <section key={title} aria-label={title}>
+              <h2>{title}</h2>
+              <dl>
+                {ids.map((id) => (
+                  <div key={id}>
+                    <dt>{ACTIONS[id].name}</dt>
+                    <dd>
+                      {ACTIONS[id].keys?.map((key) => (
+                        <kbd key={key}>{keyLabel(key)}</kbd>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      </div>
+    </Popover>
+  );
+}
