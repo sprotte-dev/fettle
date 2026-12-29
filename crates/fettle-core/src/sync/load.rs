@@ -50,7 +50,7 @@ impl Syncer {
         };
         // Deleted and reassigned issues do not show up as changed. They are missing in the lists
         // of IDs instead.
-        let (mut issues, mine, in_sprint) =
+        let (mut issues, mut mine, mut in_sprint) =
             tokio::try_join!(self.jira.issues(&query), self.jira.issue_ids(MINE), async {
                 match &in_sprint {
                     Some(in_sprint) => self.jira.issue_ids(in_sprint).await,
@@ -60,28 +60,43 @@ impl Syncer {
 
         // A starting sprint brings in issues that have not changed for a long time. They may be
         // saved already, but only with what a list shows or with old comments.
-        let mut known = self.store.ids_with_current_details()?;
+        let mut known = if previous.is_some() {
+            self.store.ids_with_current_details()?
+        } else {
+            Default::default()
+        };
         known.extend(issues.iter().map(|details| details.issue.id.clone()));
-        let unknown: BTreeSet<&str> = mine
+        let mut unknown: BTreeSet<String> = mine
             .iter()
             .chain(&in_sprint)
             .filter(|id| !known.contains(*id))
-            .map(String::as_str)
+            .cloned()
             .collect();
-        let unknown: Vec<&str> = unknown.into_iter().collect();
-        for ids in unknown.chunks(IDS_PER_SEARCH) {
+        let ids: Vec<&str> = unknown.iter().map(String::as_str).collect();
+        for ids in ids.chunks(IDS_PER_SEARCH) {
             let jql = format!("id in ({})", ids.join(","));
-            issues.extend(self.jira.issues(&jql).await?);
+            let found = self.jira.issues(&jql).await?;
+            known.extend(found.iter().map(|details| details.issue.id.clone()));
+            issues.extend(found);
         }
 
-        // After a return to this account, the user's changes and drafts need their issues again.
-        // One by one, because a search fails when one of them does not exist any more.
+        // The search for details can miss an ID that the list just returned. Check those
+        // issues directly, along with any drafts and changes from a previous login.
         if previous.is_none() {
             self.lists.needs_choices = true;
-            for id in self.store.missing_issue_ids(&account)? {
-                issues.extend(self.jira.find_issue(&id).await?);
+            unknown.extend(self.store.missing_issue_ids(&account)?);
+        }
+        for id in unknown {
+            if !known.contains(&id)
+                && let Some(details) = self.jira.find_issue(&id).await?
+            {
+                known.insert(id);
+                issues.push(details);
             }
         }
+        // Membership would make an old copy kept by a draft count as current next time.
+        mine.retain(|id| known.contains(id));
+        in_sprint.retain(|id| known.contains(id));
 
         let applied = self.store.apply(&Update {
             issues,
@@ -102,11 +117,14 @@ impl Syncer {
     /// Loads who can be assigned, so that this works offline as well. Usually there is nothing to
     /// do. The issues do not wait for it, because this can take a while on a large site.
     pub async fn load_people(&mut self) -> Result<(), SyncError> {
-        for project in self.store.projects_without_people()? {
+        let Some(account) = self.lists.account.as_deref() else {
+            return Ok(());
+        };
+        for project in self.store.projects_without_people(account)? {
             // Not everyone may see other users.
             let people = unless_refused(self.jira.assignable_people(&project).await)?;
             self.store
-                .save_people(&project, &people.unwrap_or_default())?;
+                .save_people_for(account, &project, people.unwrap_or_default())?;
         }
         Ok(())
     }

@@ -40,6 +40,8 @@ cargo test                 # Rust tests
 
 Versions in development never touch the data of the installed app. They have their own database and login, and every Git worktree has its own again. `bun run app` also picks a free port, so several versions can run at once.
 
+Linked worktrees now use their full path to keep their logins and databases separate. If you have drafts or queued changes from the older folder-based ID, quit other development copies first. Run `bun run app --recover-worktree` from the original worktree to open the old data and finish those changes. Worktrees with the same folder name could share that login, so check the site and user before sending anything. Normal launches leave the old data in place.
+
 GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`.
 
 ### Desktop app

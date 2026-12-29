@@ -27,6 +27,8 @@ const OFFLINE_WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
+    #[error("The Jira login changed in another Fettle process. Reload the login before syncing.")]
+    LoginChanged,
     #[error(transparent)]
     Credentials(#[from] CredentialsError),
     #[error(transparent)]
@@ -38,6 +40,8 @@ pub enum SyncError {
 /// Keeps the saved issues in step with Jira, in both directions.
 pub struct Syncer {
     jira: JiraClient,
+    /// Whose data was saved when we loaded the login or last applied a sync.
+    saved_account: Option<String>,
     store: Store,
     changed: Changed,
     alerts: Vec<Alert>,
@@ -47,9 +51,19 @@ pub struct Syncer {
 }
 
 impl Syncer {
+    /// Read the login and the saved account together, even if another process is logging in.
+    /// The Keychain and the sync lock can both block.
+    pub fn from_saved(store: Store) -> Result<(Credentials, Self), SyncError> {
+        let _lock = store.lock_sync()().map_err(StoreError::from)?;
+        let credentials = Credentials::load()?;
+        let syncer = Self::new(&credentials, store)?;
+        Ok((credentials, syncer))
+    }
+
     pub fn new(credentials: &Credentials, store: Store) -> Result<Self, SyncError> {
         Ok(Self {
             jira: JiraClient::new(credentials)?,
+            saved_account: store.sync_state()?.map(|state| state.account),
             store,
             changed: Changed::default(),
             alerts: Vec::new(),
@@ -58,15 +72,34 @@ impl Syncer {
         })
     }
 
-    /// Sends the user's changes and then loads those of others. When loading fails, the saved
-    /// issues stay as they were.
+    /// Sends the user's changes and then loads those of others. A failed load leaves the previous
+    /// inbound snapshot in place. Changes already sent can still appear in `take_changed`.
     pub async fn sync(&mut self) -> Result<(), SyncError> {
         let _lock = wait_for(self.store.lock_sync()).await?;
+        let saved = self.check_saved_account()?;
         let user = self.jira.current_user().await?;
         let account = account::name(&user, &self.jira);
+        // Two processes may have started with an empty database. The first one to sync
+        // chose the account, so the second one may only continue with that same login.
+        if self.saved_account.is_none() && saved.is_some_and(|id| id != account) {
+            self.lists = Lists::default();
+            return Err(SyncError::LoginChanged);
+        }
         self.lists.set_account(&account);
-        self.send_changes(&account).await?;
-        self.load_changes(account, user).await
+        self.send_changes(&account, &user.id).await?;
+        self.load_changes(account, user).await?;
+        self.saved_account.clone_from(&self.lists.account);
+        Ok(())
+    }
+
+    /// Once the account is known, check it under the sync lock before contacting Jira.
+    fn check_saved_account(&mut self) -> Result<Option<String>, SyncError> {
+        let saved = self.store.sync_state()?.map(|state| state.account);
+        if self.saved_account.is_some() && saved != self.saved_account {
+            self.lists = Lists::default();
+            return Err(SyncError::LoginChanged);
+        }
+        Ok(saved)
     }
 
     /// The Jira client and the account it belongs to, for requests that cannot wait for the sync.
@@ -122,7 +155,7 @@ mod tests {
 
     #[test]
     fn waits_longer_after_every_failure() {
-        let minutes = |error, failures| wait_before_next_sync(&error, failures).as_secs() / 60;
+        let wait = |error, failures| wait_before_next_sync(&error, failures);
         let failed = || SyncError::Jira(JiraError::IncompleteResults);
         let limited = |seconds| {
             SyncError::Jira(JiraError::RateLimited {
@@ -130,11 +163,11 @@ mod tests {
             })
         };
 
-        assert_eq!(minutes(failed(), 1), 1);
-        assert_eq!(minutes(failed(), 2), 2);
-        assert_eq!(minutes(failed(), 3), 4);
-        assert_eq!(minutes(failed(), 100), 15);
-        assert_eq!(minutes(limited(30), 1), 1);
-        assert_eq!(minutes(limited(3600), 1), 60);
+        assert_eq!(wait(failed(), 1), Duration::from_secs(60));
+        assert_eq!(wait(failed(), 2), Duration::from_secs(120));
+        assert_eq!(wait(failed(), 3), Duration::from_secs(240));
+        assert_eq!(wait(failed(), 100), Duration::from_secs(900));
+        assert_eq!(wait(limited(30), 1), Duration::from_secs(60));
+        assert_eq!(wait(limited(3600), 1), Duration::from_secs(3600));
     }
 }

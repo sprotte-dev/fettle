@@ -3,15 +3,26 @@
 import { invoke } from "@tauri-apps/api/core";
 
 const RUNS = 30;
-/** Nothing takes this long unless the script waits for something that never comes. */
 const LONGEST_WAIT = 5000;
+/** The first read also creates and fills the database. */
+const STARTUP_TIMEOUT = 30_000;
+/** All ten writes and the last paint, even on a slow disk. */
+const SYNC_TIMEOUT = 120_000;
 
 export async function measure() {
-  await invoke("report", { results: await run().catch(String) });
+  // A normal backend has no such command. Never send keys to a live account.
+  const enabled = await invoke<boolean>("measure_mode").catch(() => false);
+  if (enabled !== true) return;
+
+  const result = await run().then(
+    (results) => ({ results, failed: false }),
+    (error) => ({ results: String(error), failed: true }),
+  );
+  await invoke("report", result);
 }
 
 async function run() {
-  await shown(() => find('[aria-selected="true"]') !== null);
+  await shown(() => find('[aria-selected="true"]') !== null, STARTUP_TIMEOUT);
 
   const move: number[] = [];
   const open: number[] = [];
@@ -68,12 +79,16 @@ async function run() {
   await shown(() => find(".filter-bar") === null);
 
   for (let run = 0; run < RUNS; run++) {
-    openBoard.push(await time(() => goTo("Kettle board"), () => find(".card") !== null));
-    const before = selectedRow();
-    nextColumn.push(await time(() => press("ArrowRight"), () => selectedRow() !== before));
-    const column = selectedColumn();
-    const back = () => press("ArrowLeft", { shiftKey: true });
-    moveCard.push(await time(back, () => selectedColumn() !== column));
+    openBoard.push(await time(() => goTo("Kettle board"), () => selectedColumn() !== null));
+    const start = selectedColumn()!;
+    const right = start.nextElementSibling !== null;
+    const target = right ? start.nextElementSibling : start.previousElementSibling;
+    if (!target) throw new Error("The board has no adjacent column.");
+    const across = () => press(right ? "ArrowRight" : "ArrowLeft");
+    nextColumn.push(await time(across, () => selectedColumn() === target));
+    const card = selectedRow();
+    const back = () => press(right ? "ArrowLeft" : "ArrowRight", { shiftKey: true });
+    moveCard.push(await time(back, () => selectedRow() === card && selectedColumn() === start));
     openProject.push(await time(() => goTo("Kettles"), () => find(".list .row") !== null));
   }
 
@@ -106,22 +121,24 @@ async function run() {
 }
 
 /** The time between two frames while the list scrolls and syncs change every issue 10 times. */
-async function scrollDuringSync() {
+export async function scrollDuringSync() {
   const list = document.querySelector(".list")!;
-  await invoke("change_issues");
-
   const gaps: number[] = [];
-  let previous = await frame();
-  while (!find(".summary")!.textContent!.endsWith(" 10 times")) {
-    list.scrollTop += 20;
-    const now = await frame();
-    gaps.push(now - previous);
+  let previous: number | undefined;
+  function lastRound(now: number) {
+    if (previous !== undefined) gaps.push(now - previous);
     previous = now;
+    const summary = list.querySelector(".summary")?.textContent;
+    if (summary?.endsWith(" 10 times")) {
+      if (!gaps.length) throw new Error("Sync finished before the first scroll frame.");
+      return true;
+    }
+    list.scrollTop += 20;
+    return false;
   }
+  await shown(lastRound, SYNC_TIMEOUT, invoke("change_issues"));
   return gaps;
 }
-
-const frame = () => new Promise<number>(requestAnimationFrame);
 
 async function time(act: () => void, isDone: () => boolean) {
   const start = performance.now();
@@ -131,12 +148,31 @@ async function time(act: () => void, isDone: () => boolean) {
 }
 
 /** Resolves once the condition holds and the browser has painted that state. */
-async function shown(isDone: () => boolean) {
-  const start = performance.now();
-  do {
-    await frame();
-    if (performance.now() - start > LONGEST_WAIT) throw `This never happened: ${isDone}`;
-  } while (!isDone());
+async function shown(
+  isDone: (now: number) => boolean,
+  timeout = LONGEST_WAIT,
+  work?: Promise<unknown>,
+) {
+  let frame = 0;
+  let timer = 0;
+  async function watch() {
+    let now;
+    do {
+      now = await new Promise<number>((resolve) => {
+        frame = requestAnimationFrame(resolve);
+      });
+    } while (!isDone(now));
+  }
+  // A hidden window can stop painting, and the worker can fail before the next frame.
+  const deadline = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(`This never happened: ${isDone}`)), timeout);
+  });
+  try {
+    await Promise.race([Promise.all([watch(), work]), deadline]);
+  } finally {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  }
   await new Promise((resolve) => setTimeout(resolve));
 }
 
@@ -164,6 +200,6 @@ function type(text: string, selector = ".palette input") {
 
 const find = (selector: string) => document.querySelector(selector);
 const selectedRow = () => find('[aria-selected="true"]')?.id;
-const selectedColumn = () => find('.card[aria-selected="true"]')?.closest(".column")?.ariaLabel;
+const selectedColumn = () => find('.card[aria-selected="true"]')?.closest(".column") ?? null;
 const selectedStatus = () => find('.list [aria-selected="true"] .status-icon')?.ariaLabel;
 const issueTitle = () => find(".issue h1")?.textContent;

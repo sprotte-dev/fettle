@@ -21,7 +21,7 @@ test("changes the status of the selected issue from the list", async () => {
   expect(backend.requests).toEqual([["2", { field: "status", value: STATUSES[0] }]]);
   expect(selected()).toContain("DEMO-2");
   const row = screen.getByRole("option", { selected: true });
-  expect(within(row).getByRole("img", { name: "To Do" })).toBeTruthy();
+  within(row).getByRole("img", { name: "To Do" });
 });
 
 test("asks for the resolution when Jira requires one", async () => {
@@ -68,6 +68,7 @@ test("loads the possible statuses of an issue that is only saved in part", async
 test("finds out what an unknown form requires before it changes the status", async () => {
   backend.transitions = [
     { to: STATUSES[2], needsInput: false, resolutions: [], hasUnknownForm: true },
+    { to: STATUSES[0], needsInput: false, resolutions: [], hasUnknownForm: false },
   ];
   backend.loadError = "Could not reach Jira.";
   const user = await renderApp();
@@ -75,15 +76,17 @@ test("finds out what an unknown form requires before it changes the status", asy
   await user.keyboard("s");
   await user.click(await screen.findByRole("option", { name: "Done" }));
   await screen.findByText("Could not reach Jira.");
+  await user.keyboard("{ArrowDown}{Enter}");
   expect(backend.requests).toEqual([]);
+  expect(screen.getByRole("combobox").getAttribute("aria-activedescendant")).toBeNull();
 
   backend.loadError = undefined;
   backend.onLoad = () => {
     backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE], hasUnknownForm: false }];
   };
-  await user.click(screen.getByRole("dialog"));
-  await user.keyboard("s");
-  await user.click(await screen.findByRole("option", { name: "Done" }));
+  await user.keyboard("done");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("option", { name: "Done" }));
   await screen.findByRole("dialog", { name: "Resolution for Done" });
 });
 
@@ -164,6 +167,15 @@ test("changes the due date by typing, with the arrow keys and with a click", asy
     sent("2027-04-12"),
     sent(null),
   ]);
+});
+
+test("keeps the calendar and its selection within four-digit years", async () => {
+  const user = await renderApp();
+  await user.keyboard("d9999-12-31{ArrowDown}{PageDown}");
+  screen.getByRole("button", { name: /31 Dec 9999/, pressed: true });
+  await user.clear(screen.getByRole("textbox"));
+  await user.keyboard("0001-01-01{ArrowUp}{PageUp}{Enter}");
+  await waitFor(() => expect(backend.requests).toEqual([["2", { field: "due", value: "0001-01-01" }]]));
 });
 
 test("finds a parent and removes it again", async () => {

@@ -45,9 +45,9 @@ export function Palette(props: Props) {
       // When the list stays open to choose more, the next text replaces this one.
       if (hasChosen && event.target instanceof HTMLInputElement) event.target.select();
     } else if (event.key === "ArrowDown") {
-      props.onSelect(Math.max(0, Math.min(index + 1, count - 1)));
+      if (count) props.onSelect(Math.max(0, Math.min(index + 1, count - 1)));
     } else if (event.key === "ArrowUp") {
-      props.onSelect(Math.max(index - 1, 0));
+      if (count) props.onSelect(Math.max(index - 1, 0));
     } else {
       return;
     }

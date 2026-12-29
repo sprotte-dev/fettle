@@ -8,7 +8,7 @@ import type {
   SavedFilter,
   SyncStatus,
 } from "../backend";
-import { titleOf } from "../lists/names";
+import { OWN_LISTS } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId } from "../shared/actions";
 import { PlusIcon, SettingsIcon, StateIcon } from "../shared/icons";
@@ -18,12 +18,7 @@ import { ActionButton, tip } from "../shared/Tooltip";
 import { savedWidth, SidebarEdge } from "./SidebarEdge";
 import "./Sidebar.css";
 
-const OWN_LISTS: [ActionId, ListId][] = [
-  ["inbox", { kind: "inbox" }],
-  ["mine", { kind: "mine" }],
-  ["sprint", { kind: "sprint" }],
-  ["recent", { kind: "recent" }],
-];
+const OWN_ACTIONS: (keyof typeof OWN_LISTS)[] = ["inbox", "mine", "sprint", "recent"];
 
 const SETUP: [ActionId, () => ReactNode][] = [
   ["projects", PlusIcon],
@@ -95,8 +90,8 @@ export function Sidebar(props: Props) {
       <nav ref={nav} className="sidebar" aria-label="Lists" style={{ width }}>
         <div className="window-buttons" data-tauri-drag-region />
         <div className="items">
-          {OWN_LISTS.map(([action, list]) => (
-            <Fragment key={action}>{item(list, titleOf(list, projects, jiraFilters), action)}</Fragment>
+          {OWN_ACTIONS.map((kind) => (
+            <Fragment key={kind}>{item({ kind }, OWN_LISTS[kind], kind)}</Fragment>
           ))}
           <section aria-label="Dashboards">
             <h2>

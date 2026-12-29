@@ -1,7 +1,7 @@
 import type { FilterChoice, ListId, ProjectChoice } from "../backend";
 
 /** The lists that everyone has. */
-const OWN_LISTS: Record<Exclude<ListId["kind"], "project" | "board" | "filter">, string> = {
+export const OWN_LISTS: Record<Exclude<ListId["kind"], "project" | "board" | "filter">, string> = {
   inbox: "Inbox",
   mine: "My issues",
   sprint: "Current sprint",
@@ -12,26 +12,16 @@ const OWN_LISTS: Record<Exclude<ListId["kind"], "project" | "board" | "filter">,
 export function titleOf(list: ListId, projects: ProjectChoice[], jiraFilters: FilterChoice[]) {
   switch (list.kind) {
     case "project":
-      return projects.find(({ id }) => id === list.id)?.name ?? "";
+      return projects.find(({ id }) => id === list.id)?.name;
     case "board":
-      return projects.flatMap(({ boards }) => boards).find(({ id }) => id === list.id)?.name ?? "";
+      for (const { boards } of projects) {
+        const board = boards.find(({ id }) => id === list.id);
+        if (board) return board.name;
+      }
+      return;
     case "filter":
-      return jiraFilters.find(({ id }) => id === list.id)?.name ?? "";
+      return jiraFilters.find(({ id }) => id === list.id)?.name;
     default:
-      return OWN_LISTS[list.kind];
-  }
-}
-
-/** Whether the user can still go there. */
-export function isKnown(list: ListId, projects: ProjectChoice[], jiraFilters: FilterChoice[]) {
-  switch (list.kind) {
-    case "project":
-      return projects.some(({ id }) => id === list.id);
-    case "board":
-      return projects.some(({ boards }) => boards.some(({ id }) => id === list.id));
-    case "filter":
-      return jiraFilters.some(({ id }) => id === list.id);
-    default:
-      return true;
+      return Object.hasOwn(OWN_LISTS, list.kind) ? OWN_LISTS[list.kind] : undefined;
   }
 }

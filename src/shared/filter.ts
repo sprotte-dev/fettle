@@ -1,5 +1,5 @@
-// The filter of lists and boards.
 import type { Issue, StatusCategory } from "../backend";
+import type { Rank } from "../lists/arrange";
 import { finder } from "./text";
 
 export type FilterField = "status" | "assignee" | "priority" | "type" | "label";
@@ -59,12 +59,12 @@ export function filterIssues(issues: Issue[], filter: Filter) {
 }
 
 /** What can be chosen for a field so that at least one of the issues matches. */
-export function filterOptions(issues: Issue[], field: FilterField): FilterOption[] {
+export function filterOptions(issues: Issue[], field: FilterField, rank?: Rank): FilterOption[] {
   const options = new Map<string, FilterOption & { order: number }>();
   for (const issue of issues) {
     for (const option of optionsOf(issue, field)) {
       if (!options.has(option.value)) {
-        options.set(option.value, { ...option, order: orderOf(issue, field, option) });
+        options.set(option.value, { ...option, order: orderOf(issue, field, option, rank) });
       }
     }
   }
@@ -109,10 +109,11 @@ function optionsOf(issue: Issue, field: FilterField): FilterOption[] {
 const CATEGORY_ORDER: StatusCategory[] = ["toDo", "inProgress", "done"];
 
 /** Statuses follow the work, priorities start with the highest, everything else goes by name. */
-function orderOf(issue: Issue, field: FilterField, { value }: FilterOption) {
+function orderOf(issue: Issue, field: FilterField, { value }: FilterOption, rank?: Rank) {
   if (value === NONE) return -1;
   if (field === "status") return CATEGORY_ORDER.indexOf(issue.status.category);
-  // Jira numbers its own priorities from the highest to the lowest.
-  if (field === "priority") return Number(issue.priority?.id);
+  if (field === "priority" && issue.priority) {
+    return rank?.(issue.priority) ?? Number(issue.priority.id);
+  }
   return 0;
 }

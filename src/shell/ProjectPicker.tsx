@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { chooseProject, type ProjectChoice, type SyncStatus } from "../backend";
 import { Picker } from "../shared/Picker";
+import { useInitiallyChosen } from "./jira";
 
 interface Props {
   /** Every project of the site. Missing while they are read. */
@@ -18,10 +19,7 @@ interface Props {
 /** Decides which projects Fettle shows. Stays open, so that several can be chosen. */
 export function ProjectPicker({ projects, sync, mine, label, ...others }: Props) {
   const [error, setError] = useState<string>();
-  /** Chosen projects come first, but none moves while the user is choosing. */
-  const [first] = useState(
-    () => new Set(projects?.filter(({ isChosen }) => isChosen).map(({ id }) => id)),
-  );
+  const first = useInitiallyChosen(projects);
   const choices = useMemo(() => {
     const countOf = ({ id }: { id: string }) => mine?.get(id) ?? 0;
     return projects
@@ -46,6 +44,7 @@ export function ProjectPicker({ projects, sync, mine, label, ...others }: Props)
       {...others}
       label={label ?? "Choose projects"}
       choices={choices}
+      onQuery={() => setError(undefined)}
       error={error}
       empty={sync?.error ?? "The projects of your site are still loading"}
       onChoose={({ id, isChosen }) =>

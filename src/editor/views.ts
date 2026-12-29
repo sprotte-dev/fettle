@@ -1,4 +1,3 @@
-// How the editor shows what needs more than an HTML element.
 import type { Node as EditorNode } from "prosemirror-model";
 import type { EditorView, NodeViewConstructor } from "prosemirror-view";
 import type { AdfNode } from "../shared/RichText";

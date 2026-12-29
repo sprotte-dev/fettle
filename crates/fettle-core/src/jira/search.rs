@@ -12,13 +12,13 @@ use serde_json::json;
 use super::{JiraClient, JiraError, LIST_FIELDS, all_fields, raw::RawIssue};
 use crate::issue::IssueDetails;
 
-const PAGE_SIZE: usize = 100;
+pub(super) const PAGE_SIZE: usize = 100;
 const ID_PAGE_SIZE: usize = 5000;
 const SPRINT_FIELD_TYPE: &str = "com.pyxis.greenhopper.jira:gh-sprint";
 /// Jira's search catches up within seconds, this leaves plenty of room.
 const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
 /// Jira does not accept more in one search.
-const MAX_RECONCILED: usize = 50;
+pub(super) const MAX_RECONCILED: usize = 50;
 /// Jira does not accept more in one request for single issues.
 pub(crate) const IDS_PER_REQUEST: usize = 100;
 /// More results than anyone reads.
@@ -56,7 +56,7 @@ impl JiraClient {
         limit: Option<usize>,
     ) -> Result<Found<String>, JiraError> {
         let page_size = limit.unwrap_or(ID_PAGE_SIZE).min(ID_PAGE_SIZE);
-        let found: Found<RawId> = self.search(jql, "id", None, page_size, limit).await?;
+        let found: Found<super::RawId> = self.search(jql, "id", None, page_size, limit).await?;
         Ok(Found {
             issues: found.issues.into_iter().map(|issue| issue.id).collect(),
             is_shortened: found.is_shortened,
@@ -148,7 +148,6 @@ impl JiraClient {
             .iter()
             .rev()
             .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
-            .take(MAX_RECONCILED)
             .map(|(id, _)| ("reconcileIssues", id.clone()))
             .collect();
         let mut issues = Vec::new();
@@ -160,8 +159,8 @@ impl JiraClient {
                 .query(&[("maxResults", page_size)])
                 .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
                 .query(&reconciled);
-            let page: SearchPage<T> = self.send(request).await?;
-            issues.extend(page.issues);
+            let mut page: SearchPage<T> = self.send(request).await?;
+            issues.append(&mut page.issues);
             if let Some(limit) = limit
                 && (issues.len() > limit || issues.len() == limit && page.next_page_token.is_some())
             {
@@ -173,16 +172,12 @@ impl JiraClient {
             }
 
             // A partial list must not pass as complete, because saving it removes the rest.
-            match page.next_page_token {
-                None if page.is_last == Some(false) => return Err(JiraError::IncompleteResults),
-                None => {
-                    return Ok(Found {
-                        issues,
-                        is_shortened: false,
-                    });
-                }
-                next if next == page_token => return Err(JiraError::IncompleteResults),
-                next => page_token = next,
+            page_token = page.next_token(page_token)?;
+            if page_token.is_none() {
+                return Ok(Found {
+                    issues,
+                    is_shortened: false,
+                });
             }
         }
     }
@@ -191,21 +186,26 @@ impl JiraClient {
 /// One page of `/rest/api/3/search/jql`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SearchPage<T> {
-    issues: Vec<T>,
+pub(super) struct SearchPage<T> {
+    pub(super) issues: Vec<T>,
     /// Missing on the last page.
     next_page_token: Option<String>,
     is_last: Option<bool>,
 }
 
-#[derive(Deserialize)]
-struct BulkAnswer {
-    issues: Vec<RawIssue>,
+impl<T> SearchPage<T> {
+    pub(super) fn next_token(self, previous: Option<String>) -> Result<Option<String>, JiraError> {
+        match self.next_page_token {
+            None if self.is_last == Some(false) => Err(JiraError::IncompleteResults),
+            Some(token) if Some(&token) == previous.as_ref() => Err(JiraError::IncompleteResults),
+            next => Ok(next),
+        }
+    }
 }
 
 #[derive(Deserialize)]
-struct RawId {
-    id: String,
+struct BulkAnswer {
+    issues: Vec<RawIssue>,
 }
 
 #[derive(Deserialize)]

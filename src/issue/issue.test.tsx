@@ -19,12 +19,12 @@ test("opens an issue next to the list, switches to the next one and closes it", 
   const user = await renderApp();
 
   await user.keyboard("{Enter}");
-  expect(screen.getByRole("heading", { name: "Kettle does not whistle" })).toBeTruthy();
+  screen.getByRole("heading", { name: "Kettle does not whistle" });
   await screen.findByText("Description 2");
   expect(screen.getAllByRole("option")).toHaveLength(4);
 
   await user.keyboard("j");
-  expect(screen.getByRole("heading", { name: "Label the tea tins" })).toBeTruthy();
+  screen.getByRole("heading", { name: "Label the tea tins" });
   expect(selected()).toContain("DEMO-4");
   await screen.findByText("Description 4");
 
@@ -103,6 +103,13 @@ test("keeps only issues that stay open", async () => {
 
   await user.keyboard("{Enter}j");
   await waitFor(() => expect(backend.kept).toEqual(["4"]));
+});
+
+test("shows an empty assignee picker without a synced account", async () => {
+  const user = await renderApp();
+  backend.session = { ...backend.session, account: null, user: null };
+  await user.keyboard("a");
+  await screen.findByText("Nobody else can be assigned");
 });
 
 test("assigns an open issue, keeps it open and continues with the next one", async () => {

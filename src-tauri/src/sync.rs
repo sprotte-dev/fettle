@@ -152,6 +152,14 @@ impl Background {
         })
     }
 
+    pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
+        let login = self.login_for(store)?;
+        if login.account() != account {
+            return Err("This issue belongs to another Jira account.".into());
+        }
+        Ok(login)
+    }
+
     /// Like `login`, but only while it belongs to the saved issues. Another site can use the same
     /// IDs.
     pub fn login_for(&self, store: &LocalStore) -> Result<Login, String> {
@@ -251,16 +259,31 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+enum LoginEnd {
+    Rejected(Instant),
+    Changed,
+}
+
 /// Uses the saved login for as long as nobody changes it.
 async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
     let background = app.state::<Background>();
-    let mut rejected = None;
+    let mut previous = None;
     loop {
-        match connect(app, &rejected).await {
+        match connect(app, &previous).await {
             Ok(Some((credentials, syncer))) => {
-                sync_until_rejected(app, syncer, signals).await;
+                let end = sync_until_login_ends(app, syncer, signals).await;
                 background.login.send_replace(None);
-                rejected = Some((credentials, Instant::now()));
+                previous = Some((credentials, end));
+                if matches!(end, LoginEnd::Changed) {
+                    background
+                        .status
+                        .send_modify(|status| status.last_sync = None);
+                    change_session(app, |session| *session = Session::default());
+                    notifications::remove_all();
+                    notifications::update_badge(app);
+                    continue;
+                }
                 change_session(app, |session| session.is_rejected = true);
             }
             Ok(None) => {}
@@ -287,12 +310,16 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
 /// make Jira block the account.
 async fn connect(
     app: &AppHandle,
-    rejected: &Option<(Credentials, Instant)>,
+    previous: &Option<(Credentials, LoginEnd)>,
 ) -> Result<Option<(Credentials, Syncer)>, SyncError> {
     // The Keychain may ask the user for permission, which can take any amount of time.
-    let credentials = tauri::async_runtime::spawn_blocking(Credentials::load)
-        .await
-        .expect("reading the login does not panic")?;
+    let (credentials, syncer) =
+        tauri::async_runtime::spawn_blocking(|| Syncer::from_saved(crate::open_store()?))
+            .await
+            .expect("reading the login does not panic")?;
+    if !can_connect(&credentials, previous.as_ref())? {
+        return Ok(None);
+    }
     let site = JiraClient::new(&credentials).ok().map(|jira| jira.site());
     let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
     change_session(app, |session| {
@@ -304,14 +331,21 @@ async fn connect(
         session.site = site;
         session.email = Some(credentials.email.clone());
     });
-    if let Some((login, time)) = rejected
-        && *login == credentials
-        && time.elapsed() < LONGEST_WAIT
-    {
-        return Ok(None);
-    }
-    let syncer = Syncer::new(&credentials, crate::open_store()?)?;
     Ok(Some((credentials, syncer)))
+}
+
+fn can_connect(
+    credentials: &Credentials,
+    previous: Option<&(Credentials, LoginEnd)>,
+) -> Result<bool, SyncError> {
+    let Some((_, end)) = previous.filter(|(login, _)| login == credentials) else {
+        return Ok(true);
+    };
+    match end {
+        // A fixed environment login can still point at the account that just left.
+        LoginEnd::Changed => Err(SyncError::LoginChanged),
+        LoginEnd::Rejected(time) => Ok(time.elapsed() >= LONGEST_WAIT),
+    }
 }
 
 /// What can happen while the sync waits.
@@ -324,7 +358,11 @@ struct Signals {
 
 /// Syncs in rounds, by default once a minute. The user's changes and a switch to another list come
 /// in between, without postponing the next round.
-async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut Signals) {
+async fn sync_until_login_ends(
+    app: &AppHandle,
+    mut syncer: Syncer,
+    signals: &mut Signals,
+) -> LoginEnd {
     let mut failures = 0;
     let mut next_round = Instant::now();
     let mut needs_sync = true;
@@ -355,13 +393,14 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut 
                 if !is_done {
                     continue;
                 }
-                // The next sync tries again.
-                let _ = syncer.load_people().await;
             }
-            Err(SyncError::Jira(JiraError::LoginRejected)) => return,
+            Err(SyncError::Jira(JiraError::LoginRejected)) => {
+                return LoginEnd::Rejected(Instant::now());
+            }
+            Err(SyncError::LoginChanged) => return LoginEnd::Changed,
             Err(error) => {
                 failures += 1;
-                next_round = Instant::now() + wait_before_next_sync(&error, failures);
+                next_round = retry_deadline(Instant::now(), &error, failures);
                 // Jira decides when it accepts requests again, even if the user is waiting.
                 if matches!(error, SyncError::Jira(JiraError::RateLimited { .. })) {
                     sleep_until(next_round.into()).await;
@@ -382,6 +421,11 @@ async fn sync_until_rejected(app: &AppHandle, mut syncer: Syncer, signals: &mut 
             _ = signals.visible.changed() => needs_sync = failures > 0,
         }
     }
+}
+
+fn retry_deadline(now: Instant, error: &SyncError, failures: u32) -> Instant {
+    now.checked_add(wait_before_next_sync(error, failures))
+        .unwrap_or_else(|| now + LONGEST_WAIT)
 }
 
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
@@ -428,14 +472,28 @@ async fn load_lists(
             Ok(_) => notify(app, syncer.take_changed()),
             Err(ref error) => publish(app, None, syncer.take_changed(), Some(error)),
         }
-        notifications::show(&syncer.take_alerts());
+        let alerts = syncer.take_alerts();
+        if !alerts.is_empty()
+            && let Some(login) = syncer.login()
+        {
+            notifications::show(login.account(), &alerts);
+        }
         if !result? {
+            people_result(syncer.load_people().await)?;
             return Ok(true);
         }
         // Only now, so that lists make progress even when every sync takes long.
         if Instant::now() >= next_round {
             return Ok(false);
         }
+    }
+}
+
+/// People are optional, but a rejected login or a rate limit applies to all requests.
+fn people_result(result: Result<(), SyncError>) -> Result<(), SyncError> {
+    match result {
+        Err(SyncError::Jira(JiraError::LoginRejected | JiraError::RateLimited { .. })) => result,
+        _ => Ok(()),
     }
 }
 
@@ -482,4 +540,46 @@ fn emit(app: &AppHandle, changed: Changed) {
     let status = app.state::<Background>().status.borrow().clone();
     app.emit("sync", SyncEvent { status, changed })
         .expect("the event is valid JSON");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_external_switch_requires_a_fresh_login() {
+        let mut login = Credentials {
+            site: "demo".into(),
+            email: "me@example.com".into(),
+            token: "old".into(),
+        };
+        assert!(can_connect(&login, None).unwrap());
+        let changed = (login.clone(), LoginEnd::Changed);
+        assert!(matches!(
+            can_connect(&login, Some(&changed)),
+            Err(SyncError::LoginChanged)
+        ));
+        let rejected = (login.clone(), LoginEnd::Rejected(Instant::now()));
+        assert!(!can_connect(&login, Some(&rejected)).unwrap());
+        login.token = "new".into();
+        assert!(can_connect(&login, Some(&changed)).unwrap());
+        assert!(can_connect(&login, Some(&rejected)).unwrap());
+    }
+
+    #[test]
+    fn people_refresh_obeys_login_and_rate_limits_but_tolerates_other_errors() {
+        let now = Instant::now();
+        for (seconds, wait) in [(3600, Duration::from_secs(3600)), (u64::MAX, LONGEST_WAIT)] {
+            let error = JiraError::RateLimited {
+                retry_after: Some(Duration::from_secs(seconds)),
+            };
+            let error = people_result(Err(error.into())).unwrap_err();
+            assert_eq!(retry_deadline(now, &error, 1), now + wait);
+        }
+        assert!(matches!(
+            people_result(Err(JiraError::LoginRejected.into())),
+            Err(SyncError::Jira(JiraError::LoginRejected))
+        ));
+        people_result(Err(JiraError::IncompleteResults.into())).unwrap();
+    }
 }

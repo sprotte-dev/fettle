@@ -2,9 +2,9 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { Draft, Edit, Person } from "../backend";
+import type { Edit, Person } from "../backend";
 import type { AdfNode } from "../shared/RichText";
-import { backend, ISSUES, plain, renderApp, useBackend } from "../testing";
+import { backend, ISSUES, openIssue, plain, renderApp, SAM, useBackend } from "../testing";
 
 useBackend();
 
@@ -12,9 +12,7 @@ const comment = () => screen.getByRole("textbox", { name: "Add a comment" });
 
 /** Opens DEMO-2 with the cursor in the comment. */
 async function write() {
-  const user = await renderApp();
-  await user.keyboard("{Enter}");
-  await screen.findByRole("textbox", { name: "Add a comment" });
+  const user = await openIssue();
   await user.keyboard("c");
   return user;
 }
@@ -29,7 +27,6 @@ const text = (text: string, mark?: string): AdfNode => ({
   ...(mark !== undefined && { marks: [{ type: mark }] }),
 });
 const mention = ({ id, name }: Person) => ({ type: "mention", attrs: { id, text: `@${name}` } });
-const SAM = { id: "sam", name: "Sam Potter" };
 
 const isCustomerProject = () => {
   backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: true }));
@@ -157,9 +154,7 @@ test("takes the focus even when an unfinished text cannot be read", async () => 
 
 test("leaves an address in the text alone when nobody has written anything", async () => {
   backend.descriptions["2"] = doc(p(text("See https://example.com")));
-  const user = await renderApp();
-  await user.keyboard("{Enter}");
-  await screen.findByRole("textbox", { name: "Add a comment" });
+  const user = await openIssue();
   await user.keyboard("{Shift>}E{/Shift}");
   await screen.findByRole("textbox", { name: "Description" });
   await send(user);
@@ -209,6 +204,16 @@ test("leaves the keys to an input method that is composing", async () => {
   expect(document.activeElement).toBe(comment());
 });
 
+test("keeps a comment in its original window when another process switches accounts", async () => {
+  const user = await write();
+  await user.keyboard("For the tea team");
+  backend.session = { ...backend.session, account: "me other.atlassian.net" };
+  await send(user);
+  await screen.findByText(/Another Jira account/);
+  expect(backend.requests).toEqual([]);
+  expect(comment().textContent).toBe("For the tea team");
+});
+
 test("shows a comment only to the team unless the user chooses the customers", async () => {
   isCustomerProject();
   const user = await write();
@@ -229,8 +234,15 @@ test("shows a comment only to the team unless the user chooses the customers", a
     ["2", { field: "comment", value: { body: plain("Internal"), audience: "team" } }],
     ["2", { field: "comment", value: { body: plain("Public"), audience: "customers" } }],
   ]);
+  await waitFor(() => expect(screen.getAllByText("Not sent yet")).toHaveLength(2));
+  const articles = document.querySelectorAll<HTMLElement>("[data-comment]");
+  const ids = Array.from(articles, (article) => article.dataset.comment);
+  expect(new Set(ids).size).toBe(2);
   // The next one starts with the team again.
   await waitFor(() => expect(customers().checked).toBe(false));
+  await user.keyboard("{Escape}j");
+  await screen.findByText("Description 4");
+  expect(screen.queryByText("Not sent yet")).toBeNull();
 });
 
 test("remembers who can see an unfinished comment", async () => {
@@ -253,7 +265,7 @@ test("remembers who can see an unfinished comment", async () => {
 
 test("marks comments that only the team can read", async () => {
   const about = { author: SAM, created: "2026-12-01T10:00:00Z", isWaiting: false };
-  backend.comments = [
+  backend.comments["2"] = [
     { ...about, id: "1", body: plain("Secret"), isInternal: true },
     { ...about, id: "2", body: plain("Hello"), isInternal: false },
   ];
@@ -278,11 +290,11 @@ test("keeps formatting and mentions of an unfinished text after a restart", asyn
 });
 
 test("reads unfinished texts of older versions, which had no formatting", async () => {
-  const before = { field: "description", value: plain("Before") };
-  backend.drafts = JSON.parse(`{
-    "comment 2": { "text": "One\\nTwo\\n\\nThree", "before": null },
-    "description 2": { "text": "After", "before": ${JSON.stringify(before)} }
-  }`) as Record<string, Draft>;
+  const before: Edit = { field: "description", value: plain("Before") };
+  backend.drafts = {
+    "comment 2": { text: "One\nTwo\n\nThree", before: null },
+    "description 2": { text: "After", before },
+  };
   const user = await write();
   await waitFor(() => expect(comment().querySelectorAll("p")).toHaveLength(2));
   await send(user);

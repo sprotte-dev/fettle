@@ -82,12 +82,10 @@ impl Login {
             return Ok(None);
         };
         let issue = self.jira.issue(&id).await?;
+        let key = issue.issue.key.clone();
         Ok(Some(Answer {
-            issue: Some(issue.clone()),
-            ..self.answer(Creation::Created {
-                key: issue.issue.key,
-                id: Some(id),
-            })
+            issue: Some(issue),
+            ..self.answer(Creation::Created { key, id: Some(id) })
         }))
     }
 

@@ -4,19 +4,11 @@ import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { Edit } from "../backend";
-import { backend, finishSync, ISSUES, plain, renderApp, useBackend } from "../testing";
+import { backend, finishSync, ISSUES, openIssue, plain, useBackend } from "../testing";
 
 useBackend();
 
 const SUMMARY: Edit = { field: "summary", value: "Kettle does not whistle" };
-
-/** Opens DEMO-2. */
-async function openIssue() {
-  const user = await renderApp();
-  await user.keyboard("{Enter}");
-  await screen.findByRole("textbox", { name: "Add a comment" });
-  return user;
-}
 
 const field = (name: string) => screen.getByRole<HTMLTextAreaElement>("textbox", { name });
 /** What is in a field with formatting. */
@@ -134,22 +126,27 @@ test("saves an unfinished text as soon as Cmd is pressed, because Cmd+Q ends the
   expect(backend.drafts["comment 2"].text).toBe("Half a sen");
 });
 
+function delaySaves() {
+  let finish!: () => void;
+  backend.onSave = () => new Promise<void>((resolve) => (finish = resolve));
+  return () => act(async () => finish());
+}
+
 test("keeps what is typed while a text is being saved", async () => {
   const user = await openIssue();
-  let finish = () => {};
-  backend.onSave = () => new Promise<void>((resolve) => (finish = resolve));
+  const finish = delaySaves();
 
   await user.keyboard("cFirst{Meta>}{Enter}{/Meta}Second");
-  await act(async () => finish());
+  await finish();
   await waitFor(() => expect(written("Add a comment")).toBe("Second"));
 
   await user.keyboard("{Escape}");
   await editSummary(user, "Kettle leaks{Enter} badly");
-  await act(async () => finish());
+  await finish();
   await waitFor(() => expect(backend.requests).toHaveLength(2));
   expect(field("Summary").value).toBe("Kettle leaks badly");
   await user.keyboard("{Enter}");
-  await act(async () => finish());
+  await finish();
   await waitFor(() =>
     expect(backend.before).toEqual([
       undefined,
@@ -159,16 +156,31 @@ test("keeps what is typed while a text is being saved", async () => {
   );
 });
 
+test("closing during a send saves only the rest of the comment", async () => {
+  const user = await openIssue();
+  const finish = delaySaves();
+  await user.keyboard("cFirst{Meta>}{Enter}{/Meta}Second");
+  await act(() => emit("tauri://close-requested"));
+  expect(backend.isClosed).toBe(false);
+  await finish();
+
+  await waitFor(() => expect(backend.isClosed).toBe(true));
+  expect(backend.drafts["comment 2"]).toEqual({
+    text: "Second",
+    document: plain("Second"),
+    before: null,
+  });
+});
+
 test("does not send a comment twice, whatever happens while it is being saved", async () => {
   const user = await openIssue();
-  let finish = () => {};
-  backend.onSave = () => new Promise<void>((resolve) => (finish = resolve));
+  const finish = delaySaves();
 
   await user.keyboard("cOnly once{Meta>}{Enter}{/Meta}{Escape}jk");
   await screen.findByText("Description 2");
   await user.keyboard("c{Meta>}{Enter}{/Meta}");
   emit("tauri://close-requested");
-  await act(async () => finish());
+  await finish();
 
   await waitFor(() => expect(backend.isClosed).toBe(true));
   expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("Only once") } }]]);
@@ -194,6 +206,41 @@ test("goes back to a text field that is still open", async () => {
   screen.getByRole("article", { name: "DEMO-2" }).focus();
   await user.keyboard("e");
   expect(document.activeElement).toBe(field("Summary"));
+});
+
+test("a late summary save leaves the new description editor open and focused", async () => {
+  const user = await openIssue();
+  const finish = delaySaves();
+  await editSummary(user, "Kettle leaks{Enter}");
+  await user.click(screen.getByText("Description 2"));
+  const editor = field("Description");
+  await finish();
+
+  await screen.findByRole("heading", { name: "Kettle leaks" });
+  expect(document.activeElement).toBe(editor);
+});
+
+test("a late summary save leaves the cursor in a comment", async () => {
+  const user = await openIssue();
+  const finish = delaySaves();
+  await editSummary(user, "Kettle leaks{Enter}");
+  await user.click(field("Add a comment"));
+  await user.keyboard("Half");
+  await finish();
+
+  await screen.findByRole("heading", { name: "Kettle leaks" });
+  expect(document.activeElement).toBe(field("Add a comment"));
+});
+
+test("a late description save leaves a reopened editor for the same field alone", async () => {
+  const user = await openIssue();
+  const finish = delaySaves();
+  await user.keyboard("{Shift>}e{/Shift}!{Meta>}{Enter}{/Meta}{Escape}{Shift>}e{/Shift}");
+  const editor = field("Description");
+  await finish();
+
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+  expect(document.activeElement).toBe(editor);
 });
 
 test("leaves an unchanged summary without taking the focus from what was clicked", async () => {

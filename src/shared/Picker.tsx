@@ -47,7 +47,6 @@ interface Props<T> {
   onClose: () => void;
 }
 
-/** Choices in a small list next to what they change. Typing narrows them down. */
 export function Picker<T>(props: Props<T>) {
   const { label, anchor, choices, width, error, isBusy, note, empty, onChoose, onClose } = props;
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
@@ -55,7 +54,9 @@ export function Picker<T>(props: Props<T>) {
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
 
-  const matches = query.trim() ? find(query) : choices?.slice(0, MOST_ROWS);
+  const matches = error !== undefined
+    ? undefined
+    : query.trim() ? find(query) : choices?.slice(0, MOST_ROWS);
   const selected = matches?.[index];
   const activeId = selected && rowId(listId, selected.id);
   useEffect(() => {

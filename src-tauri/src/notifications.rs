@@ -16,7 +16,7 @@ use objc2_user_notifications::{
     UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
     UNUserNotificationCenterDelegate,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::LocalStore;
@@ -28,9 +28,10 @@ const MOST_AT_ONCE: usize = 3;
 #[derive(Default)]
 pub struct Clicks(Mutex<Option<Click>>);
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Click {
+    account: String,
     /// `None` when the notification was about several issues.
     issue_id: Option<String>,
 }
@@ -90,10 +91,11 @@ fn notifications_for(alerts: &[Alert]) -> Vec<Notification> {
     }]
 }
 
-pub fn show(alerts: &[Alert]) {
+pub fn show(account: &str, alerts: &[Alert]) {
     let Some(center) = center().filter(|_| !alerts.is_empty()) else {
         return;
     };
+    let account = account.to_owned();
     let notifications = notifications_for(alerts);
     // Asks only the first time, when the user can see what it is about.
     let options = UNAuthorizationOptions::Alert
@@ -105,28 +107,38 @@ pub fn show(alerts: &[Alert]) {
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();
         for notification in &notifications {
-            center.addNotificationRequest_withCompletionHandler(&request(notification), None);
+            center.addNotificationRequest_withCompletionHandler(
+                &request(&account, notification),
+                None,
+            );
         }
     });
     center.requestAuthorizationWithOptions_completionHandler(options, &add);
 }
 
-fn request(notification: &Notification) -> Retained<UNNotificationRequest> {
+fn request(account: &str, notification: &Notification) -> Retained<UNNotificationRequest> {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(&notification.title));
     content.setSubtitle(&NSString::from_str(&notification.subtitle));
     content.setBody(&NSString::from_str(&notification.text));
-    let issue_id = notification.issue_id.as_deref().unwrap_or_default();
-    content.setThreadIdentifier(&NSString::from_str(issue_id));
+    let click = Click {
+        account: account.to_owned(),
+        issue_id: notification.issue_id.clone(),
+    };
+    let thread = serde_json::to_string(&click).expect("account and issue IDs are strings");
+    content.setThreadIdentifier(&NSString::from_str(&thread));
     content.setSound(Some(&UNNotificationSound::defaultSound()));
-    let id = NSString::from_str(&notification.id);
+    let id = NSString::from_str(&format!("{account}/{}", notification.id));
     UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None)
 }
 
 /// The user has read these events in Fettle.
-pub fn remove(event_ids: &[String]) {
+pub fn remove(account: &str, event_ids: &[String]) {
     if let Some(center) = center() {
-        let ids: Vec<_> = event_ids.iter().map(|id| NSString::from_str(id)).collect();
+        let ids: Vec<_> = event_ids
+            .iter()
+            .map(|id| NSString::from_str(&format!("{account}/{id}")))
+            .collect();
         center.removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&ids));
     }
 }
@@ -176,16 +188,19 @@ define_class!(
             done: &DynBlock<dyn Fn()>,
         ) {
             let content = response.notification().request().content();
-            let issue_id = content.threadIdentifier().to_string();
-            open(self.ivars(), Some(issue_id).filter(|id| !id.is_empty()));
+            let thread = content.threadIdentifier().to_string();
+            // Older notifications have only an issue ID, which can refer to another site.
+            if let Ok(click) = serde_json::from_str(&thread) {
+                open(self.ivars(), click);
+            }
             done.call(());
         }
     }
 );
 
-fn open(app: &AppHandle, issue_id: Option<String>) {
+fn open(app: &AppHandle, click: Click) {
     let clicks = app.state::<Clicks>();
-    *clicks.0.lock().expect("nothing panics with it") = Some(Click { issue_id });
+    *clicks.0.lock().expect("nothing panics with it") = Some(click);
     // A window that is still loading asks for it later.
     app.emit("notification", ())
         .expect("the event is valid JSON");

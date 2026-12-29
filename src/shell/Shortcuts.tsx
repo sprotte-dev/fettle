@@ -49,7 +49,6 @@ export const GROUPS: [string, ActionId[]][] = [
   ["Open issue", ["summary", "description", "comment", "send", "attach", "link", "openParent"]],
 ];
 
-/** All keys at a glance. */
 export function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
     <Popover label="Keyboard shortcuts" className="shortcuts" onClose={onClose}>

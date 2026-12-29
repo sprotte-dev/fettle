@@ -71,3 +71,9 @@ test("groups issues and keeps their order in each group", () => {
     "Priority not loaded yet 3",
   ]);
 });
+
+test("keeps a priority named unknown separate from missing priorities", () => {
+  const named = { ...BASE, priority: { id: "10001", name: "unknown" } };
+  const groups = arrange([ISSUES[3], named, ISSUES[2]], { sort: "opened", group: "priority" }, rank);
+  expect(groups.map(({ title }) => title)).toEqual(["unknown", "No priority", "Priority not loaded yet"]);
+});

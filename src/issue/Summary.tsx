@@ -33,7 +33,9 @@ export function Summary({ issue, isEditing, onEdit, onClose, onLeave, field }: P
     if (value.length > LONGEST) {
       return summary.setError(`Jira allows ${LONGEST} characters, this has ${value.length}.`);
     }
-    if (!summary.isChanged || (await summary.save({ field: "summary", value }))) onLeave();
+    const editor = field.current;
+    if (summary.isChanged && !(await summary.save({ field: "summary", value }))) return;
+    if (field.current === editor) onLeave();
   }
 
   function onKeyDown(event: KeyboardEvent) {

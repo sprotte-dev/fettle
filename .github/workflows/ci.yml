@@ -48,4 +48,5 @@ jobs:
       # The app that people install has no demo data, so code can be broken or unused only there.
       - run: cargo clippy --workspace --release --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - run: cargo test -p fettle --lib --features measure --locked
       - run: bunx tauri build --debug --no-bundle

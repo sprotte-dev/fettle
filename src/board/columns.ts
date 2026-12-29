@@ -6,7 +6,6 @@ export interface FilledColumn {
   issues: Issue[];
 }
 
-/** Where a card is. */
 export interface Position {
   column: number;
   index: number;

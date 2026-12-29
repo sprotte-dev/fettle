@@ -1,28 +1,53 @@
-//! How the simulated Jira answers a search.
-
 use serde_json::{Value, json};
-use wiremock::Request;
+use wiremock::{Request, ResponseTemplate};
 
-use super::{FakeIssue, FakeJira, ME, PROJECT, SPRINT_FIELD, issue::full};
+use super::{
+    FakeIssue, FakeJira, ME, PROJECT, SPRINT_FIELD, expands, issue::full, ok, param, refused,
+};
 
 impl FakeJira {
-    pub(super) fn search(&mut self, request: &Request) -> Value {
-        let query = |name: &str| -> Vec<String> {
-            let pairs = request.url.query_pairs();
-            pairs
-                .filter(|(key, _)| key == name)
-                .map(|(_, value)| value.into_owned())
-                .collect()
-        };
-        let (jql, fields) = (&query("jql")[0], &query("fields")[0]);
-        let reconciled = query("reconcileIssues");
-        if jql.contains("creator = ") {
-            return self.search_created(jql);
+    pub(super) fn answer_search(&mut self, request: &Request) -> ResponseTemplate {
+        if self.fails_to_search {
+            return ResponseTemplate::new(503);
         }
+        let jql = param(request, "jql").unwrap();
+        if self.has_no_watching && jql.contains("watcher") {
+            return refused("Field 'watcher' does not exist.");
+        }
+        if self.is_gone(&jql) {
+            return refused("The value does not exist for 'project'.");
+        }
+        if let Some(answer) = self.search_filter(&jql) {
+            return answer;
+        }
+        if jql.contains("creator = ") {
+            assert_eq!(
+                param(request, "properties").as_deref(),
+                Some("dev.sprotte.fettle")
+            );
+            return ok(self.search_created(&jql));
+        }
+        ok(self.search(request, &jql))
+    }
+
+    fn search(&mut self, request: &Request, jql: &str) -> Value {
+        let fields = param(request, "fields").unwrap();
+        let with_transitions = expands(request, "transitions");
+        let reconciled: Vec<_> = request
+            .url
+            .query_pairs()
+            .filter(|(name, _)| name == "reconcileIssues")
+            .map(|(_, id)| id.into_owned())
+            .collect();
+        let user = self.user.unwrap_or(ME);
+        let sprints = sprint_ids(jql);
         assert!(self.has_sprint_field || !jql.contains("sprint"), "{jql}");
         let is_active =
             |sprint: Option<u64>| sprint.is_some_and(|id| self.active_sprints.contains(&id));
         let matches = |issue: &&FakeIssue| {
+            if fields.contains("description") && self.missing_details == Some(issue.id) {
+                return false;
+            }
             if let Some(ids) = jql.strip_prefix("id in (") {
                 let mut ids = ids.trim_end_matches(')').split(',');
                 return ids.any(|id| id == issue.id.to_string());
@@ -40,8 +65,8 @@ impl FakeJira {
                     jql.contains("text ~") && texts.to_string().contains("mention")
                 };
                 return issue.changed
-                    && (issue.assignee.as_deref() == Some(ME)
-                        || issue.fields["reporter"]["accountId"] == ME
+                    && (issue.assignee.as_deref() == Some(user)
+                        || issue.fields["reporter"]["accountId"] == user
                         || (issue.is_watched && jql.contains("watcher"))
                         || is_mentioned());
             }
@@ -52,19 +77,17 @@ impl FakeJira {
                 };
                 return is_in("project = ", issue.project)
                     && (!jql.contains("filter = ") || issue.project == PROJECT)
-                    && (!jql.contains("sprint = ")
-                        || issue
-                            .sprint
-                            .is_some_and(|id| jql.contains(&format!("sprint = {id}"))))
+                    && (sprints.is_empty()
+                        || issue.sprint.is_some_and(|id| sprints.contains(&id)))
                     && has_status(jql, &issue.status)
                     && (issue.changed || !jql.contains("updated >= -"));
             }
-            let is_mine = issue.assignee.as_deref() == Some(ME);
+            let is_mine = issue.assignee.as_deref() == Some(user);
             let in_scope = if jql.contains("openSprints()") {
                 is_mine && is_active(issue.sprint)
             } else {
-                let asked_for = |id: u64| jql.contains(&format!("sprint in ({id})"));
-                let by_sprint = is_active(issue.sprint) && issue.sprint.is_some_and(asked_for);
+                let by_sprint =
+                    is_active(issue.sprint) && issue.sprint.is_some_and(|id| sprints.contains(&id));
                 (jql.contains("assignee = currentUser()") && is_mine) || by_sprint
             };
             in_scope && (issue.changed || !jql.contains("updated >= -"))
@@ -74,31 +97,30 @@ impl FakeJira {
         };
         let outdated = self.outdated.iter().flatten().filter(is_outdated);
         let current = self.issues.iter().filter(|issue| !is_outdated(issue));
-        let mut found: Vec<Value> = outdated
-            .chain(current)
-            .filter(matches)
-            .map(|issue| match fields.as_str() {
+        let most: usize = param(request, "maxResults").unwrap().parse().unwrap();
+        let start = param(request, "nextPageToken").map_or(0, |token| token.parse().unwrap());
+        let mut matches = outdated.chain(current).filter(matches).skip(start);
+        let found: Vec<Value> = matches
+            .by_ref()
+            .take(most)
+            .map(|issue| match fields.as_ref() {
                 "id" => json!({ "id": issue.id.to_string() }),
                 SPRINT_FIELD => json!({ "fields": { SPRINT_FIELD: [
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => for_list(issue, true, self.asks_for_resolution),
+                _ => for_list(issue, with_transitions, self.asks_for_resolution),
             })
             .collect();
-        let most: usize = query("maxResults")[0].parse().unwrap();
-        let is_last = found.len() <= most;
-        found.truncate(most);
+        let next = matches.next().map(|_| (start + most).to_string());
         if fields.contains("description") {
-            self.full_searches.push(jql.clone());
+            self.full_searches.push(jql.to_owned());
         }
-        let next = (!is_last).then_some("next");
-        json!({ "issues": found, "isLast": is_last, "nextPageToken": next })
+        json!({ "issues": found, "isLast": next.is_none(), "nextPageToken": next })
     }
 
-    pub(super) fn is_gone(&self, request: &Request) -> bool {
-        let jql = request.url.query_pairs().find(|(name, _)| name == "jql");
-        let (Some(gone), Some((_, jql))) = (self.gone_project, jql) else {
+    fn is_gone(&self, jql: &str) -> bool {
+        let Some(gone) = self.gone_project else {
             return false;
         };
         let projects = jql.strip_prefix("project in (");
@@ -135,6 +157,7 @@ impl FakeJira {
         assert!(ids.len() <= 100);
         self.loaded
             .extend(ids.iter().map(|id| id.as_str().unwrap().to_owned()));
+        let requested = body["fields"].as_array().unwrap();
         let with_transitions = body["expand"][0] == "transitions";
         let issues = self.issues.iter();
         let found: Vec<_> = issues
@@ -142,13 +165,26 @@ impl FakeJira {
             .map(|issue| {
                 let mut body = for_list(issue, with_transitions, self.asks_for_resolution);
                 let fields = body["fields"].as_object_mut().unwrap();
-                fields.remove("comment");
-                fields.remove("description");
+                fields.retain(|name, _| requested.iter().any(|field| field == name));
                 body
             })
             .collect();
         json!({ "issues": found })
     }
+}
+
+fn sprint_ids(jql: &str) -> Vec<u64> {
+    if let Some((_, rest)) = jql.split_once("sprint in (") {
+        let (ids, _) = rest.split_once(')').unwrap();
+        return ids
+            .split(',')
+            .map(|id| id.trim().parse().unwrap())
+            .collect();
+    }
+    jql.split("sprint = ")
+        .skip(1)
+        .map(|rest| rest.split([' ', ')']).next().unwrap().parse().unwrap())
+        .collect()
 }
 
 /// Whether the search asks for this status, or for none at all.

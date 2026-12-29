@@ -15,12 +15,13 @@ fi
 
 bun install --frozen-lockfile
 bunx tauri build --bundles app
-cargo install --locked --path crates/fettle-cli
+release=$(scripts/release-dir.sh)
 
 # The old version stays until the new one is complete.
 new=$app.new
 rm -rf "$new"
-ditto target/release/bundle/macos/Fettle.app "$new"
+ditto "$release/bundle/macos/Fettle.app" "$new"
+cargo install --locked --path crates/fettle-cli
 if has_certificate; then
   sign "$FETTLE_APP_ID" "$new"
   sign "$FETTLE_APP_ID.cli" "$cli"

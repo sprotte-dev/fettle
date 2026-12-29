@@ -103,7 +103,7 @@ mod tests {
             ("ORDER BY created", Some("created")),
             (r#"text ~ "order by \" order by" ORDER BY key"#, Some("key")),
             ("summary ~ 'order by me'", None),
-            ("labels = reorder by", None),
+            ("labels = reorder by due", None),
             ("", None),
         ] {
             let filter = Filter {

@@ -3,19 +3,16 @@ import { isComposing } from "../shared/keys";
 import { Popover, type Anchor } from "../shared/Popover";
 import { safeUrl } from "./schema";
 
-/** The largest one it can have. */
 export const LINK_SIZE = { width: 320, height: 80 };
 
 interface Props {
   anchor: Anchor;
-  /** The address of the link that is there already. */
   href: string | undefined;
   /** `null` removes the link. */
   onSave: (href: string | null) => void;
   onClose: () => void;
 }
 
-/** Asks for the address of a link. */
 export function LinkDialog({ anchor, href = "", onSave, onClose }: Props) {
   const [text, setText] = useState(href);
   const [isWrong, setIsWrong] = useState(false);

@@ -45,10 +45,10 @@ async function renderLogin() {
   return user;
 }
 
-async function fillIn(user: UserEvent, site = "my-team", token = "secret") {
-  await user.type(screen.getByLabelText("Jira site"), site);
+async function fillIn(user: UserEvent) {
+  await user.type(screen.getByLabelText("Jira site"), "my-team");
   await user.type(screen.getByLabelText("Email"), "sam@example.com");
-  await user.type(screen.getByLabelText("API token"), token);
+  await user.type(screen.getByLabelText("API token"), "secret");
   await user.keyboard("{Enter}");
 }
 
@@ -99,10 +99,9 @@ test("asks for the projects after the first login, those with own issues first",
   expect(backend.projects.map(({ isChosen }) => isChosen)).toEqual([false, true]);
 });
 
-test("keeps the projects in place while choosing, and finds them only by name", async () => {
-  const projects = ["1", "2", "3"].map((id) => ({ id, key: id, name: id }));
+test("keeps projects in place while choosing and skips assignment counts in searches", async () => {
   backend.projects = [project("1", "Attic"), project("2", "Kitchen"), project("3", "Tools")];
-  backend.issues = [{ ...ISSUES[0], project: projects[1] }];
+  backend.issues = [{ ...ISSUES[0], project: backend.projects[1] }];
   const user = await renderLogin();
   await fillIn(user);
   const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
@@ -110,7 +109,7 @@ test("keeps the projects in place while choosing, and finds them only by name", 
   const before = ["KitchenKITCHEN1 assigned to you", "AtticATTIC", "ToolsTOOLS"];
   await waitFor(() => expect(names()).toEqual(before));
 
-  backend.issues = ISSUES.map((issue) => ({ ...issue, project: projects[2] }));
+  backend.issues = ISSUES.map((issue) => ({ ...issue, project: backend.projects[2] }));
   await finishSync({ changed: { lists: [{ kind: "mine" }] } });
   expect(names()).toEqual(before);
 
@@ -207,15 +206,17 @@ test("keeps the saved issues within reach when Jira refuses the login", async ()
 test("does not interrupt writing when Jira refuses the login", async () => {
   const user = await renderApp();
   await user.keyboard("{Enter}c");
-  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Hello");
+  const editor = await screen.findByRole("textbox", { name: "Add a comment" });
+  await user.type(editor, "Hello");
   await changeSession({ isRejected: true });
 
   await screen.findByRole("button", { name: "Log in" });
   expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(editor);
+  expect(editor.textContent).toBe("Hello");
 });
 
 test("takes nothing along to another account", async () => {
-  backend.projects = [];
   localStorage.setItem("arrangement:mine", JSON.stringify({ sort: "key", group: "assignee" }));
   const user = await renderApp();
   screen.getByText(ME.name, { selector: ".group *, .group" });
@@ -240,9 +241,9 @@ test("takes nothing along to another account", async () => {
   expect(screen.queryByRole("article")).toBeNull();
   // The default order again.
   screen.getByText("In Progress", { selector: ".group *, .group" });
-  expect(Object.values(backend.drafts).map((draft) => draft.text)).toEqual([
-    "Only for the old one",
-  ]);
+  expect(backend.drafts).toEqual({
+    "comment 2": expect.objectContaining({ text: "Only for the old one" }),
+  });
 
   // The old account finds its order again.
   await changeSession(SESSION);
@@ -257,7 +258,7 @@ test("asks before unsent changes stay behind", async () => {
   await user.click(screen.getByRole("button", { name: "Switch account" }));
   await fillIn(user);
 
-  await screen.findByText(/^2 changes are not in Jira yet/);
+  await screen.findByText(/^2 changes are not in Jira yet.*Rejected changes need your attention/);
   expect(backend.session).toBe(SESSION);
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByLabelText<HTMLInputElement>("API token").value).toBe("secret");
@@ -284,6 +285,33 @@ test("does not switch when the dialog was closed before Jira answered", async ()
   expect(backend.session).toBe(SESSION);
 });
 
+async function confirmLogOut(user: UserEvent) {
+  await openSettings(user);
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+  return dialog;
+}
+
+test("keeps the logout confirmation open until the draft is saved", async () => {
+  let finish = () => {};
+  backend.onSaveDraft = () => new Promise<void>((resolve) => (finish = resolve));
+  const user = await renderApp();
+  await user.keyboard("{Enter}c");
+  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Hello");
+  const dialog = await confirmLogOut(user);
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await user.click(dialog);
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  expect(backend.session).toBe(SESSION);
+
+  await act(async () => finish());
+  await screen.findByRole("heading", { name: "Log in to Jira" });
+  expect(backend.drafts["comment 2"].text).toBe("Hello");
+});
+
 test("stays with the account while a new issue could not be saved", async () => {
   const user = await renderApp();
   await user.keyboard("n");
@@ -292,10 +320,7 @@ test("stays with the account while a new issue could not be saved", async () => 
   await user.type(summary, "Kettle leaks");
   backend.draftError = "The disk is full";
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-  await openSettings(user);
-  await user.click(screen.getByRole("button", { name: "Log out" }));
-  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
-  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+  const dialog = await confirmLogOut(user);
 
   await within(dialog).findByText("The unfinished issue could not be saved: The disk is full");
   expect(backend.session).toBe(SESSION);
@@ -307,10 +332,7 @@ test("stays with the account while a file is on its way", async () => {
   await user.keyboard("{Enter}");
   await screen.findByRole("region", { name: "Comments" });
   await user.upload(screen.getByLabelText("Files to attach"), new File(["tea"], "menu.txt"));
-  await openSettings(user);
-  await user.click(screen.getByRole("button", { name: "Log out" }));
-  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
-  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+  const dialog = await confirmLogOut(user);
 
   await within(dialog).findByText(/^menu.txt is still on its way to DEMO-2/);
   expect(backend.session).toBe(SESSION);
@@ -321,10 +343,7 @@ test("stays with the account while a text could not be saved", async () => {
   await user.keyboard("{Enter}c");
   await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Hello");
   backend.draftError = "The disk is full";
-  await openSettings(user);
-  await user.click(screen.getByRole("button", { name: "Log out" }));
-  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
-  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+  const dialog = await confirmLogOut(user);
 
   await within(dialog).findByText(/could not be saved: The disk is full/);
   expect(backend.session).toBe(SESSION);
@@ -336,7 +355,7 @@ test("logs out after saying what stays", async () => {
   await openSettings(user);
   await user.click(screen.getByRole("button", { name: "Log out" }));
   const dialog = await screen.findByRole("dialog", { name: "Log out?" });
-  within(dialog).getByText(/1 change is not in Jira yet/);
+  within(dialog).getByText(/1 change is not in Jira yet.*on this Mac/);
   await user.click(within(dialog).getByRole("button", { name: "Log out" }));
 
   await screen.findByRole("heading", { name: "Log in to Jira" });

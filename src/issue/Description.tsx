@@ -36,8 +36,10 @@ export function Description(props: Props) {
   }
 
   async function save() {
+    const editor = field.current;
     const edit = { field: "description", value: description.document } as const;
-    if (!description.isChanged || (await description.save(edit))) leave();
+    if (description.isChanged && !(await description.save(edit))) return;
+    if (field.current === editor) leave();
   }
 
   if (isEditing && description.isRead) {

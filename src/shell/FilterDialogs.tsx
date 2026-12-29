@@ -3,7 +3,6 @@ import { Confirm } from "../shared/Confirm";
 import { isSameName, NameDialog } from "../shared/NameDialog";
 import { announceLocal } from "../shared/saved";
 
-/** What the user wants to do with a saved filter. */
 export type FilterTask =
   | { kind: "save"; view: FilterView; current?: SavedFilter }
   | { kind: "rename"; filter: SavedFilter }

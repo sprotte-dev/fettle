@@ -12,12 +12,13 @@ pub fn read_inbox(store: State<LocalStore>) -> Result<Vec<InboxItem>, String> {
 pub fn mark_events(
     app: AppHandle,
     store: State<LocalStore>,
+    account: &str,
     ids: Vec<String>,
     is_read: bool,
 ) -> Result<(), String> {
-    let changed = store.with(|store| store.mark_events(&ids, is_read))?;
+    let changed = store.with(|store| store.mark_events_for(account, &ids, is_read))?;
     if is_read {
-        notifications::remove(&ids);
+        notifications::remove(account, &ids);
     }
     sync::notify(&app, changed);
     Ok(())

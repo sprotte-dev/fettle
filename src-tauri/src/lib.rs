@@ -96,7 +96,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(stay_in_app())
         .menu(menu)
@@ -206,12 +206,18 @@ pub fn run() {
             setup::about,
             sync::sync_status,
             #[cfg(feature = "measure")]
+            measure::measure_mode,
+            #[cfg(feature = "measure")]
             measure::report,
             #[cfg(feature = "measure")]
             measure::change_issues,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running tauri application");
+    #[cfg(feature = "measure")]
+    measure::run(app);
+    #[cfg(not(feature = "measure"))]
+    app.run(|_, _| {});
 }
 
 #[cfg(test)]

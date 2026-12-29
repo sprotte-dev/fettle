@@ -37,7 +37,6 @@ import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pic
 import { fittingTypes, parentTypes, pickType } from "./types";
 import { useOffer } from "./useOffer";
 
-const SIZE = { width: 640, height: 480 };
 /** Jira does not accept more. */
 const LONGEST_SUMMARY = 255;
 
@@ -141,6 +140,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   }, [form.value, phase, picker]);
 
   const people: People | undefined = project && {
+    scope: project.id,
     saved: () => peopleInProject(project),
     // Jira only finds others for an issue that is there already.
     find: () => Promise.resolve([]),
@@ -237,13 +237,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
 
   return (
     <>
-      <Popover
-        label="New issue"
-        className="create"
-        size={SIZE}
-        onKeyDown={onKeyDown}
-        onClose={onClose}
-      >
+      <Popover label="New issue" className="create" onKeyDown={onKeyDown} onClose={onClose}>
         <div className="create-content" aria-busy={phase === "sending" || phase === "looking"}>
           <header>
             {button("project", project?.name ?? "Choose project", !project)}

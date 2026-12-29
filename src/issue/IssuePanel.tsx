@@ -68,7 +68,8 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
   const focusPage = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
   function leaveText() {
     setEditing(undefined);
-    focusPage();
+    // The comment stays open alongside either editor.
+    if (!document.activeElement?.closest(".comments")) focusPage();
   }
 
   const unsent = useUnsent(id);
@@ -82,13 +83,13 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
     return canEdit ? () => edit("description") : undefined;
   }
 
-  /** The key of the other issue that the user is waiting for. */
-  const awaited = useRef<string>(undefined);
+  const awaited = useRef<Promise<string>>(undefined);
   async function openOther({ key }: { key: string }) {
-    awaited.current = key;
-    const other = await readIssue(await openIssue(key));
+    const opening = openIssue(key);
+    awaited.current = opening;
+    const other = await readIssue(await opening);
     // Asking Jira takes a while, and the user may have gone on.
-    const isCurrent = awaited.current === key && actions.parts.panel?.issue?.id === id;
+    const isCurrent = awaited.current === opening && actions.parts.panel?.issue?.id === id;
     if (other && isCurrent) shell.open(other, true);
   }
 
@@ -125,6 +126,7 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
   });
 
   const people: People = {
+    scope: id,
     saved: () => assignablePeople(id),
     find: (query) => findPeople(id, query),
   };
@@ -142,6 +144,9 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
 
   useLayoutEffect(() => {
     scroller.current!.scrollTop = 0;
+    return () => {
+      awaited.current = undefined;
+    };
   }, [id]);
 
   // Issues the user only passes on the way to another one do not count as opened.
@@ -267,7 +272,6 @@ export function IssuePanel({ id, known, inboxItem, back }: Props) {
                 </p>
                 <Comments key={`comments ${id}`} details={details} fresh={freshComments} onLeave={focusPage}>
                   <CommentForm
-                    key={`comment ${id}`}
                     details={details}
                     people={people}
                     field={commentField}

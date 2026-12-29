@@ -30,7 +30,7 @@ export function Confirm({ title, text, action, onConfirm, onClose }: Props) {
   }
 
   return (
-    <Popover label={title} className="sheet" onClose={onClose}>
+    <Popover label={title} className="sheet" onClose={() => !isBusy && onClose()}>
       <div className="question">
         <h1>{title}</h1>
         <p>{text}</p>
@@ -40,7 +40,7 @@ export function Confirm({ title, text, action, onConfirm, onClose }: Props) {
           </p>
         )}
         <div className="buttons">
-          <button type="button" onClick={onClose}>
+          <button type="button" disabled={isBusy} onClick={onClose}>
             Cancel
           </button>
           <button type="button" className="primary" disabled={isBusy} onClick={confirm}>

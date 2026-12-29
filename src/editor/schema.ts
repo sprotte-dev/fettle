@@ -5,6 +5,7 @@ import {
   type DOMOutputSpec,
   type MarkSpec,
   type NodeSpec,
+  type Slice,
 } from "prosemirror-model";
 import type { AdfNode } from "../shared/RichText";
 
@@ -35,17 +36,33 @@ export const newId = () =>
  * in anything otherwise.
  */
 const copied = new Map<string, unknown>();
+const dragged = new Map<string, unknown>();
 const names = new WeakMap<object, string>();
 
 function nameOf(value: object) {
   const name = names.get(value) ?? newId();
   names.set(value, name);
-  copied.set(name, value);
   return name;
 }
 
+/** Rendering also calls nameOf. Retain only the latest clipboard slice and the active drag. */
+export function rememberCopy(slice: Slice, source: "clipboard" | "drag") {
+  const values = source === "drag" ? dragged : copied;
+  values.clear();
+  function remember(value: object | undefined) {
+    if (value) values.set(nameOf(value), value);
+  }
+  slice.content.descendants(({ attrs, marks }) => {
+    remember(attrs.extra);
+    remember(attrs.node);
+    for (const mark of marks) remember(mark.attrs.attrs ?? mark.attrs.mark);
+  });
+  return slice;
+}
+
 const readCopied = (attribute: string, key: string) => (element: HTMLElement) => {
-  const value = copied.get(element.getAttribute(attribute) ?? "");
+  const name = element.getAttribute(attribute) ?? "";
+  const value = copied.get(name) ?? dragged.get(name);
   return value ? { [key]: value } : false;
 };
 
@@ -74,9 +91,7 @@ function withExtra({ toDOM, parseDOM, ...spec }: NodeSpec): NodeSpec {
 }
 
 const kept = (group: string, isInline: boolean): NodeSpec => ({
-  group,
   inline: isInline,
-  atom: true,
   attrs: { node: {} },
   toDOM: (node) => [
     isInline ? "span" : "div",
@@ -189,9 +204,10 @@ const nodes: Record<string, NodeSpec> = {
       {
         tag: "pre",
         preserveWhitespace: "full",
-        getAttrs: (element) => ({
-          language: /language-([\w+#-]+)/.exec(element.innerHTML.slice(0, 200))?.[1] ?? null,
-        }),
+        getAttrs: (element) => {
+          const classes = [element.className, element.querySelector("code")?.className].join(" ");
+          return { language: /(?:^|\s)language-([\w+#-]+)(?=\s|$)/.exec(classes)?.[1] ?? null };
+        },
       },
     ],
   },
@@ -213,7 +229,6 @@ const nodes: Record<string, NodeSpec> = {
   mention: {
     group: "inline",
     inline: true,
-    atom: true,
     attrs: { id: { validate: "string" }, text: { default: null }, ...EXTRA },
     leafText: ({ attrs }) => attrs.text ?? "@unknown",
     toDOM: ({ attrs }) => [

@@ -1,15 +1,17 @@
 //! Everything that changes issues.
 
+use std::collections::HashSet;
+
 use reqwest::{Method, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
     JiraClient, JiraError,
-    raw::{RawComment, has_customers},
+    raw::{RawComment, RawComments, has_customers},
 };
 use crate::{
-    change::{Edit, LabelChange, plain_text},
+    change::{Audience, Edit, LabelChange, NewComment, legacy_plain_text, plain_text},
     issue::{Comment, Person, Resolution},
 };
 
@@ -23,6 +25,7 @@ pub(crate) enum Sent {
     Complete(Comment),
     /// The ID of an internal comment that still needs its formatting.
     Unformatted(String),
+    Ambiguous,
 }
 
 impl JiraClient {
@@ -81,6 +84,10 @@ impl JiraClient {
         mark: &str,
     ) -> Result<Comment, JiraError> {
         let body = json!({ "body": body, "properties": [marked(mark)] });
+        self.post_comment(issue_id, body).await
+    }
+
+    async fn post_comment(&self, issue_id: &str, body: Value) -> Result<Comment, JiraError> {
         let response = self
             .change(Method::POST, issue_id, "/comment", &body)
             .await?;
@@ -97,13 +104,13 @@ impl JiraClient {
         body: &Value,
         mark: &str,
     ) -> Result<String, JiraError> {
-        let text = format!("{}\n\n{}", plain_text(body), mark_in_text(mark));
+        let text = internal_text(plain_text(body), mark);
         self.note_change(issue_id);
         let path = format!("/rest/servicedeskapi/request/{issue_id}/comment");
         let request = self
             .request(Method::POST, &path)
             .json(&json!({ "body": text, "public": false }));
-        let comment: RawId = self.send(request).await?;
+        let comment: super::RawId = self.send(request).await?;
         Ok(comment.id)
     }
 
@@ -131,12 +138,7 @@ impl JiraClient {
         body: &Value,
         mark: &str,
     ) -> Result<Comment, JiraError> {
-        let body = internal(body, mark);
-        let response = self
-            .change(Method::POST, issue_id, "/comment", &body)
-            .await?;
-        let comment: RawComment = self.read(response).await?;
-        Ok(comment.into())
+        self.post_comment(issue_id, internal(body, mark)).await
     }
 
     /// Whether customers can see the issues of a project.
@@ -152,29 +154,83 @@ impl JiraClient {
         &self,
         issue_id: &str,
         mark: &str,
+        user_id: &str,
+        sent: &NewComment,
     ) -> Result<Option<Sent>, JiraError> {
-        let request = self
-            .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
-            .query(&[
-                ("orderBy", "-created"),
-                ("maxResults", "100"),
-                ("expand", "properties"),
-            ]);
-        let page: MarkedComments = self.send(request).await?;
-        let in_text = mark_in_text(mark);
-        Ok(page.comments.into_iter().find_map(|found| {
-            let comment = Comment::from(found.comment);
-            let has_mark = |property: &RawProperty| {
-                property.key == COMMENT_MARK && property.value["id"] == mark
-            };
-            if found.properties.iter().any(has_mark) {
-                Some(Sent::Complete(comment))
-            } else if comment.body.to_string().contains(&in_text) {
-                Some(Sent::Unformatted(comment.id))
-            } else {
-                None
+        let expected = (sent.audience != Some(Audience::Customers)).then(|| {
+            [
+                internal_text(plain_text(&sent.body), mark),
+                internal_text(legacy_plain_text(&sent.body), mark),
+            ]
+        });
+        let marker = format!("(Fettle {mark})");
+        let mut saw_marker = false;
+        let mut candidate = None;
+        let mut seen = HashSet::new();
+        let mut start = 0;
+        loop {
+            let request = self
+                .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
+                .query(&[
+                    ("orderBy", "-created"),
+                    ("maxResults", "100"),
+                    ("expand", "properties"),
+                ])
+                .query(&[("startAt", start)]);
+            let page: RawComments<MarkedComment> = self.send(request).await?;
+            if page.comments.is_empty() && start < page.total as usize {
+                return Err(JiraError::IncompleteResults);
             }
-        }))
+            let next = page.next_start(start);
+            for found in page.comments {
+                let comment = Comment::from(found.comment);
+                if comment.id.is_empty() {
+                    return Err(JiraError::IncompleteResults);
+                }
+                seen.insert(comment.id.clone());
+                let mut marks = found.properties.iter().filter(|p| p.key == COMMENT_MARK);
+                if let Some(property) = marks.next() {
+                    if marks.next().is_some() || !property.value["id"].is_string() {
+                        return Err(JiraError::IncompleteResults);
+                    }
+                    if property.value["id"] == mark {
+                        return Ok(Some(Sent::Complete(comment)));
+                    }
+                    continue;
+                }
+                // A later comment can quote the mark. Prefer a property on any page and
+                // only format a unique copy of the plain text we sent to the service desk.
+                let Some(expected) = &expected else { continue };
+                let Some(text) = unformatted_text(&comment.body) else {
+                    saw_marker |= plain_text(&comment.body).contains(&marker)
+                        || comment.body.to_string().contains(&marker);
+                    continue;
+                };
+                saw_marker |= text.contains(&marker);
+                if comment.is_internal
+                    && !user_id.is_empty()
+                    && comment
+                        .author
+                        .as_ref()
+                        .is_some_and(|user| user.id == user_id)
+                    && expected.contains(&text)
+                {
+                    match &candidate {
+                        None => candidate = Some(Sent::Unformatted(comment.id)),
+                        Some(Sent::Unformatted(id)) if *id == comment.id => {}
+                        _ => candidate = Some(Sent::Ambiguous),
+                    }
+                }
+            }
+            let Some(next) = next else {
+                // Overlapping pages can repeat IDs, even when Jira ignores startAt entirely.
+                if seen.len() < page.total as usize {
+                    return Err(JiraError::IncompleteResults);
+                }
+                return Ok(candidate.or(saw_marker.then_some(Sent::Ambiguous)));
+            };
+            start = next;
+        }
     }
 
     async fn change(
@@ -204,9 +260,35 @@ fn marked(mark: &str) -> Value {
     json!({ "key": COMMENT_MARK, "value": { "id": mark } })
 }
 
-/// The end keeps one mark from being found in a longer one.
-fn mark_in_text(mark: &str) -> String {
-    format!("(Fettle {mark})")
+fn internal_text(text: String, mark: &str) -> String {
+    format!("{text}\n\n(Fettle {mark})")
+}
+
+/// Flattening arbitrary rich text can hide additional content that a PUT would erase.
+fn unformatted_text(body: &Value) -> Option<String> {
+    if body["type"] != "doc" {
+        return None;
+    }
+    let blocks = body["content"].as_array()?;
+    if let [Value::String(text)] = blocks.as_slice() {
+        return Some(text.clone());
+    }
+    for block in blocks {
+        if block["type"] != "paragraph" {
+            return None;
+        }
+        for node in block["content"].as_array()? {
+            if node.get("content").is_some() || node.get("marks").is_some() {
+                return None;
+            }
+            match node["type"].as_str() {
+                Some("text") if node["text"].is_string() => {}
+                Some("hardBreak") => {}
+                _ => return None,
+            }
+        }
+    }
+    Some(plain_text(body))
 }
 
 /// How Jira expects a value that is picked from a list.
@@ -217,19 +299,9 @@ fn by_id<T>(value: &Option<T>, id: impl Fn(&T) -> &String) -> Value {
 }
 
 #[derive(Deserialize)]
-struct RawId {
-    id: String,
-}
-
-#[derive(Deserialize)]
 struct RawProjectType {
     #[serde(rename = "projectTypeKey")]
     kind: String,
-}
-
-#[derive(Deserialize)]
-struct MarkedComments {
-    comments: Vec<MarkedComment>,
 }
 
 #[derive(Deserialize)]

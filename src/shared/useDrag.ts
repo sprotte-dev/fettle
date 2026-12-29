@@ -40,12 +40,14 @@ export function useDrag({ area, ghost, handle, inner, ...options }: Options) {
     let isDragging = false;
     /** The release of the mouse button also ends in a click, which must not open anything. */
     let ignoresClick = false;
+    let clickTimer: number | undefined;
     let mouse = { x: 0, y: 0 };
     let over: Element | null = null;
     let frame = 0;
     let lastFrame: number | undefined;
 
     function onDown(event: PointerEvent) {
+      clearTimeout(clickTimer);
       ignoresClick = false;
       // With Ctrl, it is a right-click on the Mac.
       if (event.button !== 0 || event.ctrlKey || !(event.target instanceof Element)) return;
@@ -128,7 +130,7 @@ export function useDrag({ area, ghost, handle, inner, ...options }: Options) {
 
     function onUp() {
       end(over);
-      setTimeout(() => (ignoresClick = false));
+      if (ignoresClick) clickTimer = window.setTimeout(() => (ignoresClick = false));
     }
 
     function onClick(event: MouseEvent) {
@@ -162,6 +164,7 @@ export function useDrag({ area, ghost, handle, inner, ...options }: Options) {
     window.addEventListener("contextmenu", onContextMenu, true);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
+      clearTimeout(clickTimer);
       cancelAnimationFrame(frame);
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("pointermove", onMove);

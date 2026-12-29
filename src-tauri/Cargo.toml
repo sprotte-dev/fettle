@@ -17,7 +17,7 @@ tauri-build = { version = "2", features = [] }
 
 [features]
 # Runs the speed measurement instead of the normal app, see `bun run measure`.
-measure = []
+measure = ["dep:tempfile"]
 
 [dependencies]
 fettle-core = { workspace = true }
@@ -26,6 +26,7 @@ serde = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+tempfile = { workspace = true, optional = true }
 serde_json = { workspace = true }
 
 # The versions that Tauri uses, for notifications that open an issue.

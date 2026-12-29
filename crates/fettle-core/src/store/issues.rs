@@ -9,8 +9,9 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::pictures::save_pictures;
 use super::{
-    Changed, Store, StoreError, SyncState, json, lists::keep, queue, read_ids, read_json,
-    read_optional_time, read_time, sync_state,
+    Changed, Store, StoreError, SyncState, json,
+    lists::{account, keep},
+    queue, read_ids, read_json, read_optional_time, read_time, sync_state,
 };
 use crate::{
     change::{Audience, Change, Edit},
@@ -18,6 +19,7 @@ use crate::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
         Transition,
     },
+    list::ListId,
 };
 
 impl Store {
@@ -28,9 +30,11 @@ impl Store {
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };
+        let unsent = queue::unsent(&snapshot, &state.account)?;
         read_issues(
             &snapshot,
-            &state,
+            &unsent,
+            &state.user,
             "FROM issues ORDER BY updated_ms DESC, id",
             [],
         )
@@ -44,9 +48,18 @@ impl Store {
     /// The saved issues that can be the parent of this one, as far as Fettle knows: those of the
     /// same project, without subtasks and its own children.
     pub fn possible_parents(&self, id: &str, query: &str) -> Result<Vec<Issue>, StoreError> {
+        // A pending removal has a row with a NULL parent and must override Jira too.
         let same_project = format!(
-            "issues WHERE {PROJECT} = (SELECT {PROJECT} FROM issues WHERE id = ?1) AND id <> ?1
-             AND fields ->> '$.kind.isSubtask' IS NOT TRUE AND fields ->> '$.parent.id' IS NOT ?1
+            "issues LEFT JOIN (
+                SELECT issue_id, edit ->> '$.value.id' AS parent_id FROM changes
+                WHERE id IN (
+                    SELECT max(changes.id) FROM changes JOIN sync USING (account)
+                    WHERE rejection IS NULL AND edit ->> 'field' = 'parent' GROUP BY issue_id
+                )
+             ) ON issue_id = issues.id
+             WHERE {PROJECT} = (SELECT {PROJECT} FROM issues WHERE id = ?1) AND id <> ?1
+             AND fields ->> '$.kind.isSubtask' IS NOT TRUE
+             AND iif(issue_id IS NULL, fields ->> '$.parent.id', parent_id) IS NOT ?1
              ORDER BY updated_ms DESC, id"
         );
         self.search_in(&same_project, [id], query, MOST_PARENTS)
@@ -89,7 +102,8 @@ impl Store {
         }
         read_issues(
             &snapshot,
-            &state,
+            &unsent,
+            &state.user,
             "FROM issues WHERE issues.id IN (SELECT value FROM json_each(?1))
              ORDER BY updated_ms DESC, id",
             [json(&found)],
@@ -110,33 +124,37 @@ impl Store {
         &mut self,
         account: &str,
         issue: &IssueDetails,
+        opened: bool,
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let changed = save_and_name(&transaction, slice::from_ref(issue))?;
-        transaction.commit()?;
-        Ok(changed)
-    }
-
-    /// Like `save_loaded`, but also notes that the user has opened the issue, which keeps it.
-    pub(crate) fn save_opened(
-        &mut self,
-        account: &str,
-        issue: &IssueDetails,
-    ) -> Result<Changed, StoreError> {
-        let transaction = self.write()?;
-        expect_account(&transaction, account)?;
-        let mut changed = keep(&transaction, &issue.issue.id)?;
+        let mut changed = if opened {
+            keep(&transaction, &issue.issue.id)?
+        } else {
+            Changed::default()
+        };
         changed.extend(save_and_name(&transaction, slice::from_ref(issue))?);
         transaction.commit()?;
         Ok(changed)
     }
 
     /// Shows issues from a search in Jira like saved ones, with the user's changes.
-    pub fn show_found(&mut self, mut found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
-        let state = self.sync_state()?.ok_or(StoreError::NoAccount)?;
-        self.save_pictures(&state.account, found.iter().flat_map(Issue::people))?;
-        let unsent = queue::unsent(&self.db, &state.account)?;
+    pub fn show_found(&mut self, found: Vec<Issue>) -> Result<Vec<Issue>, StoreError> {
+        self.show_found_for(&account(&self.db)?, found)
+    }
+
+    /// Like `show_found`, for a search that may have finished after an account switch.
+    pub fn show_found_for(
+        &mut self,
+        account: &str,
+        mut found: Vec<Issue>,
+    ) -> Result<Vec<Issue>, StoreError> {
+        self.save_pictures(account, found.iter().flat_map(Issue::people))?;
+        let snapshot = self.db.unchecked_transaction()?;
+        let state = sync_state(&snapshot)?
+            .filter(|state| state.account == account)
+            .ok_or(StoreError::NoAccount)?;
+        let unsent = queue::unsent(&snapshot, account)?;
         for issue in &mut found {
             show_changes(issue, &unsent, &state.user);
         }
@@ -165,13 +183,15 @@ impl Store {
         )
     }
 
-    /// The issues whose details are complete and belong to the version that is saved.
+    /// Only issues in the previous sync were checked for updates during the whole interval.
     pub(crate) fn ids_with_current_details(&self) -> Result<HashSet<String>, StoreError> {
         read_ids(
             &self.db,
             "SELECT id FROM issues JOIN issue_details ON issue_id = id
-             WHERE details_ms >= updated_ms AND content IS NOT NULL",
-            [],
+             WHERE details_ms >= updated_ms AND content IS NOT NULL
+               AND id IN (SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
+                          WHERE name IN (?1, ?2))",
+            [json(&ListId::Mine), json(&ListId::Sprint)],
         )
     }
 
@@ -224,7 +244,7 @@ impl Store {
             }
         }
         if let Some(content) = &mut details.content {
-            show_saved(&snapshot, &state, content)?;
+            show_saved(&snapshot, &unsent, &state.user, content)?;
         }
         Ok(Some(details))
     }
@@ -245,6 +265,7 @@ impl Store {
         media_ids: &HashMap<String, String>,
     ) -> Result<Changed, StoreError> {
         self.change_content(account, issue_id, |content| {
+            let Some(content) = content else { return };
             for attachment in &mut content.attachments {
                 if let Some(media_id) = media_ids.get(&attachment.id) {
                     attachment.media_id = Some(media_id.clone());
@@ -257,18 +278,23 @@ impl Store {
         &mut self,
         account: &str,
         issue_id: &str,
-        change: impl FnOnce(&mut Content),
+        change: impl FnOnce(&mut Option<Content>),
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let Some(mut content) = content(&transaction, issue_id)? else {
+        let mut content = content(&transaction, issue_id)?;
+        change(&mut content);
+        let Some(content) = content else {
             return Ok(Changed::default());
         };
-        change(&mut content);
-        transaction.execute(
-            "UPDATE issue_details SET content = ?2 WHERE issue_id = ?1",
+        let rows = transaction.execute(
+            "INSERT INTO issue_details (issue_id, content) SELECT id, ?2 FROM issues WHERE id = ?1
+             ON CONFLICT DO UPDATE SET content = excluded.content",
             [issue_id, &json(&content)],
         )?;
+        if rows == 0 {
+            return Err(StoreError::UnknownIssue);
+        }
         let changed = Changed::issue(&transaction, issue_id)?;
         transaction.commit()?;
         Ok(changed)
@@ -308,11 +334,11 @@ impl Store {
 
     /// Like `assignable_people`, for a new issue. `None` until they were loaded once.
     pub fn people_in_project(&self, project_key: &str) -> Result<Option<Vec<Person>>, StoreError> {
-        let Some(SyncState { user, .. }) = self.sync_state()? else {
+        let snapshot = self.db.unchecked_transaction()?;
+        let Some(SyncState { user, .. }) = sync_state(&snapshot)? else {
             return Ok(None);
         };
-        let people: Option<Vec<Person>> = self
-            .db
+        let people: Option<Vec<Person>> = snapshot
             .query_row(
                 "SELECT people FROM people WHERE project = ?1",
                 [project_key],
@@ -323,27 +349,49 @@ impl Store {
     }
 
     /// The projects whose assignable people are not known yet.
-    pub(crate) fn projects_without_people(&self) -> Result<Vec<String>, StoreError> {
+    pub(crate) fn projects_without_people(&self, account: &str) -> Result<Vec<String>, StoreError> {
         read_ids(
             &self.db,
             &format!(
                 "SELECT DISTINCT {PROJECT} FROM issues
-                 WHERE {PROJECT} NOT IN (SELECT project FROM people)"
+                 WHERE {PROJECT} NOT IN (SELECT project FROM people)
+                   AND EXISTS (SELECT 1 FROM sync WHERE account = ?1)"
             ),
-            [],
+            [account],
         )
     }
 
     pub fn save_people(&mut self, project: &str, people: &[Person]) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        save_pictures(&transaction, people)?;
-        transaction.execute(
-            "INSERT OR REPLACE INTO people (project, people) VALUES (?1, ?2)",
-            [project, &json(&people)],
-        )?;
+        save_people(&transaction, project, people)?;
         transaction.commit()?;
         Ok(())
     }
+
+    /// Saves a Jira response only for the login that requested it, with that user first in the picker.
+    pub fn save_people_for(
+        &mut self,
+        account: &str,
+        project: &str,
+        people: Vec<Person>,
+    ) -> Result<Vec<Person>, StoreError> {
+        let transaction = self.write()?;
+        let state = sync_state(&transaction)?
+            .filter(|state| state.account == account)
+            .ok_or(StoreError::NoAccount)?;
+        save_people(&transaction, project, &people)?;
+        transaction.commit()?;
+        Ok(user_first(state.user, people))
+    }
+}
+
+fn save_people(db: &Connection, project: &str, people: &[Person]) -> Result<(), StoreError> {
+    save_pictures(db, people)?;
+    db.execute(
+        "INSERT OR REPLACE INTO people (project, people) VALUES (?1, ?2)",
+        [project, &json(&people)],
+    )?;
+    Ok(())
 }
 
 fn user_first(user: Person, mut people: Vec<Person>) -> Vec<Person> {
@@ -397,12 +445,12 @@ pub(super) fn save_all(
 /// answer can be on its way while a change of the user arrives.
 pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool, StoreError> {
     let issue = &details.issue;
-    let authors = details.comments.iter().flat_map(|comment| &comment.author);
-    save_pictures(db, issue.people().chain(authors))?;
     let mut newer = db.prepare_cached("SELECT 1 FROM issues WHERE id = ?1 AND updated_ms > ?2")?;
     if newer.exists(params![issue.id, issue.updated.as_millisecond()])? {
         return Ok(false);
     }
+    let authors = details.comments.iter().flat_map(|comment| &comment.author);
+    save_pictures(db, issue.people().chain(authors))?;
     let transitions = match &details.transitions {
         Some(transitions) => Some(add_known_forms(db, &issue.id, transitions)?),
         // Another status allows other changes.
@@ -537,7 +585,12 @@ fn add_known_media(db: &Connection, issue_id: &str, new: &Content) -> Result<Con
 }
 
 /// Shows other issues as they are in the lists. They can change without this issue changing.
-fn show_saved(db: &Connection, state: &SyncState, content: &mut Content) -> Result<(), StoreError> {
+fn show_saved(
+    db: &Connection,
+    unsent: &[Change],
+    user: &Person,
+    content: &mut Content,
+) -> Result<(), StoreError> {
     let links = content.links.iter_mut().map(|link| &mut link.issue);
     let others: Vec<&mut LinkedIssue> = links.chain(&mut content.subtasks).collect();
     if others.is_empty() {
@@ -546,7 +599,8 @@ fn show_saved(db: &Connection, state: &SyncState, content: &mut Content) -> Resu
     let ids: Vec<&str> = others.iter().map(|other| other.id.as_str()).collect();
     let saved = read_issues(
         db,
-        state,
+        unsent,
+        user,
         "FROM issues WHERE issues.id IN (SELECT value FROM json_each(?1))",
         [json(&ids)],
     )?;
@@ -602,16 +656,16 @@ const IN_SPRINT: &str = r#"issues.id IN (
 /// Reads issues with the user's changes. `rest` is the query from `FROM` on.
 pub(super) fn read_issues(
     db: &Connection,
-    state: &SyncState,
+    unsent: &[Change],
+    user: &Person,
     rest: &str,
     params: impl Params,
 ) -> Result<Vec<Issue>, StoreError> {
-    let unsent = queue::unsent(db, &state.account)?;
     let mut query = db.prepare(&format!("SELECT {LIST_COLUMNS}, {IN_SPRINT} {rest}"))?;
     let issues = query
         .query_map(params, |row| {
             let mut issue = read_issue(row)?;
-            show_changes(&mut issue, &unsent, &state.user);
+            show_changes(&mut issue, unsent, user);
             Ok(issue)
         })?
         .collect::<Result<_, _>>()?;

@@ -27,7 +27,7 @@ function Lost({ upload, count }: { upload: Upload; count: number }) {
     <div className="rejected" role="alert">
       <p>
         <strong>
-          {issueKey}: {name} not attached.
+          {issueKey}: {name} {upload.unconfirmed ? "upload unconfirmed" : "not attached"}.
         </strong>{" "}
         {problem ?? error}
       </p>

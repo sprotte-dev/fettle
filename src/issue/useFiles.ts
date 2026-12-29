@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { imageUrl, openAttachment, openInJira, saveAttachment, type Attachment } from "../backend";
+import { useAccount } from "../shared/saved";
 import { useActions } from "../shared/actions";
 import type { ShownImage } from "../shared/Media";
 
-/** What the user can do with the files of an issue. */
 export function useFiles(issueId: string, showImage: (image: ShownImage) => void) {
+  const account = useAccount();
   const { shell } = useActions();
   /** The IDs of files that are on their way to this Mac. A second click must not open them twice. */
   const [loading, setLoading] = useState<string[]>([]);
@@ -24,10 +25,10 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
   function openFile(attachment: Attachment) {
     const { id, name, isImage } = attachment;
     if (isImage) {
-      return showImage({ url: imageUrl(issueId, { attachment: id }), name, attachment });
+      return showImage({ url: imageUrl(account, issueId, { attachment: id }), name, attachment });
     }
     const opening = run(attachment, async () =>
-      (await openAttachment(issueId, id))
+      (await openAttachment(account, issueId, id))
         ? undefined
         : `${name} could be a program, so Fettle only shows it in the Finder`,
     );
@@ -36,7 +37,7 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
 
   const saveFile = (attachment: Attachment) =>
     shell.tell(
-      run(attachment, async () => `Saved ${await saveAttachment(issueId, attachment.id)} in Downloads`),
+      run(attachment, async () => `Saved ${await saveAttachment(account, issueId, attachment.id)} in Downloads`),
     );
 
   return {

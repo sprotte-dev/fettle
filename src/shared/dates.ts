@@ -34,15 +34,19 @@ export const toDate = (day: string) => new Date(`${day}T00:00`);
 
 export function toDay(date: Date) {
   const pad = (number: number, length = 2) => String(number).padStart(length, "0");
-  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  // The calendar can extend beyond December 9999. ISO requires a sign and six digits there.
+  const year = date.getFullYear();
+  const yyyy = year > 9999 ? `+${pad(year, 6)}` : pad(year, 4);
+  return `${yyyy}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 /** Stays in the month when the new one is shorter. */
 export function moveDay(day: string, { days = 0, months = 0 }) {
   const date = toDate(day);
   if (months !== 0) {
-    const last = new Date(date.getFullYear(), date.getMonth() + months + 1, 0).getDate();
-    date.setMonth(date.getMonth() + months, Math.min(date.getDate(), last));
+    const last = new Date(date);
+    last.setMonth(date.getMonth() + months + 1, 0);
+    date.setMonth(date.getMonth() + months, Math.min(date.getDate(), last.getDate()));
   }
   date.setDate(date.getDate() + days);
   return toDay(date);
@@ -73,9 +77,10 @@ export function parseDay(text: string, now = new Date()): string | null | undefi
   if (weekday !== undefined) {
     return moveDay(today, { days: ((weekday - now.getDay() + 6) % 7) + 1 });
   }
-  const [, count, unit] = /^(?:in |\+)?(\d{1,3}) ?(d|w|m)(?:ays?|eeks?|onths?)?$/.exec(input) ?? [];
-  if (unit === "m") return moveDay(today, { months: Number(count) });
-  if (unit) return moveDay(today, { days: Number(count) * (unit === "w" ? 7 : 1) });
+  const [, count, unit] =
+    /^(?:in |\+)?(\d{1,3}) ?(d|days?|w|weeks?|m|months?)$/.exec(input) ?? [];
+  if (unit?.startsWith("m")) return moveDay(today, { months: Number(count) });
+  if (unit) return moveDay(today, { days: Number(count) * (unit.startsWith("w") ? 7 : 1) });
 
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(input);
   if (iso) return find(now, Number(iso[3]), Number(iso[2]) - 1, iso[1]);
@@ -92,13 +97,16 @@ export function parseDay(text: string, now = new Date()): string | null | undefi
 function find(now: Date, day: number, month: number | undefined, year: string | undefined) {
   if (month === undefined) return undefined;
   const isReal = (date: Date) => date.getMonth() === month && date.getDate() === day;
+  // The multi-argument Date constructor interprets years below 100 as 1900 to 1999.
+  const date = new Date(now);
   if (year !== undefined) {
-    const date = new Date(year.length === 2 ? 2000 + Number(year) : Number(year), month, day);
+    if (year === "0000") return undefined;
+    date.setFullYear(year.length === 2 ? 2000 + Number(year) : Number(year), month, day);
     return isReal(date) ? toDay(date) : undefined;
   }
   // 29 February can be far away.
-  for (let year = now.getFullYear(); year <= now.getFullYear() + 8; year++) {
-    const date = new Date(year, month, day);
+  for (let year = now.getFullYear(); year <= Math.min(now.getFullYear() + 8, 9999); year++) {
+    date.setFullYear(year, month, day);
     if (isReal(date) && toDay(date) >= toDay(now)) return toDay(date);
   }
 }

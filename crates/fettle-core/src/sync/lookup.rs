@@ -82,12 +82,12 @@ impl Login {
 
 impl Loaded {
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
-        store.save_loaded(&self.account, &self.issue)
+        store.save_loaded(&self.account, &self.issue, false)
     }
 
     /// Saves the issue as recently opened, which also keeps it. Returns its ID.
     pub fn save_as_opened(&self, store: &mut Store) -> Result<(String, Changed), StoreError> {
-        let changed = store.save_opened(&self.account, &self.issue)?;
+        let changed = store.save_loaded(&self.account, &self.issue, true)?;
         Ok((self.issue.issue.id.clone(), changed))
     }
 }

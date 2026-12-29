@@ -72,11 +72,8 @@ impl CheckedLogin {
     /// How many changes of the account that is in use now would have to wait until the user
     /// returns to it. None when this is the same account.
     pub fn changes_left_behind(&self, store: &Store) -> Result<usize, StoreError> {
-        let is_other = store
-            .sync_state()?
-            .is_some_and(|state| state.account != self.account);
-        let changes = store.changes()?;
-        Ok(if is_other {
+        let (account, changes) = store.account_changes()?;
+        Ok(if account.is_some_and(|account| account != self.account) {
             changes.waiting + changes.rejected.len()
         } else {
             0

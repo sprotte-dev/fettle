@@ -2,14 +2,13 @@ import { use, type ComponentProps } from "react";
 import { BoardPage } from "../board/BoardPage";
 import { MemoryContext } from "../shared/saved";
 import { pageKey } from "../shared/useFilter";
-import type { Rank } from "./arrange";
 import { ListPage } from "./ListPage";
 import { useArrangement } from "./useArrangement";
 
-type Props = Omit<ComponentProps<typeof ListPage>, "arranging"> & { rank: Rank };
+type Props = Omit<ComponentProps<typeof ListPage>, "arranging">;
 
 /** A list the way the user has arranged it. A project can also be a board. */
-export function ArrangedPage({ rank, ...page }: Props) {
+export function ArrangedPage(page: Props) {
   const { list, savedFilter } = page;
   const memory = use(MemoryContext);
   const [arrangement, setArrangement] = useArrangement(list, savedFilter);
@@ -26,7 +25,6 @@ export function ArrangedPage({ rank, ...page }: Props) {
       {...page}
       arranging={{
         arrangement,
-        rank,
         onArrange: setArrangement,
         onSwitchLayout: list.kind === "project" ? switchLayout : undefined,
       }}

@@ -1,29 +1,19 @@
 import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { pictureUrl, type Person } from "../backend";
+import { createListeners } from "./listeners";
 import "./Avatar.css";
 
 /** The people whose picture has been on the screen. It is there at once the next time. */
 const seen = new Set<string>();
 /** The people whose picture could not be loaded. */
 const missing = new Set<string>();
-const listeners = new Set<() => void>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function tell() {
-  for (const listener of listeners) listener();
-}
+const { subscribe, notify } = createListeners();
 
 /** A sync can have found the address of a picture, or the connection is back. */
 export function retryPictures() {
   if (missing.size === 0) return;
   missing.clear();
-  tell();
+  notify();
 }
 
 /**
@@ -56,7 +46,7 @@ export function Avatar({ person }: { person: Person | null }) {
             seen.delete(person.id);
             setLoaded(undefined);
             missing.add(person.id);
-            tell();
+            notify();
           }}
         />
       )}
