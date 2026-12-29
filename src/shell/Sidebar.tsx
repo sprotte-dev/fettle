@@ -13,6 +13,7 @@ import { PlusIcon, SettingsIcon, StateIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
+import { savedWidth, SidebarEdge } from "./SidebarEdge";
 import "./Sidebar.css";
 
 const OWN_LISTS: [ActionId, string, ListId][] = [
@@ -79,6 +80,7 @@ export function Sidebar(props: Props) {
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(savedWidth);
   const [menu, setMenu] = useState<{ filter: SavedFilter; anchor: { x: number; y: number } }>();
   const stateByKey = new Map(states?.map(([list, state]) => [listKey(list), state]));
 
@@ -111,7 +113,7 @@ export function Sidebar(props: Props) {
   return (
     <>
       {isOverlay && <div className="sidebar-backdrop" onClick={shell.toggleSidebar} />}
-      <nav ref={nav} className="sidebar" aria-label="Lists">
+      <nav ref={nav} className="sidebar" aria-label="Lists" style={{ width }}>
         <div className="window-buttons" data-tauri-drag-region />
         <div className="items">
           {OWN_LISTS.map(([action, name, list]) => (
@@ -167,6 +169,7 @@ export function Sidebar(props: Props) {
             </button>
           ))}
         </div>
+        <SidebarEdge sidebar={nav} onResize={setWidth} />
       </nav>
       {menu && (
         <MenuItems

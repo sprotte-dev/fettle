@@ -89,7 +89,7 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Shift+Y | Copy the link |
 | O | Open in Jira |
 
-The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Tooltips show the keys.
+The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Drag the edge of the sidebar to change its width, a double-click resets it. Tooltips show the keys.
 
 The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere.
 
