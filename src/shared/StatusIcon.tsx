@@ -44,4 +44,4 @@ export function StatusIcon({ status, isNamed = false }: Props) {
 
 /** Jira has no category for a backlog, and some workflows count theirs as in progress. */
 const shapeOf = ({ name, category }: Props["status"]) =>
-  category !== "done" && /\bbacklog\b/i.test(name) ? "backlog" : category;
+  category !== "done" && /backlog/i.test(name) ? "backlog" : category;

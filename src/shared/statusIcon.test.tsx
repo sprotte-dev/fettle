@@ -7,6 +7,7 @@ import { StatusIcon } from "./StatusIcon";
 test.each<[string, StatusCategory, string]>([
   ["Backlog", "inProgress", "backlog"],
   ["Product backlog", "toDo", "backlog"],
+  ["Produktbacklog", "inProgress", "backlog"],
   ["Removed from backlog", "done", "done"],
   ["In Progress", "inProgress", "inProgress"],
 ])("%s in the category %s looks like %s", (name, category, shape) => {
