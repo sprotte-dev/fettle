@@ -147,4 +147,9 @@ A certificate from Apple's paid developer program would make even the password u
 
 An older version cannot open the database of a newer one. Before a new version changes the database, it therefore keeps a copy next to it, `fettle.before-update.db`. There is only the latest one, and logging out or switching the account deletes it.
 
-To go back, quit Fettle and install the older version. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist, and rename the copy to `fettle.db`. Everything that you have written since the update and that is not in Jira yet is only in the files you have moved.
+To go back, quit Fettle and install the older version. If it opens your data, you are done. Only if it says that the database was created by a newer version, quit it again and use the copy:
+
+1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist.
+2. Rename `fettle.before-update.db` to `fettle.db`.
+
+The copy is as old as the update. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at the time of the update are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.

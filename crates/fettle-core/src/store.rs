@@ -621,7 +621,8 @@ fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<(), StoreError> {
     let pending = migrations
         .get(version as usize..)
         .ok_or(StoreError::TooNew)?;
-    if version > 0 {
+    // Another process or thread can have upgraded it while this one waited for the lock.
+    if version > 0 && !pending.is_empty() {
         copy_database(&transaction)?;
     }
     for migration in pending {
@@ -775,6 +776,29 @@ mod tests {
         // It contains issues, which must not stay after logging out.
         store.leave_account().unwrap();
         assert!(!copy.exists());
+    }
+
+    #[test]
+    fn opening_the_database_twice_at_once_keeps_the_copy_of_the_older_version() {
+        for _ in 0..20 {
+            let (_folder, path) = version_4();
+            // Like every database that Fettle has opened before.
+            Connection::open(&path)
+                .unwrap()
+                .pragma_update(None, "journal_mode", "WAL")
+                .unwrap();
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                for _ in 0..2 {
+                    scope.spawn(|| {
+                        start.wait();
+                        Store::open(&path).unwrap();
+                    });
+                }
+            });
+            let copy = Connection::open(path.with_extension("before-update.db")).unwrap();
+            assert_eq!(user_version(&copy).unwrap(), 4);
+        }
     }
 
     #[test]
