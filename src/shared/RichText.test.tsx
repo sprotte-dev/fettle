@@ -56,10 +56,11 @@ test("shows a character for the emojis of Jira", () => {
     attrs: { id: `atlassian-${name}`, shortName: `:${name}:`, text: `:${name}:` },
   });
   const { container } = render(
-    <RichText node={{ type: "doc", content: [emoji("check_mark"), emoji("logo_jira")] }} />,
+    <RichText node={{ type: "doc", content: ["check_mark", "red_star", "logo_jira"].map(emoji) }} />,
   );
 
-  expect(container.textContent).toBe("✅:logo_jira:");
+  expect(container.textContent).toBe("✅★:logo_jira:");
+  expect(screen.getByTitle("red ★").dataset.name).toBe(":red_star:");
 });
 
 test("keeps the text of unknown nodes", () => {

@@ -27,6 +27,7 @@ test("shows emojis as characters where one exists", () => {
 
   expect(toText(own("check_mark"))).toBe("✅");
   expect(toText(own("1_one_circle_red"))).toBe("1️⃣");
+  expect(toText(own("red_star"))).toBe("red ★");
   expect(toText(own("12_twelve_square_teal"))).toBe("⑫");
   expect(toText(emoji("1f375", ":tea:", "🍵"))).toBe("🍵");
   expect(toText(emoji(undefined, ":info:", ""))).toBe("ℹ️");

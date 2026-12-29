@@ -107,7 +107,7 @@
   font-weight: 600;
 }
 
-/* The stars of Jira. They only differ in their color, for which there are no characters. */
+/* Jira's stars only differ in their color, and there are no characters for that. */
 .rich-text .emoji[data-name=":red_star:"] {
   color: light-dark(#d32f2f, #f1726b);
 }
