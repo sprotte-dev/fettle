@@ -224,6 +224,10 @@ const MIGRATIONS: &[&str] = &[
     // The old counter also marked a possible delivery before the first write.
     "ALTER TABLE changes ADD COLUMN may_have_arrived INTEGER NOT NULL DEFAULT 0;
     UPDATE changes SET may_have_arrived = 1, attempts = attempts - 1 WHERE attempts > 0",
+    // The saved forms do not say whether the user can change the reporter. Fettle asks again.
+    "DELETE FROM choices WHERE what LIKE 'edit form %';
+    UPDATE issue_details SET content = json_remove(content, '$.form')
+    WHERE content ->> '$.form' IS NOT NULL",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -822,6 +826,31 @@ mod tests {
         let folder = tempfile::TempDir::new().unwrap();
         Store::open(&folder.path().join("fettle.db")).unwrap();
         assert!(!folder.path().join("fettle.before-update.db").exists());
+    }
+
+    #[test]
+    fn upgrading_asks_again_what_the_user_can_change() {
+        let (_folder, path) = version_4();
+        let mut db = Connection::open(&path).unwrap();
+        migrate(&mut db, &MIGRATIONS[..10]).unwrap();
+        db.execute_batch(
+            r#"INSERT INTO choices VALUES ('edit form 1 2', '{}'), ('labels', '[]');
+            UPDATE issue_details SET content = '{"fields":[],"form":{"fields":[],"canEdit":true}}'
+            WHERE issue_id = '1';"#,
+        )
+        .unwrap();
+
+        let store = Store::open(&path).unwrap();
+
+        let content = store.issue("1").unwrap().unwrap().content.unwrap();
+        assert_eq!((content.fields, content.form), (Some(Vec::new()), None));
+        let mut left = db.prepare("SELECT what FROM choices").unwrap();
+        let left: Vec<String> = left
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["labels"]);
     }
 
     #[test]

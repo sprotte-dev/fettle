@@ -18,7 +18,7 @@ use super::{
 use crate::{
     fields::{
         Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, NO_TIME,
-        Options, own_kind, sort,
+        Options, REPORTER, own_kind, sort,
     },
     issue::Person,
 };
@@ -375,13 +375,14 @@ impl Schema {
 
     pub(super) fn kind(&self) -> Option<FieldType> {
         let Some(custom) = &self.custom else {
-            // All other fields that Jira has built in have their own place, or say nothing.
+            // All other fields that Jira has built in have an edit of their own, or say nothing.
             return Some(match self.system.as_deref()? {
                 "components" => FieldType::Components,
                 "fixVersions" | "versions" => FieldType::Versions,
                 "environment" => FieldType::LongText,
                 "timetracking" => FieldType::TimeTracking,
                 "security" => FieldType::Choice,
+                REPORTER => FieldType::Person,
                 "resolution" | "resolutiondate" => FieldType::Other,
                 _ => return None,
             });

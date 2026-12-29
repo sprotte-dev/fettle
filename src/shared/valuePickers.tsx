@@ -91,14 +91,19 @@ export function ListValuePicker({ field, ...props }: PickerProps & { field: List
 
 /** Throws texts like the backend does, because the picker shows them as they are. */
 async function editableFields(id: string): Promise<OtherField[]> {
-  let content = (await readIssue(id))?.content;
-  if (!content?.form || !content.fields) {
+  let issue = await readIssue(id);
+  if (!issue?.content?.form || !issue.content.fields) {
     await loadIssue(id);
-    content = (await readIssue(id))?.content;
+    issue = await readIssue(id);
   }
-  if (!content?.form || !content.fields) throw "The fields of this issue are not loaded yet.";
-  const values = new Map(content.fields.map(({ id, value }) => [id, value]));
-  return content.form.fields
+  if (!issue?.content?.form || !issue.content.fields) {
+    throw "The fields of this issue are not loaded yet.";
+  }
+  const { form, fields } = issue.content;
+  const values = new Map(fields.map(({ id, value }) => [id, value]));
+  const reporter = valueIn(issue, "reporter");
+  if (reporter) values.set("reporter", reporter);
+  return form.fields
     .map((field) => ({ ...field, value: values.get(field.id) }))
     .filter((field) => isEditable(field, field.value));
 }

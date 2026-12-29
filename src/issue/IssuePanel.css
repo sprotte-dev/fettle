@@ -115,6 +115,11 @@
   min-height: 26px;
 }
 
+/* The button around it has the height already, plus its padding. */
+.issue-content dd button .values {
+  min-height: 0;
+}
+
 .issue-content dd button {
   max-width: 100%;
   margin-left: -8px;

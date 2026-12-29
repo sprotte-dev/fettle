@@ -374,12 +374,21 @@ function withEntries(
   return content.length > 0 ? { kind, content } : null;
 }
 
+/** The reporter has its own place in an issue. */
+function reporterIn(edit: Edit) {
+  if (edit.field !== "field" || edit.value.id !== "reporter") return;
+  const { value } = edit.value;
+  return { reporter: value?.kind === "people" ? value.content[0] : null };
+}
+
 /** Saves an edit like the real backend does. */
 async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   await backend.onSave();
+  const reporter = reporterIn(edit);
   backend.issues = (backend.issues as Issue[]).map((issue) => {
     if (issue.id !== id || ["comment", "description"].includes(edit.field)) return { ...issue };
+    if (reporter) return { ...issue, ...reporter };
     if (edit.field === "field" || edit.field === "entries") {
       const { id: fieldId } = edit.value;
       if (!(fieldId in issue.others)) return { ...issue };
@@ -396,7 +405,7 @@ async function save(id: string, edit: Edit) {
     return { ...changed, isMine: changed.assignee?.id === ME.id };
   });
   if (edit.field === "description") backend.descriptions[id] = edit.value;
-  if (edit.field === "field" || edit.field === "entries") {
+  if (!reporter && (edit.field === "field" || edit.field === "entries")) {
     const { id: fieldId, name, type } = edit.value;
     const content = contentOf(id);
     const others = (content.fields ?? []).filter((field) => field.id !== fieldId);

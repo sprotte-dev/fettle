@@ -10,7 +10,7 @@ use super::{me, paragraph, people, project_of};
 use crate::{
     fields::{
         Choice, DUE, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField,
-        Options, SiteField, sort,
+        Options, REPORTER, SiteField, sort,
     },
     issue::{Person, Project},
 };
@@ -51,7 +51,7 @@ pub(super) const CHOSEN: [&str; 2] = ["customfield_102", "customfield_105"];
 /// All that lists can show. Most of those that only one project has are limited to it.
 pub(super) fn of_site() -> Vec<SiteField> {
     let own = [
-        ("reporter", "Reporter", FieldType::Person),
+        (REPORTER, "Reporter", FieldType::Person),
         ("parent", "Parent", FieldType::Choice),
         (DUE, "Due date", FieldType::Date),
     ];
@@ -91,8 +91,14 @@ fn all(project: &Project) -> impl Iterator<Item = Field> {
 }
 
 pub(super) fn form(project: &Project) -> Form {
-    let fields = all(project).map(|field| FormField {
-        is_required: field.name == "Severity",
+    let reporter = Field {
+        id: REPORTER.into(),
+        name: "Reporter".into(),
+        kind: FieldType::Person,
+    };
+    let fields = all(project).chain([reporter]).map(|field| FormField {
+        // Some projects also need a reporter.
+        is_required: field.name == "Severity" || field.id == REPORTER && project.key == "TEA",
         field,
     });
     let options = all(project).filter_map(|field| Some((field.id.clone(), options(&field)?)));
@@ -111,7 +117,9 @@ pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options
         field: Field::due("Due date".into()),
         is_required: false,
     };
-    let mut fields: Vec<_> = form.fields.into_iter().chain([due]).collect();
+    let fields = form.fields.into_iter().chain([due]);
+    // Whoever creates an issue is its reporter.
+    let mut fields: Vec<_> = fields.filter(|form| form.field.id != REPORTER).collect();
     for field in &mut fields {
         field.is_required &= kind == "Bug";
     }

@@ -119,7 +119,10 @@ export interface Content {
   subtasks: LinkedIssue[];
   /** All filled fields that have no place of their own. `null` when they are not loaded. */
   fields: FilledField[] | null;
-  /** What the user can change. `null` when it is not loaded, because only `loadIssue` asks. */
+  /**
+   * What the user can change of these fields, and whether of the reporter. `null` when it is not
+   * loaded, because only `loadIssue` asks.
+   */
   form: Form | null;
 }
 
@@ -299,7 +302,7 @@ export type Edit =
   | { field: "labels"; value: { added: string[]; removed: string[] } }
   | { field: "due"; value: string | null }
   | { field: "parent"; value: Parent | null }
-  /** A field that Fettle only knows by its type. `null` empties it. */
+  /** A field that Fettle only knows by its type, or the reporter. `null` empties it. */
   | { field: "field"; value: Field & { value: FieldValue | null } }
   /** The same for a field with several values. Only what the user has changed, like for labels. */
   | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };

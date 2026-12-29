@@ -26,6 +26,10 @@ pub struct Field {
 /// The ID that this field has on every site.
 pub(crate) const DUE: &str = "duedate";
 
+/// Has its own place in an issue as well, but changes like the fields that a team has added: Jira's
+/// form says whether the user may do so.
+pub(crate) const REPORTER: &str = "reporter";
+
 impl Field {
     pub(crate) fn due(name: String) -> Self {
         Self {
@@ -39,7 +43,7 @@ impl Field {
 /// The type of a field that every list loads anyway, because it has its own place in an issue.
 pub(crate) fn kind_in_every_list(id: &str) -> Option<FieldType> {
     match id {
-        "reporter" => Some(FieldType::Person),
+        REPORTER => Some(FieldType::Person),
         "parent" => Some(FieldType::Choice),
         DUE => Some(FieldType::Date),
         _ => None,
@@ -98,7 +102,7 @@ impl IssueDetails {
         let people = |person: &Option<Person>| Some(FieldValue::People(vec![person.clone()?]));
         match field_id {
             "assignee" => people(&issue.assignee),
-            "reporter" => people(&issue.fields.reporter),
+            REPORTER => people(&issue.fields.reporter),
             "priority" => {
                 let Priority { id, name } = issue.priority.clone()?;
                 Some(FieldValue::Choices(vec![Choice { id, name }]))

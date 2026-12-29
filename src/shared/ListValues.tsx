@@ -6,12 +6,7 @@ import { tip } from "./Tooltip";
 import "./ListValues.css";
 
 /** How the window calls the fields that have a picker of their own. */
-const OWN: Record<string, string | undefined> = {
-  duedate: "due",
-  parent: "parent",
-  // Jira decides who may change it, which Fettle does not know.
-  reporter: undefined,
-};
+const OWN: Record<string, string | undefined> = { duedate: "due", parent: "parent" };
 
 /** What the chosen fields contain, for a row or card. A click changes them, see `data-field`. */
 export function ListValues({ issue }: { issue: Issue }) {
@@ -24,7 +19,7 @@ function Value({ issue, field }: { issue: Issue; field: ListField }) {
   return (
     <span
       className="list-value"
-      data-field={field.id in OWN ? OWN[field.id] : field.id}
+      data-field={OWN[field.id] ?? field.id}
       {...tip(`${field.name}: ${valueText(value, field.type)}`)}
     >
       {value.kind === "people" ? (

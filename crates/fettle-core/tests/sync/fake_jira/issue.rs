@@ -173,8 +173,9 @@ impl FakeJira {
                 }
             }
         }
-        for (id, ..) in &self.custom_fields {
-            match issue.fields.get_mut(*id) {
+        let custom = self.custom_fields.iter().map(|(id, ..)| *id);
+        for id in custom.chain(["reporter"]) {
+            match issue.fields.get_mut(id) {
                 Some(Value::Array(values)) => values.iter_mut().for_each(complete),
                 Some(value) => complete(value),
                 None => {}

@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Content, Field, FieldValue, FilledField } from "../backend";
-import { attachment, backend, EMPTY_CONTENT, ME, plain, renderApp, SAM, useBackend } from "../testing";
+import {
+  attachment,
+  backend,
+  EMPTY_CONTENT,
+  ISSUES,
+  ME,
+  plain,
+  renderApp,
+  SAM,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -151,4 +161,48 @@ test("does not ask for a preview what can be changed", async () => {
 
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(backend.loaded).toEqual([]);
+});
+
+const REPORTER = field("reporter", "Reporter", "person");
+
+test("changes the reporter and takes it away where Jira allows it", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, reporter: SAM }));
+  const user = await open({ fields: [], form: form(REPORTER) });
+  // It has a row already.
+  expect(screen.queryByRole("button", { name: /more field/ })).toBeNull();
+
+  await user.click(within(valueOf("Reporter") as HTMLElement).getByRole("button"));
+  await screen.findByRole("dialog", { name: "Change Reporter of DEMO-2" });
+  await user.click(await screen.findByRole("option", { name: /Demo Person/ }));
+  await waitFor(() => expect(valueOf("Reporter")?.textContent).toBe(ME.name));
+
+  await user.click(within(valueOf("Reporter") as HTMLElement).getByRole("button"));
+  await user.click(await screen.findByRole("option", { name: "None" }));
+  await waitFor(() => expect(valueOf("Reporter")?.textContent).toBe("None"));
+  const edit = (value: FieldValue | null) => ({ field: "field", value: { ...REPORTER, value } });
+  expect(backend.requests).toEqual([
+    ["2", edit({ kind: "people", content: [ME] })],
+    ["2", edit(null)],
+  ]);
+});
+
+test("never offers to remove a reporter that Jira requires", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, reporter: SAM }));
+  const { fields, ...rest } = form(REPORTER);
+  const user = await open({
+    fields: [],
+    form: { ...rest, fields: fields.map((field) => ({ ...field, isRequired: true })) },
+  });
+
+  await user.click(within(valueOf("Reporter") as HTMLElement).getByRole("button"));
+  await screen.findByRole("option", { name: /Demo Person/ });
+  expect(screen.queryByRole("option", { name: "None" })).toBeNull();
+});
+
+test("only shows the reporter when the user must not change it", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, reporter: SAM }));
+  await open({ fields: [], form: form(REVIEWER) });
+  const reporter = valueOf("Reporter") as HTMLElement;
+  expect(reporter.textContent).toBe(SAM.name);
+  expect(within(reporter).queryByRole("button")).toBeNull();
 });

@@ -264,3 +264,94 @@ async fn issues_that_nobody_can_change_do_not_hide_the_fields_of_others() {
     while syncer.load_next(&[]).await.unwrap() {}
     assert!(setup.details("1").content.unwrap().form.is_some());
 }
+
+async fn with_reporter(needs_reporter: Option<bool>) -> Setup {
+    let setup = Setup::new(FakeJira {
+        issues: vec![FakeIssue {
+            fields: json!({ "reporter": { "accountId": SAM, "displayName": "Sam Potter" } }),
+            ..mine(1)
+        }],
+        needs_reporter,
+        ..Default::default()
+    })
+    .await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let loaded = syncer.login().unwrap().issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    setup
+}
+
+fn reporter(person: Option<Person>) -> Edit {
+    Edit::Field(FieldEdit {
+        field: Field {
+            id: "reporter".into(),
+            name: "Reporter".into(),
+            kind: FieldType::Person,
+        },
+        value: person.map(|person| FieldValue::People(vec![person])),
+    })
+}
+
+fn shown_reporter(setup: &Setup) -> Option<String> {
+    let person = setup.details("1").issue.fields.reporter?;
+    Some(person.id)
+}
+
+#[tokio::test]
+async fn jira_says_whether_the_reporter_can_be_changed() {
+    for needs_reporter in [None, Some(false), Some(true)] {
+        let setup = with_reporter(needs_reporter).await;
+        let form = setup.details("1").content.unwrap().form.unwrap();
+        let mut fields = form.fields.into_iter();
+        let found = fields.find(|form| form.field.id == "reporter");
+        assert_eq!(found.map(|form| form.is_required), needs_reporter);
+    }
+}
+
+#[tokio::test]
+async fn a_new_reporter_shows_at_once_and_can_be_taken_back_before_it_is_sent() {
+    let setup = with_reporter(Some(false)).await;
+
+    setup.store().change("1", reporter(Some(me()))).unwrap();
+    assert_eq!(shown_reporter(&setup).as_deref(), Some(ME));
+    // It has its own place in the issue, so it must not appear a second time.
+    assert_eq!(filled(&setup), Some(Vec::new()));
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+
+    setup.store().change("1", reporter(Some(sam()))).unwrap();
+    assert_eq!(shown_reporter(&setup).as_deref(), Some(SAM));
+    assert_eq!(setup.store().changes().unwrap(), Changes::default());
+}
+
+#[tokio::test]
+async fn a_new_reporter_reaches_jira_but_never_silently_replaces_the_one_of_someone_else() {
+    let setup = with_reporter(Some(false)).await;
+    let mut syncer = setup.syncer();
+    syncer.sync().await.unwrap();
+
+    setup.store().change("1", reporter(Some(me()))).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup, "reporter")["accountId"], ME);
+    assert_eq!(shown_reporter(&setup).as_deref(), Some(ME));
+
+    setup.store().change("1", reporter(None)).unwrap();
+    assert_eq!(shown_reporter(&setup), None);
+    setup.change(|jira| {
+        jira.issues[0].fields["reporter"] =
+            json!({ "accountId": SAM, "displayName": "Sam Potter" });
+    });
+    syncer.sync().await.unwrap();
+    let changes = setup.store().changes().unwrap();
+    let rejection = &changes.rejected[0].rejection;
+    assert!(rejection.is_conflict);
+    assert_eq!(
+        rejection.reason,
+        "Someone else changed Reporter to Sam Potter."
+    );
+
+    setup.store().retry_change(changes.rejected[0].id).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup, "reporter"), Value::Null);
+    assert_eq!(shown_reporter(&setup), None);
+}

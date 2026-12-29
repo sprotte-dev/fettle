@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::{
     emojis::emoji_text,
-    fields::{Choice, DUE, Field, FieldValue, FilledField, NO_TIME, sort},
+    fields::{Choice, DUE, Field, FieldValue, FilledField, NO_TIME, REPORTER, sort},
     issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
 };
 
@@ -27,7 +27,7 @@ pub enum Edit {
     Labels(LabelChange),
     Due(Option<Date>),
     Parent(Option<Parent>),
-    /// A field that Fettle only knows by its type.
+    /// A field that Fettle only knows by its type, or the reporter.
     Field(FieldEdit),
     /// The same for a field that can contain several values.
     Entries(EntriesEdit),
@@ -206,7 +206,7 @@ impl Edit {
             Self::Parent(_) => Self::Parent(issue.fields.parent.clone()),
             Self::Field(FieldEdit { field, .. }) => Self::Field(FieldEdit {
                 field: field.clone(),
-                value: details.other_value(&field.id).cloned(),
+                value: details.value_of(&field.id),
             }),
             Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
         })
@@ -304,6 +304,10 @@ impl Edit {
                 labels.retain(|label| !removed.contains(label) && !added.contains(label));
                 labels.extend(added.iter().cloned());
             }
+            Self::Field(FieldEdit { field, value }) if field.id == REPORTER => {
+                let people = value.as_ref().map_or(&[][..], FieldValue::people);
+                issue.fields.reporter = people.first().cloned();
+            }
             Self::Field(FieldEdit { field, value }) => {
                 if let Some(known) = issue.fields.others.get_mut(&field.id) {
                     known.clone_from(value);
@@ -324,7 +328,9 @@ impl Edit {
         self.apply_to(&mut details.issue);
         match self {
             Self::Description(description) => details.description = description.clone(),
-            Self::Field(FieldEdit { field, value }) => set_value(details, field, value.clone()),
+            Self::Field(FieldEdit { field, value }) if field.id != REPORTER => {
+                set_value(details, field, value.clone());
+            }
             Self::Status(new) => {
                 for filled in &new.fields {
                     Self::from(filled).apply_to_details(details);

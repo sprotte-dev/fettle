@@ -4,6 +4,7 @@ import { isLoaded, useActions, type Field } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { fullDate, longDay } from "../shared/dates";
 import { EditIcon } from "../shared/icons";
+import { valueIn } from "../shared/listFields";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
 import { Fact } from "./Fact";
@@ -11,7 +12,7 @@ import { FieldRows, sortFields } from "./MoreFields";
 
 /** Everything about the issue that is not a text. A click on a value changes it. */
 export function Fields({ issue, content }: { issue: Issue; content: Content | null | undefined }) {
-  const { status, priority, assignee, labels, due, parent, kind, project, reporter } = issue;
+  const { status, priority, assignee, labels, due, parent, kind, project } = issue;
   // Stays when the user moves on to the next issue.
   const [showsAll, setShowsAll] = useState(false);
   const { used, others } = sortFields(content);
@@ -54,9 +55,7 @@ export function Fields({ issue, content }: { issue: Issue; content: Content | nu
         {kind && <Fact name="Type">{kind.name}</Fact>}
         {project && <Fact name="Project">{project.name}</Fact>}
         {issue.isComplete && (
-          <Fact name="Reporter">
-            <PersonName person={reporter} none="None" />
-          </Fact>
+          <FieldRows issue={issue} fields={[reporterOf(issue)]} form={content?.form} />
         )}
         {issue.created && <Fact name="Created">{fullDate(issue.created)}</Fact>}
         <Fact name="Updated">{fullDate(issue.updated)}</Fact>
@@ -74,6 +73,14 @@ export function Fields({ issue, content }: { issue: Issue; content: Content | nu
     </>
   );
 }
+
+/** Jira's form says whether the user may change it, like for the fields that a team has added. */
+const reporterOf = (issue: Issue) => ({
+  id: "reporter",
+  name: "Reporter",
+  type: "person" as const,
+  value: valueIn(issue, "reporter") ?? undefined,
+});
 
 interface FieldProps {
   field: Field;

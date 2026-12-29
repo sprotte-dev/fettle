@@ -121,8 +121,8 @@ pub struct Content {
     /// All fields that are filled and have no place of their own, see `fields`. `None` when they
     /// are not loaded.
     pub fields: Option<Vec<FilledField>>,
-    /// What the user can change of these fields. `None` when it is not loaded, because Jira only
-    /// says so about single issues.
+    /// What the user can change of these fields, and whether of the reporter. `None` when it is not
+    /// loaded, because Jira only says so about single issues.
     pub form: Option<Form>,
 }
 
