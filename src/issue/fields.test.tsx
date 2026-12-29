@@ -206,3 +206,14 @@ test("only shows the reporter when the user must not change it", async () => {
   expect(reporter.textContent).toBe(SAM.name);
   expect(within(reporter).queryByRole("button")).toBeNull();
 });
+
+test("offers the reporter that Jira still has, whom nobody can assign", async () => {
+  const alex = { id: "alex", name: "Alex Kim" };
+  backend.issues = ISSUES.map((issue) => ({ ...issue, reporter: ME }));
+  backend.options.reporter = [alex, SAM];
+  const user = await open({ fields: [], form: form(REPORTER) });
+
+  await user.click(within(valueOf("Reporter") as HTMLElement).getByRole("button"));
+  await user.click(await screen.findByRole("option", { name: "Alex Kim" }));
+  await waitFor(() => expect(valueOf("Reporter")?.textContent).toBe("Alex Kim"));
+});

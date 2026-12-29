@@ -11,7 +11,7 @@ use super::{
     save_choices,
 };
 use crate::{
-    fields::{FieldOption, Form, Options},
+    fields::{FieldOption, FieldValue, Form, Options},
     issue::{Issue, IssueDetails},
     list::ListId,
 };
@@ -24,7 +24,8 @@ struct SavedForm<'a> {
 
 impl Store {
     /// What the user can choose for a field, as Fettle remembers it. `None` until it was loaded
-    /// once.
+    /// once. For people, only those who are in the field in Jira: nobody else has to know them, and
+    /// without a connection they would be lost after a change.
     pub fn field_options(
         &self,
         issue_id: &str,
@@ -37,10 +38,20 @@ impl Store {
             return Ok(None);
         };
         let known = options(&snapshot, &form, &project.id, field_id)?;
-        match (known, status_options_for(&issue.issue, field_id)) {
-            (None, Some(what)) => choice(&snapshot, &what),
-            (known, _) => Ok(known),
-        }
+        let known = match (known, status_options_for(&issue.issue, field_id)) {
+            (None, Some(what)) => choice(&snapshot, &what)?,
+            (known, _) => known,
+        };
+        Ok(known.or_else(|| match issue.value_of(field_id)? {
+            people @ FieldValue::People(_) => Some(
+                people
+                    .entries()
+                    .into_iter()
+                    .map(FieldOption::from)
+                    .collect(),
+            ),
+            _ => None,
+        }))
     }
 
     /// Like `field_options`, for a new issue.

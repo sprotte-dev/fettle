@@ -268,7 +268,11 @@ async fn issues_that_nobody_can_change_do_not_hide_the_fields_of_others() {
 async fn with_reporter(needs_reporter: Option<bool>) -> Setup {
     let setup = Setup::new(FakeJira {
         issues: vec![FakeIssue {
-            fields: json!({ "reporter": { "accountId": SAM, "displayName": "Sam Potter" } }),
+            fields: json!({
+                "issuetype": { "id": "1", "name": "Task", "subtask": false },
+                "project": { "id": "10", "key": "DEMO", "name": "Demo" },
+                "reporter": { "accountId": SAM, "displayName": "Sam Potter" },
+            }),
             ..mine(1)
         }],
         needs_reporter,
@@ -319,6 +323,9 @@ async fn a_new_reporter_shows_at_once_and_can_be_taken_back_before_it_is_sent() 
     assert_eq!(filled(&setup), Some(Vec::new()));
     assert_eq!(setup.store().changes().unwrap().waiting, 1);
 
+    // Fettle still knows who it was, even if nobody can assign issues to them.
+    let known = setup.store().field_options("1", "reporter").unwrap();
+    assert_eq!(known.unwrap()[0].choice, Choice::from(sam()));
     setup.store().change("1", reporter(Some(sam()))).unwrap();
     assert_eq!(shown_reporter(&setup).as_deref(), Some(SAM));
     assert_eq!(setup.store().changes().unwrap(), Changes::default());

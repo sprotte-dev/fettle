@@ -118,7 +118,12 @@ export const peopleOf = (issueId: string): People => ({
 export function optionsOf(issueId: string, field: Field): OptionSource {
   if (isPerson(field.type)) {
     const { saved, find } = peopleOf(issueId);
-    return { known: saved, find };
+    const known = async () => {
+      const [people, inJira] = await Promise.all([saved(), fieldOptions(issueId, field.id)]);
+      const others = inJira?.filter(({ id }) => !people.some((person) => person.id === id));
+      return [...people, ...(others ?? [])];
+    };
+    return { known, find };
   }
   return {
     known: () => fieldOptions(issueId, field.id),
