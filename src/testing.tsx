@@ -114,6 +114,8 @@ export const backend = {
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
   inbox: [] as InboxItem[],
+  /** Runs before the inbox is read, which waits for a promise. */
+  onReadInbox: (): unknown => undefined,
   /** The notification that the user has clicked. */
   click: null as { issueId: string | null } | null,
   projects: [] as ProjectChoice[],
@@ -381,6 +383,7 @@ async function answer(command: string, payload: Payload) {
       });
     }
     case "read_inbox":
+      await backend.onReadInbox();
       return backend.inbox;
     case "mark_events": {
       const { ids, isRead } = payload;
@@ -615,6 +618,7 @@ export function useBackend() {
       lists: {},
       states: {},
       inbox: [],
+      onReadInbox: (): unknown => undefined,
       click: null,
       projects: [],
       session: SESSION,

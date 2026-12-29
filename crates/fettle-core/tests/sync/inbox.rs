@@ -355,6 +355,139 @@ async fn an_answer_of_the_user_reads_what_was_before_it() {
 }
 
 #[tokio::test]
+async fn an_answer_counts_only_once() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].comments = vec![
+            comment("5", SAM, 9, mention()),
+            comment("6", ME, 8, text("Done")),
+        ];
+    });
+    next_round(&mut syncer).await;
+    assert!(inbox(&setup)[0].events[0].is_read);
+
+    // The user wants to keep it as a reminder.
+    let ids = ["comment:5".into()];
+    setup.store().mark_events(&ids, false).unwrap();
+    next_round(&mut syncer).await;
+    assert!(!inbox(&setup)[0].events[0].is_read);
+
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0]
+            .comments
+            .push(comment("7", ME, 1, text("Really done")));
+    });
+    next_round(&mut syncer).await;
+    assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+#[tokio::test]
+async fn notices_a_mention_that_an_edit_has_added() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), someone_elses(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        jira.issues[0].comments = vec![
+            comment("5", SAM, 9, text("Look")),
+            comment("6", SAM, 8, mention()),
+        ];
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(syncer.take_alerts().len(), 1);
+
+    let edited = |id: &str, created: i64, minutes: i64| {
+        let mut comment = comment(id, SAM, created, mention());
+        comment["updated"] = minutes_ago(minutes).to_string().into();
+        comment
+    };
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
+        // The second one has mentioned the user before.
+        jira.issues[0].comments = vec![edited("5", 9, 2), edited("6", 8, 1)];
+        jira.issues[1].comments = vec![edited("7", 60 * 24 * 20, 1)];
+    });
+    next_round(&mut syncer).await;
+    let mut alerts: Vec<_> = syncer.take_alerts();
+    alerts.sort_by(|a, b| a.issue_id.cmp(&b.issue_id));
+    let alerts: Vec<_> = alerts.iter().map(|alert| alert.event.id.as_str()).collect();
+    assert_eq!(alerts, ["edited:5", "edited:7"]);
+
+    next_round(&mut syncer).await;
+    assert!(syncer.take_alerts().is_empty());
+}
+
+#[tokio::test]
+async fn a_project_that_is_gone_does_not_hide_the_others() {
+    let (setup, mut syncer) = started(FakeJira::default()).await;
+    for project in [PROJECT, 11] {
+        let project = project.to_string();
+        setup.store().choose_project(&project, true).unwrap();
+    }
+
+    setup.change(|jira| {
+        jira.gone_project = Some(11);
+        jira.issues = vec![FakeIssue {
+            changed: true,
+            fields: json!({ "created": minutes_ago(1).to_string() }),
+            ..someone_elses(1)
+        }];
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("created:1", false)]);
+}
+
+#[tokio::test]
+async fn a_new_issue_belongs_to_whoever_has_written_it() {
+    let (setup, mut syncer) = started(FakeJira::default()).await;
+    let new = |id: u64, creator: &str, history: Vec<Value>| FakeIssue {
+        changed: true,
+        fields: json!({
+            "created": minutes_ago(3).to_string(),
+            "creator": { "accountId": creator, "displayName": creator },
+            "reporter": { "accountId": SAM, "displayName": "Sam Potter" },
+            "description": mention(),
+        }),
+        history,
+        ..mine(id)
+    };
+    let described = json!([{
+        "fieldId": "description", "from": null, "to": null,
+        "fromString": "", "toString": "[~accountid:me] look",
+    }]);
+    setup.change(|jira| {
+        jira.issues = vec![
+            new(1, ME, Vec::new()),
+            new(2, "alex", vec![change("5", SAM, 2, described)]),
+        ];
+    });
+    next_round(&mut syncer).await;
+
+    let inbox = inbox(&setup);
+    assert_eq!(inbox.len(), 1);
+    let events = &inbox[0].events;
+    assert_eq!(events[0].author.as_ref().unwrap().name, "alex");
+    assert_eq!(
+        events[0].news,
+        News::Created {
+            assigns_user: true,
+            mentions_user: false,
+        }
+    );
+    assert_eq!(events[1].news, News::Mentioned);
+}
+
+#[tokio::test]
 async fn remembers_what_is_read_also_after_another_account() {
     let (setup, mut syncer) = started(FakeJira {
         issues: vec![mine(1), mine(2)],

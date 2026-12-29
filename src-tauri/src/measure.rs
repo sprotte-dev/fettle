@@ -164,6 +164,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
         comments: (0..20)
             .map(|index| Comment {
                 id: index.to_string(),
+                updated: None,
                 author: Some(demo_person()),
                 created: Timestamp::now(),
                 body: json!({ "type": "doc", "content": [paragraph] }),

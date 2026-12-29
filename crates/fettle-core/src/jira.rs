@@ -28,7 +28,7 @@ mod raw;
 pub(crate) mod search;
 
 /// What a list shows.
-const LIST_FIELDS: [&str; 12] = [
+const LIST_FIELDS: [&str; 13] = [
     "summary",
     "status",
     "priority",
@@ -39,6 +39,7 @@ const LIST_FIELDS: [&str; 12] = [
     "parent",
     "duedate",
     "reporter",
+    "creator",
     "created",
     "project",
 ];

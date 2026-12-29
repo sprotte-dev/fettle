@@ -97,6 +97,22 @@ impl Event {
             },
         }
     }
+
+    /// Like `comment`, but at the time of the last edit. `None` when the comment does not mention
+    /// the user or was never edited. Only the store knows whether the edit has added the mention.
+    pub(crate) fn edited_comment(comment: &Comment, user_id: &str) -> Option<Self> {
+        let edited = comment.updated.filter(|time| *time > comment.created)?;
+        mentions(&comment.body, user_id).then(|| Self {
+            id: format!("edited:{}", comment.id),
+            created: edited,
+            ..Self::comment(comment, user_id, false)
+        })
+    }
+
+    /// The ID of the comment, if an edit of it is the event.
+    pub(crate) fn edited_comment_id(&self) -> Option<&str> {
+        self.id.strip_prefix("edited:")
+    }
 }
 
 impl News {

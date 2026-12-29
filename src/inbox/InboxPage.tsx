@@ -184,6 +184,8 @@ export function InboxPage({ title, items, error, state, openId, marked, sync }: 
  */
 function useSections(items: InboxItem[] | undefined) {
   const [kept, setKept] = useState<ReadonlyMap<string, Section>>(new Map());
+  /** Until everything is read, which takes the database a moment. */
+  const [isTidying, setTidying] = useState(false);
   const placed = useMemo(
     () =>
       (items ?? []).map((item) => {
@@ -195,7 +197,9 @@ function useSections(items: InboxItem[] | undefined) {
   const moved = placed.filter(
     ({ item, section }) => section !== "read" && kept.get(item.issue.id) !== section,
   );
-  if (moved.length > 0) {
+  if (isTidying) {
+    if (moved.length === 0) setTidying(false);
+  } else if (moved.length > 0) {
     setKept(new Map([...kept, ...moved.map(({ item, section }) => [item.issue.id, section] as const)]));
   }
 
@@ -208,7 +212,11 @@ function useSections(items: InboxItem[] | undefined) {
       })).filter(({ items }) => items.length > 0),
     [placed],
   );
-  return { sections, tidyUp: () => setKept(new Map()) };
+  function tidyUp() {
+    setKept(new Map());
+    setTidying(true);
+  }
+  return { sections, tidyUp };
 }
 
 interface RowProps {

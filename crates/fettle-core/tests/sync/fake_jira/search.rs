@@ -96,6 +96,17 @@ impl FakeJira {
         json!({ "issues": found, "isLast": is_last, "nextPageToken": next })
     }
 
+    pub(super) fn is_gone(&self, request: &Request) -> bool {
+        let jql = request.url.query_pairs().find(|(name, _)| name == "jql");
+        let (Some(gone), Some((_, jql))) = (self.gone_project, jql) else {
+            return false;
+        };
+        let projects = jql.strip_prefix("project in (");
+        projects
+            .and_then(|rest| rest.split(')').next())
+            .is_some_and(|ids| ids.split(',').any(|id| id == gone.to_string()))
+    }
+
     /// One change on every page.
     pub(super) fn history(&mut self, request: &Request) -> Value {
         let body: Value = serde_json::from_slice(&request.body).unwrap();

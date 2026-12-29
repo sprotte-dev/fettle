@@ -317,6 +317,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 due: (number.is_multiple_of(5))
                     .then(|| date(2027, 1, i8::try_from(number % 28 + 1).unwrap_or(1))),
                 reporter: Some(people()[number % 3].clone()),
+                creator: None,
                 created: Some(updated - SignedDuration::from_hours(48)),
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
@@ -365,6 +366,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 parent: new.parent,
                 due: None,
                 reporter: Some(me()),
+                creator: Some(me()),
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
                 project: Some(new.project),
@@ -506,6 +508,7 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
             id: format!("{number}-{index}"),
             author: Some(people()[(number + index) % 3].clone()),
             created: updated - SignedDuration::from_hours(3 - index as i64),
+            updated: None,
             body: if (number, index) == (inbox::MENTIONED, 2) {
                 inbox::mention()
             } else {

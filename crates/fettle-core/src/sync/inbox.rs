@@ -13,7 +13,7 @@ use crate::{
     inbox::{ChangedField, Event, News, mentions},
     issue::{IssueDetails, Person},
     jira::{
-        JiraClient,
+        JiraClient, JiraError,
         history::{Entry, Item},
         unless_refused,
     },
@@ -66,17 +66,8 @@ impl Syncer {
             .collect();
         let jira = &self.jira;
         let news = format!("({following} OR {MENTIONED}) AND updated >= -{minutes}m");
-        let (mut issues, new) = tokio::try_join!(jira.issues(&news), async {
-            if projects.is_empty() {
-                return Ok(None);
-            }
-            let created = format!(
-                "project in ({}) AND created >= -{minutes}m ORDER BY created DESC",
-                projects.join(",")
-            );
-            // One of the projects can be gone.
-            unless_refused(jira.first_issue_ids(&created, Some(MOST_NEW_ISSUES)).await)
-        })?;
+        let (mut issues, new) =
+            tokio::try_join!(jira.issues(&news), new_issues(jira, &projects, minutes))?;
         for details in &mut issues {
             // The search only sends the latest comments.
             let has_more = details.comment_count as usize > details.comments.len();
@@ -127,14 +118,10 @@ impl Syncer {
             }
         }
 
-        let new: Vec<String> = new
-            .into_iter()
-            .flat_map(|found| found.issues)
-            .filter(|id| !ids.contains(id))
-            .collect();
+        let new: Vec<String> = new.into_iter().filter(|id| !ids.contains(id)).collect();
         let new = load_blocks(&self.jira, &new, false).await?;
         for details in &new {
-            let event = reader.created(details, false);
+            let event = reader.created(details, &[]);
             events.extend(event.map(|event| (details.issue.id.clone(), event)));
         }
         issues.extend(new);
@@ -192,6 +179,34 @@ async fn followed(jira: &JiraClient, minutes: i64) -> Result<(String, HashSet<St
     Ok((following, found.into_iter().collect()))
 }
 
+/// The latest issues that someone has created in one of the projects.
+async fn new_issues(
+    jira: &JiraClient,
+    projects: &[String],
+    minutes: i64,
+) -> Result<Vec<String>, JiraError> {
+    let find = async |projects: &[String]| {
+        let jql = format!(
+            "project in ({}) AND created >= -{minutes}m ORDER BY created DESC",
+            projects.join(",")
+        );
+        unless_refused(jira.first_issue_ids(&jql, Some(MOST_NEW_ISSUES)).await)
+    };
+    if projects.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(found) = find(projects).await? {
+        return Ok(found.issues);
+    }
+    // One of them is gone, and must not hide the news of the others.
+    let mut issues = Vec::new();
+    for project in projects {
+        let found = find(std::slice::from_ref(project)).await?;
+        issues.extend(found.into_iter().flat_map(|found| found.issues));
+    }
+    Ok(issues)
+}
+
 /// Decides what is news for the user.
 struct Reader<'a> {
     user: &'a str,
@@ -211,16 +226,15 @@ impl Reader<'_> {
         let issue = &details.issue;
         let is_own =
             self.is_user(issue.assignee.as_ref()) || self.is_user(issue.fields.reporter.as_ref());
-        let was_assigned = history
-            .iter()
-            .flat_map(|entry| &entry.items)
-            .any(|item| item.field_id.as_deref() == Some(ASSIGNEE));
-
-        let created = self.created(details, was_assigned);
+        let created = self.created(details, history);
         let comments = details
             .comments
             .iter()
             .map(|comment| Event::comment(comment, self.user, is_own));
+        let edited = details
+            .comments
+            .iter()
+            .filter_map(|comment| Event::edited_comment(comment, self.user));
         let changes = history.iter().flat_map(|entry| {
             let items = entry.items.iter().enumerate();
             items.filter_map(move |(index, item)| {
@@ -248,6 +262,7 @@ impl Reader<'_> {
         created
             .into_iter()
             .chain(comments)
+            .chain(edited)
             .chain(changes)
             .filter(|event| event.created >= self.since)
             .filter(|event| !self.is_user(event.author.as_ref()))
@@ -256,20 +271,30 @@ impl Reader<'_> {
     }
 
     /// `None` when the issue is not new or comes from the user.
-    fn created(&self, details: &IssueDetails, was_assigned: bool) -> Option<Event> {
+    fn created(&self, details: &IssueDetails, history: &[Entry]) -> Option<Event> {
         let issue = &details.issue;
         let created = issue.fields.created.filter(|time| *time >= self.since)?;
-        let author = issue.fields.reporter.clone();
+        let author = issue.fields.creator.clone();
+        let author = author.or_else(|| issue.fields.reporter.clone());
         if self.is_user(author.as_ref()) {
             return None;
         }
+        // What was added later has an event of its own.
+        let later: Vec<News> = history
+            .iter()
+            .flat_map(|entry| &entry.items)
+            .filter_map(|item| self.change(item))
+            .collect();
+        let was_assigned = later
+            .iter()
+            .any(|news| matches!(news, News::Assigned { .. }));
         let news = News::Created {
-            // Otherwise the assignment has an event of its own.
             assigns_user: !was_assigned && self.is_user(issue.assignee.as_ref()),
-            mentions_user: details
-                .description
-                .as_ref()
-                .is_some_and(|text| mentions(text, self.user)),
+            mentions_user: !later.contains(&News::Mentioned)
+                && details
+                    .description
+                    .as_ref()
+                    .is_some_and(|text| mentions(text, self.user)),
         };
         Some(Event {
             id: format!("created:{}", issue.id),

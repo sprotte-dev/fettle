@@ -43,6 +43,8 @@ pub struct Fields {
     pub parent: Option<Parent>,
     pub due: Option<Date>,
     pub reporter: Option<Person>,
+    /// Who has written it. The reporter can be someone else.
+    pub creator: Option<Person>,
     pub created: Option<Timestamp>,
     pub project: Option<Project>,
     /// Whether customers can see the issue and its comments. `None` when Jira has not said so yet.
@@ -202,6 +204,8 @@ pub struct Comment {
     #[serde(deserialize_with = "read_author")]
     pub author: Option<Person>,
     pub created: Timestamp,
+    /// The last change. `None` when an older version has saved it.
+    pub updated: Option<Timestamp>,
     /// Rich text in the Atlassian Document Format.
     pub body: Value,
     /// Jira does not have it yet.

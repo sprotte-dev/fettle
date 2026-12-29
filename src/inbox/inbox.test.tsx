@@ -126,6 +126,7 @@ test("R brings a read issue back, also while it is open", async () => {
 });
 
 test("all can be read at once", async () => {
+  backend.onReadInbox = () => new Promise((resolve) => setTimeout(resolve, 20));
   const user = await openInbox();
   await user.click(screen.getByRole("button", { name: "Mark all as read" }));
   await waitFor(() => expect(section("Earlier")).toHaveLength(4));

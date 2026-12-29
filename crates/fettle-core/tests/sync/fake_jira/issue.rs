@@ -194,6 +194,7 @@ fn comments(issue: &FakeIssue) -> Value {
                 "id": id.unwrap_or_else(|| format!("c{index}").into()),
                 "author": user(comment["by"].as_str().unwrap_or(ME)),
                 "created": comment["created"].as_str().unwrap_or(TIME),
+                "updated": comment["updated"],
                 "body": comment["body"],
                 "properties": comment["properties"],
                 "jsdPublic": !is_internal,

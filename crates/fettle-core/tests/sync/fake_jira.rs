@@ -120,6 +120,8 @@ pub struct FakeJira {
     pub new_links: Vec<Value>,
     /// Nobody can watch issues.
     pub has_no_watching: bool,
+    /// A project that is gone. Jira refuses every search that names it.
+    pub gone_project: Option<u64>,
     /// The JQL of every search that loaded full issues.
     pub full_searches: Vec<String>,
     /// The IDs of all issues that were loaded for a list.
@@ -203,6 +205,7 @@ impl FakeJira {
                 { "id": "11", "key": "TEA", "name": "Tea shop" },
             ])),
             // Jira names every type of issue with its statuses, in no order.
+            "project/11/statuses" => refused("No project could be found."),
             "project/10/statuses" => ok(json!([
                 { "name": "Task", "statuses": [status_json("3"), status_json("1")] },
                 { "name": "Bug", "statuses": [status_json("2"), status_json("1")] },
@@ -216,6 +219,7 @@ impl FakeJira {
             _ if self.has_no_watching && request.url.as_str().contains("watcher") => {
                 refused("Field 'watcher' does not exist.")
             }
+            _ if self.is_gone(request) => refused("The value does not exist for 'project'."),
             _ => match self.search_filter(request) {
                 Some(answer) => answer,
                 None => ok(self.search(request)),

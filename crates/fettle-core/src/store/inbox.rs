@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use jiff::Timestamp;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
     Changed, Store, StoreError,
@@ -21,6 +21,8 @@ use crate::{
 
 /// The setting with the time until which the inbox is complete.
 const CHECKED: &str = "inbox";
+/// The setting with the last known answer of the user to every issue, by its ID.
+const ANSWERS: &str = "inboxAnswers";
 
 /// What the sync has found for the inbox.
 pub(crate) struct InboxUpdate {
@@ -129,6 +131,11 @@ impl Store {
         let mut alerts = Vec::new();
 
         for (issue_id, event) in &update.events {
+            if let Some(comment_id) = event.edited_comment_id()
+                && mentioned_before(&transaction, &account, comment_id)?
+            {
+                continue;
+            }
             let is_answered = update
                 .answered
                 .get(issue_id)
@@ -163,7 +170,14 @@ impl Store {
                 });
             }
         }
+        // Every answer counts only once, so that the user can mark older news as unread again.
+        let mut answers: HashMap<String, Timestamp> =
+            setting(&transaction, &account, ANSWERS)?.unwrap_or_default();
         for (issue_id, answered) in &update.answered {
+            if answers.get(issue_id).is_some_and(|known| known >= answered) {
+                continue;
+            }
+            answers.insert(issue_id.clone(), *answered);
             let read = transaction.execute(
                 "UPDATE events SET is_read = 1
                  WHERE account = ?1 AND issue_id = ?2 AND created_ms <= ?3 AND NOT is_read",
@@ -203,10 +217,12 @@ impl Store {
             .issues
             .extend(remove_unused_issues(&transaction, &account)?);
         changed.add_lists(&transaction)?;
-        transaction.execute(
-            "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
-            [&account, CHECKED, &json(&update.checked)],
-        )?;
+        for (name, value) in [(CHECKED, json(&update.checked)), (ANSWERS, json(&answers))] {
+            transaction.execute(
+                "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
+                [&account, name, &value],
+            )?;
+        }
         transaction.commit()?;
         Ok((changed, alerts))
     }
@@ -232,6 +248,18 @@ impl Store {
     }
 }
 
+/// Whether the comment has mentioned the user already when Fettle first saw it.
+fn mentioned_before(db: &Connection, account: &str, comment_id: &str) -> Result<bool, StoreError> {
+    let known: Option<Event> = db
+        .query_row(
+            "SELECT event FROM events WHERE account = ?1 AND id = ?2",
+            [account, &format!("comment:{comment_id}")],
+            |row| read_json(row, "event"),
+        )
+        .optional()?;
+    Ok(known.is_some_and(|event| event.news.is_urgent()))
+}
+
 /// Removes the news of the current account. The next login starts with a new inbox.
 pub(super) fn forget_inbox(db: &Connection) -> Result<(), StoreError> {
     db.execute(
@@ -239,8 +267,9 @@ pub(super) fn forget_inbox(db: &Connection) -> Result<(), StoreError> {
         [],
     )?;
     db.execute(
-        "DELETE FROM settings WHERE name = ?1 AND account = (SELECT account FROM sync)",
-        [CHECKED],
+        "DELETE FROM settings
+         WHERE name IN (?1, ?2) AND account = (SELECT account FROM sync)",
+        [CHECKED, ANSWERS],
     )?;
     Ok(())
 }
