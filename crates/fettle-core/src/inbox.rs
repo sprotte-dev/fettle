@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    change::plain_text,
+    change::readable_text,
     issue::{Comment, Issue, Person},
 };
 
@@ -92,7 +92,7 @@ impl Event {
             is_read: false,
             news: News::Comment {
                 comment_id: comment.id.clone(),
-                text: beginning(&plain_text(&comment.body)),
+                text: beginning(&readable_text(&comment.body)),
                 mentions_user,
             },
         }

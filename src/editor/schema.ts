@@ -7,6 +7,7 @@ import {
   type NodeSpec,
   type Slice,
 } from "prosemirror-model";
+import { toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
 
 /** Attributes and marks of a block that Fettle only passes on. */
@@ -96,7 +97,8 @@ const kept = (group: string, isInline: boolean): NodeSpec => ({
   toDOM: (node) => [
     isInline ? "span" : "div",
     { [`data-${group}`]: nameOf(node.attrs.node as AdfNode) },
-    group,
+    // Other programs show this when it is pasted there.
+    isInline ? toText(node.attrs.node as AdfNode) : group,
   ],
   parseDOM: [{ tag: `[data-${group}]`, getAttrs: readCopied(`data-${group}`, "node") }],
 });
