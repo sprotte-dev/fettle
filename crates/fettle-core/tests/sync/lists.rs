@@ -639,7 +639,8 @@ async fn an_interrupted_project_continues_where_it_stopped() {
     // The board on screen comes first.
     assert!(syncer.load_next(&[board(5)]).await.unwrap());
     assert!(state(&setup, &board(5)).is_loading);
-    assert!(setup.jira().loaded.is_empty());
+    // Requests from the failed batch can still reach Jira after the 429.
+    assert_eq!(ids(&setup, &project()).len(), 401);
     load_all(&mut syncer, Some(&board(5))).await;
 
     assert!(state(&setup, &board(5)).synced.is_some());
