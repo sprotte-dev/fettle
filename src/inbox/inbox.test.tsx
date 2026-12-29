@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
-import { beforeEach, expect, test, vi } from "vitest";
-import type { InboxItem, NewsEvent } from "../backend";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Comment, InboxItem, NewsEvent } from "../backend";
 import { backend, finishSync, ISSUES, plain, renderApp, SAM, selected, useBackend } from "../testing";
 
 useBackend();
@@ -176,18 +176,196 @@ test("news arrive with a sync", async () => {
 });
 
 test("a notification from another site cannot open an issue with the same ID", async () => {
-  backend.click = { account: "me other.atlassian.net", issueId: "3" };
+  backend.click = { account: "me other.atlassian.net", issueId: "3", commentId: null };
   await renderApp();
   await waitFor(() => expect(backend.click).toBeNull());
   expect(screen.queryByRole("article")).toBeNull();
 });
 
 test("a click on a notification opens the issue, or the inbox when it was about several", async () => {
-  backend.click = { account: backend.session.account!, issueId: "3" };
+  backend.click = { account: backend.session.account!, issueId: "3", commentId: null };
   await renderApp();
   await screen.findByRole("article", { name: "DEMO-3" });
 
-  backend.click = { account: backend.session.account!, issueId: null };
+  backend.click = { account: backend.session.account!, issueId: null, commentId: null };
   await act(() => emit("notification"));
   await screen.findByRole("listbox", { name: "Inbox" });
+});
+
+const written = (id: string, text: string): Comment => ({
+  id,
+  author: SAM,
+  created: "2026-12-01T10:00:00Z",
+  body: plain(text),
+  isWaiting: false,
+  isInternal: false,
+});
+
+describe("the comment that a row is about", () => {
+  /** Where the page of the issue has it. jsdom has no layout. */
+  let top: number;
+  let resize: () => void;
+  beforeEach(() => {
+    top = 900;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly changes: MutationObserver;
+        constructor(private readonly report: (entries: unknown[]) => void) {
+          this.changes = new MutationObserver(() => report([]));
+          resize = () => this.isActive && report([]);
+        }
+        private isActive = true;
+        observe(element: Element) {
+          this.report([]);
+          this.changes.observe(element, { childList: true, subtree: true });
+        }
+        unobserve() {}
+        disconnect() {
+          this.isActive = false;
+          this.changes.disconnect();
+        }
+      },
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (!this.matches("[data-comment]")) return new DOMRect(0, 0, 100, 40);
+      return new DOMRect(0, top - this.closest(".issue")!.scrollTop, 100, 100);
+    });
+    backend.comments["2"] = [written("4", "Old"), written("5", "Which kettle?")];
+    backend.comments["3"] = [written("6", "It leaks")];
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** In the middle of a page that is 500 pixels high. */
+  const middle = () => top - 200;
+  const page = (id: number) => screen.findByRole("article", { name: `DEMO-${id}` });
+  const wanted = () => document.querySelector("[data-wanted] .rich-text")?.textContent;
+  const row = (id: number) => document.querySelector(`.page [data-issue="${id}"]`)!;
+
+  test("is in the middle of the page and stands out for a moment", async () => {
+    const user = await openInbox();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(wanted()).toBe("Which kettle?"));
+    const issue = await page(2);
+    expect(issue.scrollTop).toBe(middle());
+    expect(document.activeElement).toBe(issue);
+
+    // React expects this name in jsdom.
+    fireEvent(
+      document.querySelector("[data-wanted]")!,
+      new Event("webkitAnimationEnd", { bubbles: true }),
+    );
+    expect(wanted()).toBeUndefined();
+    await waitFor(() => expect(unread()).toBe("2"));
+    expect(issue.scrollTop).toBe(middle());
+  });
+
+  test("changes with every row, and other news start at the top", async () => {
+    const user = await openInbox();
+    await user.click(row(2));
+    await waitFor(() => expect(wanted()).toBe("Which kettle?"));
+    await user.keyboard("j");
+    await waitFor(() => expect(wanted()).toBe("It leaks"));
+    expect((await page(3)).scrollTop).toBe(middle());
+    await user.keyboard("j");
+    await screen.findByText("Description 4");
+    expect((await page(4)).scrollTop).toBe(0);
+  });
+
+  test("stays in place while something above it loads, until the user scrolls", async () => {
+    const user = await openInbox();
+    await user.click(row(2));
+    await waitFor(() => expect(wanted()).toBeTruthy());
+    const issue = await page(2);
+    top = 1300;
+    resize();
+    expect(issue.scrollTop).toBe(middle());
+
+    issue.scrollTop = 40;
+    fireEvent.scroll(issue);
+    top = 1500;
+    resize();
+    // The first Enter only moves the focus to the open issue.
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(issue);
+    expect(issue.scrollTop).toBe(40);
+
+    await user.click(row(2));
+    expect(issue.scrollTop).toBe(middle());
+  });
+
+  test("does not interrupt what the user starts to write before it is there", async () => {
+    let finish = () => {};
+    const loading = new Promise<void>((resolve) => (finish = resolve));
+    backend.notLoaded.add("2");
+    backend.comments["2"] = [];
+    backend.onLoad = () => loading;
+    const user = await openInbox();
+    await user.keyboard("{Enter}");
+    const issue = await page(2);
+    await user.click(within(issue).getByRole("heading", { name: "Kettle does not whistle" }));
+    backend.comments["2"] = [written("5", "Which kettle?")];
+    finish();
+    await waitFor(() => expect(wanted()).toBe("Which kettle?"));
+    expect(issue.scrollTop).toBe(0);
+  });
+
+  test("is loaded when it is older than those that come with the issue", async () => {
+    backend.comments["2"] = [written("9", "Newer")];
+    backend.olderComments["2"] = [written("5", "Which kettle?")];
+    const user = await openInbox();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(wanted()).toBe("Which kettle?"));
+    expect((await page(2)).scrollTop).toBe(middle());
+  });
+
+  test("leaves the user at the top and says why when it is not there", async () => {
+    backend.comments["2"] = [];
+    backend.olderComments["3"] = new Error("Could not reach Jira.");
+    backend.comments["3"] = [];
+    const user = await openInbox();
+    await user.click(row(2));
+    await screen.findByText("The comment is no longer in Jira");
+    expect((await page(2)).scrollTop).toBe(0);
+    await user.click(row(3));
+    await screen.findByText("The comment could not be loaded: Could not reach Jira.");
+  });
+
+  test("is in the preview, also before its issue is loaded", async () => {
+    backend.comments["2"] = [];
+    const user = await openInbox();
+    await user.keyboard(" ");
+    const preview = await screen.findByRole("complementary", { name: "Preview of DEMO-2" });
+    await within(preview).findByText("Description 2");
+    within(preview).getByText("Which kettle?");
+
+    await user.keyboard("j");
+    within(await screen.findByRole("complementary", { name: "Preview of DEMO-3" })).getByText("It leaks");
+  });
+
+  test("opens from a notification, also when the issue is open already", async () => {
+    const user = await openInbox();
+    await user.click(row(2));
+    const issue = await page(2);
+    issue.scrollTop = 40;
+    fireEvent.scroll(issue);
+    backend.click = { account: backend.session.account!, issueId: "2", commentId: "4" };
+    await act(() => emit("notification"));
+    await waitFor(() => expect(wanted()).toBe("Old"));
+    expect(issue.scrollTop).toBe(middle());
+  });
+
+  test("is not where a search opens the issue", async () => {
+    const user = await openInbox();
+    await user.keyboard("{Meta>}k{/Meta}DEMO-2");
+    await within(screen.getByRole("dialog", { name: "Search" })).findByText("Kettle does not whistle");
+    await user.keyboard("{Enter}");
+    await screen.findByText("Description 2");
+    expect((await page(2)).scrollTop).toBe(0);
+    expect(wanted()).toBeUndefined();
+  });
 });

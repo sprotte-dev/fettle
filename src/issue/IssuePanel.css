@@ -250,6 +250,26 @@
   margin-top: 14px;
 }
 
+.comments article[data-wanted] {
+  border-radius: 1px;
+  animation: wanted 2.4s ease-in;
+}
+
+@keyframes wanted {
+  0%,
+  50% {
+    background: var(--selected);
+    /* Space around it that moves nothing. */
+    box-shadow: 0 0 0 8px var(--selected);
+  }
+}
+
+@media (prefers-reduced-motion) {
+  .comments article[data-wanted] {
+    animation-timing-function: step-end;
+  }
+}
+
 .comments form {
   margin-top: 16px;
 }

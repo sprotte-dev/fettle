@@ -25,6 +25,18 @@
   vertical-align: -2px;
 }
 
+.preview .quote {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.preview .quote:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .preview .rich-text {
   font-size: 13px;
 }

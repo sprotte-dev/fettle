@@ -13,7 +13,7 @@ import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
-import { describe, isUnread, latestNews, sectionOf, sentence, type Section } from "./news";
+import { describe, isUnread, latestNews, quoteOf, sectionOf, sentence, type Section } from "./news";
 import "./InboxPage.css";
 
 const ID = "inbox";
@@ -74,6 +74,12 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
 
   const find = (id: string | null) => items?.find(({ issue }) => issue.id === id);
 
+  function quoteFor({ id }: Issue) {
+    const item = find(id);
+    return item && quoteOf(item);
+  }
+  const commentOf = (issue: Issue) => quoteFor(issue)?.commentId;
+
   function toggleRead({ id }: Issue) {
     const item = find(id);
     if (!item) return;
@@ -101,8 +107,10 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
     selected,
     move: (to) => {
       const issue = move(to);
-      if (issue && isOpen) actions.shell.open(issue, false);
+      // At the end of the list, it is still the same one.
+      if (issue && isOpen && issue.id !== openId) actions.shell.open(issue, false, commentOf(issue));
     },
+    commentOf,
     preview: selected && (() => setPreviewing(!isPreviewing)),
     toggleRead,
     readAll: unread.length > 0 ? () => actions.shell.tell(readAll()) : undefined,
@@ -128,7 +136,7 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
         tabIndex={0}
         onClick={(event) => {
           const issue = issueAt(event);
-          if (issue) actions.shell.open(issue, false);
+          if (issue) actions.shell.open(issue, false, commentOf(issue));
         }}
         onContextMenu={(event) => {
           const issue = issueAt(event);
@@ -171,10 +179,11 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
       {isPreviewing && !isOpen && selected ? (
         <IssuePreview
           issue={selected}
+          quote={quoteFor(selected)}
           findAnchor={() => document.getElementById(rowId(ID, selected.id))}
         />
       ) : (
-        <HoverPreview issues={ordered} openId={openId} />
+        <HoverPreview issues={ordered} openId={openId} quoteFor={quoteFor} />
       )}
     </Page>
   );

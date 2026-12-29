@@ -29,8 +29,11 @@ export interface Shell {
   showList: (list: ListId) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
   showFilter: (filter: SavedFilter) => void;
-  /** Without `takesFocus`, the arrow keys keep moving through the list. */
-  open: (issue: Issue, takesFocus: boolean) => void;
+  /**
+   * Without `takesFocus`, the arrow keys keep moving through the list. The page of the issue starts
+   * at the comment, or else at the top, unless the issue is open already.
+   */
+  open: (issue: Issue, takesFocus: boolean, commentId?: string) => void;
   closeIssue: () => void;
   /** Without an anchor, the picker opens next to the field, wherever the window shows it. */
   pick: (field: Field, issue: Issue, anchor?: Anchor) => void;
@@ -71,6 +74,8 @@ export type Direction = Side | Vertical;
 export interface View {
   selected?: Issue;
   move?: (to: Move) => void;
+  /** The ID of the comment that the row of the issue quotes. */
+  commentOf?: (issue: Issue) => string | undefined;
   moveAcross?: (to: Side) => void;
   /** Returns nothing when the issue has no card or there is no column on that side. */
   moveCard?: (issue: Issue, to: Side) => (() => void) | undefined;
@@ -256,7 +261,13 @@ const ALL = {
     name: "Open",
     keys: ["Enter"],
     isInMenu: true,
-    prepare: ({ shell, issue }) => issue && (() => shell.open(issue, true)),
+    prepare: ({ shell, issue, view, panel }) =>
+      issue &&
+      (() => {
+        // The user may have scrolled on since then.
+        const isOpen = panel?.issue?.id === issue.id;
+        shell.open(issue, true, isOpen ? undefined : view?.commentOf?.(issue));
+      }),
   },
   status: pick("Change status", "status", "s"),
   assignee: pick("Assign", "assignee", "a"),

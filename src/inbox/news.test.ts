@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import type { NewsEvent } from "../backend";
-import { describe, latestNews, sectionOf, sentence } from "./news";
+import type { Issue, NewsEvent } from "../backend";
+import { describe, latestNews, quoteOf, sectionOf, sentence } from "./news";
 
 const PEOPLE = ["Sam Potter", "Alex Mug", "Kim Kettle", "Robin Spoon"];
 
@@ -95,4 +95,15 @@ test("one event for the user is enough for their section, until it is read", () 
   expect(sectionOf(item(...read))).toBe("read");
   expect(latestNews(item(...read, quiet))).toEqual([quiet]);
   expect(latestNews(item(...read))).toEqual([read[1]]);
+});
+
+test("the quoted comment is the latest mention, or else the latest comment", () => {
+  const quoted = (...events: NewsEvent[]) =>
+    quoteOf({ issue: {} as Issue, events })?.commentId;
+  expect(quoted(by(0, comment("a")), by(1, comment("b", true)), by(2, comment("c")))).toBe("b");
+  expect(quoted(by(0, comment("a")), by(1, comment("b")), by(2, status("To do", "Done")))).toBe("b");
+  expect(quoted(by(0, assigned("Me", true)), by(0, comment("a")))).toBe("a");
+  expect(quoted(by(0, status("To do", "Done")))).toBeUndefined();
+  // Only the last thing that happened is in a row without anything new.
+  expect(quoted(by(0, comment("a"), true, true), by(0, status("To do", "Done"), true, true))).toBeUndefined();
 });
