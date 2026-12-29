@@ -122,7 +122,7 @@ async fn collects_what_others_have_done_with_an_issue_of_the_user() {
         only(&setup),
         [
             event("comment:5", true),
-            event("change:7:1", true),
+            event("change:7:0", true),
             event("change:8:0", false),
             event("comment:6", true),
         ]
@@ -247,6 +247,214 @@ async fn tells_when_an_issue_comes_to_the_user_or_leaves() {
     let alerts = syncer.take_alerts();
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].event.id, "change:6:0");
+}
+
+const REVIEWER: &str = "customfield_7";
+const POINTS: &str = "customfield_8";
+const VERSIONS: &str = "customfield_9";
+
+fn with_fields(issues: Vec<FakeIssue>) -> FakeJira {
+    FakeJira {
+        issues,
+        custom_fields: vec![
+            (REVIEWER, "Reviewer", "multiuserpicker"),
+            (POINTS, "Story points", "float"),
+            (VERSIONS, "Planned for", "multiversion"),
+        ],
+        ..Default::default()
+    }
+}
+
+fn reviewed_by(ids: &[&str]) -> Value {
+    let people = ids
+        .iter()
+        .map(|id| json!({ "accountId": id, "displayName": id }));
+    json!({ REVIEWER: people.collect::<Vec<_>>() })
+}
+
+fn new_reviewers(from: Option<&str>, to: &str) -> Value {
+    json!({
+        "fieldId": REVIEWER, "from": from, "fromString": from, "to": to, "toString": "[Kim, Sam]",
+    })
+}
+
+#[tokio::test]
+async fn being_entered_in_a_field_for_people_counts_everywhere() {
+    let (setup, mut syncer) = started(with_fields(vec![someone_elses(1), someone_elses(2)])).await;
+
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+            issue.comments = vec![comment(&issue.id.to_string(), SAM, 1, text("Hello"))];
+        }
+        let with_user = format!("[{SAM}, {ME}]");
+        jira.issues[0].fields = reviewed_by(&[SAM, ME]);
+        jira.issues[0].history = vec![
+            change(
+                "5",
+                SAM,
+                4,
+                json!([new_reviewers(None, &format!("[{SAM}]"))]),
+            ),
+            change(
+                "6",
+                SAM,
+                3,
+                json!([new_reviewers(Some(&format!("[{SAM}]")), &with_user)]),
+            ),
+            // They were in there before.
+            change(
+                "7",
+                SAM,
+                2,
+                json!([new_reviewers(Some(&with_user), &format!("[{ME}]"))]),
+            ),
+        ];
+        jira.issues[1].fields = reviewed_by(&[SAM]);
+        jira.issues[1].history = vec![change(
+            "8",
+            ME,
+            2,
+            json!([new_reviewers(None, &format!("[{SAM}]"))]),
+        )];
+    });
+    next_round(&mut syncer).await;
+
+    assert_eq!(only(&setup), [event("change:6:customfield_7", true)]);
+    let entered = News::Entered {
+        field: "Reviewer".into(),
+    };
+    assert_eq!(inbox(&setup)[0].events[0].news, entered);
+    let alerts = syncer.take_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].key, "DEMO-1");
+}
+
+#[tokio::test]
+async fn finds_a_new_field_for_people_after_a_start_even_next_to_one_without_search() {
+    let (setup, syncer) = started(with_fields(vec![someone_elses(1)])).await;
+    drop(syncer);
+
+    setup.change(|jira| {
+        jira.custom_fields.extend([
+            ("customfield_11", "QA engineer", "userpicker"),
+            ("customfield_12", "Broken", "userpicker"),
+        ]);
+        jira.unsearchable = Some("cf[12]");
+        let issue = &mut jira.issues[0];
+        issue.changed = true;
+        issue.fields = json!({ "customfield_11": { "accountId": ME, "displayName": "Demo" } });
+        let entered = json!({ "fieldId": "customfield_11", "from": null, "to": ME });
+        let undone = json!({ "fieldId": REVIEWER, "from": null, "to": format!("[{ME}]") });
+        issue.history = vec![change("5", SAM, 1, json!([entered, undone]))];
+    });
+    let mut syncer = setup.syncer();
+    next_round(&mut syncer).await;
+
+    assert_eq!(only(&setup), [event("change:5:customfield_11", true)]);
+}
+
+#[tokio::test]
+async fn a_new_issue_can_name_the_user_as_reviewer_from_the_start() {
+    let (setup, mut syncer) = started(with_fields(Vec::new())).await;
+
+    setup.change(|jira| {
+        let mut fields = reviewed_by(&[ME]);
+        fields["created"] = json!(minutes_ago(1).to_string());
+        fields["creator"] = json!({ "accountId": SAM, "displayName": "Sam Potter" });
+        jira.issues = vec![FakeIssue {
+            changed: true,
+            fields,
+            ..someone_elses(1)
+        }];
+    });
+    next_round(&mut syncer).await;
+
+    assert_eq!(only(&setup), [event("created:1", true)]);
+    let News::Created { user_as, .. } = &inbox(&setup)[0].events[0].news else {
+        panic!("it is new");
+    };
+    assert_eq!(user_as.as_deref(), Some("Reviewer"));
+}
+
+#[tokio::test]
+async fn follows_what_the_user_has_chosen_for_lists() {
+    let (setup, mut syncer) = started(with_fields(vec![mine(1), someone_elses(2)])).await;
+    let changes = |setup: &Setup, id: &str| {
+        setup.change(|jira| {
+            for issue in &mut jira.issues {
+                issue.changed = true;
+                issue.fields = reviewed_by(&[ME]);
+                let points = json!({ "fieldId": POINTS, "fromString": "3", "toString": "5" });
+                let version = |to: &str| json!({ "fieldId": VERSIONS, "to": to, "toString": to });
+                let id = format!("{id}{}", issue.id);
+                let items = json!([points, version("Autumn"), version("Winter"), new_status()]);
+                issue.history = vec![change(&id, SAM, 1, items)];
+            }
+        });
+    };
+    let found = |setup: &Setup| {
+        let events = inbox(setup).into_iter().flat_map(|item| item.events);
+        let mut ids: Vec<_> = events.map(|event| event.id).collect();
+        ids.sort();
+        ids
+    };
+
+    changes(&setup, "a");
+    next_round(&mut syncer).await;
+    assert_eq!(found(&setup), ["change:a1:0"]);
+
+    for id in [REVIEWER, POINTS, VERSIONS] {
+        setup.store().choose_field(id, true).unwrap();
+    }
+    changes(&setup, "b");
+    next_round(&mut syncer).await;
+
+    let of = |issue: u64| ["0", POINTS, VERSIONS].map(|field| format!("change:b{issue}:{field}"));
+    let expected = [vec!["change:a1:0".to_owned()], of(1).into(), of(2).into()].concat();
+    assert_eq!(found(&setup), expected);
+    let events = inbox(&setup).into_iter().flat_map(|item| item.events);
+    let changed: Vec<_> = events
+        .filter_map(|event| match event.news {
+            News::FieldChanged { field, to } => Some((event.is_for_user, field, to)),
+            _ => None,
+        })
+        .take(2)
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            (false, "Story points".to_owned(), Some("5".to_owned())),
+            (false, "Planned for".to_owned(), None),
+        ]
+    );
+    assert!(syncer.take_alerts().is_empty());
+}
+
+#[tokio::test]
+async fn tells_who_reviews_an_issue_of_the_user_now() {
+    let (setup, mut syncer) = started(with_fields(vec![mine(1)])).await;
+    setup.store().choose_field(REVIEWER, true).unwrap();
+
+    setup.change(|jira| {
+        let issue = &mut jira.issues[0];
+        issue.changed = true;
+        issue.fields = reviewed_by(&[SAM]);
+        issue.history = vec![change(
+            "5",
+            SAM,
+            1,
+            json!([new_reviewers(None, &format!("[{SAM}]"))]),
+        )];
+    });
+    next_round(&mut syncer).await;
+
+    assert_eq!(only(&setup), [event("change:5:customfield_7", false)]);
+    let news = News::FieldChanged {
+        field: "Reviewer".into(),
+        to: Some("Kim, Sam".into()),
+    };
+    assert_eq!(inbox(&setup)[0].events[0].news, news);
 }
 
 #[tokio::test]
@@ -482,6 +690,7 @@ async fn a_new_issue_belongs_to_whoever_has_written_it() {
         News::Created {
             assigns_user: true,
             mentions_user: false,
+            user_as: None,
         }
     );
     assert_eq!(events[1].news, News::Mentioned);

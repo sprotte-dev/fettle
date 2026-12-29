@@ -776,7 +776,7 @@ mod tests {
         );
         assert_eq!(
             (store.inbox().unwrap().len(), store.unread_issues().unwrap()),
-            (8, 5)
+            (9, 6)
         );
         assert_eq!(store.filters().unwrap().len(), 3);
         assert_eq!(store.views().unwrap().len(), 1);

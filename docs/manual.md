@@ -57,13 +57,15 @@ The mouse works as well: click a value, the summary or the description to change
 
 ## Inbox
 
-The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere.
+The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, issues where someone has added you to a field for people such as a reviewer, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere, and so does being added to a field.
+
+The fields that you have chosen for your lists matter here as well: "Also changed" tells you when someone changes one of them (except the parent) on an issue that you follow, and you also follow every issue that has you in one of them. With Reviewer in your lists, you hear about everything that you review.
 
 If a row quotes a comment, its preview shows the comment above the description, and opening the issue goes straight to it and highlights it for a moment. Of several new comments, it is the one that the row quotes: a mention first, or else the latest. The others are marked as new. J and K go to the comment of the next row. A comment that is older than the latest 20 is loaded first, which needs a connection. All other news open the issue at the top.
 
 Opening an issue marks it as read, and the top of the issue says what is new. It returns when something else happens. Writing a comment also marks everything before it as read, no matter where you write it. The numbers next to "Inbox" and on the Dock icon count the unread issues. After a break, Fettle catches up with the last 30 days. Read news disappear after the same time, unread ones after 90 days.
 
-For mentions and new assignments, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when the first one arrives.
+For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when the first one arrives.
 
 ## Writing
 

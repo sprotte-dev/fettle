@@ -295,7 +295,8 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 
 **10E Inbox** (`sync/inbox.rs`, `inbox.rs`)
 
-- [ ] Being entered in a field for people, such as a reviewer, appears under "For you"
+- [x] Being entered in a field for people, such as a reviewer, appears under "For you", with a notification. One search covers all of these fields.
+- [x] Changes of the fields that the user has chosen for lists appear under "Also changed". All other fields stay out, because they would only be noise. An issue with the user in one of the chosen fields counts as followed.
 
 **Done when:** Tony can find everything they review, change the reviewer and the QA engineer, and create an issue in every project of the test site without opening the browser.
 

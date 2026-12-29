@@ -68,6 +68,30 @@ pub(super) fn fill(
                 News::Created {
                     assigns_user: false,
                     mentions_user: false,
+                    user_as: None,
+                },
+            ),
+        ),
+        (
+            17,
+            event(
+                1,
+                95,
+                true,
+                News::Entered {
+                    field: "Reviewer".into(),
+                },
+            ),
+        ),
+        (
+            10,
+            event(
+                2,
+                132,
+                false,
+                News::FieldChanged {
+                    field: "Reviewer".into(),
+                    to: Some(people()[0].name.clone()),
                 },
             ),
         ),

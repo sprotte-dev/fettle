@@ -23,7 +23,7 @@ use crate::{
 pub(crate) mod board;
 pub(crate) mod create;
 pub(crate) mod edit;
-mod fields;
+pub(crate) mod fields;
 pub mod files;
 pub(crate) mod filter;
 pub(crate) mod history;
