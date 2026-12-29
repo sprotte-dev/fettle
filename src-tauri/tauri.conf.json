@@ -38,7 +38,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "macOS": { "signingIdentity": "-" },
+    "macOS": { "minimumSystemVersion": "26.0", "signingIdentity": "-" },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
