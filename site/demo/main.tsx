@@ -20,19 +20,6 @@ try {
 }
 applyAppearance();
 
-if (window !== window.parent) {
-  // The window of an app always wants the focus. On a page, that would scroll to it.
-  const { focus } = HTMLElement.prototype;
-  let isUsed = false;
-  HTMLElement.prototype.focus = function (options) {
-    if (isUsed) focus.call(this, { preventScroll: true, ...options });
-  };
-  for (const event of ["pointerdown", "keydown"]) {
-    // A script of the page around it can press keys without taking the focus.
-    addEventListener(event, ({ isTrusted }) => (isUsed ||= isTrusted), { capture: true });
-  }
-}
-
 start();
 createRoot(document.getElementById("root")!).render(<App />);
 
@@ -46,39 +33,26 @@ const wait = (find: () => Element | null | undefined) =>
     look();
   });
 
-const actions = {
-  /** Opens a list or board by its name in the sidebar. */
-  async show(name: string) {
-    // A narrow window hides the sidebar.
-    if (!document.querySelector(".sidebar")) actions.press("b", { metaKey: true });
-    const item = await wait(() =>
-      [...document.querySelectorAll(".sidebar button")].find((button) => button.textContent?.trim() === name),
-    );
-    item.click();
-    await wait(() => document.querySelector("[data-issue]"));
-  },
-  /** Opens an issue that is in the list or on the board. */
-  async open(key: string) {
-    const id = controls.idOf(key);
-    (await wait(() => document.querySelector(`[data-issue="${id}"]`))).click();
-    await wait(() => document.querySelector(".issue-panel"));
-  },
-  /** Presses a key as the user would, such as "k" with { metaKey: true }. */
-  press(key: string, more: KeyboardEventInit = {}) {
-    const target = document.activeElement ?? document.body;
-    target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
-  },
-};
-
-const ready = (async () => {
+/** Opens a list or board by its name in the sidebar. */
+async function show(name: string) {
+  const item = await wait(() =>
+    [...document.querySelectorAll(".sidebar button")].find((button) => button.textContent?.trim() === name),
+  );
+  item.click();
   await wait(() => document.querySelector("[data-issue]"));
-  const list = options.get("list");
-  if (list) await actions.show(list);
-  const key = options.get("open");
-  if (key) await actions.open(key);
-  if (options.has("offline")) controls.setOffline(true);
-  if (options.has("conflict")) controls.addConflict();
-})();
+}
 
-/** For the page around it, when both come from the same place. */
-Object.assign(window, { fettle: { ready, ...actions, ...controls } });
+/** Opens an issue that is in the list or on the board. */
+async function open(key: string) {
+  const id = controls.idOf(key);
+  (await wait(() => document.querySelector(`[data-issue="${id}"]`))).click();
+  await wait(() => document.querySelector(".issue-panel"));
+}
+
+await wait(() => document.querySelector("[data-issue]"));
+const list = options.get("list");
+if (list) await show(list);
+const key = options.get("open");
+if (key) await open(key);
+if (options.has("offline")) controls.goOffline();
+if (options.has("conflict")) controls.addConflict();

@@ -328,21 +328,13 @@ function answer(command: string, payload: Payload): unknown {
   }
 }
 
-/** Lets the page around the demo change what happens. */
+/** What can happen from outside of the window. */
 export const controls = {
-  /** Changes wait until there is a connection again. */
-  setOffline(value: boolean) {
-    isOffline = value;
-    if (!value) status = { lastSync: new Date().toISOString(), error: null };
-    else status = { ...status, error: NEEDS_CONNECTION };
+  /** From now on, changes wait. */
+  goOffline() {
+    isOffline = true;
+    status = { ...status, error: NEEDS_CONNECTION };
     void tellAbout([]);
-    send();
-  },
-  /** Changes a status as the user would, but without opening the choices. */
-  setStatus(key: string, name: keyof typeof STATUSES) {
-    const issue = issues.find((issue) => issue.key === key)!;
-    save(issue.id, { field: "status", value: STATUSES[name] });
-    void tellAbout([issue.id]);
   },
   /** Someone else has changed a status at the same time. */
   addConflict(key = "SHOP-142") {

@@ -1,4 +1,5 @@
-// Shows the pages in a browser: bun site/serve.ts [port]
+// Shows the page in a browser: bun site/serve.ts [port]
+// The demo, from which the screenshots come, is at /app/.
 const root = import.meta.dir;
 const port = Number(Bun.argv[2] ?? 4600);
 
@@ -20,12 +21,8 @@ Bun.serve({
         : new Response("This is not an email address.", { status: 400 });
     }
     if (pathname.endsWith("/")) pathname += "index.html";
-    const file = Bun.file(root + pathname);
+    const file = Bun.file(root + (pathname.startsWith("/app/") ? pathname : `/public${pathname}`));
     if (await file.exists()) return new Response(file, { headers: { "cache-control": "no-store" } });
-    // A folder needs the slash, or its relative addresses are wrong.
-    if (await Bun.file(`${root}${pathname}/index.html`).exists()) {
-      return Response.redirect(`${pathname}/`, 302);
-    }
     return new Response("Not found", { status: 404 });
   },
 });

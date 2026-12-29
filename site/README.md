@@ -9,12 +9,12 @@ bun site/serve.ts        # http://localhost:4600/
 
 | Path | Purpose |
 |---|---|
-| `ideas/` | One folder per idea, each a complete page. [BRIEFS.md](ideas/BRIEFS.md) says what they are about. |
-| `demo/` | The real interface of the app for the browser, with made-up data instead of Rust. It imports `src` and changes nothing there. `?now=2026-12-28T16:04` sets its clock. |
+| `public/` | The page, in plain HTML, CSS and JavaScript. Only this folder gets published. |
+| `drawing/` | Draws the window of the app and puts the drawings into the page: `bun site/drawing/build.mjs` |
+| `demo/` | The real interface of the app for the browser, with made-up data instead of Rust. It imports `src` and changes nothing there. The screenshots come from it, at `/app/`. |
 | `app/` | The built demo, not in Git. `serve.ts` builds it when it is missing. |
-| `shots/` | Screenshots of the demo in light and dark. `demo/shots.sh` takes them again. |
 
-The manual sends the waitlist form to `/waitlist` with the field `email`. `serve.ts` only pretends to accept it and saves nothing, so the page needs a real waitlist before it is published.
+The form for the waitlist goes to `/waitlist` with the field `email`. `serve.ts` only pretends to accept it and saves nothing, so the page needs a real waitlist before it is published. It also needs an imprint and a privacy policy.
 
 After a change to the app or the demo:
 
