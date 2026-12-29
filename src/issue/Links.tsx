@@ -43,7 +43,7 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
         }}
       >
         <span className="status" {...tip(issue.status.name)}>
-          <StatusIcon category={issue.status.category} name={issue.status.name} />
+          <StatusIcon status={issue.status} isNamed />
         </span>{" "}
         <span className="muted">{issue.key}</span>{" "}
         <span className="name">{issue.summary}</span>

@@ -62,7 +62,7 @@ export function StatusPicker(props: StatusProps) {
       .map((transition) => ({
         id: transition.to.id,
         label: transition.to.name,
-        icon: <StatusIcon category={transition.to.category} />,
+        icon: <StatusIcon status={transition.to} />,
         hint: transition.needsInput ? "Opens in Jira" : undefined,
         value: transition,
       }));

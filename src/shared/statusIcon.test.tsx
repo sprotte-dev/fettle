@@ -1,0 +1,15 @@
+// @vitest-environment jsdom
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+import type { StatusCategory } from "../backend";
+import { StatusIcon } from "./StatusIcon";
+
+test.each<[string, StatusCategory, string]>([
+  ["Backlog", "inProgress", "backlog"],
+  ["Product backlog", "toDo", "backlog"],
+  ["Removed from backlog", "done", "done"],
+  ["In Progress", "inProgress", "inProgress"],
+])("%s in the category %s looks like %s", (name, category, shape) => {
+  render(<StatusIcon status={{ name, category }} isNamed />);
+  expect(screen.getByRole("img", { name }).classList).toContain(shape);
+});

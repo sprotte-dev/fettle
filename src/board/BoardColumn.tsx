@@ -179,7 +179,7 @@ function CardContent({ issue }: { issue: Issue }) {
     <>
       <div className="top muted">
         <span className="status" data-field="status" {...tip(status.name, "status")}>
-          <StatusIcon category={status.category} name={status.name} />
+          <StatusIcon status={status} isNamed />
         </span>
         <span className="key">{key}</span>
         <span className="assignee" data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>

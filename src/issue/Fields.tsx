@@ -13,7 +13,7 @@ export function Fields({ issue }: { issue: Issue }) {
   return (
     <dl>
       <FieldRow name="Status" field="status" issue={issue}>
-        <StatusIcon category={status.category} /> {status.name}
+        <StatusIcon status={status} /> {status.name}
       </FieldRow>
       <FieldRow name="Priority" field="priority" issue={issue}>
         {priority?.name ?? "None"}
