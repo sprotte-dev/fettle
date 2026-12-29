@@ -1,5 +1,6 @@
-import type { Issue, ListId, Priority } from "../backend";
+import type { Column, Issue, ListId, Priority, Status } from "../backend";
 import type { IssueGroup } from "./IssueList";
+import { statusKey } from "./statusOrder";
 
 /**
  * "opened" is the order in which the user has opened the issues, "jira" the one of a board or of a
@@ -16,8 +17,14 @@ export interface Arrangement {
   isBoard?: boolean;
 }
 
-/** Places a priority. The highest one has the smallest number. */
-export type Rank = (priority: Priority) => number;
+/** Places what has an order of its own. What comes first has the smallest number. */
+export interface Rank {
+  /** The highest one comes first. */
+  priority: (priority: Priority) => number;
+  status: (status: Status) => number;
+  /** Only for the board of a project, whose columns are its statuses. */
+  column: (column: Column) => number;
+}
 
 /** How a page is arranged, and how the user changes that. */
 export interface Arranging {
@@ -65,11 +72,12 @@ export function placeOf(issue: Issue, { sort, group, isBoard }: Arrangement, ran
   return sort === "priority" || sort === "due" ? `${key} ${valueOf(issue, sort, rank)}` : key;
 }
 
-function sortBy(issues: Issue[], value: (issue: Issue) => number | string) {
-  return issues
-    .map((issue) => ({ issue, value: value(issue) }))
+/** Those with the same value keep their order. */
+export function sortBy<T>(items: T[], value: (item: T) => number | string) {
+  return items
+    .map((item) => ({ item, value: value(item) }))
     .sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0))
-    .map(({ issue }) => issue);
+    .map(({ item }) => item);
 }
 
 function valueOf(issue: Issue, sort: Exclude<Sort, "opened" | "jira">, rank: Rank) {
@@ -77,7 +85,7 @@ function valueOf(issue: Issue, sort: Exclude<Sort, "opened" | "jira">, rank: Ran
     case "updated":
       return -Date.parse(issue.updated);
     case "priority":
-      return issue.priority ? rank(issue.priority) : Infinity;
+      return issue.priority ? rank.priority(issue.priority) : Infinity;
     case "due":
       return issue.due ? Date.parse(issue.due) : Infinity;
     case "key": {
@@ -99,8 +107,7 @@ function groupOf(issue: Issue, group: Grouping, rank: Rank): Omit<OrderedGroup, 
   switch (group) {
     case "status": {
       const { name, category } = status;
-      const order = ["inProgress", "toDo", "done"].indexOf(category);
-      return { key: `${category} ${name}`, title: name, category, order };
+      return { key: statusKey(status), title: name, category, order: rank.status(status) };
     }
     case "assignee":
       return assignee
@@ -108,7 +115,8 @@ function groupOf(issue: Issue, group: Grouping, rank: Rank): Omit<OrderedGroup, 
         : { key: "", title: "Unassigned", person: null, order: 2 };
     case "priority":
       if (priority) {
-        return { key: `priority ${priority.name}`, title: priority.name, order: rank(priority) };
+        const { name } = priority;
+        return { key: `priority ${name}`, title: name, order: rank.priority(priority) };
       }
       return issue.isComplete
         ? { key: "", title: "No priority", order: Infinity }

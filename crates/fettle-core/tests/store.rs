@@ -12,7 +12,7 @@ use fettle_core::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
         Person, Priority, Project, Status, StatusCategory,
     },
-    list::{Board, BoardKind, ListId, ListState},
+    list::{Board, BoardKind, Column, ListId, ListState},
     store::{Changed, Store, StoreError, SyncState, Update},
 };
 use serde_json::json;
@@ -559,6 +559,73 @@ fn the_board_of_a_project_goes_from_open_to_done() {
         ("Done", "5"),
     ];
     assert_eq!(columns, expected.map(|(name, ids)| (name, ids.to_owned())));
+}
+
+#[test]
+fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    let mut waiting = kettle();
+    waiting.issue.status = Status {
+        id: "9".into(),
+        ..status("Waiting", StatusCategory::InProgress)
+    };
+    store.apply(&update(&[waiting])).unwrap();
+    choose_demo_project(&mut store);
+    let status = |id: &str, name, category| Status {
+        id: id.into(),
+        ..status(name, category)
+    };
+    let statuses = [
+        status("1", "Code review", StatusCategory::InProgress),
+        status("2", "To do", StatusCategory::ToDo),
+        status("3", "In progress", StatusCategory::InProgress),
+        // Younger than "In progress", so it comes right after it.
+        status("4", "Rework", StatusCategory::InProgress),
+        status("5", "Done", StatusCategory::Done),
+        status("6", "Backlog", StatusCategory::InProgress),
+        // Another type of issue has its own.
+        status("7", "In progress", StatusCategory::InProgress),
+        status("8", "Triage", StatusCategory::ToDo),
+    ];
+    store.save_statuses("1", &statuses).unwrap();
+    let names = |store: &Store| -> Vec<String> {
+        let statuses = store.statuses().unwrap().into_iter();
+        statuses.map(|status| status.name).collect()
+    };
+    assert_eq!(
+        names(&store).join(", "),
+        "Backlog, To do, Triage, Code review, In progress, Rework, Waiting, Done"
+    );
+
+    let column = |name: &str, ids: &[&str]| Column {
+        name: name.into(),
+        status_ids: strings(ids),
+    };
+    let columns = [
+        column("New", &["8"]),
+        column("Next", &["2"]),
+        // A board can name statuses that Fettle has never seen.
+        column("Doing", &["7", "99"]),
+        column("Check", &["1"]),
+        column("Finished", &["5"]),
+    ];
+    store
+        .save_board(&Board {
+            id: "1".into(),
+            name: "Tea".into(),
+            project_id: "1".into(),
+            kind: BoardKind::Kanban,
+            columns: Some(columns.into()),
+            sprints: Vec::new(),
+        })
+        .unwrap();
+
+    assert_eq!(
+        names(&store).join(", "),
+        "Backlog, Triage, To do, In progress, Rework, Waiting, Code review, Done"
+    );
+    assert_eq!(store.statuses().unwrap()[3].ids, ["3", "7"]);
 }
 
 #[test]

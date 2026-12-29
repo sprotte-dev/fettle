@@ -4,7 +4,7 @@ Everything Fettle can do. The short version is in the [README](../README.md).
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
 
-The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters and dashboards belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards and the order of the statuses belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
 
 ## Keys
 
@@ -89,6 +89,8 @@ In a service project, a comment is only for your team unless you choose "Custome
 
 Every project can be a list or a board, chosen at the top right, whether or not it has a board in Jira. This board has one column per status, V sorts it, and Fettle remembers the choice. The boards from Jira appear below their project in the sidebar.
 
+Lists that are grouped by status start with what is begun, then come the open issues and the done ones. Among those, the statuses follow the columns of the boards from Jira that you have opened, and the others their age. To choose another order, press V and then "Arrange statuses", which Cmd+K finds as well. Drag a status, or select it and press Shift+↑ or Shift+↓. "Reset" goes back to the default. The order belongs to Fettle and changes nothing in Jira. It is the same for all lists, for the statuses in the filter and for the boards of projects, except that these boards always lead from open to done. A new status appears next to similar ones, and one that is gone for a while keeps its place.
+
 Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
@@ -97,7 +99,7 @@ A saved filter appears in the sidebar and always opens as it was saved. After ch
 
 ## Dashboards
 
-A dashboard shows several lists at once: My issues, the current sprint, projects, boards and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, begun ones first and done ones last, both in the order of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
+A dashboard shows several lists at once: My issues, the current sprint, projects, boards and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, in the order of your statuses and then of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
 
 ## Issues
 

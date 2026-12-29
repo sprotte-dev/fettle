@@ -28,6 +28,7 @@ mod issues;
 mod lists;
 mod pictures;
 pub(crate) mod queue;
+mod statuses;
 
 /// Each entry upgrades the database by one version. Never edit an entry that has been released,
 /// add a new one instead.

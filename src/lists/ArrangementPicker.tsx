@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { ListId } from "../backend";
+import { ACTIONS, useActions } from "../shared/actions";
 import { ArrangeIcon } from "../shared/icons";
 import { Picker, type Choice } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
@@ -59,7 +60,9 @@ export function useArrangementPicker(list: ListId, arranging: Arranging | undefi
 
 /** Stays open, so that the order and the groups can be chosen together. */
 function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Props) {
-  const choices: Choice<Partial<Arrangement>>[] = [
+  const { shell } = useActions();
+  const isByStatus = arrangement.isBoard || arrangement.group === "status";
+  const choices: Choice<Partial<Arrangement> | "statuses">[] = [
     ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind).map(
       ([sort, label]) => ({
         id: `sort-${sort}`,
@@ -74,6 +77,9 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
       isChosen: group === arrangement.group,
       value: { group },
     })),
+    ...(isByStatus
+      ? [{ id: "statuses", label: ACTIONS.arrangeStatuses.name, value: "statuses" as const }]
+      : []),
   ];
   return (
     <Picker
@@ -82,6 +88,10 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
       choices={choices}
       empty=""
       onChoose={(change) => {
+        if (change === "statuses") {
+          onClose();
+          return shell.arrangeStatuses(anchor);
+        }
         const next = { ...arrangement, ...change };
         // A new order starts with its first issue, and this one is not new.
         if (next.sort !== arrangement.sort || next.group !== arrangement.group) onChange(next);

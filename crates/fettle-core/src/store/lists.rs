@@ -1,16 +1,16 @@
 //! Lists of issues, and what the user can choose from.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError, choice, issues::read_issues, json, queue, read_ids, read_json,
-    save_choices, sync_state,
+    save_choices, statuses::by_name, sync_state,
 };
 use crate::{
     change::{Draft, DraftField},
-    issue::{Priority, Project, Status, StatusCategory},
+    issue::{Priority, Project, Status},
     list::{Board, BoardKind, Column, IssueList, ListId, ListState, ProjectChoice},
 };
 
@@ -465,32 +465,11 @@ impl Store {
 /// One column per status, from open to done. Those of a team-managed project can have the name of
 /// another one, and share its column then.
 fn status_columns(statuses: impl Iterator<Item = Status>) -> Vec<Column> {
-    // An issue can still have the old name of a status, and the first one counts.
-    let mut by_id = BTreeMap::new();
-    for status in statuses {
-        // Jira sends them in no order. The ID tells which one was created first, and that is
-        // mostly the one that comes first in the workflow.
-        let age = status.id.parse().unwrap_or(u64::MAX);
-        by_id.entry((age, status.id.clone())).or_insert(status);
-    }
-    let mut columns: Vec<(StatusCategory, Column)> = Vec::new();
-    for status in by_id.into_values() {
-        let same = columns.iter_mut().find(|(category, column)| {
-            (*category, &column.name) == (status.category, &status.name)
-        });
-        match same {
-            Some((_, column)) => column.status_ids.push(status.id),
-            None => columns.push((
-                status.category,
-                Column {
-                    name: status.name,
-                    status_ids: vec![status.id],
-                },
-            )),
-        }
-    }
-    columns.sort_by_key(|(category, _)| *category);
-    columns.into_iter().map(|(_, column)| column).collect()
+    let columns = by_name(statuses).into_iter().map(|status| Column {
+        name: status.name,
+        status_ids: status.ids,
+    });
+    columns.collect()
 }
 
 pub(super) fn account(db: &Connection) -> Result<String, StoreError> {
