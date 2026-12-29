@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    fields::{FilledField, FormField, Options},
+    fields::{Field, FieldValue, FilledField, FormField, Options},
     issue::{Kind, Parent, Person, Priority, Project},
 };
 
@@ -39,7 +39,8 @@ pub enum CreateField {
 #[serde(rename_all = "camelCase")]
 pub struct CreateForm {
     pub fields: Vec<CreateField>,
-    /// Those of `fields` that Jira requires and does not fill in itself.
+    /// Those of `fields` that Jira requires, unless it fills them in with a value that it does not
+    /// tell.
     pub required: Vec<CreateField>,
     /// The priorities of this project. Empty when Jira does not list them.
     pub priorities: Vec<Priority>,
@@ -47,6 +48,10 @@ pub struct CreateForm {
     pub others: Vec<FormField>,
     /// What the user can choose for `others`, if Jira lists it.
     pub options: Options,
+    /// What Jira fills in when the user does not, by the ID of the field. Only for the description,
+    /// the priority and `others`, and only if Jira tells the value.
+    #[serde(default)]
+    pub defaults: BTreeMap<String, FieldValue>,
     /// The names of required fields that Fettle cannot fill in.
     pub unsupported: Vec<String>,
     /// Jira wants to be told that the user is the reporter.
@@ -69,6 +74,9 @@ pub struct NewIssue {
     /// The values of `CreateForm::others`.
     #[serde(default)]
     pub fields: Vec<FilledField>,
+    /// Fields of the type `Choice` that stay empty although Jira has a default value for them.
+    #[serde(default)]
+    pub emptied: Vec<Field>,
     /// See `CreateForm`.
     pub needs_reporter: bool,
 }

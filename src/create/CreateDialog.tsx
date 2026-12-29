@@ -21,6 +21,7 @@ import {
   type CreateField,
   type Creation,
   type FieldType,
+  type FieldValue,
   type FormField,
   type Issue,
   type ProjectChoice,
@@ -46,7 +47,7 @@ import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
-import { check, hasField } from "./check";
+import { check, emptiedIn, hasField, withDefaults } from "./check";
 import type { Start } from "./Create";
 import { lastUsed, remember } from "./lastUsed";
 import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
@@ -140,7 +141,10 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
       ? hasField(form.value, type!, field)
       : field === "summary" || field === "description";
 
-  const fields = draft?.fields ?? [];
+  /** With the default values of Jira, which are not part of the draft. */
+  const filled = draft && form.value ? withDefaults(draft, form.value) : draft;
+  const defaults = form.value?.defaults ?? {};
+  const fields = filled?.fields ?? [];
   const others = form.value?.others ?? [];
   const isShown = ({ id, isRequired }: FormField) =>
     isRequired || valueOf(fields, id) !== undefined || opened.includes(id);
@@ -165,11 +169,12 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
               field === "description" ? !isBlank(draft.description) : describe(draft, field);
             return isSet && !has(field);
           }),
-          ...fields
+          ...draft.fields
             .filter(({ id }) => !others.some((field) => field.id === id))
             .map(({ name }) => name),
         ]
       : [];
+  const refilled = draft && form.value ? emptiedIn(draft, form.value).isRefilled : [];
 
   // What had the focus can be gone, like a description that the chosen type does not have.
   useEffect(() => {
@@ -184,8 +189,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
 
   /** What Jira gets, or nothing when something is missing. */
   function complete() {
-    if (!draft || !project || !type || !form.value || !canCreate) return;
-    const { issue, problems } = check(draft, project, type, form.value);
+    if (!filled || !project || !type || !form.value || !canCreate) return;
+    const { issue, problems } = check(filled, project, type, form.value);
     if (Object.keys(problems).length === 0) return issue;
     newIssue.complain(problems);
     if (problems.summary) summaryField.current?.focus();
@@ -260,7 +265,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
               known: () => optionsForNew(project.id, type.id, field.id),
               find: (query) => findOptionsForNew(project.id, type.id, field, query),
             },
-      onChange: newIssue.changeField,
+      onChange: (field: FormField, update: (value?: FieldValue) => FieldValue | null) =>
+        newIssue.changeField(field, update, defaults[field.id]),
     };
 
   return (
@@ -312,8 +318,10 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 ref={descriptionField}
                 label="Description"
                 placeholder="Description"
-                value={draft?.description ?? null}
-                onChange={(description) => newIssue.change({ description })}
+                value={filled?.description ?? null}
+                onChange={(description) =>
+                  newIssue.changeDescription(description, defaults.description)
+                }
                 people={people}
                 onSend={() => send()}
                 onCancel={onClose}
@@ -334,17 +342,17 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 onChange={(value) => {
                   // It stays while the user writes it anew.
                   if (!opened.includes(field.id)) setOpened([...opened, field.id]);
-                  newIssue.changeField(field, () => value);
+                  newIssue.changeField(field, () => value, defaults[field.id]);
                 }}
                 onSend={() => send()}
                 onCancel={onClose}
               />
             ))}
 
-            {form.value && draft && (
+            {form.value && filled && (
               <div className="values">
                 {CHOOSABLE.filter(has).map((field) => {
-                  const value = describe(draft, field);
+                  const value = describe(filled, field);
                   return (
                     <FieldButton
                       key={field}
@@ -354,9 +362,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                       isLocked={isLocked}
                       onOpen={(anchor) => setPicker({ what: field, anchor })}
                     >
-                      {field === "assignee" && draft.assignee && (
-                        <PersonName person={draft.assignee} />
-                      )}
+                      {field === "assignee" && filled.assignee ? (
+                        <PersonName person={filled.assignee} />
+                      ) : undefined}
                     </FieldButton>
                   );
                 })}
@@ -392,6 +400,12 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             {leftOut.length > 0 && (
               <p className="muted">
                 {type!.name} has no {leftOut.join(" and no ")} in Jira, so yours will not be sent.
+              </p>
+            )}
+            {refilled.length > 0 && (
+              <p className="muted">
+                Jira has a default value for {refilled.map(({ name }) => name).join(" and ")} and may
+                fill it in again.
               </p>
             )}
             {project && type && unsupported.length > 0 && (
@@ -499,6 +513,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                     parent: null,
                     priority: null,
                     assignee: null,
+                    // Another project can have other defaults.
+                    emptied: [],
                     fields: draft.fields.filter(({ type }) => !OF_PROJECT.includes(type)),
                   },
             )

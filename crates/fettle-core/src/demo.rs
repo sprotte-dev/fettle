@@ -17,7 +17,7 @@ use crate::{
     app,
     change::{Edit, Rejection, document},
     create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
-    fields::{FilledField, ListValues},
+    fields::{Choice, FieldValue, FilledField, ListValues},
     files::Cache,
     issue::{
         Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
@@ -54,6 +54,8 @@ const LABELS: [&str; 4] = [
 ];
 /// What a list or board of a large project can look like.
 const ISSUE_COUNT: usize = 400;
+/// The one of `priorities` that Jira fills in.
+const DEFAULT_PRIORITY: usize = 2;
 
 /// The people who have a picture. The others show their initials.
 const PICTURED: [&str; 2] = ["demo", "sam"];
@@ -401,7 +403,9 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             key: key.clone(),
             summary: new.summary,
             status: statuses()[0].clone(),
-            priority: new.priority.or_else(|| priorities().get(2).cloned()),
+            priority: new
+                .priority
+                .or_else(|| priorities().get(DEFAULT_PRIORITY).cloned()),
             assignee: new.assignee,
             updated: now,
             is_mine: false,
@@ -458,9 +462,17 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
     use CreateField::{Assignee, Description, Labels, Parent, Priority, Summary};
     let name = kind.kind.name.as_str();
     let (others, options) = fields::for_new(project, name);
+    let priority = priorities()[DEFAULT_PRIORITY].clone();
+    let priority = Choice {
+        id: priority.id,
+        name: priority.name,
+    };
+    let mut defaults = fields::defaults(&others, name);
+    defaults.insert("priority".into(), FieldValue::Choices(vec![priority]));
     CreateForm {
         others,
         options,
+        defaults,
         fields: match name {
             "Epic" => vec![Summary, Description, Assignee],
             _ => vec![Summary, Description, Assignee, Priority, Labels, Parent],
@@ -686,6 +698,7 @@ mod tests {
             labels: Vec::new(),
             parent: None,
             fields: Vec::new(),
+            emptied: Vec::new(),
             needs_reporter: false,
         };
         let (Creation::Created { id: Some(id), .. }, _) = create(&mut store, new).unwrap() else {

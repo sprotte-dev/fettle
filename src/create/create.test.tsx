@@ -7,11 +7,13 @@ import type {
   CreateType,
   Creation,
   FieldType,
+  FieldValue,
   FormField,
   Issue,
   NewIssue,
   ProjectChoice,
 } from "../backend";
+import type { AdfNode } from "../shared/RichText";
 import {
   backend,
   finishSync,
@@ -37,6 +39,7 @@ const FORM: CreateForm = {
   required: ["summary"],
   priorities: [{ id: "2", name: "High" }],
   others: [],
+  defaults: {},
   unsupported: [],
   needsReporter: false,
 };
@@ -144,6 +147,7 @@ test("creates an issue by keyboard alone and opens it", async () => {
       labels: ["kitchen", "Very-wet"],
       parent: null,
       fields: [],
+      emptied: [],
       needsReporter: false,
     },
   ]);
@@ -353,6 +357,132 @@ test("fills in other fields on request", async () => {
   expect(fields.map(({ name }) => name)).toEqual(["Severity", "Reviewer", "Test notes"]);
   expect(fields[1].value).toEqual({ kind: "people", content: [SAM, { id: "7", name: "Robin" }] });
   expect(JSON.stringify(fields[2].value)).toContain("Wear gloves");
+});
+
+const chosen = (id: string, name: string): FieldValue => ({ kind: "choices", content: [{ id, name }] });
+const text = (text: string): AdfNode => ({
+  type: "doc",
+  version: 1,
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
+const longText = (words: string): FieldValue => ({ kind: "longText", content: text(words) });
+const LEVEL = field("14", "Level", "choice");
+const DEFAULTS: Partial<CreateForm> = {
+  others: [LEVEL, POINTS, NOTES],
+  defaults: {
+    priority: chosen("3", "Medium"),
+    [LEVEL.id]: chosen("1", "Harmless"),
+    [NOTES.id]: longText("Test it"),
+  },
+};
+
+/** Shows what Jira fills in for a task. */
+async function openWithDefaults() {
+  backend.offered = { types: TYPES, forms: forms({ Task: DEFAULTS }) };
+  backend.options[LEVEL.id] = backend.options[SEVERITY.id];
+  return openDialog();
+}
+
+test("shows and sends the default values of Jira", async () => {
+  const user = await openWithDefaults();
+  expect(button("Priority: Medium").textContent).toBe("Medium");
+  button("Level: Harmless");
+  expect(screen.getByRole("textbox", { name: "Test notes" }).textContent).toBe("Test it");
+
+  await user.keyboard("Kettle leaks");
+  await user.click(button("Level: Harmless"));
+  await user.click(await screen.findByRole("option", { name: "Critical" }));
+  await user.click(button("Priority: Medium"));
+  await user.click(await screen.findByRole("option", { name: "High" }));
+  await press(user);
+
+  await screen.findByText("Created DEMO-9");
+  const [{ priority, fields, emptied }] = backend.requests as NewIssue[];
+  expect(priority).toEqual({ id: "2", name: "High" });
+  expect(fields.map(({ id, value }) => [id, value])).toEqual([
+    [LEVEL.id, chosen("2", "Critical")],
+    [NOTES.id, longText("Test it")],
+  ]);
+  expect(emptied).toEqual([]);
+});
+
+test("default values are not part of the unfinished issue", async () => {
+  const user = await openWithDefaults();
+  button("Priority: Medium");
+  expect(within(dialog()).queryByRole("button", { name: "Discard" })).toBeNull();
+  await user.keyboard("Kettle");
+  await waitFor(() =>
+    expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle", priority: null, fields: [] }),
+  );
+});
+
+test("default values never replace what an unfinished issue has", async () => {
+  const { id, name, type } = LEVEL;
+  backend.unfinished.draft = {
+    ...EMPTY,
+    project: TEA,
+    summary: "Kettle leaks",
+    priority: { id: "2", name: "High" },
+    fields: [{ id, name, type, value: chosen("2", "Critical") }],
+  };
+  await openWithDefaults();
+  button("Priority: High");
+  button("Level: Critical");
+});
+
+test("an emptied default value stays empty, also after a restart", async () => {
+  let user = await openWithDefaults();
+  await user.click(button("Level: Harmless"));
+  await user.click(await screen.findByRole("option", { name: "None" }));
+  expect(within(dialog()).queryByRole("button", { name: /^Level/ })).toBeNull();
+  escape(dialog());
+  await waitFor(() => expect(backend.unfinished.draft).toMatchObject({ emptied: [{ id: LEVEL.id }] }));
+
+  cleanup();
+  user = await openWithDefaults();
+  expect(within(dialog()).queryByRole("button", { name: /^Level/ })).toBeNull();
+  await user.keyboard("Kettle leaks");
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  const { isRequired: _, ...level } = LEVEL;
+  expect(backend.requests).toMatchObject([{ fields: [{ id: NOTES.id }], emptied: [level] }]);
+});
+
+test("says when Jira may fill in an emptied field again", async () => {
+  const user = await openWithDefaults();
+  await user.keyboard("Kettle leaks");
+  await user.clear(screen.getByRole("textbox", { name: "Test notes" }));
+  screen.getByText("Jira has a default value for Test notes and may fill it in again.");
+  expect(screen.getByRole("textbox", { name: "Test notes" }).textContent).toBe("");
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ fields: [{ id: LEVEL.id }], emptied: [] }]);
+});
+
+test("every type has its own default values", async () => {
+  backend.offered = {
+    types: TYPES,
+    forms: forms({
+      Task: DEFAULTS,
+      Bug: {
+        others: [{ ...LEVEL, isRequired: true }],
+        defaults: { description: longText("Steps"), [LEVEL.id]: chosen("2", "Critical") },
+      },
+    }),
+  };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks");
+  await user.click(button("Task"));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await waitFor(() => button("Level: Critical"));
+  button("Priority: not set");
+  expect(description().textContent).toBe("Steps");
+  expect(screen.queryByText(/will not be sent/)).toBeNull();
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([
+    { priority: null, description: text("Steps"), fields: [{ value: chosen("2", "Critical") }] },
+  ]);
 });
 
 test("keeps what still fits after choosing another project or type", async () => {

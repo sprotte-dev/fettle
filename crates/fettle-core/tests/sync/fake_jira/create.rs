@@ -29,11 +29,23 @@ impl FakeJira {
                     field("customfield_2", true, json!({})),
                     custom("customfield_3", "select", true),
                     custom("customfield_4", "multiuserpicker", false),
+                    with_default(
+                        custom("customfield_5", "select", true),
+                        json!({ "self": "https://jira.example/1", "id": "1", "value": "Option 1" }),
+                    ),
+                    // Nobody should choose this option any more.
+                    with_default(
+                        custom("customfield_6", "select", true),
+                        json!({ "id": "9", "value": "Option 9" }),
+                    ),
                     field("duedate", false, json!({})),
-                    field(
-                        "priority",
-                        false,
-                        json!({ "allowedValues": [{ "id": "2", "name": "High", "iconUrl": "" }] }),
+                    with_default(
+                        field(
+                            "priority",
+                            false,
+                            json!({ "allowedValues": [{ "id": "2", "name": "High", "iconUrl": "" }] }),
+                        ),
+                        json!({ "id": "2", "name": "High", "iconUrl": "" }),
                     ),
                 ],
             ),
@@ -109,6 +121,12 @@ impl FakeJira {
             .collect();
         json!({ "issues": issues, "isLast": true })
     }
+}
+
+fn with_default(mut field: Value, value: Value) -> Value {
+    field["hasDefaultValue"] = true.into();
+    field["defaultValue"] = value;
+    field
 }
 
 fn custom(id: &str, kind: &str, required: bool) -> Value {

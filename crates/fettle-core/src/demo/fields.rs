@@ -1,5 +1,7 @@
 //! Made-up fields of all types. The two projects have different ones, like in a real Jira.
 
+use std::collections::BTreeMap;
+
 use jiff::{
     SignedDuration, Timestamp,
     civil::{Date, date},
@@ -116,6 +118,23 @@ pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options
         field.is_required &= kind == "Bug";
     }
     (fields, form.options.unwrap_or_default())
+}
+
+/// What Jira would fill in: a severity where nobody has to choose one, and a text for bugs.
+pub(super) fn defaults(fields: &[FormField], kind: &str) -> BTreeMap<String, FieldValue> {
+    let default = |field: &FormField| match field.field.name.as_str() {
+        "Severity" if !field.is_required => Some(FieldValue::Choices(vec![choice("Harmless")])),
+        "Test notes" if kind == "Bug" => Some(FieldValue::LongText(json!({
+            "type": "doc", "version": 1, "content": [
+                paragraph("Tested with cold water and with hot water."),
+            ],
+        }))),
+        _ => None,
+    };
+    fields
+        .iter()
+        .filter_map(|field| Some((field.field.id.clone(), default(field)?)))
+        .collect()
 }
 
 /// What a review requires. For some issues, one of the fields belongs to another app.

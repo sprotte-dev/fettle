@@ -40,6 +40,8 @@ export interface Draft {
   parent: (Parent & { kind: Kind | null }) | null;
   /** Everything else, also what the chosen type does not have. */
   fields: FilledField[];
+  /** Those whose default value the user has removed. */
+  emptied: Field[];
 }
 
 interface State {
@@ -69,7 +71,8 @@ export const hasContent = (draft: Draft | null | undefined) =>
         draft.labels.length ||
         draft.assignee ||
         draft.priority ||
-        draft.fields.length),
+        draft.fields.length ||
+        draft.emptied.length),
   );
 
 export const blank = (project: Project | null, parent: Draft["parent"] = null): Draft => ({
@@ -82,16 +85,31 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
   labels: [],
   parent,
   fields: [],
+  emptied: [],
 });
 
-/** Older versions saved the description as plain text and knew no other fields. */
+const DESCRIPTION: Field = { id: "description", name: "Description", type: "longText" };
+
+export const isIn = (fields: Field[], id: string) => fields.some((field) => field.id === id);
+
+const withEmptied = (
+  emptied: Field[],
+  { id, name, type }: Field,
+  isEmptied: boolean,
+): Field[] => [
+  ...emptied.filter((other) => other.id !== id),
+  ...(isEmptied ? [{ id, name, type }] : []),
+];
+
+/** Older versions saved the description as plain text and knew neither other fields nor defaults. */
 function restore(saved: unknown): Draft | null {
   if (!saved) return null;
-  const { description, fields = [], ...draft } = saved as Draft;
+  const { description, fields = [], emptied = [], ...draft } = saved as Draft;
   return {
     ...draft,
     description: typeof description === "string" ? toDocument(description) : description,
     fields,
+    emptied,
   };
 }
 
@@ -154,12 +172,32 @@ export class NewIssueStore {
     this.timer = window.setTimeout(() => this.save(), PAUSE);
   }
 
-  /** Changes one of the `fields`. `update` gets its value, and `null` empties it. */
-  changeField = (field: Field, update: (value: FieldValue | undefined) => FieldValue | null) => {
-    const fields = this.state.draft?.fields ?? [];
-    const value = update(valueOf(fields, field.id));
-    this.change({ fields: withValue(fields, field, value) }, [field.id]);
-  };
+  /**
+   * Changes one of the `fields`. `update` gets its value, and `null` empties it. Until the user
+   * changes it, the field has its default value.
+   */
+  changeField(
+    field: Field,
+    update: (value: FieldValue | undefined) => FieldValue | null,
+    byDefault?: FieldValue,
+  ) {
+    const { fields, emptied } = this.state.draft ?? blank(null);
+    const before = isIn(emptied, field.id) ? undefined : byDefault;
+    const value = update(valueOf(fields, field.id) ?? before);
+    this.change(
+      {
+        fields: withValue(fields, field, value),
+        emptied: withEmptied(emptied, field, !value && byDefault !== undefined),
+      },
+      [field.id],
+    );
+  }
+
+  changeDescription(description: AdfNode | null, byDefault?: FieldValue) {
+    const { emptied } = this.state.draft ?? blank(null);
+    const isEmptied = !description && byDefault !== undefined;
+    this.change({ description, emptied: withEmptied(emptied, DESCRIPTION, isEmptied) });
+  }
 
   /** What has to be different before the issue can be sent. */
   complain(problems: Record<string, string>) {
