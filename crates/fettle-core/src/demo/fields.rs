@@ -3,10 +3,10 @@
 use jiff::{SignedDuration, Timestamp, civil::date};
 use serde_json::json;
 
-use super::{me, paragraph, people};
+use super::{me, paragraph, people, project_of};
 use crate::{
     fields::{Choice, Field, FieldType, FieldValue, FilledField, Form, FormField, sort},
-    issue::Person,
+    issue::{Person, Project},
 };
 
 /// The ID, name and type of every field, by name. Both reviewers exist at once: Jira allows it, and
@@ -39,12 +39,8 @@ const TEA: [(&str, &str, FieldType); 11] = [
     ("customfield_208", "Target start", FieldType::Date),
 ];
 
-fn all(number: usize) -> impl Iterator<Item = Field> {
-    let fields: &[_] = if number.is_multiple_of(2) {
-        &TEA
-    } else {
-        &KITCHEN
-    };
+fn all(project: &Project) -> impl Iterator<Item = Field> {
+    let fields: &[_] = if project.key == "TEA" { &TEA } else { &KITCHEN };
     fields.iter().map(|&(id, name, kind)| Field {
         id: id.into(),
         name: name.into(),
@@ -52,8 +48,8 @@ fn all(number: usize) -> impl Iterator<Item = Field> {
     })
 }
 
-pub(super) fn form(number: usize) -> Form {
-    let fields = all(number).map(|field| FormField {
+pub(super) fn form(project: &Project) -> Form {
+    let fields = all(project).map(|field| FormField {
         is_required: field.name == "Severity",
         field,
     });
@@ -64,7 +60,7 @@ pub(super) fn form(number: usize) -> Form {
 }
 
 pub(super) fn filled(number: usize, updated: Timestamp) -> Vec<FilledField> {
-    let mut filled: Vec<_> = all(number)
+    let mut filled: Vec<_> = all(&project_of(number))
         .filter_map(|field| {
             let value = value(&field, number, updated)?;
             Some(FilledField { field, value })

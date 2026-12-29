@@ -368,6 +368,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
     let now = Timestamp::now();
     let id = number.to_string();
     let key = format!("{}-{number}", new.project.key);
+    let form = fields::form(&new.project);
     let details = IssueDetails {
         issue: Issue {
             id: id.clone(),
@@ -395,7 +396,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         details_from: Some(now),
         content: Some(Content {
             fields: Some(Vec::new()),
-            form: Some(fields::form(number)),
+            form: Some(form),
             ..Default::default()
         }),
         description: new.description,

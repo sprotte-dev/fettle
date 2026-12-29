@@ -218,79 +218,81 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back }: Prop
               onLeave={leaveText}
               field={summaryField}
             />
-            <Fields issue={issue} content={content} />
-            {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
-            {loadError !== undefined && (
-              <p className="not-loaded" role="alert">
-                The details could not be loaded: {loadError}{" "}
-                <button type="button" onClick={retry}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {details && (
-              <FilesContext
-                value={{
-                  issueId: id,
-                  attachments: content?.attachments,
-                  showImage,
-                  openFile,
-                  openInJira,
-                }}
-              >
-                <Description
-                  key={`description ${id}`}
-                  details={details}
-                  people={people}
-                  isLoading={isLoading}
-                  isEditing={editing?.field === "description"}
-                  onEdit={() => edit("description")}
-                  onLeave={leaveText}
-                  field={descriptionField}
-                />
-                <LongFields fields={sortFields(content).used} />
-                <Attachments
-                  key={`attachments ${id}`}
-                  issueId={id}
-                  attachments={content?.attachments ?? []}
-                  loading={loading}
-                  onOpen={openFile}
-                  onSave={saveFile}
-                />
-                {content && (
-                  <Links
-                    key={`links ${id}`}
-                    issueId={id}
-                    content={content}
-                    onOpen={(other) => shell.tell(openOther(other))}
-                    onRemoved={focusPage}
-                  />
-                )}
-                <p className="add-content">
-                  <button type="button" onClick={attach}>
-                    Attach files <kbd>{actionKey(ACTIONS.attach)}</kbd>
-                  </button>
-                  <button ref={linkButton} type="button" onClick={link}>
-                    Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+            <FilesContext
+              value={{
+                issueId: id,
+                attachments: content?.attachments,
+                showImage,
+                openFile,
+                openInJira,
+              }}
+            >
+              <Fields issue={issue} content={content} />
+              {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
+              {loadError !== undefined && (
+                <p className="not-loaded" role="alert">
+                  The details could not be loaded: {loadError}{" "}
+                  <button type="button" onClick={retry}>
+                    Try again
                   </button>
                 </p>
-                <Comments
-                  key={`comments ${id}`}
-                  details={details}
-                  isCurrent={!isLoading && loadError === undefined}
-                  fresh={freshComments}
-                  wanted={wanted}
-                  onLeave={focusPage}
-                >
-                  <CommentForm
+              )}
+              {details && (
+                <>
+                  <Description
+                    key={`description ${id}`}
                     details={details}
                     people={people}
-                    field={commentField}
-                    onLeave={focusPage}
+                    isLoading={isLoading}
+                    isEditing={editing?.field === "description"}
+                    onEdit={() => edit("description")}
+                    onLeave={leaveText}
+                    field={descriptionField}
                   />
-                </Comments>
-              </FilesContext>
-            )}
+                  <LongFields fields={sortFields(content).used} />
+                  <Attachments
+                    key={`attachments ${id}`}
+                    issueId={id}
+                    attachments={content?.attachments ?? []}
+                    loading={loading}
+                    onOpen={openFile}
+                    onSave={saveFile}
+                  />
+                  {content && (
+                    <Links
+                      key={`links ${id}`}
+                      issueId={id}
+                      content={content}
+                      onOpen={(other) => shell.tell(openOther(other))}
+                      onRemoved={focusPage}
+                    />
+                  )}
+                  <p className="add-content">
+                    <button type="button" onClick={attach}>
+                      Attach files <kbd>{actionKey(ACTIONS.attach)}</kbd>
+                    </button>
+                    <button ref={linkButton} type="button" onClick={link}>
+                      Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+                    </button>
+                  </p>
+                  <Comments
+                    key={`comments ${id}`}
+                    details={details}
+                    isCurrent={!isLoading && loadError === undefined}
+                    fresh={freshComments}
+                    wanted={wanted}
+                    onLeave={focusPage}
+                  >
+                    <CommentForm
+                      details={details}
+                      people={people}
+                      field={commentField}
+                      onLeave={focusPage}
+                    />
+                  </Comments>
+                </>
+              )}
+            </FilesContext>
           </div>
         )}
       </article>

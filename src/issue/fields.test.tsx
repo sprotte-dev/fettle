@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Content, Field, FieldValue, FilledField } from "../backend";
-import { backend, EMPTY_CONTENT, ME, plain, renderApp, SAM, useBackend } from "../testing";
+import { attachment, backend, EMPTY_CONTENT, ME, plain, renderApp, SAM, useBackend } from "../testing";
 
 useBackend();
 
@@ -81,6 +81,21 @@ test("shows empty and unused fields only on request", async () => {
   expect(valueOf("Test notes")?.textContent).toBe("None");
   await user.click(screen.getByRole("button", { name: "Show fewer fields" }));
   expect(screen.queryByText("Reviewer")).toBeNull();
+});
+
+test("shows the files of a long text that is not in use", async () => {
+  const media = { type: "media", attrs: { id: "uuid", type: "file", alt: "kettle.png" } };
+  const template = filled(field("customfield_1", "Template", "longText"), {
+    kind: "longText",
+    content: { type: "doc", content: [{ type: "mediaSingle", content: [media] }] },
+  });
+  const kettle = { ...attachment("7", "kettle.png"), mediaId: "uuid" };
+  const user = await open({ attachments: [kettle], fields: [template] });
+
+  await user.click(screen.getByRole("button", { name: "Show 1 more field" }));
+
+  const value = valueOf("Template") as HTMLElement;
+  expect(value.querySelector("img")).not.toBeNull();
 });
 
 test("hides nothing that the user only must not change", async () => {

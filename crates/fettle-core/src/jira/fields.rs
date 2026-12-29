@@ -228,6 +228,20 @@ fn is_blank(document: &Value) -> bool {
     })
 }
 
+/// Whether the window can show it. An app can put anything into its fields, and a part without a
+/// type would keep the whole issue from opening.
+fn is_document(node: &Value) -> bool {
+    let all = |name: &str, is_valid: fn(&Value) -> bool| match node.get(name) {
+        None => true,
+        Some(Value::Array(items)) => items.iter().all(is_valid),
+        Some(_) => false,
+    };
+    node["type"].is_string()
+        && node.get("text").is_none_or(Value::is_string)
+        && all("marks", |mark| mark["type"].is_string())
+        && all("content", is_document)
+}
+
 /// Makes the best of a value whose type Fettle does not know.
 fn readable(value: &Value) -> Option<FieldValue> {
     if is_empty(value) {
@@ -237,7 +251,13 @@ fn readable(value: &Value) -> Option<FieldValue> {
         Value::String(text) => plain(text).map_or(FieldValue::Unreadable, FieldValue::Text),
         Value::Number(number) => FieldValue::Number(number.clone()),
         Value::Bool(is_yes) => yes_or_no(*is_yes),
-        Value::Object(_) if value["type"] == "doc" => FieldValue::LongText(value.clone()),
+        Value::Object(_) if value["type"] == "doc" => {
+            if is_document(value) {
+                FieldValue::LongText(value.clone())
+            } else {
+                FieldValue::Unreadable
+            }
+        }
         Value::Object(_) => several(slice::from_ref(value)),
         Value::Array(items) => several(items),
         Value::Null => return None,
@@ -523,6 +543,8 @@ mod tests {
             json!("{\"internal\":true}"),
             json!("ari:cloud:townsquare::project/1"),
             json!("[\"Alex\",\"Sam\"]"),
+            json!({ "type": "doc", "content": [null] }),
+            json!({ "type": "doc", "content": [{ "type": "text", "text": {} }] }),
             // Nobody would notice that the second one is missing.
             json!([{ "name": "Known" }, { "objectId": "2" }]),
         ] {
