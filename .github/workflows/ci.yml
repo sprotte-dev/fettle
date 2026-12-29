@@ -13,8 +13,77 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Skips checks a pull request cannot affect (inspired by T3 Code's `changes` job).
+  # Pushes to main always run everything as a backstop and to keep the Rust cache warm.
+  # Fails open: any diff error or unrecognized file runs both suites.
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.detect.outputs.frontend }}
+      rust: ${{ steps.detect.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! files=$(git diff --name-only --no-renames HEAD^1 HEAD) || [[ -z "$files" ]]; then
+            echo "Could not resolve changed files; running all checks."
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          frontend=false
+          rust=false
+          while IFS= read -r file; do
+            case "$file" in
+              docs/*|site/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
+                ;;
+              # Shared across Rust and the frontend (src/shared/emojis.ts imports emojis.json;
+              # package.json and bun.lock control @tauri-apps/cli and scripts.build).
+              crates/fettle-core/src/emojis.json|package.json|bun.lock)
+                frontend=true
+                rust=true
+                ;;
+              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts)
+                frontend=true
+                ;;
+              crates/*|src-tauri/*|Cargo.toml|Cargo.lock)
+                rust=true
+                ;;
+              *)
+                frontend=true
+                rust=true
+                ;;
+            esac
+          done <<< "$files"
+
+          echo "Changed files:"
+          printf '  %s\n' "$files"
+          echo "frontend=$frontend" | tee -a "$GITHUB_OUTPUT"
+          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+
   linux:
     name: Interface and formatting
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.rust == 'true'
     # Pull requests from forks stay on GitHub's free runners so strangers cannot cause costs.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 5
@@ -23,9 +92,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: needs.changes.outputs.frontend == 'true'
       - run: bun install --frozen-lockfile
+        if: needs.changes.outputs.frontend == 'true'
       # These checks only read the checkout and touch separate caches, so run them together.
       - name: Type check, interface tests, and Rust formatting
+        env:
+          RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
+          RUN_RUST: ${{ needs.changes.outputs.rust }}
         run: |
           log_dir=$(mktemp -d)
           pids=() titles=()
@@ -36,9 +110,16 @@ jobs:
             pids+=($!)
           }
 
-          start "TypeScript check" bunx tsc
-          start "Interface tests" bun run test
-          start "Rust formatting" cargo fmt --all --check
+          if [[ "$RUN_FRONTEND" == "true" ]]; then
+            start "TypeScript check" bunx tsc
+            start "Interface tests" bun run test
+            # Verify the production frontend bundle here too so TS-only PRs still test Vite
+            # bundling without spinning up a macOS runner.
+            start "Frontend build" bunx vite build
+          fi
+          if [[ "$RUN_RUST" == "true" ]]; then
+            start "Rust formatting" cargo fmt --all --check
+          fi
 
           failed=0
           for i in "${!pids[@]}"; do
@@ -56,6 +137,8 @@ jobs:
 
   macos:
     name: Rust and desktop app
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     # GitHub's own Macs are free, but often none is available. Pull requests from forks use them
     # anyway, so that strangers cannot cause costs.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-latest' || 'blacksmith-6vcpu-macos-latest' }}
