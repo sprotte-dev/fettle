@@ -36,6 +36,49 @@ impl Field {
     }
 }
 
+/// The type of a field that every list loads anyway, because it has its own place in an issue.
+pub(crate) fn kind_in_every_list(id: &str) -> Option<FieldType> {
+    match id {
+        "reporter" => Some(FieldType::Person),
+        "parent" => Some(FieldType::Choice),
+        DUE => Some(FieldType::Date),
+        _ => None,
+    }
+}
+
+/// A field of the site that lists can show, sort and filter by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteField {
+    #[serde(flatten)]
+    pub field: Field,
+    /// Only the issues of this project have it. `None` when it is not limited to one.
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldChoice {
+    #[serde(flatten)]
+    pub field: SiteField,
+    /// Whether the user wants to see it in lists.
+    pub is_chosen: bool,
+}
+
+/// What the chosen fields contain, by their ID. A field that is empty is there without a value,
+/// and one that is not loaded yet is missing.
+pub type ListValues = BTreeMap<String, Option<FieldValue>>;
+
+pub(crate) fn read_values<'de, D: Deserializer<'de>>(values: D) -> Result<ListValues, D::Error> {
+    #[derive(Deserialize)]
+    struct Saved(#[serde(deserialize_with = "read_value")] FieldValue);
+    let values = BTreeMap::<String, Option<Saved>>::deserialize(values)?;
+    let values = values.into_iter();
+    Ok(values
+        .map(|(id, value)| (id, value.map(|Saved(value)| value)))
+        .collect())
+}
+
 /// The type of a field that a status change can require although it is not in `Content::fields`.
 pub(crate) fn own_kind(field_id: &str) -> Option<FieldType> {
     match field_id {
@@ -205,6 +248,11 @@ pub enum FieldType {
 }
 
 impl FieldType {
+    /// Whether a list has room for it.
+    pub(crate) fn fits_lists(self) -> bool {
+        !matches!(self, Self::LongText | Self::TimeTracking | Self::Other)
+    }
+
     /// Whether the user adds and removes values one by one.
     pub(crate) fn has_several(self) -> bool {
         matches!(

@@ -17,6 +17,7 @@ use crate::{
     app,
     change::{Edit, Rejection, document},
     create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
+    fields::{FilledField, ListValues},
     files::Cache,
     issue::{
         Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
@@ -273,6 +274,10 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
+    store.save_site_fields(&fields::of_site())?;
+    for id in fields::CHOSEN {
+        choose_field(store, id, true)?;
+    }
     inbox::fill(store, &issues, now)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
@@ -288,6 +293,25 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     store.change("2", Edit::Comment("The green one is empty.".into()))?;
     store.change("4", Edit::Summary("Label all tea tins".into()))?;
     Ok(())
+}
+
+/// Also loads what only Jira knows, like the next sync would.
+pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Changed, StoreError> {
+    let changed = store.choose_field(id, is_chosen)?;
+    let issues = store.issues()?;
+    let ids: Vec<_> = issues.iter().map(|issue| issue.id.clone()).collect();
+    let complete = store.complete_ids(&ids, &store.fields_to_load()?, false)?;
+    let mut values = Vec::new();
+    for issue in issues {
+        if complete.contains(&issue.id) {
+            continue;
+        }
+        let filled = fields::filled(issue.id.parse().unwrap_or_default(), issue.updated);
+        let field = filled.into_iter().find(|filled| filled.field.id == id);
+        values.push((issue.id, field.map(|FilledField { value, .. }| value)));
+    }
+    store.save_list_values(id, &values)?;
+    Ok(changed)
 }
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
@@ -339,6 +363,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
                 project: Some(project),
+                others: ListValues::new(),
             },
             is_complete: true,
         },
@@ -391,6 +416,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
                 project: Some(new.project),
+                others: ListValues::new(),
             },
             is_complete: true,
         },

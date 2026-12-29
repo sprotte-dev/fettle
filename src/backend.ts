@@ -87,6 +87,11 @@ export interface Issue {
   isComplete: boolean;
   /** Whether customers can read comments, see `Audience`. `null` when Fettle does not know. */
   hasCustomers: boolean | null;
+  /**
+   * What the fields contain that the user has chosen for lists, by ID. `null` when a field is empty,
+   * and missing while it is not loaded. See `valueIn`.
+   */
+  others: Record<string, FieldValue | null>;
 }
 
 export interface IssueDetails extends Issue {
@@ -124,6 +129,13 @@ export interface Field {
   /** Several fields can have the same one. */
   name: string;
   type: FieldType;
+}
+
+/** A field of the site that lists can show, sort and filter by. */
+export interface ListField extends Field {
+  /** Only the issues of this project have it. `null` when it is not limited to one. */
+  projectId: string | null;
+  isChosen: boolean;
 }
 
 export interface FilledField extends Field {
@@ -567,7 +579,7 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects, boards or filters to choose from are different. */
+    /** Whether the projects, boards, filters or fields to choose from are different. */
     projects: boolean;
   };
 }
@@ -609,6 +621,13 @@ export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
+
+/** All fields of the site that lists can show, by name. */
+export const listFields = () => invoke<ListField[]>("list_fields");
+
+/** Shows a field in lists and on boards, or removes it. */
+export const chooseField = (id: string, isChosen: boolean) =>
+  invoke<void>("choose_field", { id, isChosen });
 
 /** The favourites from Jira and the chosen filters, by name. */
 export const listFilters = () => invoke<FilterChoice[]>("list_filters");

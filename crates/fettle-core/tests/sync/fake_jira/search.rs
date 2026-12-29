@@ -118,7 +118,7 @@ impl FakeJira {
         }
         let mut answer =
             json!({ "issues": found, "isLast": next.is_none(), "nextPageToken": next });
-        self.describe_fields(request, &mut answer);
+        self.describe_fields(|name| expands(request, name), &mut answer);
         answer
     }
 
@@ -161,7 +161,9 @@ impl FakeJira {
         self.loaded
             .extend(ids.iter().map(|id| id.as_str().unwrap().to_owned()));
         let requested = body["fields"].as_array().unwrap();
-        let with_transitions = body["expand"][0] == "transitions";
+        let expand = body["expand"].as_array().unwrap();
+        let expands = |name: &str| expand.iter().any(|expanded| expanded == name);
+        let with_transitions = expands("transitions");
         let issues = self.issues.iter();
         let found: Vec<_> = issues
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
@@ -172,7 +174,9 @@ impl FakeJira {
                 body
             })
             .collect();
-        json!({ "issues": found })
+        let mut answer = json!({ "issues": found });
+        self.describe_fields(expands, &mut answer);
+        answer
     }
 }
 

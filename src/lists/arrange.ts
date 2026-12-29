@@ -1,4 +1,5 @@
-import type { Column, Issue, ListId, Priority, Status } from "../backend";
+import type { Column, Issue, ListField, ListId, Priority, Status } from "../backend";
+import { entriesIn, nothingIn, orderIn } from "../shared/listFields";
 import type { IssueGroup } from "./IssueList";
 import { statusKey } from "./statusOrder";
 
@@ -6,8 +7,12 @@ import { statusKey } from "./statusOrder";
  * "opened" is the order in which the user has opened the issues, "jira" the one of a board or of a
  * filter that is saved in Jira.
  */
-export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due";
-export type Grouping = "status" | "assignee" | "priority" | "none";
+export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due" | ByField;
+export type Grouping = "status" | "assignee" | "priority" | "none" | ByField;
+/** By a field that the user has chosen for lists, with its ID. */
+export type ByField = `field:${string}`;
+
+export const byField = ({ id }: ListField): ByField => `field:${id}`;
 
 export interface Arrangement {
   sort: Sort;
@@ -45,30 +50,61 @@ export function defaultArrangement({ kind }: ListId): Arrangement {
 export const isSameArrangement = (a: Arrangement | undefined, b: Arrangement | undefined) =>
   a?.sort === b?.sort && a?.group === b?.group && !a?.isBoard === !b?.isBoard;
 
+const isByField = (by: Sort | Grouping): by is ByField => by.startsWith("field:");
+
 /** Whether the list comes in this order already. */
 const isGiven = (sort: Sort): sort is "opened" | "jira" => sort === "opened" || sort === "jira";
 
-/** Issues with the same value keep their order. */
-export const sortIssues = (issues: Issue[], sort: Sort, rank: Rank) =>
-  isGiven(sort) ? issues : sortBy(issues, (issue) => valueOf(issue, sort, rank));
+/** The user can have removed the field from lists since then. */
+const find = (by: Sort | Grouping, fields: ListField[]) =>
+  fields.find((field) => byField(field) === by);
 
-export function arrange(issues: Issue[], { sort, group }: Arrangement, rank: Rank): IssueGroup[] {
-  const sorted = sortIssues(issues, sort, rank);
-  if (group === "none") return [{ key: "all", issues: sorted }];
+type GroupBy = Exclude<Grouping, ByField> | ListField;
+
+const resolve = (group: Grouping, fields: ListField[]): GroupBy =>
+  isByField(group) ? (find(group, fields) ?? "none") : group;
+
+/** Issues with the same value keep their order. */
+export function sortIssues(issues: Issue[], sort: Sort, rank: Rank, fields: ListField[] = []) {
+  const field = find(sort, fields);
+  if (field) return sortBy(issues, (issue) => orderIn(issue, field));
+  if (isGiven(sort) || isByField(sort)) return issues;
+  return sortBy(issues, (issue) => valueOf(issue, sort, rank));
+}
+
+/** `fields` are those that the user has chosen for lists. */
+export function arrange(
+  issues: Issue[],
+  { sort, group }: Arrangement,
+  rank: Rank,
+  fields: ListField[] = [],
+): IssueGroup[] {
+  const sorted = sortIssues(issues, sort, rank, fields);
+  const by = resolve(group, fields);
+  if (by === "none") return [{ key: "all", issues: sorted }];
 
   const groups = new Map<string, OrderedGroup>();
   for (const issue of sorted) {
-    const own = groupOf(issue, group, rank);
+    const own = groupOf(issue, by, rank);
     const known = groups.get(own.key);
     if (known) known.issues.push(issue);
     else groups.set(own.key, { ...own, issues: [issue] });
   }
-  return [...groups.values()].sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  return [...groups.values()].sort(
+    (a, b) => a.order - b.order || a.title.localeCompare(b.title, undefined, { numeric: true }),
+  );
 }
 
 /** Names where the issue stands. It is different once an edit has moved the issue. */
-export function placeOf(issue: Issue, { sort, group, isBoard }: Arrangement, rank: Rank) {
-  const { key } = groupOf(issue, isBoard ? "none" : group, rank);
+export function placeOf(
+  issue: Issue,
+  { sort, group, isBoard }: Arrangement,
+  rank: Rank,
+  fields: ListField[] = [],
+) {
+  const { key } = groupOf(issue, isBoard ? "none" : resolve(group, fields), rank);
+  const sortField = find(sort, fields);
+  if (sortField) return `${key} ${orderIn(issue, sortField)}`;
   return sort === "priority" || sort === "due" ? `${key} ${valueOf(issue, sort, rank)}` : key;
 }
 
@@ -80,7 +116,7 @@ export function sortBy<T>(items: T[], value: (item: T) => number | string) {
     .map(({ item }) => item);
 }
 
-function valueOf(issue: Issue, sort: Exclude<Sort, "opened" | "jira">, rank: Rank) {
+function valueOf(issue: Issue, sort: Exclude<Sort, "opened" | "jira" | ByField>, rank: Rank) {
   switch (sort) {
     case "updated":
       return -Date.parse(issue.updated);
@@ -101,10 +137,32 @@ interface OrderedGroup extends IssueGroup {
   order: number;
 }
 
+/** Issues with the same values are together, whatever their order is. */
+function groupIn(issue: Issue, field: ListField): Omit<OrderedGroup, "issues"> {
+  const entries = entriesIn(issue, field);
+  if (!entries) return { key: "unknown", title: `${field.name} not loaded yet`, order: Infinity };
+  if (entries.length === 0) {
+    const { name, person } = nothingIn(field);
+    return { key: "", title: name, person, order: Infinity };
+  }
+  // Two people can have the same name.
+  const sorted = [...entries].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
+  );
+  const [first, ...more] = sorted;
+  return {
+    key: `field ${sorted.map(({ key }) => key).join("\n")}`,
+    title: sorted.map(({ name }) => name).join(", "),
+    person: more.length === 0 ? first.person : undefined,
+    order: field.type === "number" ? Number(first.name) : 0,
+  };
+}
+
 /** Statuses and priorities count as the same when their names are, like in the filter. */
-function groupOf(issue: Issue, group: Grouping, rank: Rank): Omit<OrderedGroup, "issues"> {
+function groupOf(issue: Issue, by: GroupBy, rank: Rank): Omit<OrderedGroup, "issues"> {
+  if (typeof by === "object") return groupIn(issue, by);
   const { status, assignee, priority } = issue;
-  switch (group) {
+  switch (by) {
     case "status": {
       const { name, category } = status;
       return { key: statusKey(status), title: name, category, order: rank.status(status) };

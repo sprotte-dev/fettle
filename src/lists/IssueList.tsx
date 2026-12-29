@@ -9,9 +9,9 @@ import {
   type RefObject,
 } from "react";
 import type { Issue, Person, StatusCategory } from "../backend";
-import type { Field } from "../shared/actions";
 import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
+import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
@@ -26,7 +26,7 @@ export interface IssueGroup {
   title?: string;
   /** Only for a status. */
   category?: StatusCategory;
-  /** Only for an assignee. `null` for the issues without one. */
+  /** Only for people. `null` for the issues without one. */
   person?: Person | null;
   issues: Issue[];
 }
@@ -42,7 +42,8 @@ interface Props {
   /** Shown as the one a menu belongs to. */
   marked?: Issue;
   onOpen: (issue: Issue) => void;
-  onPick?: (field: Field, issue: Issue, anchor: Element) => void;
+  /** `field` is what `data-field` says, see `usePickField`. */
+  onPick?: (field: string, issue: Issue, anchor: Element) => void;
   onMenu?: (issue: Issue, point: { x: number; y: number }) => void;
   showsAssignee?: boolean;
   /** Instead of the last update. */
@@ -109,7 +110,7 @@ export function IssueList(props: Props) {
     const issue = find(event);
     if (!issue) return;
     const field = (event.target as Element).closest("[data-field]");
-    if (field && onPick) onPick(field.getAttribute("data-field") as Field, issue, field);
+    if (field && onPick) onPick(field.getAttribute("data-field")!, issue, field);
     else onOpen(issue);
   }
 
@@ -199,6 +200,9 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
       </span>
       <span className="key muted">{issue.key}</span>
       <span className="summary">{issue.summary}</span>
+      <span className="others muted">
+        <ListValues issue={issue} />
+      </span>
       {props.showsAssignee && (
         <span className="assignee muted">
           <span data-field="assignee" {...tip(assignee?.name ?? "Unassigned", "assignee")}>

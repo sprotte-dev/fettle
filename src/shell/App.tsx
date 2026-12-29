@@ -1,6 +1,15 @@
-import { use, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import {
+  listFields,
   listFilters,
   listProjects,
   listSavedFilters,
@@ -17,6 +26,7 @@ import {
   type Dashboard,
   type Issue,
   type KnownStatus,
+  type ListField,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
@@ -62,6 +72,7 @@ import {
 } from "../shared/drafts";
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
+import { ListFieldsContext } from "../shared/listFields";
 import { TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
@@ -74,6 +85,7 @@ import {
   MemoryContext,
   useChanged,
   useSaved,
+  useUnchanged,
 } from "../shared/saved";
 import { Saver } from "../shared/saver";
 import { Tooltip } from "../shared/Tooltip";
@@ -82,6 +94,7 @@ import { FilterDialog, type FilterTask } from "./FilterDialogs";
 import { FirstProjects } from "./FirstProjects";
 import { Footer } from "./Footer";
 import { JiraFilterPicker } from "./JiraFilterPicker";
+import { ListFieldsPicker, withDistinctNames } from "./ListFieldsPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import { Shortcuts } from "./Shortcuts";
@@ -224,6 +237,7 @@ function Window({ savers, session, isNew }: Props) {
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
+  const [fieldDialog, setFieldDialog] = useState<{ anchor?: Anchor }>();
   /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
   const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
@@ -302,6 +316,7 @@ function Window({ savers, session, isNew }: Props) {
       addToDashboard: (source, hasUnsaved) =>
         setDashboardTask({ kind: "add", source, hasUnsaved }),
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
+      chooseFields: (anchor) => setFieldDialog({ anchor }),
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
@@ -331,6 +346,11 @@ function Window({ savers, session, isNew }: Props) {
     read: listFilters,
     isAffected: (changed) => changed.projects,
   });
+  const siteFields = useSaved({
+    key: "listFields",
+    read: listFields,
+    isAffected: (changed) => changed.projects,
+  });
   const { value: allFilters } = useSaved({
     key: "savedFilters",
     read: () => readSavedFilters(memory),
@@ -358,6 +378,10 @@ function Window({ savers, session, isNew }: Props) {
   }
   const statusOrder = useStatusOrder(savers.statusOrder, actions.shell.tell);
   const rank = useRank(statusOrder.order);
+  // Missing while they are read. Rows without them would change right after.
+  const readFields = siteFields.value ?? (siteFields.error === undefined ? undefined : []);
+  const chosenFields = readFields?.filter(({ isChosen }) => isChosen);
+  const fields = useUnchanged(chosenFields && withDistinctNames(chosenFields, allProjects));
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
     [allProjects],
@@ -453,9 +477,9 @@ function Window({ savers, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (dialog || filterTask || dashboardTask || statusDialog) return;
+    if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
     if (document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, filterTask, dashboardTask, statusDialog, actions]);
+  }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
     return (
@@ -471,7 +495,7 @@ function Window({ savers, session, isNew }: Props) {
       </main>
     );
   }
-  if (!isListening || !rank) return null;
+  if (!isListening || !rank || !fields) return null;
 
   const title = placeName ?? "";
   const shared = { title, openId: issueId, marked: menu?.issue, sync };
@@ -532,7 +556,7 @@ function Window({ savers, session, isNew }: Props) {
   const isCovered = isNarrow && issueId !== undefined;
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
-    <ActionsContext value={actions}>
+    <Contexts actions={actions} fields={fields}>
       <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
         {isSidebarShown && (
           <Sidebar
@@ -659,6 +683,16 @@ function Window({ savers, session, isNew }: Props) {
           onClose={() => setDashboardTask(undefined)}
         />
       )}
+      {fieldDialog && (
+        <ListFieldsPicker
+          {...fieldDialog}
+          fields={siteFields.value}
+          loadError={siteFields.error}
+          projects={allProjects}
+          sync={sync}
+          onClose={() => setFieldDialog(undefined)}
+        />
+      )}
       {statusDialog && statusOrder.order && (
         <StatusOrderDialog
           {...statusDialog}
@@ -680,9 +714,21 @@ function Window({ savers, session, isNew }: Props) {
         onClose={() => setCreating(undefined)}
       />
       <Tooltip />
-    </ActionsContext>
+    </Contexts>
   );
 }
+
+interface ContextProps {
+  actions: Actions;
+  fields: ListField[];
+  children: ReactNode;
+}
+
+const Contexts = ({ actions, fields, children }: ContextProps) => (
+  <ActionsContext value={actions}>
+    <ListFieldsContext value={fields}>{children}</ListFieldsContext>
+  </ActionsContext>
+);
 
 /** The right-click menu of a dashboard. */
 const itemsFor = (dashboard: Dashboard, startId: string | undefined, shell: Shell) => [

@@ -1,4 +1,7 @@
+#[cfg(debug_assertions)]
+use fettle_core::demo;
 use fettle_core::{
+    fields::FieldChoice,
     issue::Issue,
     list::{IssueList, KnownStatus, ListId, ListState, ProjectChoice},
     sync::lookup::{self, LookupError},
@@ -63,6 +66,32 @@ pub fn choose_project(
     is_chosen: bool,
 ) -> Result<(), String> {
     let changed = store.with(|store| store.choose_project(id, is_chosen))?;
+    sync::notify(&app, changed);
+    background.lists_chosen();
+    Ok(())
+}
+
+/// Every field of the site that lists can show.
+#[tauri::command(async)]
+pub fn list_fields(store: State<LocalStore>) -> Result<Vec<FieldChoice>, String> {
+    store.with(|store| store.list_fields())
+}
+
+#[tauri::command(async)]
+pub fn choose_field(
+    app: AppHandle,
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    id: &str,
+    is_chosen: bool,
+) -> Result<(), String> {
+    let changed = store.with(|store| {
+        #[cfg(debug_assertions)]
+        if is_demo() {
+            return demo::choose_field(store, id, is_chosen);
+        }
+        store.choose_field(id, is_chosen)
+    })?;
     sync::notify(&app, changed);
     background.lists_chosen();
     Ok(())

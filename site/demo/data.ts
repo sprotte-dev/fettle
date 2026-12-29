@@ -5,9 +5,11 @@ import type {
   Comment,
   Content,
   Dashboard,
+  FieldType,
   Issue,
   IssueDetails,
   Kind,
+  ListField,
   NewsEvent,
   Person,
   Priority,
@@ -42,6 +44,19 @@ const SHOP: Project = { id: "1", key: "SHOP", name: "Online shop" };
 const KTL: Project = { id: "2", key: "KTL", name: "Smart kettle" };
 const ROOM: Project = { id: "3", key: "ROOM", name: "Tea room" };
 export const PROJECTS = [SHOP, KTL, ROOM];
+
+const listField = (id: string, name: string, type: FieldType): ListField => ({
+  id,
+  name,
+  type,
+  projectId: null,
+  isChosen: false,
+});
+export const LIST_FIELDS = [
+  listField("duedate", "Due date", "date"),
+  listField("parent", "Parent", "choice"),
+  listField("reporter", "Reporter", "person"),
+];
 
 const HOUR = 3_600_000;
 const now = Date.now();
@@ -131,6 +146,7 @@ export const ISSUES: Issue[] = ROWS.map(
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
       hasCustomers: false,
+      others: {},
     };
   },
 );

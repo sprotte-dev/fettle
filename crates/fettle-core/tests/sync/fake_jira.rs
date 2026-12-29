@@ -144,6 +144,8 @@ pub struct FakeJira {
     pub formatting_error: Option<u16>,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
+    /// Those of them that only `PROJECT` has.
+    pub fields_of_project: Vec<&'static str>,
 }
 
 impl FakeJira {
@@ -203,11 +205,7 @@ impl FakeJira {
             return self.answer_issue(id, &path[id.len()..], request);
         }
         match path {
-            "field" if self.has_sprint_field => ok(json!([
-                { "id": "summary" },
-                { "id": SPRINT_FIELD, "schema": { "custom": "com.pyxis.greenhopper.jira:gh-sprint" } },
-            ])),
-            "field" => ok(json!([{ "id": "summary" }])),
+            "field" => ok(self.all_fields()),
             "user/assignable/search" => ok(json!([user(SAM), user(ME), {
                 "accountId": "bot", "displayName": "Bot", "active": true, "accountType": "app",
             }])),
@@ -233,22 +231,44 @@ impl FakeJira {
 }
 
 impl FakeJira {
+    fn all_fields(&self) -> Value {
+        let mut fields = vec![
+            json!({ "id": "summary", "name": "Summary" }),
+            json!({ "id": "parent", "name": "Parent" }),
+        ];
+        if self.has_sprint_field {
+            fields.push(json!({
+                "id": SPRINT_FIELD, "name": "Sprint",
+                "schema": { "custom": "com.pyxis.greenhopper.jira:gh-sprint" },
+            }));
+        }
+        fields.extend(self.custom_fields.iter().map(|(id, name, kind)| {
+            let mut field = json!({ "id": id, "name": name, "schema": schema(kind) });
+            if self.fields_of_project.contains(id) {
+                let project = json!({ "id": PROJECT.to_string() });
+                field["scope"] = json!({ "type": "PROJECT", "project": project });
+            }
+            field
+        }));
+        fields.into()
+    }
+
     /// Adds everything about the fields that the request has asked for.
-    fn describe_fields(&self, request: &Request, answer: &mut Value) {
+    fn describe_fields(&self, expands: impl Fn(&str) -> bool, answer: &mut Value) {
         let describe = |describe: &dyn Fn(&str, Value) -> Value| -> Value {
-            let fields = self.custom_fields.iter().map(|(id, name, kind)| {
-                let schema = json!({ "type": "any", "custom": format!("{CUSTOM}{kind}") });
-                ((*id).to_owned(), describe(name, schema))
-            });
+            let fields = self
+                .custom_fields
+                .iter()
+                .map(|(id, name, kind)| ((*id).to_owned(), describe(name, schema(kind))));
             Value::Object(fields.collect())
         };
-        if expands(request, "names") {
+        if expands("names") {
             answer["names"] = describe(&|name, _| name.into());
         }
-        if expands(request, "schema") {
+        if expands("schema") {
             answer["schema"] = describe(&|_, schema| schema);
         }
-        if expands(request, "editmeta") {
+        if expands("editmeta") {
             let fields = describe(&|name, schema| {
                 let options = json!([{ "id": "1", "value": "Option 1" }]);
                 json!({
@@ -259,6 +279,10 @@ impl FakeJira {
             answer["editmeta"] = json!({ "fields": fields });
         }
     }
+}
+
+fn schema(kind: &str) -> Value {
+    json!({ "type": "any", "custom": format!("{CUSTOM}{kind}") })
 }
 
 fn param<'a>(request: &'a Request, name: &str) -> Option<Cow<'a, str>> {

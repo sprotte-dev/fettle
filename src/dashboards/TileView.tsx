@@ -1,14 +1,22 @@
 import { useEffectEvent, useLayoutEffect, useMemo, type ReactNode } from "react";
-import type { Issue, IssueList as ListContent, ListState, SyncStatus, Tile } from "../backend";
+import type {
+  Issue,
+  IssueList as ListContent,
+  ListField,
+  ListState,
+  SyncStatus,
+  Tile,
+} from "../backend";
 import { arrange, type Rank } from "../lists/arrange";
 import { IssueList, ROW_HEIGHT } from "../lists/IssueList";
 import { emptyMessage } from "../lists/ListPage";
 import { shownState } from "../lists/shownState";
 import { useArrangement } from "../lists/useArrangement";
 import { useList } from "../lists/useList";
-import { ACTIONS, useActions } from "../shared/actions";
-import { filterIssues, NO_FILTER } from "../shared/filter";
+import { ACTIONS, useActions, usePickField } from "../shared/actions";
+import { filterIssues, goneFrom, NO_FILTER } from "../shared/filter";
 import { MoreIcon, StateIcon } from "../shared/icons";
+import { useListFields } from "../shared/listFields";
 import type { Anchor } from "../shared/Popover";
 import { tip } from "../shared/Tooltip";
 import type { SourceInfo } from "./sources";
@@ -72,11 +80,12 @@ function TileReader({ info, rows, rank, value, error, onRead }: TileReaderProps)
   const { list, savedFilter } = info;
   const [arrangement] = useArrangement(list, savedFilter);
   const filter = savedFilter?.view.filter ?? NO_FILTER;
+  const fields = useListFields();
   const all = useMemo(() => {
     if (!value) return;
-    const groups = arrange(filterIssues(value.issues, filter), arrangement, rank);
+    const groups = arrange(filterIssues(value.issues, filter, fields), arrangement, rank, fields);
     return groups.flatMap((group) => group.issues);
-  }, [value, filter, arrangement, rank]);
+  }, [value, filter, arrangement, rank, fields]);
 
   const report = useEffectEvent(onRead);
   // Before anything is drawn, so that a list seen before is there at once.
@@ -108,6 +117,8 @@ interface TileProps {
 export function TileView({ id, tile, selected, marked, isDragged, sync, ...props }: TileProps) {
   const { key, title, info, content, issues } = tile;
   const actions = useActions();
+  const fields = useListFields();
+  const pickField = usePickField();
   const groups = useMemo(() => [{ key: "all", issues }], [issues]);
   const count = content?.count ?? 0;
   const state = info && shownState(info.list, content?.state, sync);
@@ -127,7 +138,7 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
             showsAssignee={info?.list.kind !== "mine"}
             showsDue={content?.showsDue}
             onOpen={props.onOpen}
-            onPick={(field, issue, anchor) => actions.run(field, issue, anchor)}
+            onPick={pickField}
             onMenu={actions.shell.showMenu}
           />
         </div>
@@ -136,7 +147,7 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
     return (
       // Takes the focus like a list with issues.
       <p id={id} className="tile-note muted" tabIndex={-1}>
-        {noteFor(tile, sync)}
+        {noteFor(tile, sync, fields)}
       </p>
     );
   }
@@ -195,10 +206,17 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
   );
 }
 
-function noteFor({ info, content }: FilledTile, sync: SyncStatus | undefined) {
+function noteFor(
+  { info, content }: FilledTile,
+  sync: SyncStatus | undefined,
+  fields: ListField[],
+) {
   if (!info) return "Not in your sidebar any more. Its issues return together with it.";
   if (content?.error) return content.error;
   if (!content?.issues) return "Loading issues";
+  if (info.savedFilter && goneFrom(info.savedFilter.view.filter, fields).length > 0) {
+    return "A field of this filter is not in your lists any more.";
+  }
   const { title, text } = emptyMessage(info.list, content.state, sync);
   if (content.state?.synced && !content.state.error) {
     return info.savedFilter ? "No issue matches the filter" : title;

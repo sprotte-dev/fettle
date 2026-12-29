@@ -13,6 +13,7 @@ use super::{
     Changed, Store, StoreError, SyncState,
     fields::{share_form, share_status_options, shared_form},
     json,
+    list_fields::{fields_to_load, path_of},
     lists::{account, keep},
     pictures::save_pictures,
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
@@ -176,15 +177,23 @@ impl Store {
         Ok(id)
     }
 
-    pub(crate) fn issue_ids(&self) -> Result<HashSet<String>, StoreError> {
-        read_ids(&self.db, "SELECT id FROM issues", [])
-    }
-
-    pub(crate) fn ids_with_transitions(&self) -> Result<HashSet<String>, StoreError> {
+    /// Those of the issues for which a list has everything to show, including these fields.
+    pub(crate) fn complete_ids(
+        &self,
+        ids: &[String],
+        fields: &[String],
+        with_transitions: bool,
+    ) -> Result<HashSet<String>, StoreError> {
+        let paths: Vec<String> = fields.iter().map(|id| path_of(id)).collect();
         read_ids(
             &self.db,
-            "SELECT issue_id FROM issue_details WHERE transitions IS NOT NULL",
-            [],
+            "SELECT id FROM issues
+             WHERE id IN (SELECT value FROM json_each(?3)) AND NOT EXISTS (
+                SELECT 1 FROM json_each(?1) AS path WHERE json_type(fields, path.value) IS NULL
+             ) AND (NOT ?2 OR id IN (
+                SELECT issue_id FROM issue_details WHERE transitions IS NOT NULL
+             ))",
+            params![json(&paths), with_transitions, json(&ids)],
         )
     }
 
@@ -461,8 +470,8 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         return Ok(false);
     }
     let authors = details.comments.iter().flat_map(|comment| &comment.author);
-    let fields = details.content.iter().flat_map(|content| &content.fields);
-    let in_fields = fields.flatten().flat_map(|field| field.value.people());
+    let filled = details.content.iter().flat_map(|content| &content.fields);
+    let in_fields = filled.flatten().flat_map(|field| field.value.people());
     save_pictures(db, issue.people().chain(authors).chain(in_fields))?;
     let transitions = match &details.transitions {
         Some(transitions) => Some(add_known_forms(db, &issue.id, transitions)?),
@@ -476,6 +485,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             None
         }
     };
+    let fields = add_chosen_fields(db, details)?;
     let mut upsert = db.prepare_cached(
         "INSERT INTO issues (id, key, summary, status, priority, assignee, updated_ms, fields)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -499,7 +509,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         issue.priority.as_ref().map(json),
         issue.assignee.as_ref().map(json),
         issue.updated.as_millisecond(),
-        issue.is_complete.then(|| json(&issue.fields)),
+        issue.is_complete.then(|| json(&*fields)),
     ])?;
     if let Some(transitions) = transitions {
         let mut upsert = db.prepare_cached(
@@ -540,6 +550,29 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         ])?;
     }
     Ok(rows > 0)
+}
+
+/// An answer with all fields also has those that the user has chosen for lists. In all others, they
+/// are already where they belong.
+fn add_chosen_fields<'a>(
+    db: &Connection,
+    details: &'a IssueDetails,
+) -> Result<Cow<'a, Fields>, StoreError> {
+    let issue = &details.issue;
+    let has_all = details.content.as_ref().is_some_and(|content| content.fields.is_some())
+        // The page of an issue can be older than its row.
+        && details.details_from >= Some(issue.updated);
+    if !has_all {
+        return Ok(Cow::Borrowed(&issue.fields));
+    }
+    let values = fields_to_load(db)?.into_iter().map(|id| {
+        let value = details.other_value(&id).cloned();
+        (id, value)
+    });
+    Ok(Cow::Owned(Fields {
+        others: values.collect(),
+        ..issue.fields.clone()
+    }))
 }
 
 /// What a status change requires is only known from requests for single issues. The answer for a
