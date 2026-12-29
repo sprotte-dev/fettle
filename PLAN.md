@@ -268,6 +268,73 @@ Candidates: ranking, backlog and sprint planning, changing several issues at onc
 - Every track works in its own worktree with demo data and changes only its own files. The coordinating agent owns everything shared, including database migrations. Additions to shared files stay small and are named in the pull request.
 - Before a merge: deslop, /simplify, one review, screenshots, green CI. The coordinating agent merges.
 
+## Releases and updates
+
+Until now, everyone has to build Fettle. The goal: download it, drag it into Applications, start it. After that, Fettle finds new versions itself and installs them when the user wants to. The login, the saved issues and unsent changes stay.
+
+**Status:** proposal of 2026-12-29. Points marked "Tony decides" are open. No release, tag, certificate, key or secret exists yet.
+
+### The signature
+
+macOS treats a download by who has signed it. Checked on 2026-12-29 for macOS 27:
+
+| | Without an Apple account | With one (99 USD a year) |
+|---|---|---|
+| First start | macOS [refuses](https://support.apple.com/en-us/102445). The user has to open System Settings, Privacy & Security, click "Open Anyway" within an hour and enter their password. The Control-click of earlier versions [no longer works](https://developer.apple.com/news/?id=saqachfa). | One question: open this app from the internet? |
+| Update by Fettle | Works, because Tauri's updater checks [its own signature](https://v2.tauri.app/plugin/updater/). Whether macOS objects to the exchanged app is not tested. | Works |
+| Login after an update | macOS asks for the password of the Mac, after every update | No question |
+| Name that macOS shows | None | The legal name. Apple only accepts a one-person business [as an individual](https://developer.apple.com/support/enrollment/). |
+
+The last but one row is about the Keychain. It notes for each login which programs may read it: those of a team with an Apple certificate, or else exactly one build. "Always Allow" only adds the build that has asked. A self-made certificate does not help, as `bun run install-app` already shows with its question for the password. Another Tauri app has [traced this](https://github.com/sunerpy/voltip/pull/38) to Apple's source code and avoids the question for free: the old version hands the login to the new one while it restarts. That is a lot of security-critical code for one missing certificate, it does not help when somebody installs a version by hand, and the first start stays as bad as it is.
+
+**Recommendation:** the Apple account. An app that asks for an API token should not begin with instructions for getting around a security warning. Tony decides.
+
+If the membership ends, installed versions [keep working](https://developer.apple.com/support/certificates/), only new ones cannot be signed. Apple says that the certificate [must be renewed every year](https://developer.apple.com/news/?id=w4atic4c), and that a new one has to come from the "G2 Sub-CA".
+
+### How a release happens
+
+1. A pull request raises the version in `Cargo.toml` and describes the news in `CHANGELOG.md`, in words for users.
+2. After the merge, somebody starts the workflow "Release" on GitHub. It builds, signs and has Apple check the app, then creates a **draft** that only the team can see.
+3. Tony tries the draft and publishes it with one click. Only then do the tag and the download exist, and Fettle offers the update.
+
+- **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half gets tested with Rosetta before the first release.
+- **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.
+- **Secrets** belong to a GitHub environment "release" that only works on `main` and that Tony has to approve for each run. The workflow has no other trigger than the button, so pull requests and forks never get near it. The job with the secrets cannot write to the repository, and it uses no cache that others could have filled.
+- **`fettle-cli` is not part of the download.** It would be a second program with its own Keychain question. Whoever needs it can still build it.
+
+### How Fettle updates itself
+
+- Fettle asks GitHub for `latest.json` of the latest release, at the start and then once a day. A new version appears as one quiet line in the sidebar. A click shows the news and "Update and restart". Nothing is installed without that click.
+- Everything runs in Rust. The window gets commands of our own and no permission of the updater, and the address is fixed in the app.
+- The request contains the name of the updater and, as with every request, the IP address. Nothing about the user, their Jira or their version of Fettle. A setting turns the check off. The privacy policy of the website does not cover the app today, so it gets a section about this request before the first release. Tony decides about its text.
+- An update waits until files have finished uploading and texts are saved.
+- If Fettle cannot replace itself, for example because it runs from the Downloads folder, it says so and links to the download.
+- Versions in development never look for updates.
+
+**The key of the updater:** every update carries a signature that installed versions check. If its private key gets lost, they never accept an update again, and everyone has to download Fettle by hand. It therefore exists twice: as a secret on GitHub, which nobody can read back, and with its password in Tony's password manager. Tony decides when it is created.
+
+### The database
+
+- A new version upgrades the database at its first start. Either the whole upgrade works or nothing changes.
+- Before that, Fettle makes a copy next to it (`fettle.before-update.db`), one at a time. Logging out or switching the account deletes it, because it contains issues.
+- An older version cannot open a newer database and says so. The updater never installs an older version, and a bad release is followed by a better one instead of being withdrawn. Going back by hand works with the copy, without what has changed since.
+
+### From the self-built app to the download
+
+The download has the same identifier, so it finds the same database and login. Quit Fettle, drag the new app over the old one, and choose "Always Allow" when macOS asks about the login one last time. Unsent changes stay. `bun run install-app` remains for everyone who builds Fettle.
+
+### Steps
+
+- [ ] One version number, and a copy of the database before every upgrade
+- [ ] The updater, tested from one version to the next with its own identifier, a throwaway key and made-up data
+- [ ] The workflow for releases, tested up to a draft
+- [ ] Tony: Apple account, certificate, key of the updater, environment "release"
+- [ ] Section about updates in the privacy policy
+- [ ] First release, after Tony has approved it
+- [ ] README, manual, development docs and the button on the website, after the download exists
+
+**Done when:** a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
+
 ## Later: Windows
 
 Mac comes first. Windows starts after the week of real work in step 8, from the same codebase.
