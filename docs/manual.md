@@ -1,0 +1,139 @@
+# Manual
+
+Everything Fettle can do. The short version is in the [README](../README.md).
+
+The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
+
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters and dashboards belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+
+## Keys
+
+| Key | Action |
+|---|---|
+| ↑ ↓ or J K | Move through the list. An open issue follows. |
+| Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
+| Space | Preview the issue |
+| Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
+| ← → | On a board or dashboard: move between the columns |
+| Shift+← Shift+→ | On a board: move the card to the next column. On a dashboard: move the list. |
+| Shift+↑ Shift+↓ | On a dashboard: move the list up or down |
+| M | On a dashboard: rename, resize, move or remove the list |
+| Shift+D | Add the list to a dashboard, or lists to the dashboard you are on |
+| I | Inbox: what others have done lately |
+| R | In the inbox: mark the issue as read or unread |
+| Shift+R | In the inbox: mark all as read |
+| Cmd+1 | My issues |
+| Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
+| Cmd+3 | Recently opened: the last 50 issues |
+| Cmd+P | Choose the projects that the sidebar shows |
+| Shift+Cmd+P | Choose filters from Jira, which become lists in the sidebar |
+| Cmd+B | Show or hide the sidebar |
+| ? | Show all keys |
+| Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
+| F | Filter the list by text, status, assignee, priority, type or label |
+| Cmd+S | Save the filter of a list or board under a name |
+| V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
+| B | In a project: switch between list and board |
+| N | Create an issue. Cmd+Enter sends it. |
+| Shift+N | Create a subtask of the issue |
+| S | Change the status. Fettle asks for a resolution when Jira requires one. |
+| A | Assign to someone |
+| P | Change the priority |
+| L | Choose labels or add new ones |
+| D | Change the due date: click a day or type one, such as "fri", "31 jan" or "in 2 weeks" |
+| Shift+P | Change the parent |
+| U | Open the parent |
+| E | Edit the summary of the open issue. Enter saves it. |
+| Shift+E | Edit the description, Cmd+Enter saves it |
+| C | Write a comment on the open issue, Cmd+Enter sends it |
+| Shift+A | Attach files to the open issue |
+| Shift+L | Link the open issue: choose how, then find the other one |
+| Y | Copy the key |
+| Shift+Y | Copy the link |
+| O | Open in Jira |
+
+The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Drag the edge of the sidebar to change its width, a double-click resets it. Tooltips show the keys.
+
+## Inbox
+
+The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere.
+
+Opening an issue marks it as read, and the top of the issue says what is new. It returns when something else happens. Writing a comment also marks everything before it as read, no matter where you write it. The numbers next to "Inbox" and on the Dock icon count the unread issues. After a break, Fettle catches up with the last 30 days. Read news disappear after the same time, unread ones after 90 days.
+
+For mentions and new assignments, macOS shows a notification while Fettle is in the background. A click on it opens the issue. Fettle has to be running for that, and closing its window quits it. macOS asks for permission when the first one arrives.
+
+## Writing
+
+Descriptions and comments have formatting, which you can type like in Markdown or choose below the text:
+
+| Type or press | What it does |
+|---|---|
+| `**bold**` `*italic*` `~~struck~~` `` `code` `` | Cmd+B, Cmd+I, Cmd+Shift+S and Cmd+Shift+M do the same, Cmd+U underlines |
+| `# ` to `###### ` | Heading, also with Cmd+Option+1 to 6. Cmd+Option+0 makes it normal text again. |
+| `- `, `1. `, `[] ` | Bullets, numbers and tasks, also with Cmd+Shift+8, 7 and 6. Tab and Shift+Tab change the level. |
+| `> `, ```` ``` ````, `---` | Quote (Cmd+Shift+9), code block, line. Three times Enter leaves a code block. |
+| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one. |
+| `@` | Mention someone who can see the issue |
+| Backspace | Right after typing one of these, it brings back the characters |
+
+While you write, Cmd+B always means bold, not the sidebar. Cmd+K still opens the search when no text is selected and the cursor is not in a link.
+
+Fettle cannot edit pictures, tables, panels, macros and whatever else Jira knows. It shows them in the text, you can delete them, and it sends them back exactly as they were.
+
+In a service project, a comment is only for your team unless you choose "Customers can see this" below it. The next comment starts with your team again.
+
+## Lists and boards
+
+Every project can be a list or a board, chosen at the top right, whether or not it has a board in Jira. This board has one column per status, V sorts it, and Fettle remembers the choice. The boards from Jira appear below their project in the sidebar.
+
+Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
+
+A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+
+## Dashboards
+
+A dashboard shows several lists at once: My issues, the current sprint, projects, boards and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, begun ones first and done ones last, both in the order of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
+
+## Issues
+
+People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
+
+The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+
+Esc leaves a text without losing it. An unfinished summary, description or comment stays with its issue, also after closing the app, until you send or discard it. "Unsent text" next to the key leads back to it.
+
+A new issue shows the fields that Jira offers for its project and type. Its description has the same formatting and mentions as a comment. If a type requires something Fettle cannot fill in, Fettle says so and opens the project in Jira. Creating needs a connection. An unfinished issue stays after closing the dialog or the app, and a dot on the plus button reminds you of it. If Jira's answer gets lost, Fettle never sends the issue again on its own: it says that it does not know, and you can let it look for the issue in Jira.
+
+## Changes
+
+Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, choose the resolution that Jira asks for, or dismiss the message.
+
+## Command-line program
+
+```sh
+fettle-cli login         # check your Jira login and save it
+fettle-cli fetch         # sync once, without the app
+fettle-cli list          # list them, also offline
+fettle-cli search kettle # search by key and summary, also offline
+```
+
+In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares its data with `bun run app` in the main checkout, not in worktrees.
+
+`login` does the same as logging in inside the app. If Fettle is open, restart it afterwards. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments and pictures of people in `~/Library/Caches/dev.sprotte.fettle/files`. Logging out and switching the account remove both.
+
+For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
+
+## Updates without questions
+
+To update, quit Fettle, get the new version with `git pull` and run `bun run install-app` again.
+
+The login is in the macOS Keychain, which only lets known programs read it. Without a certificate, every update is a new program for macOS, and it asks whether Fettle may use the login. A certificate of your own avoids that. It costs nothing and is only valid on this Mac:
+
+```sh
+bun run create-certificate    # once: macOS asks for your password
+bun run install-app           # signs Fettle with it from now on
+```
+
+When you open Fettle after that, macOS asks one last time: choose "Always Allow". Every later update asks for the password of your Mac once, in the terminal, because the Keychain also remembers the exact build of a program without a certificate from Apple. If you leave that out, macOS asks when Fettle starts, as before. To undo it, delete "Fettle Code Signing" in the app Keychain Access.
+
+A certificate from Apple's paid developer program would make even the password unnecessary.

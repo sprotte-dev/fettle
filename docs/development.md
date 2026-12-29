@@ -1,0 +1,50 @@
+# Development
+
+```sh
+bun install
+bun run app                # desktop app
+bun run demo               # the same with made-up data, without login and network
+cargo run -p fettle-cli    # command-line program, see the manual
+bun run test               # interface tests
+cargo test                 # Rust tests
+```
+
+Versions in development never touch the data of the installed app. They have their own database and login, and every Git worktree has its own again. `bun run app` also picks a free port, so several versions can run at once.
+
+Linked worktrees now use their full path to keep their logins and databases separate. If you have drafts or queued changes from the older folder-based ID, quit other development copies first. Run `bun run app --recover-worktree` from the original worktree to open the old data and finish those changes. Worktrees with the same folder name could share that login, so check the site and user before sending anything. Normal launches leave the old data in place.
+
+GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`.
+
+## Speed
+
+Every action should respond in under 50 ms. `bun run measure` builds the optimized app, fills a temporary database with 10,000 made-up issues, presses keys and waits for the result to be drawn. Half of the issues are in "My issues", the others in a project whose board shows 1,000 of them. Each action runs 30 times. The time macOS needs to deliver a real key press is not included. On the 144 Hz screen used here, the app draws a frame every 14 ms, so 14 ms means the result was ready for the next frame. The screen must not be locked, because the window draws nothing then.
+
+The last row is the time between two frames while the list scrolls and all 10,000 issues change 10 times in a row, far more than a normal sync. No frame was dropped.
+
+| Action | Median | Slowest |
+|---|---|---|
+| Move the selection | 11 ms | 13 ms |
+| Open an issue | 15 ms | 16 ms |
+| Switch to the next issue | 14 ms | 16 ms |
+| Back to the list | 14 ms | 15 ms |
+| Open the search | 41 ms | 43 ms |
+| Search | 14 ms | 15 ms |
+| Open the status choices | 14 ms | 15 ms |
+| Change the status | 31 ms | 32 ms |
+| Filter a list | 14 ms | 15 ms |
+| Open a board | 14 ms | 14 ms |
+| Move to the next column | 13 ms | 14 ms |
+| Move a card | 15 ms | 16 ms |
+| Open a project | 14 ms | 16 ms |
+| Scroll during a sync | 14 ms | 15 ms |
+
+Measured on 2026-12-28 on an Apple M5 Pro.
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `crates/fettle-core` | Jira client, storage, sync, unsent changes and demo data |
+| `crates/fettle-cli` | Command-line program |
+| `src-tauri` | Desktop shell |
+| `src` | React UI: `shell` (window, sidebar, search), `setup` (login, settings), `lists`, `board`, `issue`, `create` and what they share |

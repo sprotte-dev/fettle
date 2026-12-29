@@ -20,7 +20,7 @@ if [[ -f .git ]]; then
     echo "Opening $old. Other worktrees with the same folder name may share this login." >&2
     id=$old
   elif [[ -f "$data/$old/fettle.db" && ! -f "$data/$id/fettle.db" ]]; then
-    echo "Older worktree data exists. See the README about bun run app --recover-worktree." >&2
+    echo "Older worktree data exists. See docs/development.md about bun run app --recover-worktree." >&2
   fi
 fi
 
