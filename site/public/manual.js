@@ -136,8 +136,8 @@ async function join(form) {
   for (const done of forms) {
     for (const field of done.querySelectorAll("input, button")) field.disabled = true;
     done.querySelector("input").value = body.get("email");
-    done.querySelector("button").textContent = "You are on it";
-    tell(done, "Thank you. You get an email when Fettle can be downloaded.");
+    done.querySelector("button").textContent = "On the waitlist";
+    tell(done, "Thank you. You will get an email when Fettle is ready to download.");
   }
 }
 

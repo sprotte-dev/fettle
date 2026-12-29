@@ -17,7 +17,7 @@ Bun.serve({
     if (pathname === "/waitlist" && request.method === "POST") {
       const email = String((await request.formData()).get("email") ?? "");
       return email.includes("@")
-        ? new Response("Thank you. You get an email when Fettle can be downloaded.")
+        ? new Response("Thank you. You will get an email when Fettle is ready to download.")
         : new Response("This is not an email address.", { status: 400 });
     }
     if (pathname.endsWith("/")) pathname += "index.html";

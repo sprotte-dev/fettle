@@ -150,7 +150,7 @@ svg { display: block; }
 .waitlist label { display: block; margin-bottom: 6px; font-weight: 650; }
 .entry { display: flex; flex-wrap: wrap; gap: 8px; }
 .entry input {
-  flex: 1 1 200px;
+  flex: 999 1 200px;
   min-width: 0;
   padding: 12px 14px;
   border: 2px solid var(--ink);
@@ -160,7 +160,8 @@ svg { display: block; }
   color: var(--ink);
   background: var(--paper);
 }
-.entry .button { flex: none; border: 2px solid var(--ink); padding-inline: 20px; font-family: inherit; font-size: 18px; cursor: pointer; }
+/* On a line of its own, it fills the line. */
+.entry .button { flex: 1 0 auto; border: 2px solid var(--ink); padding-inline: 20px; font-family: inherit; font-size: 18px; cursor: pointer; }
 .entry :disabled { opacity: 1; cursor: default; }
 .entry .button:disabled { color: var(--ink); background: transparent; }
 /* As high as its longest message, so that nothing moves. */
@@ -206,6 +207,11 @@ main > .parts { padding-bottom: clamp(48px, 5vw, 80px); }
 .drawing figcaption { margin-top: 8px; }
 figcaption { font-size: 15px; line-height: 1.4; }
 .parts-head p { margin-top: 12px; }
+.if-moving { display: none; }
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .if-moving { display: inline; }
+  .if-still { display: none; }
+}
 .drawing .lead { stroke: var(--ink); stroke-width: 1.1; }
 .dot { fill: var(--ink); }
 .num { fill: var(--paper); stroke: var(--ink); stroke-width: 1.6; }
@@ -283,7 +289,7 @@ main > .first { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr))
 .daily { background: var(--green); }
 main > .daily, main > .data, main > .care { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap); align-items: start; justify-content: center; }
 .daily h2 { grid-column: 1 / span 5; }
-.daily .intro { grid-column: 7 / -1; max-width: 30em; }
+.daily .intro { grid-column: 7 / -1; max-width: 32em; }
 .daily img { border: 2px solid var(--ink); border-radius: 11px; }
 .daily figcaption { max-width: 38em; margin-top: 12px; }
 .fig-board { grid-column: 1 / -1; display: grid; grid-template: auto 1fr / subgrid; margin-top: 20px; }
@@ -292,7 +298,13 @@ main > .daily, main > .data, main > .care { display: grid; grid-template-columns
 .fig-board figcaption { grid-area: 2 / 10 / auto / -1; align-self: end; }
 .fig-search, .fig-due { grid-column: span 6; }
 .fig-writing { margin-top: 32px; }
-.keys { grid-column: 1 / -1; columns: 4; column-gap: clamp(24px, 2.8vw, 44px); margin-block: 28px 32px; }
+.all-keys { grid-column: 1 / -1; margin-top: 32px; border-block: 2px solid var(--ink); }
+.all-keys summary { display: flex; justify-content: space-between; padding: 14px 0 15px; font-size: 18px; font-weight: 650; cursor: pointer; }
+.all-keys summary::-webkit-details-marker { display: none; }
+.all-keys summary::after { content: "+"; width: 1em; font-size: 26px; line-height: 1; text-align: center; }
+.all-keys[open] summary::after { content: "\2212"; }
+.all-keys summary:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.keys { columns: 4; column-gap: clamp(24px, 2.8vw, 44px); padding-block: 12px 6px; }
 .daily table { width: 100%; border-collapse: collapse; }
 .keys table { margin-bottom: 26px; break-inside: avoid; }
 caption { text-align: left; font-size: 18px; font-weight: 650; }
@@ -317,11 +329,24 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
 .fault-table th { font-weight: 650; }
 .fault-table tbody th { font-size: 18px; line-height: 1.3; }
 .fault-table tbody tr:last-child > * { border-bottom: 1px solid var(--ink); }
-.crops { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: 40px; }
-.crop { position: relative; height: 124px; overflow: hidden; border: 2px solid var(--ink); }
-.crop img { position: absolute; bottom: 0; width: 1140px; max-width: none; }
-.crop-left img { left: 0; }
-.crop-right img { right: 0; }
+.crops { display: grid; gap: 28px; margin-top: 40px; }
+/* Shows this part of a picture that is 1200 wide. */
+.crop {
+  position: relative;
+  box-sizing: content-box;
+  aspect-ratio: var(--w) / var(--h);
+  overflow: hidden;
+  border: 2px solid var(--ink);
+}
+.crop img {
+  position: absolute;
+  top: calc(var(--y) / var(--h) * -100%);
+  left: calc(var(--x) / var(--w) * -100%);
+  width: calc(1200 / var(--w) * 100%);
+  max-width: none;
+}
+.crop-offline { --x: 0; --y: 722; --w: 1200; --h: 38; }
+.crop-conflict { --x: 0; --y: 691; --w: 1200; --h: 69; }
 .crops figcaption { margin-top: 10px; }
 
 /* Technical data */
@@ -369,7 +394,6 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
 }
 
 /* The drawing stays in place while it comes apart, see apart.js. */
-.drawing.moving a { pointer-events: none; }
 .drawing.moving .flag { display: none; }
 @media (min-width: 1241px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
   main > .parts { padding-top: 0; }
@@ -378,8 +402,10 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
     position: sticky;
     top: 52px;
     height: calc(100svh - 52px);
+    /* A description near the bottom may reach over the list of parts. */
+    z-index: 1;
     padding: 24px var(--margin) 12px;
-    overflow: clip;
+    overflow-x: clip;
   }
   .stage .parts-head { top: clamp(28px, 4vw, 56px); }
   .stage .drawing { display: flex; flex-direction: column; height: 100%; margin: 0; }
@@ -391,9 +417,10 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .wide { display: none; }
   .tall { display: block; }
   .parts { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: 24px 40px; }
+  .track, .stage { display: contents; }
   .parts-head { grid-column: 1 / -1; }
   .parts-head p { max-width: 34em; }
-  .part-list { columns: 1; margin-top: 0; }
+  .part-list { display: flex; flex-direction: column; justify-content: space-between; margin-top: 0; padding-top: 0; border: 0; }
 }
 @media (max-width: 1100px) {
   .bar ul { gap: 16px; }
@@ -402,30 +429,33 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .parts { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); }
   .cover-art { grid-area: 2 / 1; justify-self: start; width: 100%; margin: -6% 0 24px; }
   .contents { grid-area: 3 / 1; }
-  .crops { grid-template-columns: 1fr; }
+  .crop-offline { --x: 543; --w: 657; }
+  .crop-conflict { --w: 657; --h: 41; }
   .keys { columns: 2; }
 }
 @media (max-width: 900px) {
   .fig-board { display: block; }
   .fig-board table { margin-top: 24px; }
-  .bar { gap: 14px; font-size: 14px; }
-  .bar ul { display: none; }
-  .bar { justify-content: space-between; }
+  .bar { gap: 14px; justify-content: space-between; font-size: 14px; }
+  .bar ul { gap: 14px; }
   .steps { grid-template-columns: minmax(0, 1fr); }
   .steps li { display: grid; grid-template: auto 1fr / minmax(0, 5fr) minmax(0, 6fr); gap: 0 32px; }
   .steps .step { grid-row: 1 / span 2; margin: 0; }
   .first h2, .warning { grid-column: 1 / -1; }
   .warning { margin-top: 20px; }
-  .daily h2, .daily .intro { grid-column: 1 / -1; }
+  .daily h2, .daily .intro, .fig-search, .fig-due { grid-column: 1 / -1; }
   .care h2, .care .columns { grid-column: 1 / -1; }
   .times, .specs { grid-column: 1 / -1; }
   .specs { margin-top: 28px; }
   .specs caption { padding-bottom: 8px; }
 }
+@media (max-width: 760px) {
+  .bar ul { display: none; }
+}
 @media (max-width: 640px) {
   .parts { display: block; }
   .drawing { margin-top: 20px; }
-  .part-list { margin-top: 28px; }
+  .part-list { margin-top: 28px; padding-top: 18px; border-top: 2px solid var(--ink); }
   .what { margin-top: 24px; }
   .cover-art { width: 150%; margin: 20px 0 28px -4%; }
   .card { grid-template-columns: minmax(0, 1fr); }
@@ -437,7 +467,6 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .steps .step { margin-bottom: 12px; }
   .keys { columns: 1; }
   .care .columns { columns: 1; }
-  .fig-search, .fig-due { grid-column: 1 / -1; }
   /* A whole window would be too small to read, so each picture shows the part it is about. */
   .daily img { width: 100%; aspect-ratio: 10 / 11; object-fit: cover; }
   .fig-board img { object-position: 38% 0; }
@@ -449,9 +478,9 @@ caption { text-align: left; font-size: 18px; font-weight: 650; }
   .fault-table tr { padding: 14px 0 16px; border-top: 1px solid var(--ink); }
   .fault-table td { margin-top: 8px; }
   .fault-table td::before { content: attr(data-label); display: block; font-weight: 650; }
-  .crop { height: 132px; }
-  .crop img { width: 940px; }
-  .crop-right img { right: auto; left: -426px; }
+  /* Up to the end of the first sentence. The text below tells the rest. */
+  .crop-offline { --w: 309; }
+  .crop-conflict { --w: 277; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -15,12 +15,13 @@ const TIMES = {
   footer: [0.16, 0.6],
   store: [0.3, 0.7],
   search: [0.36, 0.76],
-  calendar: [0.68, 0.86],
+  calendar: [0.66, 0.8],
 };
 const CAMERA = [0.1, 0.72];
 /** The calendar is not there before someone opens it. */
-const OPENS = [0.63, 0.67];
-const NUMBERS = [0.84, 0.97];
+const OPENS = [0.61, 0.65];
+/** They appear one after the other, as soon as nothing moves any more. */
+const NUMBERS = [0.8, 0.9];
 /** On a narrow screen, a number appears once these parts are in place: its own, and the one that covers it. */
 const NEEDS = {
   1: ["sidebar", "search"],
@@ -67,6 +68,12 @@ function read(svg) {
       id: Number(label.dataset.num ?? label.dataset.lead),
     })),
   };
+}
+
+/** A number can be used as soon as it is there. */
+function fade(label, opacity) {
+  label.style.opacity = opacity;
+  label.style.pointerEvents = opacity < 1 ? "none" : "";
 }
 
 /** Draws every part at its own progress, from 0 to 1. */
@@ -136,12 +143,12 @@ function drawWide(progress) {
   const step = (NUMBERS[1] - NUMBERS[0]) / 14;
   for (const { label, id } of wide.labels) {
     const start = NUMBERS[0] + (id - 1) * step;
-    label.style.opacity = within(progress, [start, start + 0.03]);
+    fade(label, within(progress, [start, start + 0.03]));
   }
-  // The numbers can be used once all of them are there.
   const wasMoving = figure.classList.contains("moving");
-  figure.classList.toggle("moving", progress < 1);
-  if (wasMoving && progress === 1) figure.dispatchEvent(new Event("settled"));
+  const isMoving = progress < NUMBERS[0];
+  figure.classList.toggle("moving", isMoving);
+  if (wasMoving && !isMoving) figure.dispatchEvent(new Event("settled"));
 }
 
 /** On a narrow screen, every part leaves the one above it when it comes into view. */
@@ -153,7 +160,7 @@ function drawTall() {
   draw(tall, progressOf);
   for (const { label, id } of tall.labels) {
     const least = Math.min(1, ...(NEEDS[id] ?? []).map(progressOf));
-    label.style.opacity = within(least, [0.8, 1]);
+    fade(label, within(least, [0.8, 1]));
   }
 }
 
@@ -189,8 +196,8 @@ function start() {
   draw(tall, () => 1);
   moveCamera(wide.camera, 1);
   figure.classList.remove("moving");
-  const faded = [...wide.labels, ...tall.labels].map(({ label }) => label);
-  for (const element of [...faded, ...calendar]) element.style.opacity = "";
+  for (const { label } of [...wide.labels, ...tall.labels]) fade(label, 1);
+  for (const element of calendar) element.style.opacity = "";
   if (!isWide.matches) {
     tall.tops = Object.fromEntries(Object.entries(tall.parts).map(([id, { group }]) => [id, group.getBBox().y]));
   }
@@ -204,7 +211,7 @@ start();
 
 // Whoever moves through the numbers with the keyboard wants to see them.
 figure.addEventListener("focusin", ({ target }) => {
-  if (!figure.classList.contains("moving") || !target.matches("[data-num]")) return;
+  if (!isWide.matches || !target.matches("[data-num]") || target.style.opacity === "1") return;
   const { bottom } = track.getBoundingClientRect();
   scrollBy({ top: bottom - innerHeight, behavior: "instant" });
 });
