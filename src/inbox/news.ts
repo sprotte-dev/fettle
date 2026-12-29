@@ -34,13 +34,14 @@ export function describe(events: NewsEvent[]): Piece[] {
   return [
     ...lastOf(mentions, mentioned),
     ...lastOf(pick("assigned"), assigned),
+    ...enteredBy(pick("entered")),
     ...lastOf(
       created.filter((event) => !event.mentionsUser),
-      (event) => piece(event, event.assignsUser ? "created this for you" : "created this"),
+      createdBy,
     ),
     ...commented(comments.filter((event) => !event.mentionsUser)),
     ...moved(changes.filter(isStatus)),
-    ...changed(changes.filter((event) => !isStatus(event))),
+    ...changed(events.filter(isOtherChange)),
   ];
 }
 
@@ -83,6 +84,21 @@ function assigned(event: Of<"assigned">): Piece {
   return piece(event, event.fromUser ? `${text} instead of you` : text);
 }
 
+/** Everyone has a sentence of their own, the latest last. */
+function enteredBy(events: Of<"entered">[]): Piece[] {
+  const names = new Set(events.map(({ author }) => nameOf(author)));
+  return [...names].flatMap((name) => {
+    const own = events.filter(({ author }) => nameOf(author) === name);
+    const fields = list.format(new Set(own.map(({ field }) => field)));
+    return lastOf(own, (event) => piece(event, `added you as ${fields}`));
+  });
+}
+
+function createdBy(event: Of<"created">): Piece {
+  if (event.assignsUser) return piece(event, "created this for you");
+  return piece(event, event.userAs ? `created this with you as ${event.userAs}` : "created this");
+}
+
 function commented(comments: Of<"comment">[]): Piece[] {
   return lastOf(comments, (last, count) => {
     const names = [...new Set(comments.map(({ author }) => nameOf(author)).reverse())];
@@ -114,16 +130,26 @@ const NOUNS: Record<ChangedField, string> = {
   sprint: "sprint",
 };
 
-function changed(changes: Of<"changed">[]): Piece[] {
-  const fields = [...new Set(changes.map(({ field }) => field))];
+type OtherChange = Of<"changed"> | Of<"fieldChanged">;
+
+const isOtherChange = (event: NewsEvent): event is OtherChange =>
+  event.kind === "fieldChanged" || (event.kind === "changed" && event.field !== "status");
+
+const nounOf = (event: OtherChange) =>
+  event.kind === "changed" ? `the ${NOUNS[event.field]}` : event.field;
+
+function changed(changes: OtherChange[]): Piece[] {
   return lastOf(changes, (last, count) => {
-    const text =
-      count === 1 ? changedOne(last) : `changed ${list.format(fields.map((field) => `the ${NOUNS[field]}`))}`;
-    return piece(last, text);
+    const nouns = list.format(new Set(changes.map(nounOf)));
+    return piece(last, count === 1 ? changedOne(last) : `changed ${nouns}`);
   });
 }
 
-function changedOne({ field, from, to }: Of<"changed">) {
+function changedOne(event: OtherChange) {
+  if (event.kind === "fieldChanged") {
+    return `changed ${event.field}${event.to === null ? "" : ` to ${event.to}`}`;
+  }
+  const { field, from, to } = event;
   switch (field) {
     case "summary":
       return "changed the summary";

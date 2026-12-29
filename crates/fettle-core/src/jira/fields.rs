@@ -2,6 +2,7 @@
 //! an app can put anything into its fields, and the issue has to open anyway.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
     slice,
 };
@@ -248,6 +249,17 @@ fn write_times(value: Option<&FieldValue>) -> Value {
 /// The most boards whose sprints are worth the wait.
 const MOST_BOARDS: usize = 20;
 
+/// How the ID of a field that a team has added begins.
+pub(crate) const CUSTOM_FIELD: &str = "customfield_";
+
+/// How a search calls the field.
+pub(crate) fn name_in_search(field_id: &str) -> Cow<'_, str> {
+    match field_id.strip_prefix(CUSTOM_FIELD) {
+        Some(number) => format!("cf[{number}]").into(),
+        None => field_id.into(),
+    }
+}
+
 impl JiraClient {
     /// What the user can choose for a field whose form does not list it. `None` for all others.
     pub(crate) async fn find_options(
@@ -267,13 +279,12 @@ impl JiraClient {
 
     /// What Jira itself suggests while someone writes a search.
     async fn suggestions(&self, field_id: &str, query: &str) -> Result<Vec<Choice>, JiraError> {
-        let name = match field_id.strip_prefix("customfield_") {
-            Some(number) => &format!("cf[{number}]"),
-            None => field_id,
-        };
         let request = self
             .get("/rest/api/3/jql/autocompletedata/suggestions")
-            .query(&[("fieldName", name), ("fieldValue", query)]);
+            .query(&[
+                ("fieldName", &*name_in_search(field_id)),
+                ("fieldValue", query),
+            ]);
         let found: RawSuggestions = self.send(request).await?;
         let suggestion = |raw: RawSuggestion| Choice {
             name: without_markup(&raw.display_name),

@@ -14,6 +14,9 @@ impl FakeJira {
         if self.has_no_watching && jql.contains("watcher") {
             return refused("Field 'watcher' does not exist.");
         }
+        if self.unsearchable.is_some_and(|field| jql.contains(field)) {
+            return refused("The field is not searchable.");
+        }
         if self.is_gone(&jql) {
             return refused("The value does not exist for 'project'.");
         }
@@ -58,6 +61,14 @@ impl FakeJira {
             // The inbox.
             if jql.starts_with("project in (") {
                 return issue.changed && jql.contains(&issue.project.to_string());
+            }
+            if jql.contains("cf[") {
+                let names_user = |(id, value): (&String, &Value)| {
+                    let number = id.strip_prefix("customfield_").unwrap_or_default();
+                    jql.contains(&format!("cf[{number}] = currentUser()"))
+                        && value.to_string().contains(&format!("\"{user}\""))
+                };
+                return issue.changed && issue.fields.as_object().unwrap().iter().any(names_user);
             }
             if jql.contains("reporter = currentUser()") {
                 let is_mentioned = || {
@@ -135,13 +146,24 @@ impl FakeJira {
     /// One change on every page.
     pub(super) fn history(&mut self, request: &Request) -> Value {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
-        assert!(body["fieldIds"].as_array().unwrap().len() <= 10);
+        let fields = body["fieldIds"].as_array().unwrap();
+        assert!((1..=10).contains(&fields.len()));
         let ids = body["issueIdsOrKeys"].as_array().unwrap();
         let changes: Vec<_> = self
             .issues
             .iter()
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
-            .flat_map(|issue| issue.history.iter().map(|change| (issue.id, change)))
+            .flat_map(|issue| {
+                issue
+                    .history
+                    .iter()
+                    .map(|change| (issue.id, change.clone()))
+            })
+            .filter_map(|(id, mut change)| {
+                let items = change["items"].as_array_mut().unwrap();
+                items.retain(|item| fields.contains(&item["fieldId"]));
+                (!items.is_empty()).then_some((id, change))
+            })
             .collect();
         let page = body["nextPageToken"]
             .as_str()

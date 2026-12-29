@@ -143,16 +143,17 @@ impl Syncer {
                 return Ok(true);
             }
         }
-        if self.lists.needs_inbox {
-            self.lists.needs_inbox = false;
-            self.update_inbox().await?;
-            return Ok(true);
-        }
         if self.lists.needs_choices
             && (self.lists.choices_tried.is_none()
                 || self.lists.choices_tried < self.lists.round_started)
         {
             self.load_choices().await?;
+            return Ok(true);
+        }
+        // It has to know all fields for people, or it would miss the news about a new one.
+        if self.lists.needs_inbox {
+            self.lists.needs_inbox = false;
+            self.update_inbox().await?;
             return Ok(true);
         }
         for list in others.iter().filter(|list| !first.contains(list)) {

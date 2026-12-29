@@ -374,7 +374,8 @@ export type NewsEvent = {
   isForUser: boolean;
   isRead: boolean;
 } & (
-  | { kind: "created"; assignsUser: boolean; mentionsUser: boolean }
+  /** `userAs` is a field for people that names the user from the start, such as a reviewer. */
+  | { kind: "created"; assignsUser: boolean; mentionsUser: boolean; userAs: string | null }
   /** `text` is the beginning, without formatting. */
   | { kind: "comment"; commentId: string; text: string; mentionsUser: boolean }
   /** The description names the user now. */
@@ -382,6 +383,13 @@ export type NewsEvent = {
   | { kind: "assigned"; to: string | null; toUser: boolean; fromUser: boolean }
   /** `null` when the field was or is empty. Both are `null` for a description. */
   | { kind: "changed"; field: ChangedField; from: string | null; to: string | null }
+  /** Someone has entered the user in this field for people. */
+  | { kind: "entered"; field: string }
+  /**
+   * A field that the user has chosen for lists. `to` is `null` when it is empty now or too
+   * complicated for one line.
+   */
+  | { kind: "fieldChanged"; field: string; to: string | null }
 );
 
 export interface ProjectChoice extends Project {

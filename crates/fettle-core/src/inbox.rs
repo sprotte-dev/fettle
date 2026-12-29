@@ -46,6 +46,9 @@ pub enum News {
     Created {
         assigns_user: bool,
         mentions_user: bool,
+        /// A field for people that names the user from the start, such as a reviewer. Missing in
+        /// events from older versions of Fettle.
+        user_as: Option<String>,
     },
     Comment {
         comment_id: String,
@@ -60,10 +63,18 @@ pub enum News {
         to_user: bool,
         from_user: bool,
     },
+    /// Someone has entered the user in a field for people.
+    Entered { field: String },
     Changed {
         field: ChangedField,
         /// `None` when it was empty. The description never says what was there.
         from: Option<String>,
+        to: Option<String>,
+    },
+    /// The same for a field that the user has chosen for lists.
+    FieldChanged {
+        field: String,
+        /// `None` when it is empty now or too complicated for one line.
         to: Option<String>,
     },
 }
@@ -122,11 +133,12 @@ impl News {
             Self::Created {
                 assigns_user,
                 mentions_user,
-            } => *assigns_user || *mentions_user,
+                user_as,
+            } => *assigns_user || *mentions_user || user_as.is_some(),
             Self::Comment { mentions_user, .. } => *mentions_user,
-            Self::Mentioned => true,
+            Self::Mentioned | Self::Entered { .. } => true,
             Self::Assigned { to_user, .. } => *to_user,
-            Self::Changed { .. } => false,
+            Self::Changed { .. } | Self::FieldChanged { .. } => false,
         }
     }
 }
@@ -165,6 +177,17 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn reads_events_from_older_versions() {
+        let saved = json!({ "kind": "created", "assignsUser": true, "mentionsUser": false });
+        let news = News::Created {
+            assigns_user: true,
+            mentions_user: false,
+            user_as: None,
+        };
+        assert_eq!(serde_json::from_value::<News>(saved).unwrap(), news);
+    }
 
     #[test]
     fn finds_a_mention_at_any_depth() {

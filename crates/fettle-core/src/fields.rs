@@ -253,6 +253,10 @@ impl FieldType {
         !matches!(self, Self::LongText | Self::TimeTracking | Self::Other)
     }
 
+    pub(crate) fn is_person(self) -> bool {
+        matches!(self, Self::Person | Self::People)
+    }
+
     /// Whether the user adds and removes values one by one.
     pub(crate) fn has_several(self) -> bool {
         matches!(

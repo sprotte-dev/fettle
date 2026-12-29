@@ -34,7 +34,8 @@ pub(crate) struct Item {
 }
 
 impl JiraClient {
-    /// The changes of these fields, at most 10, by issue ID.
+    /// The changes of these fields, at most 10, by issue ID. Leaves out everything else that
+    /// someone has changed at the same time.
     pub(crate) async fn history(
         &self,
         issue_ids: &[String],

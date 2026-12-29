@@ -85,6 +85,28 @@ test("names the other fields", () => {
   ).toBe("Sam Potter changed the priority and the sprint");
 });
 
+test("names the fields that a team has added like Jira does", () => {
+  const entered = (field: string) => by(0, { kind: "entered", field });
+  const changed = (field: string, to: string | null) =>
+    by(0, { kind: "fieldChanged", field, to }, false);
+  expect(say(entered("Reviewer"))).toBe("Sam Potter added you as Reviewer");
+  expect(say(changed("Story points", "3"), entered("Reviewer"), entered("QA engineer"))).toBe(
+    "Sam Potter added you as Reviewer and QA engineer · changed Story points to 3",
+  );
+  expect(say(entered("Reviewer"), by(1, { kind: "entered", field: "QA engineer" }))).toBe(
+    "Sam Potter added you as Reviewer · Alex Mug added you as QA engineer",
+  );
+  expect(say(changed("Planned for", null))).toBe("Sam Potter changed Planned for");
+  const priority = by(0, { kind: "changed", field: "priority", from: "Low", to: "High" });
+  expect(say(priority, changed("Severity", "Low"))).toBe(
+    "Sam Potter changed the priority and Severity",
+  );
+  const created = { kind: "created", assignsUser: false, mentionsUser: false } as const;
+  expect(say(by(0, { ...created, userAs: "Reviewer" }))).toBe(
+    "Sam Potter created this with you as Reviewer",
+  );
+});
+
 test("one event for the user is enough for their section, until it is read", () => {
   const item = (...events: NewsEvent[]) => ({ issue: {} as never, events });
   const quiet = by(0, status("To Do", "Done"), false);

@@ -1,6 +1,9 @@
 //! Finds out what others have done with the issues that concern the user.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    iter,
+};
 
 use jiff::{SignedDuration, Timestamp};
 
@@ -10,14 +13,17 @@ use super::{
     load::minutes_since,
 };
 use crate::{
+    fields::{Field, FieldType},
     inbox::{ChangedField, Event, News, mentions},
     issue::{IssueDetails, Person},
     jira::{
         JiraClient, JiraError,
+        fields::{CUSTOM_FIELD, name_in_search},
         history::{Entry, Item},
+        search::IDS_PER_REQUEST,
         unless_refused,
     },
-    store::inbox::InboxUpdate,
+    store::{StoreError, inbox::InboxUpdate},
 };
 
 /// How far the first look goes back.
@@ -41,6 +47,12 @@ const FIELDS: [(&str, ChangedField); 6] = [
     ("attachment", ChangedField::Attachment),
 ];
 const ASSIGNEE: &str = "assignee";
+/// Jira does not accept more in one request for changes.
+const MOST_IN_HISTORY: usize = 10;
+/// A site can have hundreds of them, and the address of a request must not get too long.
+const PEOPLE_PER_SEARCH: usize = 50;
+/// More issues with the user in a field than anyone reads news about.
+const MOST_NAMING_USER: usize = 500;
 
 impl Syncer {
     /// Adds everything since the last time to the inbox.
@@ -64,10 +76,23 @@ impl Syncer {
             .filter(|choice| choice.is_chosen)
             .map(|choice| choice.project.id)
             .collect();
+        let (people, chosen) = self.interesting_fields()?;
         let jira = &self.jira;
         let news = format!("({following} OR {MENTIONED}) AND updated >= -{minutes}m");
-        let (mut issues, new) =
-            tokio::try_join!(jira.issues(&news), new_issues(jira, &projects, minutes))?;
+        let (mut issues, naming_user, new) = tokio::try_join!(
+            jira.issues(&news),
+            naming_user(jira, &people, minutes),
+            new_issues(jira, &projects, minutes)
+        )?;
+        let others: Vec<_> = naming_user
+            .into_iter()
+            .filter(|id| !issues.iter().any(|details| details.issue.id == *id))
+            .collect();
+        for ids in others.chunks(IDS_PER_REQUEST) {
+            let found = jira.issues(&format!("id in ({})", ids.join(","))).await;
+            // One of them can be gone by now.
+            issues.extend(unless_refused(found)?.unwrap_or_default());
+        }
         for details in &mut issues {
             // The search only sends the latest comments.
             let has_more = details.comment_count as usize > details.comments.len();
@@ -92,15 +117,31 @@ impl Syncer {
             .chain([ASSIGNEE])
             .chain(sprint)
             .collect();
-        let history = if ids.is_empty() {
-            HashMap::new()
-        } else {
-            jira.history(&ids, &fields).await?
-        };
+        let user = &state.user.id;
+        let others: Vec<&str> = people
+            .iter()
+            .filter(|field| !chosen.contains(field))
+            .filter(|field| {
+                issues
+                    .iter()
+                    .any(|details| has_person(details, field, user))
+            })
+            .chain(&chosen)
+            .map(|field| field.id.as_str())
+            .collect();
+        // The first request stays on its own, because its events are known by their position.
+        let mut history: HashMap<String, Vec<Entry>> = HashMap::new();
+        for fields in iter::once(&fields[..]).chain(others.chunks(MOST_IN_HISTORY)) {
+            for (id, entries) in jira.history(&ids, fields).await? {
+                history.entry(id).or_default().extend(entries);
+            }
+        }
 
         let reader = Reader {
-            user: &state.user.id,
+            user,
             sprint,
+            people: &people,
+            chosen: &chosen,
             since: since - CLOCK_TOLERANCE,
         };
         let mut events = Vec::new();
@@ -108,7 +149,7 @@ impl Syncer {
         for details in &issues {
             let id = &details.issue.id;
             let history = history.get(id).map_or(&[][..], Vec::as_slice);
-            let is_followed = followed.contains(id);
+            let is_followed = followed.contains(id) || reader.is_in_chosen_field(details);
             let found = reader.events(details, history, is_followed);
             events.extend(found.into_iter().map(|event| (id.clone(), event)));
             let own = details.comments.iter();
@@ -140,6 +181,28 @@ impl Syncer {
         self.changed.extend(changed);
         self.alerts.extend(alerts);
         self.load_missing().await
+    }
+
+    /// The fields for people that a team has added, and all fields that the user has chosen for
+    /// lists. Neither contains what every issue has.
+    fn interesting_fields(&self) -> Result<(Vec<Field>, Vec<Field>), StoreError> {
+        let all = self.store.list_fields()?;
+        let people = all
+            .iter()
+            .map(|choice| &choice.field.field)
+            .filter(|field| field.kind.is_person() && field.id.starts_with(CUSTOM_FIELD));
+        let people = people.cloned().collect();
+        let sprint = self.sprint_field.as_ref().and_then(Option::as_deref);
+        let chosen = all
+            .into_iter()
+            .filter(|choice| choice.is_chosen)
+            .map(|choice| choice.field.field)
+            .filter(|field| {
+                sprint != Some(&field.id)
+                    && field.id != ASSIGNEE
+                    && !FIELDS.iter().any(|(known, _)| *known == field.id)
+            });
+        Ok((people, chosen.collect()))
     }
 
     async fn load_missing(&mut self) -> Result<(), SyncError> {
@@ -179,6 +242,41 @@ async fn followed(jira: &JiraClient, minutes: i64) -> Result<(String, HashSet<St
     Ok((following, found.into_iter().collect()))
 }
 
+/// The IDs of the issues with recent changes that have the user in one of these fields.
+async fn naming_user(
+    jira: &JiraClient,
+    people: &[Field],
+    minutes: i64,
+) -> Result<Vec<String>, JiraError> {
+    let mut issues = Vec::new();
+    let mut blocks: Vec<_> = people.chunks(PEOPLE_PER_SEARCH).collect();
+    while let Some(fields) = blocks.pop() {
+        let conditions: Vec<_> = fields
+            .iter()
+            .map(|field| format!("{} = currentUser()", name_in_search(&field.id)))
+            .collect();
+        let jql = format!(
+            "({}) AND updated >= -{minutes}m ORDER BY updated DESC",
+            conditions.join(" OR ")
+        );
+        let found = jira.first_issue_ids(&jql, Some(MOST_NAMING_USER)).await;
+        match unless_refused(found)? {
+            Some(found) => issues.extend(found.issues),
+            // Jira cannot search one of them, which must not hide the news about the others.
+            None if fields.len() > 1 => blocks.extend(fields.chunks(fields.len().div_ceil(2))),
+            None => {}
+        }
+    }
+    issues.sort();
+    issues.dedup();
+    Ok(issues)
+}
+
+fn has_person(details: &IssueDetails, field: &Field, id: &str) -> bool {
+    let value = details.other_value(&field.id);
+    value.is_some_and(|value| value.people().iter().any(|person| person.id == id))
+}
+
 /// The latest issues that someone has created in one of the projects.
 async fn new_issues(
     jira: &JiraClient,
@@ -212,6 +310,10 @@ struct Reader<'a> {
     user: &'a str,
     /// The field with the sprints.
     sprint: Option<&'a str>,
+    /// All fields for people that a team has added.
+    people: &'a [Field],
+    /// The fields that the user has chosen for lists.
+    chosen: &'a [Field],
     since: Timestamp,
 }
 
@@ -220,8 +322,16 @@ impl Reader<'_> {
         person.is_some_and(|person| person.id == self.user)
     }
 
+    /// The user cares about a field that they have chosen for lists, so an issue that has them in
+    /// there is one of theirs.
+    fn is_in_chosen_field(&self, details: &IssueDetails) -> bool {
+        self.chosen
+            .iter()
+            .any(|field| has_person(details, field, self.user))
+    }
+
     /// What others have done. About an issue that the user does not follow, only being mentioned
-    /// counts.
+    /// or entered counts.
     fn events(&self, details: &IssueDetails, history: &[Entry], is_followed: bool) -> Vec<Event> {
         let issue = &details.issue;
         let is_own =
@@ -238,7 +348,11 @@ impl Reader<'_> {
         let changes = history.iter().flat_map(|entry| {
             let items = entry.items.iter().enumerate();
             items.filter_map(move |(index, item)| {
-                let news = self.change(item)?;
+                let (part, news) = match self.change(item) {
+                    Some(news) => (index.to_string(), news),
+                    // A field with several values can have a change for each. They share this ID.
+                    None => (item.field_id.clone()?, self.field_change(details, item)?),
+                };
                 let is_for_user = match news {
                     News::Assigned {
                         to_user, from_user, ..
@@ -250,7 +364,7 @@ impl Reader<'_> {
                     _ => news.is_urgent(),
                 };
                 Some(Event {
-                    id: format!("change:{}:{index}", entry.id),
+                    id: format!("change:{}:{part}", entry.id),
                     created: entry.created,
                     author: entry.author.clone(),
                     is_for_user,
@@ -288,7 +402,16 @@ impl Reader<'_> {
         let was_assigned = later
             .iter()
             .any(|news| matches!(news, News::Assigned { .. }));
+        let was_entered = |field: &Field| {
+            let mut items = history.iter().flat_map(|entry| &entry.items);
+            items.any(|item| item.field_id.as_ref() == Some(&field.id) && self.enters_user(item))
+        };
+        let user_as = self
+            .people
+            .iter()
+            .find(|field| has_person(details, field, self.user) && !was_entered(field));
         let news = News::Created {
+            user_as: user_as.map(|field| field.name.clone()),
             assigns_user: !was_assigned && self.is_user(issue.assignee.as_ref()),
             mentions_user: !later.contains(&News::Mentioned)
                 && details
@@ -303,6 +426,47 @@ impl Reader<'_> {
             is_for_user: news.is_urgent(),
             is_read: false,
             news,
+        })
+    }
+
+    /// Whether the user is in there now and was not before.
+    fn enters_user(&self, item: &Item) -> bool {
+        // Jira writes several people as "[1, 2]", and those of a service project as "1, 2".
+        let has_user = |ids: &Option<String>| {
+            let ids = ids.as_deref().unwrap_or_default();
+            without_brackets(ids).split(", ").any(|id| id == self.user)
+        };
+        has_user(&item.to) && !has_user(&item.from)
+    }
+
+    fn field_change(&self, details: &IssueDetails, item: &Item) -> Option<News> {
+        let id = item.field_id.as_deref()?;
+        let is_meant = |field: &&Field| field.id == id;
+        if let Some(field) = self.people.iter().find(is_meant)
+            && self.enters_user(item)
+            // Someone can have undone it since then.
+            && has_person(details, field, self.user)
+        {
+            return Some(News::Entered {
+                field: field.name.clone(),
+            });
+        }
+        let field = self.chosen.iter().find(is_meant)?;
+        // Jira writes days in American English, some IDs into the text, and one change for every
+        // version that comes or goes.
+        let is_readable = field.kind.is_person()
+            || matches!(
+                field.kind,
+                FieldType::Number | FieldType::Text | FieldType::Choice | FieldType::Choices
+            );
+        let mut to = item.to_name.as_deref().filter(|_| is_readable);
+        if field.kind.has_several() {
+            to = to.map(without_brackets);
+        }
+        let to = to.filter(|text| !text.is_empty());
+        Some(News::FieldChanged {
+            field: field.name.clone(),
+            to: to.map(str::to_owned),
         })
     }
 
@@ -340,4 +504,11 @@ impl Reader<'_> {
         };
         Some(News::Changed { field, from, to })
     }
+}
+
+fn without_brackets(text: &str) -> &str {
+    let inner = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    inner.unwrap_or(text)
 }

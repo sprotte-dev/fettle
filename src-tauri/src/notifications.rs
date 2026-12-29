@@ -1,4 +1,4 @@
-//! Tells the user about mentions and new assignments, unless they are looking at Fettle.
+//! Tells the user about what needs them, such as a mention, unless they are looking at Fettle.
 
 use std::{path::Path, sync::Mutex};
 
@@ -59,14 +59,21 @@ impl From<&Alert> for Notification {
         let author = alert.event.author.as_ref();
         let name = author.map_or("Someone", |person| person.name.as_str());
         let (action, text) = match &alert.event.news {
-            News::Comment { text, .. } => ("mentioned you", text.as_str()),
-            News::Assigned { .. } => ("assigned an issue to you", ""),
+            News::Comment { text, .. } => ("mentioned you".into(), text.as_str()),
+            News::Assigned { .. } => ("assigned an issue to you".into(), ""),
+            News::Entered { field } => (format!("added you as {field}"), ""),
             News::Created {
                 assigns_user: true, ..
-            } => ("created an issue for you", ""),
-            News::Created { .. } | News::Mentioned | News::Changed { .. } => {
-                ("mentioned you in the description", "")
-            }
+            } => ("created an issue for you".into(), ""),
+            News::Created {
+                user_as: Some(field),
+                mentions_user: false,
+                ..
+            } => (format!("created an issue with you as {field}"), ""),
+            News::Created { .. }
+            | News::Mentioned
+            | News::Changed { .. }
+            | News::FieldChanged { .. } => ("mentioned you in the description".into(), ""),
         };
         Self {
             id: alert.event.id.clone(),
@@ -92,7 +99,7 @@ fn notifications_for(alerts: &[Alert]) -> Vec<Notification> {
         id: "several".into(),
         issue_id: None,
         comment_id: None,
-        title: format!("{} new mentions and assignments", alerts.len()),
+        title: format!("{} new events for you", alerts.len()),
         subtitle: String::new(),
         text: keys.join(", "),
     }]
@@ -310,6 +317,12 @@ mod tests {
         };
         let title = Notification::from(&alert("6", assigned)).title;
         assert_eq!(title, "Sam Potter assigned an issue to you");
+
+        let entered = News::Entered {
+            field: "Reviewer".into(),
+        };
+        let title = Notification::from(&alert("7", entered)).title;
+        assert_eq!(title, "Sam Potter added you as Reviewer");
     }
 
     #[test]
@@ -319,7 +332,7 @@ mod tests {
         let [notification] = &notifications_for(&alerts)[..] else {
             panic!("there is one");
         };
-        assert_eq!(notification.title, "4 new mentions and assignments");
+        assert_eq!(notification.title, "4 new events for you");
         assert_eq!(notification.text, "TEA-1, TEA-2, TEA-3, TEA-4");
         assert_eq!(notification.issue_id, None);
     }
