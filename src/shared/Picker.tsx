@@ -13,6 +13,8 @@ export interface Choice<T> {
   label: string;
   icon?: ReactNode;
   hint?: string;
+  /** Shown after the hint. Typing does not search it. */
+  remark?: string;
   /** Set for lists in which several can be chosen. */
   isChosen?: boolean;
   value: T;
@@ -20,6 +22,8 @@ export interface Choice<T> {
 
 interface Props<T> {
   label: string;
+  /** In the empty text field. By default, the label. */
+  placeholder?: string;
   anchor?: Anchor;
   /** Missing while they load. */
   choices: Choice<T>[] | undefined;
@@ -35,6 +39,9 @@ interface Props<T> {
   note?: string;
   /** Shown when there is nothing to choose. */
   empty: string;
+  /** Above the text field and below the choices. */
+  header?: ReactNode;
+  footer?: ReactNode;
   /** Closing the picker afterwards is up to the owner. */
   onChoose: (value: T) => void;
   onClose: () => void;
@@ -58,7 +65,7 @@ export function Picker<T>(props: Props<T>) {
   return (
     <Palette
       label={label}
-      placeholder={label}
+      placeholder={props.placeholder ?? label}
       anchor={anchor}
       width={width}
       query={query}
@@ -77,6 +84,8 @@ export function Picker<T>(props: Props<T>) {
         return selected !== undefined;
       }}
       onClose={onClose}
+      header={props.header}
+      footer={props.footer}
     >
       {error !== undefined ? (
         <p role="alert">{error}</p>
@@ -106,6 +115,7 @@ export function Picker<T>(props: Props<T>) {
               {choice.icon}
               <span>{choice.label}</span>
               {choice.hint && <span className="muted">{choice.hint}</span>}
+              {choice.remark && <span className="muted">{choice.remark}</span>}
               {choice.isChosen && <span className="chosen">✓</span>}
             </div>
           ))}

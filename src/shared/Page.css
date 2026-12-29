@@ -34,6 +34,17 @@
   color: var(--text);
 }
 
+.message button {
+  margin-top: 12px;
+  padding: 4px 12px;
+  color: var(--text);
+  background: var(--selected);
+}
+
+.message button:hover {
+  background: var(--line);
+}
+
 .toolbar .subtitle {
   flex-shrink: 2;
   overflow: hidden;

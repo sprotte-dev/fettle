@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { UserEvent } from "@testing-library/user-event";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
+import { App } from "./App";
 import {
   backend,
   finishSync,
@@ -497,4 +498,38 @@ test("still finds saved issues when Jira cannot be reached", async () => {
 
   await dialog.findByText("All of Jira is not available: Could not reach Jira.");
   expect(dialog.getAllByRole("option")).toHaveLength(2);
+});
+
+test("shows every shortcut with a question mark, but not while writing", async () => {
+  const user = await renderApp();
+  const footer = screen.getByRole("contentinfo");
+  within(footer).getByText("⌘K");
+
+  await user.keyboard("?");
+  const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+  within(dialog).getByText("Change status");
+  await user.keyboard("?");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("f?");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("leads from an empty list to the projects or the search", async () => {
+  backend.issues = [];
+  backend.projects = [project("1", "Kitchen", false)];
+  const user = userEvent.setup();
+  render(<App />);
+
+  await user.click(
+    await within(await screen.findByRole("main")).findByRole("button", { name: /Choose projects/ }),
+  );
+  await user.keyboard("kitch{Enter}{Meta>}p{/Meta}");
+  await screen.findByText("New issues appear here by themselves.");
+  expect(within(screen.getByRole("main")).queryByRole("button", { name: /Choose projects/ })).toBeNull();
+
+  await user.keyboard("{Meta>}3{/Meta}");
+  await screen.findByText("Every issue you open appears here.");
+  await user.click(screen.getByRole("button", { name: /^Search ⌘K/ }));
+  screen.getByRole("dialog", { name: "Search" });
 });

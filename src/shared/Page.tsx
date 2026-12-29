@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ListState } from "../backend";
 import { CreateButton } from "../create/CreateButton";
+import { ACTIONS, actionKey, useActions, type ActionId } from "./actions";
 import { SearchIcon, SidebarIcon, StateIcon } from "./icons";
 import { ActionButton } from "./Tooltip";
 import "./Page.css";
@@ -38,11 +39,24 @@ export function Page({ title, subtitle, state, buttons, children }: Props) {
   );
 }
 
-export function Message({ title, text }: { title: string; text?: string }) {
+interface MessageProps {
+  title: string;
+  text?: string;
+  /** What helps to go on from here. */
+  action?: ActionId;
+}
+
+export function Message({ title, text, action }: MessageProps) {
+  const actions = useActions();
   return (
     <div className="message" role="status">
       <h2>{title}</h2>
       {text && <p>{text}</p>}
+      {action && (
+        <button type="button" onClick={() => actions.run(action)}>
+          {ACTIONS[action].name} <kbd>{actionKey(ACTIONS[action])}</kbd>
+        </button>
+      )}
     </div>
   );
 }

@@ -3,11 +3,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { Session } from "../backend";
+import type { ProjectChoice, Session } from "../backend";
 import { App } from "../shell/App";
 import {
   backend,
   changeSession,
+  finishSync,
   issue,
   ISSUES,
   ME,
@@ -66,6 +67,71 @@ test("asks for the login, checks it and shows the issues without a restart", asy
   await screen.findAllByRole("option");
   expect(backend.logins).toEqual([{ site: "my-team", email: "sam@example.com", token: "secret" }]);
   expect(screen.queryByLabelText("API token")).toBeNull();
+});
+
+const project = (id: string, name: string, isChosen = false): ProjectChoice => ({
+  id,
+  key: name.toUpperCase(),
+  name,
+  isChosen,
+  boards: [],
+});
+
+test("asks for the projects after the first login, those with own issues first", async () => {
+  backend.projects = [project("1", "Attic"), project("2", "Kitchen")];
+  const kitchen = { id: "2", key: "KITCHEN", name: "Kitchen" };
+  backend.issues = ISSUES.map((issue) => ({ ...issue, project: kitchen }));
+  const user = await renderLogin();
+  await fillIn(user);
+
+  const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
+  const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
+  await waitFor(() => expect(names()).toEqual(["KitchenKITCHEN4 assigned to you", "AtticATTIC"]));
+  within(dialog).getByRole("button", { name: "Skip" });
+
+  // The list behind it cannot take the focus in a real browser.
+  await user.type(within(dialog).getByRole("combobox"), "{Enter}");
+  const sidebar = screen.getByRole("navigation", { name: "Lists" });
+  await within(sidebar).findByRole("button", { name: /^Kitchen/ });
+  within(dialog).getByRole("button", { name: "Done" }).focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(backend.projects.map(({ isChosen }) => isChosen)).toEqual([false, true]);
+});
+
+test("keeps the projects in place while choosing, and finds them only by name", async () => {
+  const projects = ["1", "2", "3"].map((id) => ({ id, key: id, name: id }));
+  backend.projects = [project("1", "Attic"), project("2", "Kitchen"), project("3", "Tools")];
+  backend.issues = [{ ...ISSUES[0], project: projects[1] }];
+  const user = await renderLogin();
+  await fillIn(user);
+  const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
+  const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
+  const before = ["KitchenKITCHEN1 assigned to you", "AtticATTIC", "ToolsTOOLS"];
+  await waitFor(() => expect(names()).toEqual(before));
+
+  backend.issues = ISSUES.map((issue) => ({ ...issue, project: projects[2] }));
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  expect(names()).toEqual(before);
+
+  await user.type(within(dialog).getByRole("combobox"), "to");
+  expect(names()).toEqual(["ToolsTOOLS"]);
+});
+
+test("does not ask for the projects again", async () => {
+  backend.projects = [project("1", "Attic", true)];
+  const user = await renderLogin();
+  await fillIn(user);
+  await screen.findAllByRole("option");
+  await screen.findByRole("button", { name: /^Attic/ });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("does not ask for the projects at a normal start", async () => {
+  backend.projects = [project("1", "Attic")];
+  await renderApp();
+  await act(() => new Promise((resolve) => setTimeout(resolve)));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("hides the token and opens the page that creates one", async () => {
@@ -166,7 +232,8 @@ test("takes nothing along to another account", async () => {
   await fillIn(user);
   backend.issues = [issue(9, "Water the plants", "toDo"), ...ISSUES];
 
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(await screen.findByRole("button", { name: "Skip" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
   await screen.findByText("Water the plants");
   expect(screen.getAllByRole("option")).toHaveLength(5);
   expect(screen.queryByRole("search")).toBeNull();
@@ -198,7 +265,9 @@ test("asks before unsent changes stay behind", async () => {
   await user.click(screen.getByRole("button", { name: "Log in" }));
   await user.click(await screen.findByRole("button", { name: "Switch account" }));
   await waitFor(() => expect(backend.session).toBe(OTHER));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Nothing is chosen there yet.
+  await screen.findByRole("dialog", { name: "Choose your projects" });
+  expect(screen.queryByRole("dialog", { name: "Log in" })).toBeNull();
 });
 
 test("does not switch when the dialog was closed before Jira answered", async () => {

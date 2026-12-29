@@ -1,7 +1,9 @@
 .popover.sheet {
+  /* A low window needs the space for the content. */
+  --top: clamp(24px, 100vh - 640px, 96px);
   width: min(420px, calc(100vw - 48px));
-  max-height: calc(100vh - 48px);
-  margin: 96px auto 0;
+  max-height: calc(100vh - var(--top) - 24px);
+  margin: var(--top) auto 0;
   overflow-y: auto;
 }
 
@@ -12,6 +14,8 @@
 }
 
 .sheet h1,
+.palette h1,
+.shortcuts h1,
 .login h1 {
   font-size: 15px;
   font-weight: 600;

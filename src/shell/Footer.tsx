@@ -4,6 +4,9 @@ import { shortDate } from "../shared/dates";
 import { LostUploads } from "./LostUploads";
 import { RejectedChanges } from "./RejectedChanges";
 
+/** These lead to everything else. */
+const ALWAYS: ActionId[] = ["search", "shortcuts"];
+
 interface Props {
   /** What has just happened. Covers the hints. */
   notice: string | undefined;
@@ -30,11 +33,13 @@ export function Footer({ notice, hints, sync, changes, onLogin }: Props) {
       <LostUploads />
       <footer className="footer">
         {notice === undefined ? (
-          hints.map((id) => (
-            <span key={id}>
-              <kbd>{actionKey(ACTIONS[id])}</kbd> {ACTIONS[id].name}
-            </span>
-          ))
+          <div className="hints">
+            {[...hints, ...ALWAYS].map((id) => (
+              <span key={id}>
+                <kbd>{actionKey(ACTIONS[id])}</kbd> {ACTIONS[id].name}
+              </span>
+            ))}
+          </div>
         ) : (
           <span className="notice" role="status">
             {notice}

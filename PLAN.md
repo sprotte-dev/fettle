@@ -295,6 +295,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
 - The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
 - Loading is slow for full issues (1 to 3 seconds per 100) and fast for list fields: 400 issues in four parallel blocks took 0.9 seconds. Page tokens only allow one page after the other, blocks of IDs load in parallel.
+- API tokens with scopes do not work with the address of the site (JRACLOUD-94545), so the login asks for one without them.
 - API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
@@ -351,3 +352,4 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | An image is only shown when its media ID matches an attachment. A name that only one attachment has is enough only if Jira tells no IDs at all. | A wrong image is worse than none |
 | 2026-12-28 | Only file types on a short list are opened, all others are shown in the Finder | New kinds of programs and scripts appear with every version of macOS |
 | 2026-12-28 | Images reach the window through an address of their own (`fettle-file`) | The token stays in Rust, and the window can load nothing else |
+| 2026-12-29 | The first login leads to the choice of projects, empty lists name the next step, and ? shows all keys. No guided tour. | Projects and boards were hard to find, and a tour is in the way of everyone else |

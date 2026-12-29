@@ -23,6 +23,9 @@ interface Props {
   /** Can return whether something was chosen from a list that may stay open. */
   onEnter: () => boolean | void;
   onClose: () => void;
+  /** Above the text field and below the results. */
+  header?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
 }
 
@@ -36,6 +39,7 @@ export function Palette(props: Props) {
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
     if (isComposing(event.nativeEvent)) return;
+    if (event.target instanceof HTMLButtonElement) return;
     if (event.key === "Enter") {
       const hasChosen = props.onEnter();
       // When the list stays open to choose more, the next text replaces this one.
@@ -61,6 +65,7 @@ export function Palette(props: Props) {
       onKeyDown={onKeyDown}
       onClose={props.onClose}
     >
+      {props.header}
       <div className="palette-content">
         <input
           type="text"
@@ -76,6 +81,7 @@ export function Palette(props: Props) {
         />
         {props.children}
       </div>
+      {props.footer}
     </Popover>
   );
 }

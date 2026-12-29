@@ -35,7 +35,8 @@ export function matchesKey(
     // Caps Lock turns letters into capitals.
     event.key.toLowerCase() === parts[parts.length - 1].toLowerCase() &&
     mod === parts.includes("mod") &&
-    event.shiftKey === parts.includes("shift") &&
+    // It depends on the keyboard whether a question mark needs Shift.
+    (key === "?" || event.shiftKey === parts.includes("shift")) &&
     !other &&
     !event.altKey
   );
