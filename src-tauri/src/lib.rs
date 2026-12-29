@@ -111,7 +111,7 @@ pub fn run() {
         .manage(setup::LoginCheck::default())
         .manage(sync::Background::default())
         .manage(notifications::Clicks::default())
-        .manage(window::IsClosing::default())
+        .manage(window::Closing::default())
         .manage(files::Files::default())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -141,7 +141,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(true) => window.state::<sync::Background>().window_focused(),
-            WindowEvent::CloseRequested { api, .. } => {
+            // A measurement cannot go on without its window.
+            WindowEvent::CloseRequested { api, .. } if cfg!(not(feature = "measure")) => {
                 api.prevent_close();
                 window::close(window);
             }
@@ -226,11 +227,7 @@ pub fn run() {
     #[cfg(not(feature = "measure"))]
     app.run(|app, event| {
         // A click on the Dock icon, or opening Fettle again.
-        if let tauri::RunEvent::Reopen {
-            has_visible_windows: false,
-            ..
-        } = event
-        {
+        if let tauri::RunEvent::Reopen { .. } = event {
             window::show(app);
         }
     });
