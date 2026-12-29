@@ -29,10 +29,12 @@ jobs:
 
   macos:
     name: Rust and desktop app
-    # Few macOS jobs can run at the same time, so the quick checks have to pass first.
+    # These Macs cost money after some free minutes, so the quick checks have to pass first.
     needs: linux
-    runs-on: macos-latest
-    # A build without a cache takes long on the three cores of this runner.
+    # GitHub's own Macs are free, but often none is available. Pull requests from forks use them
+    # anyway, so that strangers cannot cause costs.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-latest' || 'blacksmith-6vcpu-macos-latest' }}
+    # A build without a cache takes long on the three cores of GitHub's Macs.
     timeout-minutes: 40
     env:
       # Builds faster and keeps the cache small.
