@@ -9,6 +9,7 @@ import type {
   Attachment,
   Board,
   Changes,
+  Click,
   Comment,
   Content,
   CreateForm,
@@ -122,7 +123,7 @@ const freshBackend = () => ({
   /** Runs before the inbox is read, which waits for a promise. */
   onReadInbox: (): unknown => undefined,
   /** The notification that the user has clicked. */
-  click: null as { account: string; issueId: string | null } | null,
+  click: null as Click | null,
   projects: [] as ProjectChoice[],
   session: SESSION,
   /** What Jira says about a login, which can take a while. */
@@ -687,6 +688,11 @@ export function useBackend() {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
       this.dispatchEvent(new Event("scroll"));
     } as Element["scrollTo"];
+    window.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
     HTMLElement.prototype.showPopover = function () {
       this.style.display = "block";
     };

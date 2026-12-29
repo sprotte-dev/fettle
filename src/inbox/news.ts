@@ -1,6 +1,7 @@
 // Puts into words what others have done.
 import type { ChangedField, InboxItem, NewsEvent, Person } from "../backend";
 import { shortDay } from "../shared/dates";
+import type { Quote } from "../shared/IssuePreview";
 
 /** One or more events that belong together, as a sentence that starts with `who`. */
 export interface Piece {
@@ -145,6 +146,13 @@ export const isUnread = (item: InboxItem) => unreadOf(item).length > 0;
 export function latestNews(item: InboxItem) {
   const unread = unreadOf(item);
   return unread.length > 0 ? unread : item.events.slice(-1);
+}
+
+/** The comment that the row quotes. Of several, it is the first one in the sentence. */
+export function quoteOf(item: InboxItem): Quote | undefined {
+  for (const { commentId, person, created, quote = "" } of describe(latestNews(item))) {
+    if (commentId !== undefined) return { commentId, author: person, created, text: quote };
+  }
 }
 
 export type Section = "forUser" | "others" | "read";

@@ -251,6 +251,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] One row per issue for everything that others have done (table `events`), with what is meant for the user first
 - [x] Read and unread per account, also after a restart, and marks for new comments inside the issue
 - [x] Notifications of macOS for mentions and new assignments only, and the number of unread issues on the Dock icon
+- [x] From a row or a notification straight to the comment it is about, which the preview shows as well (`src/issue/useScrollToComment.ts`)
 - [x] Closing the window keeps Fettle running, so that notifications still arrive (`window.rs`)
 
 **9B Dashboards** (`src/dashboards`)
@@ -374,3 +375,4 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Only mentions and new assignments interrupt | Everything else can wait for the next look at Fettle |
 | 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |
 | 2026-12-29 | Jira's own emojis are shown as characters from a built-in table, Jira's logos keep their names | It works offline and copies no artwork of Atlassian |
+| 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |
