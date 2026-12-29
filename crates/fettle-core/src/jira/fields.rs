@@ -222,9 +222,18 @@ fn is_empty(value: &Value) -> bool {
 
 /// Clearing a text in Jira can leave an empty paragraph behind.
 fn is_blank(document: &Value) -> bool {
-    let mut blocks = document["content"].as_array().into_iter().flatten();
-    blocks.all(|block| {
-        block["type"] == "paragraph" && block["content"].as_array().is_none_or(Vec::is_empty)
+    let blocks = match document.get("content") {
+        None => return true,
+        Some(content) => content.as_array(),
+    };
+    let is_empty = |block: &Value| {
+        let content = block.get("content");
+        content.is_none_or(|content| content.as_array().is_some_and(Vec::is_empty))
+    };
+    blocks.is_some_and(|blocks| {
+        blocks
+            .iter()
+            .all(|block| block["type"] == "paragraph" && is_empty(block))
     })
 }
 
@@ -544,6 +553,8 @@ mod tests {
             json!("ari:cloud:townsquare::project/1"),
             json!("[\"Alex\",\"Sam\"]"),
             json!({ "type": "doc", "content": [null] }),
+            json!({ "type": "doc", "content": "Tea" }),
+            json!({ "type": "doc", "content": [{ "type": "paragraph", "content": "Tea" }] }),
             json!({ "type": "doc", "content": [{ "type": "text", "text": {} }] }),
             // Nobody would notice that the second one is missing.
             json!([{ "name": "Known" }, { "objectId": "2" }]),
