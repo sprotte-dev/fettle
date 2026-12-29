@@ -7,6 +7,7 @@ use std::{env, sync::Mutex, time::Duration};
 use serde::Serialize;
 use tauri::{AppHandle, State, ipc::Channel};
 use tauri_plugin_updater::{Update, UpdaterExt};
+use tokio::sync::Mutex as AsyncMutex;
 
 const LONGEST_CHECK: Duration = Duration::from_secs(30);
 /// How long GitHub may stay silent. A whole download can take longer.
@@ -16,8 +17,9 @@ const LONGEST_SILENCE: Duration = Duration::from_secs(30);
 pub struct Updates {
     /// The newer version that was found last.
     found: Mutex<Option<Update>>,
-    /// What was downloaded last. It can be older than what was found.
-    package: Mutex<Option<(Update, Vec<u8>)>>,
+    /// What was downloaded last. It can be older than what was found. Locked during a download, so
+    /// that only one runs at a time.
+    package: AsyncMutex<Option<(Update, Vec<u8>)>>,
 }
 
 #[derive(Serialize)]
@@ -27,11 +29,17 @@ pub struct NewVersion {
     notes: String,
 }
 
-/// Whether this version of Fettle can be updated.
+/// Whether this version of Fettle can be updated. If the program does not run from its app, an
+/// update would replace the whole folder around it.
 pub fn can_update(app: &AppHandle) -> bool {
+    let is_app = env::current_exe().is_ok_and(|program| {
+        program
+            .parent()
+            .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
+    });
     let updater = app.config().plugins.0.get("updater");
     let key = updater.and_then(|updater| updater["pubkey"].as_str());
-    key.is_some_and(|key| !key.is_empty())
+    is_app && key.is_some_and(|key| !key.is_empty())
 }
 
 /// Asks GitHub for the latest release.
@@ -80,14 +88,10 @@ pub async fn download_update(
     let update = update
         .filter(|update| update.version == version)
         .ok_or("This is no longer the latest version. Close this and look for a new one again.")?;
-    let is_loaded = updates
-        .package
-        .lock()
-        .expect("nothing panics with it")
-        .as_ref()
-        .is_some_and(|(loaded, _)| {
-            loaded.version == version && loaded.signature == update.signature
-        });
+    let mut loaded = updates.package.lock().await;
+    let is_loaded = loaded.as_ref().is_some_and(|(loaded, _)| {
+        loaded.version == version && loaded.signature == update.signature
+    });
     if is_loaded {
         return Ok(());
     }
@@ -115,22 +119,18 @@ pub async fn download_update(
         )
         .await
         .map_err(|error| format!("The new version could not be downloaded: {error}"))?;
-    *updates.package.lock().expect("nothing panics with it") = Some((update, package));
+    *loaded = Some((update, package));
     Ok(())
 }
 
 /// Replaces this version with the downloaded one and starts it. Only returns when that fails.
-#[tauri::command(async)]
-pub fn install_update(
+#[tauri::command]
+pub async fn install_update(
     app: AppHandle,
-    updates: State<Updates>,
+    updates: State<'_, Updates>,
     version: String,
 ) -> Result<(), String> {
-    let package = updates
-        .package
-        .lock()
-        .expect("nothing panics with it")
-        .clone();
+    let package = updates.package.lock().await.clone();
     let (update, package) = package
         .filter(|(update, _)| update.version == version)
         .ok_or("The new version is not downloaded yet.")?;
