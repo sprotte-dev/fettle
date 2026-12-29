@@ -33,7 +33,7 @@ Fettle asks once a day, and after a failure again within an hour. To make it ask
 1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update.
 2. After the merge, start the workflow "Release" (`.github/workflows/release.yml`) on `main`. When the app is built, GitHub asks for an approval, because the next job gets the key for updates.
 3. The result is a draft. Download `Fettle.dmg` from it with a browser and try it. If something is wrong, fix it and start the workflow again: it replaces the draft.
-4. Publish the draft. Only this creates the tag, and Fettle offers the update from then on.
+4. Publish the draft. Only this creates the tag, and Fettle offers the update from then on. GitHub can name the previous release for about two minutes longer, and until then "Check now" says "This is the latest version".
 
 Never withdraw a published release: installed versions do not go back. Publish a better one instead.
 
