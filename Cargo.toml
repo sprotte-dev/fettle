@@ -17,10 +17,11 @@ tokio = { version = "1", features = ["macros", "rt"] }
 wiremock = "0.6"
 
 # Profiles only take effect in the workspace root.
+# ThinLTO keeps cross-crate optimization while compiling in parallel across cores
+# (~2.7x faster release builds than fat LTO + codegen-units = 1, for ~2.6 MB binary size).
 # See https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true
