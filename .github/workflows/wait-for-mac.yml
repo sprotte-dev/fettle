@@ -1,0 +1,42 @@
+name: Wait for a Mac
+
+# GitHub gives up on a job when no Mac becomes free within 15 minutes. This starts the job again
+# until it gets one. Checks that fail for any other reason stay failed.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions: {}
+
+concurrency: wait-for-mac-${{ github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    name: Start again
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # Stays until the end, because GitHub may not report runs that were started from here.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
+          CHECKS: repos/${{ github.repository }}/check-runs
+        run: |
+          had_no_mac() {
+            for job in $(gh api "$RUN/jobs" --jq '.jobs[] | select(.conclusion == "cancelled") | .id'); do
+              gh api "$CHECKS/$job/annotations" --jq '.[].message'
+            done | grep "not acquired by Runner"
+          }
+          while had_no_mac; do
+            gh api --method POST "$RUN/rerun-failed-jobs"
+            sleep 60
+            # A release waits for an approval after the build.
+            until [[ $(gh api "$RUN" --jq .status) =~ ^(completed|waiting)$ ]]; do
+              sleep 30
+            done
+          done
