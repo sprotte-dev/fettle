@@ -312,7 +312,7 @@ test("sorts and groups by keyboard and remembers it for each list", async () => 
   await user.keyboard("due{Enter}");
   const input = screen.getByRole("combobox");
   await user.clear(input);
-  await user.keyboard("no groups{Enter}");
+  await user.keyboard("none{Enter}");
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   expect(shownIssues()).toEqual(["3", "1", "2"]);
   expect(selected()).toContain("DEMO-3");
@@ -323,7 +323,7 @@ test("sorts and groups by keyboard and remembers it for each list", async () => 
   await user.keyboard("{Meta>}3{/Meta}");
   await screen.findByText("Nothing opened yet");
   await user.keyboard("v");
-  expect(screen.getByRole("option", { name: /last opened/ }).ariaChecked).toBe("true");
+  expect(screen.getByRole("option", { name: /Last opened/ }).ariaChecked).toBe("true");
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   cleanup();
   await renderApp();
@@ -339,7 +339,8 @@ test("groups by priority with the mouse, the highest first", async () => {
   const user = await renderApp();
 
   await user.click(screen.getByRole("button", { name: "Sort and group" }));
-  await user.click(screen.getByRole("option", { name: "Group by priority" }));
+  const groupings = within(screen.getByRole("group", { name: "Group by" }));
+  await user.click(groupings.getByRole("option", { name: "Priority" }));
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
 
   expect(shownIssues()).toEqual(["3", "1", "2"]);

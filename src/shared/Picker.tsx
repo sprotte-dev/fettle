@@ -17,6 +17,8 @@ export interface Choice<T> {
   remark?: string;
   /** Set for lists in which several can be chosen. */
   isChosen?: boolean;
+  /** The heading it is below, if the list has several parts. Typing searches it too. */
+  section?: string;
   value: T;
 }
 
@@ -31,6 +33,7 @@ interface Props<T> {
   find?: (query: string) => Choice<T>[] | undefined;
   onQuery?: (query: string) => void;
   width?: number;
+  height?: number;
   /** What went wrong while loading or saving. */
   error?: string;
   /** While a choice is being saved. */
@@ -48,7 +51,7 @@ interface Props<T> {
 }
 
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, width, error, isBusy, note, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, error, isBusy, note, empty, onChoose, onClose } = props;
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -63,12 +66,37 @@ export function Picker<T>(props: Props<T>) {
     if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
   }, [activeId]);
 
+  const sections = [...new Set(matches?.map(({ section }) => section))];
+  const rowsOf = (section: string | undefined) =>
+    matches?.map(
+      (choice, index) =>
+        choice.section === section && (
+          <div
+            key={choice.id}
+            id={rowId(listId, choice.id)}
+            className="choice"
+            role="option"
+            aria-selected={choice === selected}
+            aria-checked={choice.isChosen}
+            onClick={() => onChoose(choice.value)}
+            onPointerMove={(event) => isRealMove(event.nativeEvent) && setIndex(index)}
+          >
+            {choice.icon}
+            <span>{choice.label}</span>
+            {choice.hint && <span className="muted">{choice.hint}</span>}
+            {choice.remark && <span className="muted">{choice.remark}</span>}
+            {choice.isChosen && <span className="chosen">✓</span>}
+          </div>
+        ),
+    );
+
   return (
     <Palette
       label={label}
       placeholder={props.placeholder ?? label}
       anchor={anchor}
-      width={width}
+      width={props.width}
+      height={props.height}
       query={query}
       onQuery={(query) => {
         setQuery(query);
@@ -102,24 +130,16 @@ export function Picker<T>(props: Props<T>) {
           // The text field keeps the focus.
           onMouseDown={(event) => event.preventDefault()}
         >
-          {matches?.map((choice, index) => (
-            <div
-              key={choice.id}
-              id={rowId(listId, choice.id)}
-              className="choice"
-              role="option"
-              aria-selected={choice === selected}
-              aria-checked={choice.isChosen}
-              onClick={() => onChoose(choice.value)}
-              onPointerMove={(event) => isRealMove(event.nativeEvent) && setIndex(index)}
-            >
-              {choice.icon}
-              <span>{choice.label}</span>
-              {choice.hint && <span className="muted">{choice.hint}</span>}
-              {choice.remark && <span className="muted">{choice.remark}</span>}
-              {choice.isChosen && <span className="chosen">✓</span>}
-            </div>
-          ))}
+          {sections.map((section) =>
+            section === undefined ? (
+              rowsOf(section)
+            ) : (
+              <div key={section} className="choice-section" role="group" aria-label={section}>
+                <h3 aria-hidden="true">{section}</h3>
+                {rowsOf(section)}
+              </div>
+            ),
+          )}
         </div>
       )}
       {note && (
@@ -134,6 +154,6 @@ export function Picker<T>(props: Props<T>) {
 export function findChoices<T>(choices: Choice<T>[], query: string) {
   const isFound = finder(query);
   return choices
-    .filter(({ label, hint = "" }) => isFound(`${label} ${hint}`))
+    .filter(({ section = "", label, hint = "" }) => isFound(`${section} ${label} ${hint}`))
     .slice(0, MOST_ROWS);
 }
