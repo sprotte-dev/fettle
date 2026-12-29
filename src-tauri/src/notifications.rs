@@ -33,6 +33,8 @@ pub struct Click {
     account: String,
     /// `None` when the notification was about several issues.
     issue_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    comment_id: Option<String>,
 }
 
 #[tauri::command]
@@ -46,6 +48,7 @@ struct Notification {
     id: String,
     /// `None` when it is about several issues. macOS groups the others by it.
     issue_id: Option<String>,
+    comment_id: Option<String>,
     title: String,
     subtitle: String,
     text: String,
@@ -68,6 +71,10 @@ impl From<&Alert> for Notification {
         Self {
             id: alert.event.id.clone(),
             issue_id: Some(alert.issue_id.clone()),
+            comment_id: match &alert.event.news {
+                News::Comment { comment_id, .. } => Some(comment_id.clone()),
+                _ => None,
+            },
             title: format!("{name} {action}"),
             subtitle: format!("{} {}", alert.key, alert.summary),
             text: text.to_owned(),
@@ -84,6 +91,7 @@ fn notifications_for(alerts: &[Alert]) -> Vec<Notification> {
     vec![Notification {
         id: "several".into(),
         issue_id: None,
+        comment_id: None,
         title: format!("{} new mentions and assignments", alerts.len()),
         subtitle: String::new(),
         text: keys.join(", "),
@@ -123,9 +131,13 @@ fn request(account: &str, notification: &Notification) -> Retained<UNNotificatio
     let click = Click {
         account: account.to_owned(),
         issue_id: notification.issue_id.clone(),
+        // It would keep macOS from grouping those of the same issue.
+        comment_id: None,
     };
     let thread = serde_json::to_string(&click).expect("account and issue IDs are strings");
     content.setThreadIdentifier(&NSString::from_str(&thread));
+    let comment_id = notification.comment_id.as_deref().map(NSString::from_str);
+    content.setTargetContentIdentifier(comment_id.as_deref());
     content.setSound(Some(&UNNotificationSound::defaultSound()));
     let id = NSString::from_str(&format!("{account}/{}", notification.id));
     UNNotificationRequest::requestWithIdentifier_content_trigger(&id, &content, None)
@@ -189,8 +201,15 @@ define_class!(
             let content = response.notification().request().content();
             let thread = content.threadIdentifier().to_string();
             // Older notifications have only an issue ID, which can refer to another site.
-            if let Ok(click) = serde_json::from_str(&thread) {
-                open(self.ivars(), click);
+            if let Ok(click) = serde_json::from_str::<Click>(&thread) {
+                let comment_id = content.targetContentIdentifier().map(|id| id.to_string());
+                open(
+                    self.ivars(),
+                    Click {
+                        comment_id,
+                        ..click
+                    },
+                );
             }
             done.call(());
         }
@@ -282,6 +301,7 @@ mod tests {
         assert_eq!(notification.subtitle, "TEA-5 Order more tea");
         assert_eq!(notification.text, "@Me Which one?");
         assert_eq!(notification.id, "comment:5");
+        assert_eq!(notification.comment_id.as_deref(), Some("5"));
 
         let assigned = News::Assigned {
             to: None,

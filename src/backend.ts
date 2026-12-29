@@ -474,7 +474,14 @@ export const markEvents = (account: string, ids: string[], isRead: boolean) =>
   invoke<void>("mark_events", { account, ids, isRead });
 
 /** The notification that the user has clicked, only once. Without an issue, it was about several. */
-export const takeClick = () => invoke<{ account: string; issueId: string | null } | null>("take_click");
+export const takeClick = () => invoke<Click | null>("take_click");
+
+export interface Click {
+  account: string;
+  issueId: string | null;
+  /** The comment that it was about. */
+  commentId?: string;
+}
 
 /** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */
 export const onNotification = (handle: () => void) => listen("notification", handle);

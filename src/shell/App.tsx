@@ -92,6 +92,8 @@ interface Route {
   filterId?: number;
   /** The open issue next to it. */
   issueId?: string;
+  /** Where the page of the issue starts. Every request is another object. */
+  comment?: { id: string };
 }
 
 type Dialog =
@@ -241,10 +243,14 @@ function Window({ saver, session, isNew }: Props) {
         setRoute({ place: view.list, filterId: id });
         hideOverlay();
       },
-      open(issue, takesFocus) {
+      open(issue, takesFocus, commentId) {
         flushSync(() => {
           setKnown(issue);
-          setRoute((route) => ({ ...route, issueId: issue.id }));
+          setRoute((route) => {
+            const current = route.issueId === issue.id ? route.comment : undefined;
+            const comment = commentId === undefined ? current : { id: commentId };
+            return { ...route, issueId: issue.id, comment };
+          });
           hideOverlay();
         });
         if (takesFocus || narrow().matches) actions.parts.panel?.focus();
@@ -526,6 +532,7 @@ function Window({ saver, session, isNew }: Props) {
           <IssuePanel
             id={issueId}
             known={known}
+            comment={route.comment}
             inboxItem={inbox.value?.find(({ issue }) => issue.id === issueId)}
             back={isNarrow ? (filter?.name ?? title) : undefined}
           />
@@ -672,7 +679,7 @@ function useNotifications({ shell }: Actions, account: string) {
       if (!active || click?.account !== account) return;
       if (click.issueId === null) return shell.showList({ kind: "inbox" });
       const issue = await readIssue(click.issueId);
-      if (active && issue) shell.open(issue, true);
+      if (active && issue) shell.open(issue, true, click.commentId);
     }
     const check = () => {
       if (active) shell.tell(open());
