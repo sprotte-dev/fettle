@@ -14,7 +14,7 @@ bun site/serve.ts        # http://localhost:4600/
 | `demo/` | The real interface of the app for the browser, with made-up data instead of Rust. It imports `src` and changes nothing there. The screenshots come from it, at `/app/`. |
 | `app/` | The built demo, not in Git. `serve.ts` builds it when it is missing. |
 
-The form for the waitlist goes to `/waitlist` with the field `email`. `serve.ts` only pretends to accept it and saves nothing, so the page needs a real waitlist before it is published. It also needs an imprint and a privacy policy.
+The page links to the repository on GitHub, so it can only be published once that is public. It also needs an imprint and a privacy policy. As soon as there is a release, its main button should download it.
 
 After a change to the app or the demo:
 
