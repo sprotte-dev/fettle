@@ -9,20 +9,24 @@ import { byField, type Arrangement, type Arranging, type Grouping, type Sort } f
 import { isGroupable, useListFields } from "../shared/listFields";
 
 const SORTS: [Sort, string][] = [
-  ["opened", "Sort by last opened"],
-  ["jira", "Sort like in Jira"],
-  ["updated", "Sort by last update"],
-  ["priority", "Sort by priority"],
-  ["key", "Sort by key"],
-  ["due", "Sort by due date"],
+  ["opened", "Last opened"],
+  ["jira", "Order in Jira"],
+  ["updated", "Last update"],
+  ["priority", "Priority"],
+  ["key", "Key"],
+  ["due", "Due date"],
 ];
 /** Some lists have an order of their own. */
 const ONLY_IN: Partial<Record<Sort, ListId["kind"]>> = { opened: "recent", jira: "filter" };
 const GROUPINGS: [Grouping, string][] = [
-  ["status", "Group by status"],
-  ["assignee", "Group by assignee"],
-  ["priority", "Group by priority"],
+  ["status", "Status"],
+  ["assignee", "Assignee"],
+  ["priority", "Priority"],
 ];
+/** Above what does not only change this list. */
+const FOR_ALL = "All lists and boards";
+/** Enough to see all parts at once, unless there are many fields. */
+const HEIGHT = 600;
 
 interface Props {
   list: ListId;
@@ -68,37 +72,47 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
     // Every list can be sorted by due date anyway.
     ...fields
       .filter(({ id }) => id !== "duedate")
-      .map((field): [Sort, string] => [byField(field), `Sort by ${field.name}`]),
+      .map((field): [Sort, string] => [byField(field), field.name]),
   ];
   const groupings: [Grouping, string][] = [
     ...GROUPINGS,
     ...fields
       .filter(isGroupable)
-      .map((field): [Grouping, string] => [byField(field), `Group by ${field.name}`]),
-    ["none", "No groups"],
+      .map((field): [Grouping, string] => [byField(field), field.name]),
+    ["none", "None"],
   ];
   const choices: Choice<Partial<Arrangement> | "statuses" | "fields">[] = [
     ...sorts.map(([sort, label]) => ({
       id: `sort-${sort}`,
+      section: "Sort by",
       label,
       isChosen: sort === arrangement.sort,
       value: { sort },
     })),
     ...(arrangement.isBoard ? [] : groupings).map(([group, label]) => ({
       id: `group-${group}`,
+      section: "Group by",
       label,
       isChosen: group === arrangement.group,
       value: { group },
     })),
     ...(isByStatus
-      ? [{ id: "statuses", label: ACTIONS.arrangeStatuses.name, value: "statuses" as const }]
+      ? [
+          {
+            id: "statuses",
+            section: FOR_ALL,
+            label: ACTIONS.arrangeStatuses.name,
+            value: "statuses" as const,
+          },
+        ]
       : []),
-    { id: "fields", label: ACTIONS.fields.name, value: "fields" },
+    { id: "fields", section: FOR_ALL, label: "Choose fields", value: "fields" },
   ];
   return (
     <Picker
       label={arrangement.isBoard ? "Sort" : "Sort and group"}
       anchor={anchor}
+      height={HEIGHT}
       choices={choices}
       empty=""
       onChoose={(change) => {

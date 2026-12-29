@@ -120,12 +120,13 @@ test("tells chosen fields with the same name apart", async () => {
   ].map((field) => ({ ...field, isChosen: true }));
   const user = await renderApp();
   await user.keyboard("v");
-  const names = screen.getAllByRole("option").map(({ textContent }) => textContent);
-  expect(names.filter((name) => name?.startsWith("Sort by") && name.includes("("))).toEqual([
-    "Sort by Reviewer (People)",
-    "Sort by Reviewer (TEA)",
-    "Sort by Notes (Text, TEA)",
-    "Sort by Notes (Number, TEA)",
+  const sorts = within(screen.getByRole("group", { name: "Sort by" })).getAllByRole("option");
+  const names = sorts.map(({ textContent }) => textContent);
+  expect(names.filter((name) => name?.includes("("))).toEqual([
+    "Reviewer (People)",
+    "Reviewer (TEA)",
+    "Notes (Text, TEA)",
+    "Notes (Number, TEA)",
   ]);
 });
 

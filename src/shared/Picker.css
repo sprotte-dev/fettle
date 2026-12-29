@@ -48,6 +48,10 @@
 /* Short lists only take the space they need. */
 .palette-content:not(:has(.results)) {
   height: auto;
+}
+
+/* Next to an anchor, the popover already limits them. */
+.palette:not(.anchored) .palette-content:not(:has(.results)) {
   max-height: min(360px, calc(100vh - 144px));
 }
 
@@ -119,6 +123,25 @@
 .choice > .avatar + span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.choice-section + .choice-section {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.choice-section h3 {
+  margin: 0;
+  padding: 4px 12px 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* Going up to the first choice also shows the heading. */
+.choice-section h3 + .choice {
+  scroll-margin-top: 32px;
 }
 
 .choice .chosen,

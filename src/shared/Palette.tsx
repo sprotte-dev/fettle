@@ -12,6 +12,8 @@ interface Props {
   anchor?: Anchor;
   /** Next to an anchor, for longer texts than usual. */
   width?: number;
+  /** The most it takes next to an anchor, for lists that should be seen as a whole. */
+  height?: number;
   query: string;
   onQuery: (query: string) => void;
   /** The elements with the results, and the selected row in one of them. */
@@ -34,7 +36,7 @@ export const rowId = (listId: string, id: string) => `${listId}-${id}`;
 
 /** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {
-  const { label, placeholder, anchor, width = WIDTH, query, onQuery, listId, activeId, index, count } = props;
+  const { label, placeholder, anchor, width = WIDTH, height = HEIGHT, query, onQuery, listId, activeId, index, count } = props;
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.
@@ -61,7 +63,7 @@ export function Palette(props: Props) {
       label={label}
       className="palette"
       anchor={anchor}
-      size={{ width, height: HEIGHT }}
+      size={{ width, height }}
       onKeyDown={onKeyDown}
       onClose={props.onClose}
     >

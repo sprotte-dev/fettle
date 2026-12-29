@@ -707,10 +707,10 @@ test("sorts the board of a project and comes back to it as a board", async () =>
   expect(keysIn("To Do, 2")).toEqual(["DEMO-11", "DEMO-12"]);
 
   await user.keyboard("v");
-  await screen.findByText("Sort by due date");
+  const sorts = within(await screen.findByRole("group", { name: "Sort by" }));
   // The columns are its groups.
-  expect(screen.queryByText("Group by status")).toBeNull();
-  await user.click(screen.getByText("Sort by due date"));
+  expect(screen.queryByRole("group", { name: "Group by" })).toBeNull();
+  await user.click(sorts.getByRole("option", { name: "Due date" }));
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   expect(keysIn("To Do, 2")).toEqual(["DEMO-12", "DEMO-11"]);
 
