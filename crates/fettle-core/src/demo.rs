@@ -240,7 +240,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
-    store.save_view(
+    let view = store.save_view(
         None,
         "Kettles in progress",
         &json!({
@@ -252,6 +252,23 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             "arrangement": { "sort": "priority", "group": "assignee" },
             "names": {},
         }),
+    )?;
+    store.save_dashboards(
+        "demo",
+        &json!([{
+            "id": "1",
+            "name": "Today",
+            "columns": [
+                [
+                    { "source": { "kind": "mine" }, "rows": 10 },
+                    { "source": { "kind": "saved", "id": view }, "rows": 5 },
+                ],
+                [
+                    { "source": { "kind": "filter", "id": "1" }, "rows": 5 },
+                    { "source": { "kind": "board", "id": "2" }, "rows": 10 },
+                ],
+            ],
+        }]),
     )?;
 
     store.save_issues(&issues)?;
@@ -636,6 +653,7 @@ mod tests {
         );
         assert_eq!(store.filters().unwrap().len(), 3);
         assert_eq!(store.views().unwrap().len(), 1);
+        assert!(store.dashboards().unwrap().is_some());
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

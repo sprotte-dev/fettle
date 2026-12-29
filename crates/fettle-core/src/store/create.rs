@@ -9,7 +9,7 @@ use super::{
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    read_json, setting, sync_state,
+    read_json, save_setting, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -35,16 +35,13 @@ impl Store {
     /// Keeps an unfinished new issue. `None` removes it. The user can have switched to another
     /// account since they wrote it, which must not get it.
     pub fn save_new_issue(&self, account: &str, draft: Option<&Value>) -> Result<(), StoreError> {
-        match draft {
-            Some(draft) => self.db.execute(
-                "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
-                [account, DRAFT, &json(draft)],
-            )?,
-            None => self.db.execute(
-                "DELETE FROM settings WHERE account = ?1 AND name = ?2",
-                [account, DRAFT],
-            )?,
-        };
+        if let Some(draft) = draft {
+            return save_setting(&self.db, account, DRAFT, draft);
+        }
+        self.db.execute(
+            "DELETE FROM settings WHERE account = ?1 AND name = ?2",
+            [account, DRAFT],
+        )?;
         Ok(())
     }
 

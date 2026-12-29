@@ -289,6 +289,26 @@ export interface FilterView {
   names: Record<string, string>;
 }
 
+/** Several lists on one page. */
+export interface Dashboard {
+  id: string;
+  name: string;
+  /** From top to bottom, in each column. */
+  columns: Tile[][];
+}
+
+/** A list on a dashboard. */
+export interface Tile {
+  source: Source;
+  /** Instead of the name of the list. */
+  name?: string;
+  /** The most issues it shows. */
+  rows: number;
+}
+
+/** "saved" is a filter that is saved in Fettle. */
+export type Source = ListId | { kind: "saved"; id: number };
+
 export interface Session {
   /** Whose data is saved on this Mac, also when the login does not work any more. */
   account: string | null;
@@ -439,8 +459,8 @@ export const readList = (list: ListId) => invoke<IssueList>("read_list", { list 
 /** The state of every list that Fettle knows, without its issues. */
 export const listStates = () => invoke<[ListId, ListState][]>("list_states");
 
-/** Tells the sync which list the user is looking at, so that it comes first. */
-export const showList = (list: ListId) => invoke<void>("show_list", { list });
+/** Tells the sync which lists the user is looking at, so that they come first. */
+export const showLists = (lists: ListId[]) => invoke<void>("show_lists", { lists });
 
 /** What others have done, the latest first. */
 export const readInbox = () => invoke<InboxItem[]>("read_inbox");
@@ -478,6 +498,13 @@ export const saveFilter = (id: number | null, name: string, view: FilterView) =>
   invoke<number>("save_view", { id, name, view });
 
 export const deleteFilter = (id: number) => invoke<void>("delete_view", { id });
+
+/** `null` when the user has never had one. */
+export const readDashboards = () => invoke<Dashboard[] | null>("read_dashboards");
+
+/** Replaces all of them. */
+export const saveDashboards = (account: string, dashboards: Dashboard[]) =>
+  invoke<void>("save_dashboards", { account, dashboards });
 
 /**
  * A board of Jira, or a project as a board with one column per status. `null` when it is not known

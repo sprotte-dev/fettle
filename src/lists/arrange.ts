@@ -3,8 +3,8 @@ import type { Issue, ListId, Priority } from "../backend";
 import type { IssueGroup } from "./IssueList";
 
 /**
- * "opened" is the order in which the user has opened the issues, "jira" the one of a filter that is
- * saved in Jira.
+ * "opened" is the order in which the user has opened the issues, "jira" the one of a board or of a
+ * filter that is saved in Jira.
  */
 export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due";
 export type Grouping = "status" | "assignee" | "priority" | "none";
@@ -32,6 +32,8 @@ export interface Arranging {
 export function defaultArrangement({ kind }: ListId): Arrangement {
   if (kind === "recent") return { sort: "opened", group: "none" };
   if (kind === "filter") return { sort: "jira", group: "none" };
+  // The page of a board has columns instead. This is for its rows on a dashboard.
+  if (kind === "board") return { sort: "jira", group: "status" };
   return { sort: "updated", group: "status" };
 }
 

@@ -42,6 +42,18 @@
   color: var(--muted);
 }
 
+.sidebar h2:has(button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 0;
+}
+
+.sidebar h2 button {
+  width: 22px;
+  height: 20px;
+}
+
 .sidebar .setup {
   flex-shrink: 0;
   padding: 8px;

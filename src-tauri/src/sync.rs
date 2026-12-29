@@ -87,8 +87,8 @@ pub struct Background {
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
     creations: watch::Sender<()>,
-    /// The list on screen.
-    visible: watch::Sender<Option<ListId>>,
+    /// The lists on screen. A dashboard has several.
+    visible: watch::Sender<Vec<ListId>>,
     login: watch::Sender<Option<Login>>,
 }
 
@@ -103,17 +103,17 @@ impl Background {
         self.edits.send_replace(());
     }
 
-    /// Compares the visible list with Jira right away, because only Jira knows whether the new issue
-    /// is on the board.
+    /// Compares the visible lists with Jira right away, because only Jira knows whether the new
+    /// issue is on the board.
     pub fn issue_created(&self) {
         self.creations.send_replace(());
     }
 
-    /// Loads this list before all others.
-    pub fn list_shown(&self, list: ListId) {
+    /// Loads these lists before all others.
+    pub fn lists_shown(&self, lists: Vec<ListId>) {
         self.visible.send_if_modified(|visible| {
-            let is_other = visible.as_ref() != Some(&list);
-            *visible = Some(list);
+            let is_other = *visible != lists;
+            *visible = lists;
             is_other
         });
     }
@@ -319,7 +319,7 @@ struct Signals {
     focus: watch::Receiver<()>,
     edits: watch::Receiver<()>,
     creations: watch::Receiver<()>,
-    visible: watch::Receiver<Option<ListId>>,
+    visible: watch::Receiver<Vec<ListId>>,
 }
 
 /// Syncs in rounds, by default once a minute. The user's changes and a switch to another list come
@@ -423,7 +423,7 @@ async fn load_lists(
             return Ok(false);
         }
         let visible = signals.visible.borrow_and_update().clone();
-        let result = syncer.load_next(visible.as_ref()).await;
+        let result = syncer.load_next(&visible).await;
         match result {
             Ok(_) => notify(app, syncer.take_changed()),
             Err(ref error) => publish(app, None, syncer.take_changed(), Some(error)),

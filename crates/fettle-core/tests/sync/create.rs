@@ -9,7 +9,10 @@ use fettle_core::{
 };
 use serde_json::json;
 
-use crate::fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam};
+use crate::{
+    fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam},
+    lists::load_all,
+};
 
 const TEXT: &str = "Kettle leaks";
 
@@ -29,7 +32,7 @@ async fn connected(jira: FakeJira) -> (Setup, Syncer, Login) {
 
 async fn round(syncer: &mut Syncer, visible: Option<&ListId>) {
     crate::sync(syncer).await;
-    while syncer.load_next(visible).await.unwrap() {}
+    load_all(syncer, visible).await;
 }
 
 fn new_issue() -> NewIssue {

@@ -4,10 +4,12 @@ import { createContext, use, useLayoutEffect } from "react";
 import {
   issueUrl,
   openInJira,
+  type Dashboard,
   type FilterView,
   type Issue,
   type ListId,
   type SavedFilter,
+  type Source,
 } from "../backend";
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
@@ -40,6 +42,15 @@ export interface Shell {
   saveFilter: (view: FilterView, current?: SavedFilter) => void;
   renameFilter: (filter: SavedFilter) => void;
   deleteFilter: (filter: SavedFilter) => void;
+  showDashboard: (id: string) => void;
+  createDashboard: () => void;
+  renameDashboard: (dashboard: Dashboard) => void;
+  deleteDashboard: (dashboard: Dashboard) => void;
+  /** Decides what Fettle starts with. Without a dashboard, it is "My issues". */
+  startWith: (dashboard: Dashboard | undefined) => void;
+  showDashboardMenu: (dashboard: Dashboard, anchor: Anchor) => void;
+  /** Asks for the dashboard. `hasUnsaved` says that the user sees something else than is added. */
+  addToDashboard: (source: Source, hasUnsaved: boolean) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
@@ -52,6 +63,8 @@ export type Move = "next" | "previous" | "first" | "last";
 
 /** Between the columns of a board. */
 export type Side = "left" | "right";
+export type Vertical = "up" | "down";
+export type Direction = Side | Vertical;
 
 /** What the list or board on the screen offers. */
 export interface View {
@@ -60,6 +73,16 @@ export interface View {
   moveAcross?: (to: Side) => void;
   /** Returns nothing when the issue has no card or there is no column on that side. */
   moveCard?: (issue: Issue, to: Side) => (() => void) | undefined;
+  /** Returns nothing when the current list of the dashboard has no space on that side. */
+  moveTile?: (to: Direction) => (() => void) | undefined;
+  /** Opens what the user can do with the current list of the dashboard. */
+  tileMenu?: () => void;
+  /** Adds the list on the screen to a dashboard, or asks for lists on a dashboard. */
+  addToDashboard?: () => void;
+  /** The one on the screen. */
+  dashboard?: Dashboard;
+  /** Whether Fettle starts with it. */
+  isStart?: boolean;
   chooseSprint?: () => void;
   preview?: () => void;
   filter?: () => void;
@@ -143,6 +166,12 @@ export const goToFilter = (filter: SavedFilter): Action => ({
   prepare: ({ shell }) => () => shell.showFilter(filter),
 });
 
+export const goToDashboard = ({ id, name }: Dashboard): Action => ({
+  name: `Go to ${name}`,
+  id: `dashboard:${id}`,
+  prepare: ({ shell }) => () => shell.showDashboard(id),
+});
+
 const move = (name: string, to: Move, keys: string[]): Action => ({
   name,
   keys,
@@ -160,8 +189,16 @@ const moveAcross = (name: string, to: Side, key: string): Action => ({
 const moveCard = (name: string, to: Side, key: string): Action => ({
   name,
   keys: [key],
-  prepare: ({ view, panel, issue }) =>
-    issue && !panel?.coversView ? view?.moveCard?.(issue, to) : undefined,
+  prepare: ({ view, panel, issue }) => {
+    if (panel?.coversView) return;
+    return view?.moveTile ? view.moveTile(to) : issue && view?.moveCard?.(issue, to);
+  },
+});
+
+const moveTile = (name: string, to: Vertical, key: string): Action => ({
+  name,
+  keys: [key],
+  prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.moveTile?.(to)),
 });
 
 const pick = (name: string, field: Field, key: string): Action => ({
@@ -189,6 +226,15 @@ const onFilter = (name: string, act: "renameFilter" | "deleteFilter"): Action =>
   prepare: ({ shell, view }) => {
     const filter = view?.savedFilter;
     return filter && (() => shell[act](filter));
+  },
+});
+
+/** Only for the dashboard on the screen. */
+const onDashboard = (name: string, act: "renameDashboard" | "deleteDashboard"): Action => ({
+  name,
+  prepare: ({ shell, view }) => {
+    const dashboard = view?.dashboard;
+    return dashboard && (() => shell[act](dashboard));
   },
 });
 
@@ -254,8 +300,15 @@ const ALL = {
   last: move("Last issue", "last", ["End"]),
   columnLeft: moveAcross("Previous column", "left", "ArrowLeft"),
   columnRight: moveAcross("Next column", "right", "ArrowRight"),
-  cardLeft: moveCard("Move card left", "left", "shift+ArrowLeft"),
-  cardRight: moveCard("Move card right", "right", "shift+ArrowRight"),
+  cardLeft: moveCard("Move card or list left", "left", "shift+ArrowLeft"),
+  cardRight: moveCard("Move card or list right", "right", "shift+ArrowRight"),
+  tileUp: moveTile("Move list up", "up", "shift+ArrowUp"),
+  tileDown: moveTile("Move list down", "down", "shift+ArrowDown"),
+  tileMenu: {
+    name: "Options of the list",
+    keys: ["m"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.tileMenu),
+  },
   chooseSprint: {
     name: "Choose sprint",
     prepare: ({ view }) => view?.chooseSprint,
@@ -290,6 +343,28 @@ const ALL = {
   },
   renameFilter: onFilter("Rename filter", "renameFilter"),
   deleteFilter: onFilter("Delete filter", "deleteFilter"),
+  addToDashboard: {
+    name: "Add to dashboard",
+    keys: ["shift+d"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.addToDashboard),
+  },
+  createDashboard: {
+    name: "New dashboard",
+    prepare: ({ shell }) => shell.createDashboard,
+  },
+  renameDashboard: onDashboard("Rename dashboard", "renameDashboard"),
+  deleteDashboard: onDashboard("Delete dashboard", "deleteDashboard"),
+  startHere: {
+    name: "Start with this dashboard",
+    prepare: ({ shell, view }) => {
+      const { dashboard, isStart } = view ?? {};
+      return dashboard && !isStart ? () => shell.startWith(dashboard) : undefined;
+    },
+  },
+  startWithMine: {
+    name: "Start with My issues again",
+    prepare: ({ shell, view }) => (view?.isStart ? () => shell.startWith(undefined) : undefined),
+  },
   close: {
     name: "Close",
     keys: ["Escape"],

@@ -1,12 +1,16 @@
 import { use } from "react";
-import type { FilterView, ListId, SavedFilter } from "../backend";
+import type { FilterView, ListId, SavedFilter, Source } from "../backend";
 import { isSameArrangement, type Arrangement } from "../lists/arrange";
 import { FILTER_FIELDS, isFiltering, isSameFilter, nameKey, NO_FILTER, type Filter } from "./filter";
 import { listKey, MemoryContext, useRemembered } from "./saved";
 
+/** A list, or a saved filter on it. */
+export const sourceOf = (list: ListId, filterId: number | undefined): Source =>
+  filterId === undefined ? list : { kind: "saved", id: filterId };
+
 /** Names what the window shows. A saved filter has its own selection and scroll position. */
 export const pageKey = (list: ListId, filterId: number | undefined) =>
-  filterId === undefined ? listKey(list) : `saved:${filterId}`;
+  listKey(sourceOf(list, filterId));
 
 /** What the user filters a list or board by. It is missing while the filter bar is closed. */
 export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {

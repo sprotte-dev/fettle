@@ -123,7 +123,7 @@ Steps 1 to 5 built the base: fast, local, safe to edit offline. Steps 6 to 8 mak
 Step 6: Base     6A Installed app -> 6B Contract -> 6C Data | 6D Window
 Step 7: Work     7A Jira data | 7B Lists | 7C Board | 7D Issue page   ->  try it out
 Step 8: Replace  8A Create | 8B Content | 8C Writing | 8D Your setup  ->  a week of real work
-Step 9: Inbox    9A Inbox  ->  the rest is decided by that week
+Step 9: Inbox    9A Inbox | 9B Dashboards  ->  the rest is decided by that week
 ```
 
 ### Step 6: Base
@@ -252,6 +252,12 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] Read and unread per account, also after a restart, and marks for new comments inside the issue
 - [x] Notifications of macOS for mentions and new assignments only, and the number of unread issues on the Dock icon
 
+**9B Dashboards** (`src/dashboards`)
+
+- [x] Several lists on one page, in two columns that the user arranges with the mouse or the keyboard (setting `dashboards`)
+- [x] All lists on the screen sync every minute, not only one
+- [x] A dashboard can be the page that Fettle starts with
+
 Candidates: ranking, backlog and sprint planning, changing several issues at once, forms for status changes that require more than a resolution, creating issues offline.
 
 ### Rules for parallel work
@@ -362,4 +368,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-28 | Images reach the window through an address of their own (`fettle-file`) | The token stays in Rust, and the window can load nothing else |
 | 2026-12-29 | The first login leads to the choice of projects, empty lists name the next step, and ? shows all keys. No guided tour. | Projects and boards were hard to find, and a tour is in the way of everyone else |
 | 2026-12-29 | The inbox has one row per issue and leaves out what the user does | Jira's own notifications have one entry per event, which nobody can follow |
+| 2026-12-29 | A list on a dashboard shows its first 5, 10 or 20 issues and does not scroll itself | A page with lists that scroll on their own catches the mouse wheel all the time |
 | 2026-12-29 | Only mentions and new assignments interrupt | Everything else can wait for the next look at Fettle |

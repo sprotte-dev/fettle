@@ -31,10 +31,12 @@ export function useRank(): Rank | undefined {
     // They are loaded together with the projects.
     isAffected: (changed) => changed.projects,
   });
+  // They are read again after every edit, and a new rank sorts every list again.
+  const ids = priorities?.map(({ id }) => id).join(" ");
   return useMemo(() => {
-    if (!priorities && error === undefined) return;
-    const ranks = new Map(priorities?.map(({ id }, index) => [id, index]));
+    if (ids === undefined && error === undefined) return;
+    const ranks = new Map(ids?.split(" ").map((id, index) => [id, index]));
     // Jira numbers its own priorities from the highest to the lowest.
     return ({ id }) => ranks.get(id) ?? Number(id);
-  }, [priorities, error]);
+  }, [ids, error]);
 }

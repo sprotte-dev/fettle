@@ -39,7 +39,7 @@ const REQUESTS_AT_ONCE: usize = 4;
 pub(super) struct Lists {
     /// The account of the latest sync. Lists are only loaded for this one.
     pub(super) account: Option<String>,
-    /// The visible list and everything that has failed get one try in every round.
+    /// The visible lists and everything that has failed get one try in every round.
     round_started: Option<Instant>,
     /// Projects, filters, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
@@ -102,16 +102,16 @@ fn is_new(state: &ListState) -> bool {
 }
 
 impl Syncer {
-    /// Makes `load_next` check the visible list again.
+    /// Makes `load_next` check the visible lists again.
     pub fn begin_round(&mut self) {
         self.lists.round_started = Some(Instant::now());
         self.lists.forms_asked.clear();
         self.lists.needs_inbox = true;
     }
 
-    /// Loads the next part of the lists that are due, beginning with the visible one. Returns
+    /// Loads the next part of the lists that are due, beginning with the visible ones. Returns
     /// `false` when everything is up to date. Only useful after a sync.
-    pub async fn load_next(&mut self, visible: Option<&ListId>) -> Result<bool, SyncError> {
+    pub async fn load_next(&mut self, visible: &[ListId]) -> Result<bool, SyncError> {
         // Keeps other Fettle processes from switching the account before the answers are saved.
         let _lock = wait_for(self.store.lock_sync()).await?;
         let state = self.store.sync_state()?;
@@ -120,19 +120,25 @@ impl Syncer {
         }
 
         let others = self.store.other_lists()?;
-        let visible = match visible {
-            // It is not one of the others until it has been opened once.
-            Some(ListId::Board(id)) if self.store.board(id)?.is_some() => visible,
-            visible => visible.filter(|list| others.contains(list)),
-        };
+        let mut first = Vec::new();
+        for list in visible {
+            let is_known = match list {
+                // It is not one of the others until it has been opened once.
+                ListId::Board(id) => self.store.board(id)?.is_some(),
+                list => others.contains(list),
+            };
+            if is_known {
+                first.push(list);
+            }
+        }
         self.lists
             .loading
-            .retain(|loading| others.contains(&loading.list) || visible == Some(&loading.list));
+            .retain(|loading| others.contains(&loading.list) || first.contains(&&loading.list));
 
-        if let Some(list) = visible
-            && self.load_part(list, true).await?
-        {
-            return Ok(true);
+        for list in &first {
+            if self.load_part(list, true).await? {
+                return Ok(true);
+            }
         }
         if self.lists.needs_inbox {
             self.lists.needs_inbox = false;
@@ -146,7 +152,7 @@ impl Syncer {
             self.load_choices().await?;
             return Ok(true);
         }
-        for list in others.iter().filter(|list| visible != Some(list)) {
+        for list in others.iter().filter(|list| !first.contains(list)) {
             if self.load_part(list, false).await? {
                 return Ok(true);
             }

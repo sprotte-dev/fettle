@@ -5,14 +5,14 @@ import { useActions, useProvide } from "../shared/actions";
 import { filterIssues, isFiltering, NO_FILTER } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
-import { FilterIcon } from "../shared/icons";
+import { DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
-import { pageKey, useFilter } from "../shared/useFilter";
+import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Arranging } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
 import { IssueList } from "./IssueList";
@@ -121,6 +121,8 @@ export function ListPage(props: Props) {
     switchLayout: onSwitchLayout,
     savedFilter,
     unsaved: toSave,
+    addToDashboard: () =>
+      actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
     leave: isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
@@ -137,6 +139,9 @@ export function ListPage(props: Props) {
             <FilterIcon />
           </ActionButton>
           {arrangementPicker.button}
+          <ActionButton action="addToDashboard">
+            <DashboardIcon />
+          </ActionButton>
         </>
       }
     >
@@ -204,16 +209,24 @@ interface EmptyProps extends Pick<Props, "list" | "sync"> {
 }
 
 export function EmptyList({ list, state, sync, isWithoutProjects }: EmptyProps) {
-  if (state?.error) return <Message title="The issues could not be loaded" text={state.error} />;
-  // Fettle fills the list of opened issues itself.
-  if (state?.synced || list.kind === "recent") {
-    const message = EMPTY[list.kind];
-    if (!isWithoutProjects || !NEEDS_ISSUES_OF_USER.includes(list.kind)) {
-      return <Message {...message} />;
-    }
-    const text = `${message.text} Choose projects to see what others work on.`;
-    return <Message {...message} text={text} action="projects" />;
+  const message = emptyMessage(list, state, sync);
+  const isEmpty = message === EMPTY[list.kind];
+  if (!isEmpty || !isWithoutProjects || !NEEDS_ISSUES_OF_USER.includes(list.kind)) {
+    return <Message {...message} />;
   }
-  if (sync?.error) return <Message title="No issues yet" text={sync.error} />;
-  return <Message title="Loading issues" />;
+  const text = `${message.text} Choose projects to see what others work on.`;
+  return <Message {...message} text={text} action="projects" />;
+}
+
+/** Why there are no issues in the list. */
+export function emptyMessage(
+  list: ListId,
+  state: ListState | undefined,
+  sync: SyncStatus | undefined,
+): ComponentProps<typeof Message> {
+  if (state?.error) return { title: "The issues could not be loaded", text: state.error };
+  // Fettle fills the list of opened issues itself.
+  if (state?.synced || list.kind === "recent") return EMPTY[list.kind];
+  if (sync?.error) return { title: "No issues yet", text: sync.error };
+  return { title: "Loading issues" };
 }

@@ -46,7 +46,7 @@ GitHub Actions runs the tests, format and lint checks and a debug build for ever
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
 
-The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts and saved filters belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+The settings (Cmd+,) switch the account, log out, choose light or dark colors and show where the data is. Unsent changes, unfinished texts, saved filters and dashboards belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
 
 | Key | Action |
 |---|---|
@@ -54,8 +54,11 @@ The settings (Cmd+,) switch the account, log out, choose light or dark colors an
 | Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
 | Space | Preview the issue |
 | Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
-| ← → | On a board: move between the columns |
-| Shift+← Shift+→ | On a board: move the card to the next column |
+| ← → | On a board or dashboard: move between the columns |
+| Shift+← Shift+→ | On a board: move the card to the next column. On a dashboard: move the list. |
+| Shift+↑ Shift+↓ | On a dashboard: move the list up or down |
+| M | On a dashboard: rename, resize, move or remove the list |
+| Shift+D | Add the list to a dashboard, or lists to the dashboard you are on |
 | I | Inbox: what others have done lately |
 | R | In the inbox: mark the issue as read or unread |
 | Shift+R | In the inbox: mark all as read |
@@ -120,6 +123,8 @@ Every project can be a list or a board, chosen at the top right, whether or not 
 Boards from Jira show the columns of Jira. On every board, drag a card to another column to change its status. Columns that Jira does not allow are dimmed. If a column has several statuses, Fettle asks which one. On a Scrum board with several active sprints, choose one at the top right. The order inside their columns comes from Jira.
 
 A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+
+A dashboard shows several lists at once: My issues, the current sprint, projects, boards and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, begun ones first and done ones last, both in the order of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
 
 People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
 

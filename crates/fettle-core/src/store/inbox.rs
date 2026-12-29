@@ -11,7 +11,7 @@ use super::{
     json,
     lists::{account, remove_unused_issues, set_list, set_list_state},
     pictures::save_pictures,
-    read_ids, read_json, setting, sync_state,
+    read_ids, read_json, save_setting, setting, sync_state,
 };
 use crate::{
     inbox::{Alert, Event, InboxItem},
@@ -217,12 +217,8 @@ impl Store {
             .issues
             .extend(remove_unused_issues(&transaction, &account)?);
         changed.add_lists(&transaction)?;
-        for (name, value) in [(CHECKED, json(&update.checked)), (ANSWERS, json(&answers))] {
-            transaction.execute(
-                "INSERT OR REPLACE INTO settings (account, name, value) VALUES (?1, ?2, ?3)",
-                [&account, name, &value],
-            )?;
-        }
+        save_setting(&transaction, &account, CHECKED, &update.checked)?;
+        save_setting(&transaction, &account, ANSWERS, &answers)?;
         transaction.commit()?;
         Ok((changed, alerts))
     }

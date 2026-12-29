@@ -1,5 +1,7 @@
 //! Projects, boards and single issues from a simulated Jira.
 
+use std::slice;
+
 use fettle_core::{
     change::{Edit, NewStatus},
     issue::Resolution,
@@ -45,14 +47,18 @@ async fn chosen(jira: FakeJira) -> (Setup, Syncer) {
 }
 
 pub async fn load_all(syncer: &mut Syncer, visible: Option<&ListId>) -> Changed {
-    while syncer.load_next(visible).await.unwrap() {}
+    while syncer
+        .load_next(visible.map_or(&[], slice::from_ref))
+        .await
+        .unwrap()
+    {}
     syncer.take_changed()
 }
 
 /// Loads the first 400 of 900 issues, all but one of them new.
 async fn load_first_part(setup: &Setup, syncer: &mut Syncer) {
     while ids(setup, &project()).len() < 400 {
-        syncer.load_next(None).await.unwrap();
+        syncer.load_next(&[]).await.unwrap();
     }
     assert_eq!(ids(setup, &project()).len(), 401);
 }
@@ -81,7 +87,7 @@ async fn a_chosen_project_loads_what_a_list_shows_and_details_on_demand() {
     .await;
     assert_eq!(setup.saved_ids(), ["1"]);
 
-    syncer.load_next(None).await.unwrap();
+    syncer.load_next(&[]).await.unwrap();
     assert!(syncer.take_changed().lists.contains(&project()));
     assert!(state(&setup, &project()).is_loading);
     let changed = load_all(&mut syncer, None).await;
@@ -126,7 +132,7 @@ async fn a_large_project_continues_after_a_restart_and_lets_changes_through() {
     sync(&mut restarted).await;
     setup.change(|_| {});
     while setup.jira().loaded.is_empty() {
-        restarted.load_next(None).await.unwrap();
+        restarted.load_next(&[]).await.unwrap();
     }
     // What is missing comes first.
     assert!(!setup.jira().loaded.contains(&"2".to_owned()));
@@ -193,6 +199,31 @@ async fn a_kanban_board_keeps_the_order_and_has_the_status_changes() {
     // A board of a team-managed project does not say that it has sprints.
     let simple = setup.store().board("6").unwrap().unwrap();
     assert_eq!(simple.kind, BoardKind::Scrum);
+}
+
+#[tokio::test]
+async fn every_list_on_the_screen_is_checked_in_every_round() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(3),
+        boards: vec![(5, "kanban"), (6, "kanban")],
+        ..Default::default()
+    })
+    .await;
+    // A dashboard can also have a list that is gone.
+    let visible = [board(99), project(), board(5)];
+    while syncer.load_next(&visible).await.unwrap() {}
+    assert_eq!(ids(&setup, &board(5)).len(), 3);
+
+    setup.change(|jira| {
+        jira.issues.pop();
+    });
+    sync(&mut syncer).await;
+    while syncer.load_next(&visible).await.unwrap() {}
+
+    assert_eq!(ids(&setup, &project()), ["1", "2"]);
+    assert_eq!(ids(&setup, &board(5)), ["1", "2"]);
+    // Nobody has opened this one.
+    assert_eq!(setup.store().board("6").unwrap().unwrap().columns, None);
 }
 
 #[tokio::test]
@@ -472,7 +503,7 @@ async fn an_interrupted_project_continues_where_it_stopped() {
     load_first_part(&setup, &mut syncer).await;
 
     setup.change(|jira| jira.failing = Some(("issue/bulkfetch", 429)));
-    syncer.load_next(None).await.unwrap_err();
+    syncer.load_next(&[]).await.unwrap_err();
     setup.change(|jira| jira.failing = None);
     sync(&mut syncer).await;
     // The board on screen comes first.
@@ -498,7 +529,7 @@ async fn the_window_hears_about_changes_that_were_saved_before_an_error() {
         jira.failing = Some(("issue/bulkfetch", 429));
     });
     sync(&mut syncer).await;
-    while syncer.load_next(Some(&project())).await.is_ok() {}
+    while syncer.load_next(&[project()]).await.is_ok() {}
 
     assert!(syncer.take_changed().issues.contains("3"));
 }
