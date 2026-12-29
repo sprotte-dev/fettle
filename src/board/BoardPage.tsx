@@ -31,7 +31,7 @@ import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
-import { allowedTransitions, ResolutionPicker, StatusPicker } from "../shared/pickers";
+import { allowedTransitions, StatusPicker, TransitionQuestions } from "../shared/statusPickers";
 import { useEdited } from "../shared/saved";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
@@ -528,7 +528,7 @@ function MoveQuestion({
   ...props
 }: CardMove & { anchor: Element | undefined; onClose: () => void }) {
   if (question === "status") return <StatusPicker {...props} statusIds={column.statusIds} />;
-  return question && <ResolutionPicker {...props} transition={question} />;
+  return question && <TransitionQuestions {...props} transition={question} />;
 }
 
 function Unloaded({ state, sync }: { state: ListState; sync: SyncStatus | undefined }) {

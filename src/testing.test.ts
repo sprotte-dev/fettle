@@ -132,7 +132,7 @@ test.each([
     before: null,
     reason: "Too long",
     isConflict: false,
-    needsResolution: false,
+    isIncomplete: false,
     hasArrived: false,
   };
   backend.changes = { waiting: 2, rejected: [change, { ...change, id: 8 }, { ...change, id: 9 }] };

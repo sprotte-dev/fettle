@@ -9,6 +9,7 @@ mod filters;
 mod inbox;
 mod lists;
 mod setup;
+mod status;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
 use fettle_core::{

@@ -31,15 +31,7 @@ import { ACTIONS, actionKey, isActionKey, useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { CloseIcon } from "../shared/icons";
 import { isPerson } from "../shared/fieldText";
-import { isComposing } from "../shared/keys";
-import { LabelChoices, ParentChoices } from "../shared/pickers";
-import { Popover } from "../shared/Popover";
-import { tip } from "../shared/Tooltip";
-import type { OptionSource } from "../shared/ValueInput";
-import { check, hasField } from "./check";
-import type { Start } from "./Create";
-import { lastUsed, remember } from "./lastUsed";
-import { blank, hasContent, NewIssueContext, valueOf, type Draft } from "./newIssue";
+import { valueOf } from "../shared/filled";
 import {
   FieldButton,
   LongText,
@@ -47,9 +39,18 @@ import {
   OtherFieldButton,
   OtherFieldPicker,
   PickerButton,
-} from "./OtherFields";
+} from "../shared/FormFields";
+import { isComposing } from "../shared/keys";
+import { LabelChoices, ParentChoices } from "../shared/pickers";
+import { Popover } from "../shared/Popover";
+import { Problem } from "../shared/Problem";
+import { tip } from "../shared/Tooltip";
+import type { OptionSource } from "../shared/ValueInput";
+import { check, hasField } from "./check";
+import type { Start } from "./Create";
+import { lastUsed, remember } from "./lastUsed";
+import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
 import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pickers";
-import { Problem } from "./Problem";
 import { fittingTypes, parentTypes, pickType } from "./types";
 import { useOffer } from "./useOffer";
 

@@ -1,6 +1,7 @@
 //! The saved issues, and how the user's changes show on them.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
     slice,
 };
@@ -10,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
-    fields::{share_form, shared_form},
+    fields::{share_form, share_status_options, shared_form},
     json,
     lists::{account, keep},
     pictures::save_pictures,
@@ -18,6 +19,7 @@ use super::{
 };
 use crate::{
     change::{Audience, Change, Edit},
+    fields::Options,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
         Transition,
@@ -221,6 +223,8 @@ impl Store {
                 to: status_in_jira,
                 needs_input: false,
                 resolutions: Vec::new(),
+                fields: Vec::new(),
+                options: Options::new(),
                 has_unknown_form: false,
             });
         }
@@ -252,6 +256,7 @@ impl Store {
                 content.form = shared_form(&snapshot, &details.issue)?;
             }
         }
+        details.ask_only_for_missing();
         Ok(Some(details))
     }
 
@@ -505,6 +510,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         rows += upsert.execute([&issue.id, &json(&transitions)])?;
     }
     share_form(db, details)?;
+    share_status_options(db, details)?;
     if let Some(details_from) = details.details_from {
         let content = match &details.content {
             Some(content) => Some(add_known_content(db, &issue.id, details_from, content)?),
@@ -538,15 +544,15 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
 
 /// What a status change requires is only known from requests for single issues. The answer for a
 /// list must not throw it away.
-fn add_known_forms(
+fn add_known_forms<'a>(
     db: &Connection,
     issue_id: &str,
-    transitions: &[Transition],
-) -> Result<Vec<Transition>, StoreError> {
-    let mut transitions = transitions.to_vec();
+    transitions: &'a [Transition],
+) -> Result<Cow<'a, [Transition]>, StoreError> {
     if !transitions.iter().any(|way| way.has_unknown_form) {
-        return Ok(transitions);
+        return Ok(transitions.into());
     }
+    let mut transitions = transitions.to_vec();
     let known: Option<Option<Vec<Transition>>> = db
         .prepare_cached("SELECT transitions FROM issue_details WHERE issue_id = ?1")?
         .query_row([issue_id], |row| read_json(row, "transitions"))
@@ -561,7 +567,7 @@ fn add_known_forms(
             };
         }
     }
-    Ok(transitions)
+    Ok(transitions.into())
 }
 
 fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreError> {

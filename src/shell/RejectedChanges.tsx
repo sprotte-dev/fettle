@@ -8,15 +8,23 @@ import {
   type DraftField,
   type Edit,
   type IssueDetails,
+  type NewStatus,
   type RejectedChange,
   type Transition,
 } from "../backend";
 import { useActions } from "../shared/actions";
 import { DraftsContext } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
-import { asksResolution, findTransition, ResolutionPicker } from "../shared/pickers";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
+import { findTransition, hasQuestions, TransitionQuestions } from "../shared/statusPickers";
+
+const ASKS_FOR_NOTHING = {
+  needsInput: false,
+  resolutions: [],
+  fields: [],
+  hasUnknownForm: false,
+} satisfies Omit<Transition, "to">;
 
 /** Explains changes that Jira did not accept, one at a time. */
 export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
@@ -37,6 +45,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   const [openInJiraReason, setOpenInJiraReason] = useState<string>();
   // A new comment would be the second one.
   const written = change.hasArrived ? undefined : writtenIn(edit);
+  const status = edit.field === "status" ? edit.value : undefined;
 
   const run = (work: Promise<unknown>) =>
     work.then(
@@ -54,16 +63,24 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     await announce("all");
   }
 
-  async function chooseResolution(anchor: Element) {
-    if (edit.field !== "status") return;
-    const transition = await findTransition(issueId, edit.value.id);
-    if (!transition || !asksResolution(transition)) {
-      return setOpenInJiraReason(
-        transition?.needsInput
-          ? "Jira requires additional fields for this status."
-          : "Jira offers no resolution to choose from.",
-      );
+  async function fillIn(status: NewStatus, anchor: Element) {
+    const transition = await findTransition(issueId, status.id);
+    if (!transition) return setOpenInJiraReason("Jira does not allow this status any more.");
+    if (transition.needsInput) {
+      return setOpenInJiraReason("Jira requires something that only works there.");
     }
+    // The issue can have got what was missing in the meantime.
+    return hasQuestions(transition) ? ask(transition, anchor) : retry();
+  }
+
+  /** For what the user has filled in, even if the status does not need it any more. */
+  async function editFields(status: NewStatus, anchor: Element) {
+    const transition = await findTransition(issueId, status.id);
+    const isUsable = transition && !transition.needsInput;
+    return ask(isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status }, anchor);
+  }
+
+  async function ask(transition: Transition, anchor: Element) {
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
     setPicker({ issue, transition, anchor });
@@ -86,29 +103,39 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }
 
   return (
-    <div className="rejected" role="alert">
-      <p>
-        <strong>
-          {change.issueKey}: {describe(change)}
-        </strong>{" "}
-        {error ?? openInJiraReason ?? change.reason}
-      </p>
-      {count > 1 && <span className="muted">1 of {count}</span>}
-      {written && <button onClick={() => run(editAgain(written))}>Edit</button>}
-      {!change.needsResolution ? (
-        <button onClick={() => run(retry())}>
-          {change.isConflict ? "Change anyway" : "Try again"}
-        </button>
-      ) : openInJiraReason ? (
-        <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
-      ) : (
-        <button onClick={(event) => run(chooseResolution(event.currentTarget))}>
-          Choose resolution
-        </button>
+    <>
+      <div className="rejected" role="alert">
+        <p>
+          <strong>
+            {change.issueKey}: {describe(change)}
+          </strong>{" "}
+          {error ?? openInJiraReason ?? change.reason}
+        </p>
+        {count > 1 && <span className="muted">1 of {count}</span>}
+        {written && <button onClick={() => run(editAgain(written))}>Edit</button>}
+        {!!status?.fields?.length && !change.isIncomplete && (
+          <button onClick={(event) => run(editFields(status, event.currentTarget))}>Edit</button>
+        )}
+        {!status || !change.isIncomplete ? (
+          <button onClick={() => run(retry())}>
+            {change.isConflict ? "Change anyway" : "Try again"}
+          </button>
+        ) : openInJiraReason ? (
+          <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
+        ) : (
+          <button onClick={(event) => run(fillIn(status, event.currentTarget))}>Fill in</button>
+        )}
+        <button onClick={() => run(dismiss())}>Dismiss</button>
+      </div>
+      {picker && (
+        <TransitionQuestions
+          {...picker}
+          given={status}
+          onSaved={dismiss}
+          onClose={() => setPicker(undefined)}
+        />
       )}
-      <button onClick={() => run(dismiss())}>Dismiss</button>
-      {picker && <ResolutionPicker {...picker} onClose={() => setPicker(undefined)} />}
-    </div>
+    </>
   );
 }
 
@@ -137,8 +164,12 @@ function writtenIn(edit: Edit): Written | undefined {
 
 function describe({ edit, hasArrived }: RejectedChange) {
   switch (edit.field) {
-    case "status":
-      return `Status not changed to ${edit.value.name}.`;
+    case "status": {
+      const { name, fields = [] } = edit.value;
+      if (fields.length === 0) return `Status not changed to ${name}.`;
+      // Jira may have the status already.
+      return `Status ${name} with ${fields.map(({ name }) => name).join(", ")} not saved.`;
+    }
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
     case "comment":

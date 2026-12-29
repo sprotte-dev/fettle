@@ -6,9 +6,9 @@ import {
   ParentPicker,
   PersonPicker,
   PriorityPicker,
-  StatusPicker,
   type PickerProps,
 } from "./pickers";
+import { StatusPicker } from "./statusPickers";
 import type { Anchor } from "./Popover";
 import { AnyFieldPicker, ValuePicker } from "./valuePickers";
 

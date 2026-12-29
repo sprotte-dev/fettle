@@ -237,13 +237,15 @@ export interface LinkType {
 
 export interface Transition {
   to: Status;
-  /** Jira requires more than a resolution, which only works in the browser. */
+  /** Jira requires something that Fettle cannot fill in, which only works in the browser. */
   needsInput: boolean;
   /** Jira requires one of these to be sent along. Empty when it does not ask for a resolution. */
   resolutions: Resolution[];
+  /** What else Jira requires and the issue does not have yet. */
+  fields: FormField[];
   /**
    * Jira shows a form whose fields are not known yet. `loadIssue` finds out, after that
-   * `needsInput` and `resolutions` can be trusted.
+   * everything else can be trusted.
    */
   hasUnknownForm: boolean;
 }
@@ -268,8 +270,14 @@ export interface NewComment {
   audience?: Audience;
 }
 
+/** `resolution` and `fields` are for what the `Transition` requires. */
+export interface NewStatus extends Status {
+  resolution?: Resolution;
+  fields?: FilledField[];
+}
+
 export type Edit =
-  | { field: "status"; value: Status & { resolution?: Resolution } }
+  | { field: "status"; value: NewStatus }
   | { field: "assignee"; value: Person | null }
   | { field: "comment"; value: NewComment }
   | { field: "summary"; value: string }
@@ -482,8 +490,8 @@ export interface RejectedChange {
   reason: string;
   /** Someone else changed the same field, so trying again would replace their change. */
   isConflict: boolean;
-  /** Jira only accepts this status together with a resolution, see `Transition`. */
-  needsResolution: boolean;
+  /** Jira only accepts this status together with a resolution or fields, see `Transition`. */
+  isIncomplete: boolean;
   /** Jira has the comment already, but without its formatting. Another one would repeat it. */
   hasArrived: boolean;
 }

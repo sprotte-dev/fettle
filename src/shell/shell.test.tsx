@@ -4,7 +4,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as commands from "../backend";
 import * as pictures from "../shared/Avatar";
-import type { Edit, Issue, ProjectChoice, RejectedChange } from "../backend";
+import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "../backend";
 import { App } from "./App";
 import {
   backend,
@@ -352,7 +352,7 @@ test("explains rejected changes one after another", async () => {
   ]);
 });
 
-const rejection = (edit: Edit, reason: string, needsResolution = false): RejectedChange => ({
+const rejection = (edit: Edit, reason: string, isIncomplete = false): RejectedChange => ({
   id: 7,
   issueId: "2",
   issueKey: "DEMO-2",
@@ -360,7 +360,7 @@ const rejection = (edit: Edit, reason: string, needsResolution = false): Rejecte
   before: null,
   reason,
   isConflict: false,
-  needsResolution,
+  isIncomplete,
   hasArrived: false,
 });
 const NEEDS_RESOLUTION = rejection(
@@ -385,12 +385,12 @@ test("asks for a resolution when Jira has refused a status without one", async (
   backend.onLoad = () => {
     const resolutions = [{ id: "10", name: "Fixed" }];
     backend.transitions = [
-      { to: STATUSES[2], needsInput: false, resolutions, hasUnknownForm: false },
+      { to: STATUSES[2], needsInput: false, resolutions, fields: [], hasUnknownForm: false },
     ];
   };
   const user = await renderApp();
 
-  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
+  await user.click(await screen.findByRole("button", { name: "Fill in" }));
   await screen.findByRole("dialog", { name: "Resolution for Done" });
   await user.keyboard("fix{Enter}");
 
@@ -400,15 +400,85 @@ test("asks for a resolution when Jira has refused a status without one", async (
       "2",
       { field: "status", value: { ...STATUSES[2], resolution: { id: "10", name: "Fixed" } } },
     ],
+    ["discard_change", 7],
   ]);
 });
 
-test("offers Jira when there is no resolution to choose from", async () => {
+test("asks again for what Jira still misses and keeps what was filled in", async () => {
+  const reviewer = { id: "11", name: "Reviewer", type: "text" } as const;
+  const severity = { id: "12", name: "Severity", type: "text" } as const;
+  const given: FilledField = { ...reviewer, value: { kind: "text", content: "Robin" } };
+  backend.changes = {
+    waiting: 0,
+    rejected: [
+      rejection(
+        { field: "status", value: { ...STATUSES[2], fields: [given] } },
+        "Jira needs Severity for this.",
+        true,
+      ),
+    ],
+  };
+  backend.transitions = [
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      resolutions: [],
+      fields: [reviewer, severity].map((field) => ({ ...field, isRequired: true })),
+      hasUnknownForm: false,
+    },
+  ];
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Fill in" }));
+  await screen.findByRole("button", { name: "Reviewer: Robin" });
+  await user.click(screen.getByRole("button", { name: "Severity: not set, required" }));
+  await user.keyboard("High{Enter}");
+  await user.click(screen.getByRole("button", { name: /^Change status/ }));
+
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  expect(backend.requests).toMatchObject([
+    ["2", { value: { fields: [given, { id: "12", value: { content: "High" } }] } }],
+    ["discard_change", 7],
+  ]);
+});
+
+test("lets the user change what was filled in for a status that Jira has refused", async () => {
+  const notes = { id: "11", name: "Notes", type: "text" } as const;
+  const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
+  const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
+  backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
+  // Someone else has finished the issue already.
+  backend.transitions = [];
+  const user = await renderApp();
+
+  await screen.findByText(/Status Done with Notes not saved/);
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await user.click(await screen.findByRole("button", { name: "Notes: Ok" }));
+  await user.keyboard("Tested{Enter}");
+  await user.click(screen.getByRole("button", { name: /^Change status/ }));
+
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  expect(backend.requests).toMatchObject([
+    ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
+    ["discard_change", 7],
+  ]);
+});
+
+test("tries again when nothing is missing for a status any more", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();
 
-  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
-  await screen.findByText(/Jira offers no resolution/);
+  await user.click(await screen.findByRole("button", { name: "Fill in" }));
+  await waitFor(() => expect(backend.requests).toEqual([["retry_change", 7]]));
+});
+
+test("offers Jira when it does not allow a rejected status any more", async () => {
+  backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
+  backend.transitions = [];
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Fill in" }));
+  await screen.findByText(/does not allow this status any more/);
   await user.click(screen.getByRole("button", { name: "Open in Jira" }));
 
   await waitFor(() =>
@@ -424,14 +494,15 @@ test("offers Jira when a rejected status now needs more than a resolution", asyn
         to: STATUSES[2],
         needsInput: true,
         resolutions: [{ id: "10", name: "Fixed" }],
+        fields: [],
         hasUnknownForm: false,
       },
     ];
   };
   const user = await renderApp();
 
-  await user.click(await screen.findByRole("button", { name: "Choose resolution" }));
-  await screen.findByText(/Jira requires additional fields/);
+  await user.click(await screen.findByRole("button", { name: "Fill in" }));
+  await screen.findByText(/only works there/);
   await user.click(screen.getByRole("button", { name: "Open in Jira" }));
   expect(backend.opened).toEqual(["https://example.atlassian.net/browse/DEMO-2"]);
   expect(backend.requests).toEqual([]);

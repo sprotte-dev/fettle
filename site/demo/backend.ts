@@ -405,7 +405,7 @@ export const controls = {
         before: { field: "status", value: before },
         reason: "Someone else changed the status to In review.",
         isConflict: true,
-        needsResolution: false,
+        isIncomplete: false,
         hasArrived: false,
       },
     ];

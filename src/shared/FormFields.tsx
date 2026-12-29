@@ -1,13 +1,14 @@
 // Fields of a form that Fettle only knows by their type.
 import { useState, type ComponentProps, type ReactNode } from "react";
-import type { FieldValue, FormField } from "../backend";
+import type { FieldType, FieldValue, FormField } from "../backend";
 import { Editor, type People } from "../editor/Editor";
-import { NO_TIME, valueText } from "../shared/fieldText";
-import { Picker } from "../shared/Picker";
-import type { Anchor } from "../shared/Popover";
-import { tip } from "../shared/Tooltip";
-import { changeEntries, ValueInput, type OptionSource } from "../shared/ValueInput";
+import { NO_TIME, valueText } from "./fieldText";
+import { Picker } from "./Picker";
+import type { Anchor } from "./Popover";
+import { tip } from "./Tooltip";
+import { changeEntries, ValueInput, type OptionSource } from "./ValueInput";
 import { Problem } from "./Problem";
+import "./FormFields.css";
 
 interface PickerButtonProps extends Omit<ComponentProps<"button">, "onClick"> {
   isLocked: boolean;
@@ -42,16 +43,23 @@ export function FieldButton({ name, value, isRequired, children, ...props }: Fie
     <PickerButton
       {...props}
       className={value ? "set" : undefined}
-      aria-label={`${name}: ${value ?? "not set"}${isMissing ? ", required" : ""}`}
+      aria-label={describe(name, value, isMissing)}
       {...tip(value ? name : isMissing ? "Jira requires this" : `Choose ${name.toLowerCase()}`)}
     >
       {value ? (children ?? value) : name}
-      {isMissing && REQUIRED}
+      {isMissing && <Star />}
     </PickerButton>
   );
 }
 
-const REQUIRED = <span className="required">*</span>;
+export const describe = (name: string, value: string | undefined, isMissing: boolean) =>
+  `${name}: ${value ?? "not set"}${isMissing ? ", required" : ""}`;
+
+/** What a button shows for a value. An estimate of nothing has no text of its own. */
+export const filledText = (value: FieldValue | undefined, type: FieldType) =>
+  value && (valueText(value, type) || NO_TIME);
+
+export const Star = () => <span className="required">*</span>;
 
 interface OtherFieldProps {
   field: FormField;
@@ -65,7 +73,7 @@ export function OtherFieldButton({
   value,
   ...props
 }: OtherFieldProps & { onOpen: (anchor: Element) => void }) {
-  const text = value && (valueText(value, type) || NO_TIME);
+  const text = filledText(value, type);
   return (
     <FieldButton name={name} value={text} isRequired={isRequired} {...props}>
       <span className="muted">{name}</span> {text}
@@ -89,7 +97,7 @@ export function LongText({ field, value, isLocked, problem, onChange, ...props }
     <section className="long-text">
       <h3 className="muted">
         {name}
-        {isRequired && !value && REQUIRED}
+        {isRequired && !value && <Star />}
       </h3>
       <Editor
         {...props}

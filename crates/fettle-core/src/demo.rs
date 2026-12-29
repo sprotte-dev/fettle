@@ -280,7 +280,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     let rejection = Rejection {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,
-        needs_resolution: false,
+        is_incomplete: false,
         has_arrived: false,
     };
     let current = None;
@@ -476,8 +476,12 @@ fn transitions(number: usize) -> Vec<Transition> {
     let transition = |to: Status| Transition {
         has_unknown_form: false,
         id: format!("to-{}", to.id),
-        // Reviews need a form that only Jira has.
-        needs_input: to.id == "3" && number.is_multiple_of(3),
+        needs_input: false,
+        fields: match to.id.as_str() {
+            "3" => fields::for_review(number),
+            _ => Vec::new(),
+        },
+        options: Default::default(),
         resolutions: match to.category {
             StatusCategory::Done => ["Done", "Won't do", "Duplicate"]
                 .map(|name| Resolution {

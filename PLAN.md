@@ -283,10 +283,10 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 - [x] Fields with several values send what was added and removed, so that the additions of others stay
 - [x] Choices and rights come from Jira for every issue, and the choices of a project and type are saved for work without a connection
 
-**10C Forms** (`create.rs`, `jira/create.rs`, `src/create/OtherFields.tsx`, `src/shared/ValueInput.tsx`)
+**10C Forms** (`create.rs`, `jira/create.rs`, `src/shared/FormFields.tsx`, `src/shared/StatusForm.tsx`, `src/shared/ValueInput.tsx`)
 
 - [x] Fill in required fields when creating an issue, and optional ones on request
-- [ ] The same for status changes that require more than a resolution
+- [x] The same for status changes that require more than a resolution. Fettle only asks for what the issue does not have yet, because Jira keeps the rest. The fields belong to the change of the status, take part in the conflict check and are sent on their own when the status does not ask for them.
 
 **10D Find** (`src/shared/filter.ts`, `src/lists`, `src/board`)
 
@@ -460,7 +460,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-27 | If someone else changed the same field, their change stays and Fettle tells the user | Nobody's work is replaced unnoticed. One click applies the own change anyway |
 | 2026-12-27 | Only the latest unsent value of a field is sent | Colleagues do not get notifications about steps in between |
 | 2026-12-27 | A change that fails five times because of an error in Jira is given up | It would block all changes behind it |
-| 2026-12-27 | Status changes that need more information open in the browser. Since 2026-12-28, Fettle asks for the resolution itself. | Their forms differ in every project, but the work Jira requires a resolution to finish an issue |
+| 2026-12-27 | Status changes that need more information open in the browser. Since 2026-12-28, Fettle asks for the resolution itself, and since 2026-12-29 for all fields that it can fill in. | Their forms differ in every project, but the work Jira requires a resolution to finish an issue |
 | 2026-12-28 | More features come before the week of real work | Without boards, projects, filters and editing, Fettle cannot replace the browser |
 | 2026-12-28 | Boards are built from Jira's saved filter and column settings | The direct endpoints are being removed |
 | 2026-12-28 | Every project can also be shown as a board with one column per status | Service desks and business projects have no board that other apps can read |

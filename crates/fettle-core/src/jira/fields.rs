@@ -17,7 +17,7 @@ use super::{
 use crate::{
     fields::{
         Choice, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField, NO_TIME,
-        Options, sort,
+        Options, own_kind, sort,
     },
     issue::Person,
 };
@@ -104,7 +104,29 @@ impl FieldMeta {
         several: &[&str],
         options: &mut Options,
     ) -> Option<FormField> {
-        let mut field = self.schema.field(id, &self.name)?;
+        let kind = self.schema.kind()?;
+        Some(self.read_as(kind, id, several, options))
+    }
+
+    /// Like `read`, for a field that must not be left out. That includes fields that have their own
+    /// place everywhere else.
+    pub(super) fn read_required(self, id: String, options: &mut Options) -> FormField {
+        let kind = own_kind(&id).or_else(|| self.schema.kind());
+        self.read_as(kind.unwrap_or(FieldType::Other), id, &["set"], options)
+    }
+
+    fn read_as(
+        self,
+        kind: FieldType,
+        id: String,
+        several: &[&str],
+        options: &mut Options,
+    ) -> FormField {
+        let mut field = Field {
+            id,
+            name: self.name,
+            kind,
+        };
         let can = |operation: &&str| self.operations.iter().any(|known| known == operation);
         let needed = if field.kind.has_several() {
             several
@@ -118,10 +140,10 @@ impl FieldMeta {
             let allowed = self.allowed_values.iter().filter_map(option).collect();
             options.insert(field.id.clone(), allowed);
         }
-        Some(FormField {
+        FormField {
             field,
             is_required: self.required,
-        })
+        }
     }
 }
 
@@ -245,13 +267,13 @@ impl JiraClient {
 
     /// What Jira itself suggests while someone writes a search.
     async fn suggestions(&self, field_id: &str, query: &str) -> Result<Vec<Choice>, JiraError> {
-        let number = field_id.trim_start_matches("customfield_");
+        let name = match field_id.strip_prefix("customfield_") {
+            Some(number) => &format!("cf[{number}]"),
+            None => field_id,
+        };
         let request = self
             .get("/rest/api/3/jql/autocompletedata/suggestions")
-            .query(&[
-                ("fieldName", format!("cf[{number}]").as_str()),
-                ("fieldValue", query),
-            ]);
+            .query(&[("fieldName", name), ("fieldValue", query)]);
         let found: RawSuggestions = self.send(request).await?;
         let suggestion = |raw: RawSuggestion| Choice {
             name: without_markup(&raw.display_name),
