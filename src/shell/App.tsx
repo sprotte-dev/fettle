@@ -22,6 +22,7 @@ import { DashboardDialog, type DashboardTask } from "../dashboards/DashboardDial
 import { DashboardPage } from "../dashboards/DashboardPage";
 import { removeTile } from "../dashboards/layout";
 import { findSource, type Sources } from "../dashboards/sources";
+import { DashboardSaver } from "../dashboards/saver";
 import { useDashboards } from "../dashboards/useDashboards";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { InboxPage } from "../inbox/InboxPage";
@@ -163,9 +164,11 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   const [drafts] = useState(() => new Drafts(account));
   const [newIssue] = useState(() => new NewIssueStore());
   const [uploads] = useState(() => new Uploads(account));
+  const [saver] = useState(() => new DashboardSaver(account));
   const [unfinished] = useState<Unfinished>(() => ({
-    flush: () => Promise.all([drafts.flush(), newIssue.flush()]),
-    flushAll: () => Promise.all([drafts.flushAll(), newIssue.flushAll(), uploads.flushAll()]),
+    flush: () => Promise.all([drafts.flush(), newIssue.flush(), saver.flush()]),
+    flushAll: () =>
+      Promise.all([drafts.flushAll(), newIssue.flushAll(), uploads.flushAll(), saver.flushAll()]),
   }));
   useDraftSaving(unfinished);
   useDropGuard();
@@ -179,7 +182,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window {...{ account, memory, session, isNew }} />
+              <Window {...{ memory, saver, session, isNew }} />
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -188,11 +191,12 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   );
 }
 
-interface Props extends AccountProps {
+interface Props extends Omit<AccountProps, "account"> {
   memory: Memory;
+  saver: DashboardSaver;
 }
 
-function Window({ account, memory, session, isNew }: Props) {
+function Window({ memory, saver, session, isNew }: Props) {
   const unfinished = use(UnfinishedContext);
   const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
   const [route, setRoute] = useState<Route>(() => ({
@@ -320,7 +324,11 @@ function Window({ account, memory, session, isNew }: Props) {
     error: dashboardsError,
     change: changeDashboards,
     changeOne: changeDashboard,
-  } = useDashboards(account, actions.shell.tell);
+  } = useDashboards(saver, actions.shell.tell);
+  if (dashboardTask && !dashboards && dashboardsError !== undefined) {
+    setDashboardTask(undefined);
+    setNotice({ text: `The dashboards could not be loaded: ${dashboardsError}` });
+  }
   const rank = useRank();
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),

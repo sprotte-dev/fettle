@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import type { Dashboard, Issue, SyncStatus } from "../backend";
+import type { Dashboard, Issue, Source, SyncStatus } from "../backend";
 import type { Rank } from "../lists/arrange";
 import { ROW_HEIGHT } from "../lists/IssueList";
 import {
@@ -33,6 +33,7 @@ import { listKey, MemoryContext } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import { useDrag } from "../shared/useDrag";
 import {
+  addTile,
   changeTile,
   findTile,
   gapBeside,
@@ -42,7 +43,6 @@ import {
   ROWS,
   tileBeside,
   tileKey,
-  toggleTile,
   type Columns,
 } from "./layout";
 import { allSources, findSource, type Sources } from "./sources";
@@ -50,7 +50,7 @@ import { ListReader, TileView, type Content, type FilledTile } from "./TileView"
 import { useTileSelection } from "./useTileSelection";
 import "./Dashboard.css";
 
-/** Below this width, the columns are on top of each other. `Dashboard.css` has the same number. */
+/** Up to this width, the columns are on top of each other. `Dashboard.css` has the same number. */
 const STACKED_WIDTH = 720;
 
 const DIRECTIONS: [Direction, string, ActionId][] = [
@@ -115,19 +115,26 @@ export function DashboardPage(props: Props) {
     tile ? document.getElementById(elementId(tile.key)) : null;
   const elementOf = (tile: FilledTile | undefined) => bodyOf(tile)?.closest(".tile");
   const slot = findTile(columns, current?.key);
-  const isStacked = () => scroller.current!.clientWidth < STACKED_WIDTH;
+  // Without the padding, like the condition in the CSS.
+  const isStacked = () => scroller.current!.firstElementChild!.clientWidth <= STACKED_WIDTH;
 
   function focus() {
     (bodyOf(current) ?? scroller.current)?.focus({ preventScroll: true });
   }
   const focusCurrent = useEffectEvent(() => {
-    // The user can have moved the focus to one of its buttons.
-    if (!elementOf(current)?.contains(document.activeElement)) focus();
+    const focused = document.activeElement;
+    // An open issue keeps the focus. Another list must not, or it would become the current one
+    // when the user returns to the window.
+    const isElsewhere = focused !== document.body && !scroller.current?.contains(focused);
+    if (isOpen && isElsewhere) return;
+    // The user can have moved it to one of its buttons.
+    if (!elementOf(current)?.contains(focused)) focus();
   });
-  // Also when the open issue closes, so that the arrow keys work again.
+  // Also when the open issue closes, so that the arrow keys work again. A list that moves loses the
+  // focus.
   useEffect(() => {
-    if (!isOpen && isLoaded) focusCurrent();
-  }, [isOpen, isLoaded, current?.key]);
+    if (isLoaded && !isAdding) focusCurrent();
+  }, [isOpen, isLoaded, isAdding, current?.key, slot?.column, slot?.index]);
 
   useLayoutEffect(() => {
     if (isLoaded && scroller.current) {
@@ -186,6 +193,17 @@ export function DashboardPage(props: Props) {
       onChange(moveTile(columns, current!.key, gap));
       setReveal((reveal) => reveal + 1);
     };
+  }
+
+  /** The list below is the current one then, or the one above. */
+  function remove(source: Source) {
+    if (slot && tileKey({ source }) === current?.key) {
+      const next =
+        tileBeside(columns, slot, "down", isStacked()) ?? tileBeside(columns, slot, "up", isStacked());
+      if (next) select(tileOf(tileKey(next))!);
+      setReveal((reveal) => reveal + 1);
+    }
+    onChange(removeTile(columns, source));
   }
 
   function openTile({ info }: FilledTile) {
@@ -369,7 +387,7 @@ export function DashboardPage(props: Props) {
             }),
             {
               name: "Remove from dashboard",
-              run: () => onChange(removeTile(columns, menuTile.tile.source)),
+              run: () => remove(menuTile.tile.source),
             },
           ]}
           anchor={menu.anchor}
@@ -401,7 +419,9 @@ export function DashboardPage(props: Props) {
             value: source,
           }))}
           empty=""
-          onChoose={(source) => onChange(toggleTile(columns, source))}
+          onChoose={(source) =>
+            hasSource(columns, source) ? remove(source) : onChange(addTile(columns, source))
+          }
           onClose={() => setAdding(false)}
         />
       )}
@@ -415,6 +435,8 @@ function closestGap(area: Element, x: number, y: number) {
   let shortest = Infinity;
   for (const gap of area.querySelectorAll("[data-gap]")) {
     const { left, right, top, bottom } = gap.getBoundingClientRect();
+    // The CSS hides one of them in a small window.
+    if (left === right) continue;
     // First the column, then the height.
     const distance = Math.max(left - x, x - right, 0) * 1e4 + Math.abs(y - (top + bottom) / 2);
     if (distance < shortest) [closest, shortest] = [gap, distance];

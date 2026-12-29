@@ -1,16 +1,17 @@
 import { useRef, useState } from "react";
-import { readDashboards, saveDashboards, type Dashboard } from "../backend";
+import { readDashboards, type Dashboard } from "../backend";
 import type { Shell } from "../shared/actions";
 import { useSaved } from "../shared/saved";
+import type { DashboardSaver } from "./saver";
 
 export type ChangeDashboards = (change: (dashboards: Dashboard[]) => Dashboard[]) => void;
 export type ChangeDashboard = (id: string, change: (dashboard: Dashboard) => Dashboard) => void;
 
 /**
  * All dashboards of the account. Only this window changes them, so what it shows is always the
- * latest, and it saves them one after another.
+ * latest.
  */
-export function useDashboards(account: string, tell: Shell["tell"]) {
+export function useDashboards(saver: DashboardSaver, tell: Shell["tell"]) {
   const { value: saved, error } = useSaved({
     key: "dashboards",
     read: async () => (await readDashboards()) ?? [],
@@ -18,7 +19,6 @@ export function useDashboards(account: string, tell: Shell["tell"]) {
   });
   const [changed, setChanged] = useState<Dashboard[]>();
   const latest = useRef<Dashboard[]>(undefined);
-  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const change: ChangeDashboards = (change) => {
     const before = latest.current ?? saved;
@@ -27,10 +27,7 @@ export function useDashboards(account: string, tell: Shell["tell"]) {
     const next = change(before);
     latest.current = next;
     setChanged(next);
-    const save = () => saveDashboards(account, next);
-    // One that has failed must not keep the next one from being saved.
-    saving.current = saving.current.then(save, save);
-    tell(saving.current);
+    tell(saver.save(next));
   };
 
   const changeOne: ChangeDashboard = (id, changeIt) =>

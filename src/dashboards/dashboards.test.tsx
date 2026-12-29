@@ -49,6 +49,7 @@ const rows = (name: string) =>
   within(tile(name))
     .queryAllByRole("option")
     .map((row) => row.querySelector(".key")!.textContent);
+const focused = () => document.activeElement!.getAttribute("aria-label");
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key, shiftKey: true });
 
 async function openToday() {
@@ -114,10 +115,13 @@ test("moves, renames and removes a list with the keyboard", async () => {
   const user = await openToday();
   press("ArrowDown");
   await waitFor(() => expect(names()).toEqual([["Kettles", "My issues"], ["Kitchen"]]));
+  expect(focused()).toBe("My issues");
   // Before the first move is saved.
   press("ArrowRight");
   press("ArrowUp");
   await waitFor(() => expect(names()).toEqual([["Kettles"], ["My issues", "Kitchen"]]));
+  // Another column has another element for it.
+  expect(focused()).toBe("My issues");
   press("ArrowUp");
   press("ArrowRight");
 
@@ -133,6 +137,47 @@ test("moves, renames and removes a list with the keyboard", async () => {
   await user.click(screen.getByRole("menuitem", { name: "Remove from dashboard" }));
   await waitFor(() => expect(names()).toEqual([["Kettles"], ["Kitchen"]]));
   expect(backend.dashboards).toEqual([dashboard([KETTLES], [KITCHEN])]);
+  // The one that takes its place is next, not the first one.
+  expect(focused()).toBe("Kitchen");
+  expect(selected()).toContain("Order tea");
+});
+
+test("goes on with the list above when the last one is unticked", async () => {
+  backend.dashboards = [dashboard([{ kind: "mine" }], [KITCHEN, KETTLES])];
+  const user = await openToday();
+  await user.keyboard("{ArrowRight}");
+  expect(focused()).toBe("Kettles");
+  await user.keyboard("{Shift>}d{/Shift}");
+  await user.keyboard("kettles{Enter}");
+  await waitFor(() => expect(names()).toEqual([["My issues"], ["Kitchen"]]));
+  fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+  await waitFor(() => expect(focused()).toBe("Kitchen"));
+});
+
+test("an open issue that is followed into another list takes the focus along", async () => {
+  const user = await openToday();
+  await user.click(within(tile("Kettles")).getAllByRole("option")[0]);
+  await user.keyboard("k");
+  expect(selected()).toContain(rows("My issues").at(-1)!);
+  // It would select the other list again when the window gets the focus back.
+  expect(tile("Kettles").contains(document.activeElement)).toBe(false);
+});
+
+test("shows a board in its own order, begun issues first", async () => {
+  const cards = [
+    { ...issue(21, "Later", "toDo"), updated: "2026-12-09T10:00:00Z" },
+    { ...issue(22, "Begun", "inProgress"), updated: "2026-12-01T10:00:00Z" },
+    { ...issue(23, "Begun after it", "inProgress"), updated: "2026-12-05T10:00:00Z" },
+    { ...issue(24, "Finished", "done"), updated: "2026-12-08T10:00:00Z" },
+  ];
+  backend.issues = [...ISSUES, TEA, POT, ...cards];
+  backend.lists = { "project:1": ["11", "12"], "board:5": ["24", "21", "22", "23"] };
+  backend.projects[0].boards = [
+    { id: "5", name: "Service", projectId: "1", kind: "kanban", columns: null, sprints: [] },
+  ];
+  backend.dashboards = [dashboard([{ kind: "board", id: "5" }], [KITCHEN])];
+  await openToday();
+  await waitFor(() => expect(rows("Service")).toEqual(["DEMO-22", "DEMO-23", "DEMO-21", "DEMO-24"]));
 });
 
 test("drags a list by its header without opening it", async () => {
@@ -254,10 +299,39 @@ test("says when a change cannot be saved and saves the next one", async () => {
     throw "The disk is full";
   };
   press("ArrowDown");
-  await screen.findByText("The disk is full");
+  await screen.findByText("The dashboards could not be saved: The disk is full");
   backend.onSave = () => undefined;
   press("ArrowRight");
   await waitFor(() =>
     expect(backend.dashboards).toEqual([dashboard([KETTLES], [KITCHEN, { kind: "mine" }])]),
   );
+});
+
+test("tries again to save what has failed, before the user leaves", async () => {
+  const user = await openToday();
+  backend.onSave = () => {
+    throw "The disk is full";
+  };
+  press("ArrowRight");
+  await screen.findByText("The dashboards could not be saved: The disk is full");
+
+  await user.click(within(sidebar()).getByRole("button", { name: "Settings" }));
+  await user.click(screen.getByRole("button", { name: "Log out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log out?" });
+  await user.click(within(dialog).getByRole("button", { name: "Log out" }));
+  await within(dialog).findByText("The dashboards could not be saved: The disk is full");
+  expect(backend.session.account).not.toBeNull();
+
+  backend.onSave = () => undefined;
+  fireEvent.blur(window);
+  await waitFor(() =>
+    expect(backend.dashboards).toEqual([dashboard([KETTLES], [{ kind: "mine" }, KITCHEN])]),
+  );
+});
+
+test("says why a dashboard cannot be created", async () => {
+  backend.dashboardsError = "The disk is broken";
+  const user = await renderApp();
+  await user.click(within(sidebar()).getByRole("button", { name: "New dashboard" }));
+  await screen.findByText("The dashboards could not be loaded: The disk is broken");
 });

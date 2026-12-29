@@ -133,6 +133,8 @@ export const backend = {
   savedFilters: [] as SavedFilter[],
   /** Saved by the account in `SESSION`. */
   dashboards: null as Dashboard[] | null,
+  /** Makes `read_dashboards` fail. */
+  dashboardsError: undefined as string | undefined,
   boards: [] as Board[],
   /** The projects as boards, by ID. */
   projectBoards: {} as Record<string, Board>,
@@ -437,6 +439,7 @@ async function answer(command: string, payload: Payload) {
       backend.savedFilters = backend.savedFilters.filter((filter) => filter.id !== Number(id));
       return;
     case "read_dashboards":
+      if (backend.dashboardsError) throw backend.dashboardsError;
       return backend.dashboards;
     case "save_dashboards":
       await backend.onSave();
@@ -646,6 +649,7 @@ export function useBackend() {
       foundFilters: [],
       savedFilters: [],
       dashboards: null,
+      dashboardsError: undefined,
       visible: [],
       boards: [],
       projectBoards: {},
