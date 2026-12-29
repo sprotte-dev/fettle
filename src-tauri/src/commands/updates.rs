@@ -32,11 +32,8 @@ pub struct NewVersion {
 /// Whether this version of Fettle can be updated. If the program does not run from its app, an
 /// update would replace the whole folder around it.
 pub fn can_update(app: &AppHandle) -> bool {
-    let is_app = env::current_exe().is_ok_and(|program| {
-        program
-            .parent()
-            .is_some_and(|folder| folder.ends_with("Contents/MacOS"))
-    });
+    let program = env::current_exe().unwrap_or_default();
+    let is_app = program.to_string_lossy().contains(".app/Contents/MacOS/");
     let updater = app.config().plugins.0.get("updater");
     let key = updater.and_then(|updater| updater["pubkey"].as_str());
     is_app && key.is_some_and(|key| !key.is_empty())
