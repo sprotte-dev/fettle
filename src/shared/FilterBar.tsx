@@ -164,7 +164,7 @@ function FilterPicker({ issues, rank, field, anchor, chosen, onChange, onClose }
         id: option.value,
         label: option.name,
         icon: option.category ? (
-          <StatusIcon category={option.category} />
+          <StatusIcon status={{ name: option.name, category: option.category }} />
         ) : field === "assignee" ? (
           <Avatar person={option.value === NONE ? null : { id: option.value, name: option.name }} />
         ) : undefined,

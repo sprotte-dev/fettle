@@ -28,6 +28,19 @@ export const ArrangeIcon = () => (
   </svg>
 );
 
+export const ColumnsIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <rect x="2.2" y="3" width="11.6" height="10" rx="1.5" />
+    <path d="M6.1 3v10M9.9 3v10" />
+  </svg>
+);
+
+export const HideIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4ZM3 13 13 3" />
+  </svg>
+);
+
 export const PlusIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M8 3.5v9M3.5 8h9" />

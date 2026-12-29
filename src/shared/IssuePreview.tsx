@@ -79,7 +79,7 @@ export function IssuePreview({ issue, quote, findAnchor, isBeside }: Props) {
       </p>
       <h2>{issue.summary}</h2>
       <p className="facts">
-        <StatusIcon category={status.category} />
+        <StatusIcon status={status} />
         {facts.filter(Boolean).join(" · ")}
       </p>
       {quote && (

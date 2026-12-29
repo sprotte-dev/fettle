@@ -76,7 +76,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
     .map(({ id, key, summary, status }) => ({
       id,
       label: `${key} ${summary}`,
-      icon: <StatusIcon category={status.category} />,
+      icon: <StatusIcon status={status} />,
       value: { id, key },
     }));
   // Jira finds words, but no keys.
