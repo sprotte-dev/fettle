@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { Rank } from "../lists/arrange";
 import type { Issue } from "../backend";
 import { filterIssues, filterOptions, NO_FILTER, type Filter } from "./filter";
 
@@ -83,11 +84,16 @@ test("finds issues without a value, but not those whose value is unknown", () =>
   expect(found({ label: [""] })).toEqual(["2"]);
 });
 
-test("offers each value once, statuses by progress and priorities from the highest", () => {
+test("offers each value once, statuses and priorities in their own order", () => {
+  const rank: Rank = {
+    priority: ({ id }) => Number(id),
+    status: ({ name }) => ["In progress", "To do", "Done"].indexOf(name),
+    column: () => 0,
+  };
   const names = (field: Parameters<typeof filterOptions>[1]) =>
-    filterOptions(ISSUES, field).map(({ name }) => name);
+    filterOptions(ISSUES, field, rank).map(({ name }) => name);
 
-  expect(names("status")).toEqual(["To do", "In progress", "Done"]);
+  expect(names("status")).toEqual(["In progress", "To do", "Done"]);
   expect(names("priority")).toEqual(["No priority", "Highest", "High"]);
   expect(names("assignee")).toEqual(["Unassigned", "Sam Potter"]);
   expect(names("label")).toEqual(["No label", "kitchen", "urgent"]);

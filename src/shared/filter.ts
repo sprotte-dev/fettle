@@ -106,14 +106,12 @@ function optionsOf(issue: Issue, field: FilterField): FilterOption[] {
   }
 }
 
-const CATEGORY_ORDER: StatusCategory[] = ["toDo", "inProgress", "done"];
-
-/** Statuses follow the work, priorities start with the highest, everything else goes by name. */
+/** Statuses are in the same order as the groups of a list. What has no order goes by name. */
 function orderOf(issue: Issue, field: FilterField, { value }: FilterOption, rank?: Rank) {
   if (value === NONE) return -1;
-  if (field === "status") return CATEGORY_ORDER.indexOf(issue.status.category);
+  if (field === "status") return rank?.status(issue.status) ?? 0;
   if (field === "priority" && issue.priority) {
-    return rank?.(issue.priority) ?? Number(issue.priority.id);
+    return rank?.priority(issue.priority) ?? Number(issue.priority.id);
   }
   return 0;
 }

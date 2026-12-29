@@ -261,6 +261,11 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] All lists on the screen sync every minute, not only one
 - [x] A dashboard can be the page that Fettle starts with
 
+**9C Order of the statuses** (`src/lists/{statusOrder,useStatusOrder,StatusOrderDialog}`, `store/statuses.rs`)
+
+- [x] A better default than the alphabet: the columns of the boards from Jira, then the age of a status. A backlog counts as open, also when Jira says that it is in progress.
+- [x] The user can put the statuses in order with the mouse or the keyboard, once for all lists, filters and boards of projects (setting `statusOrder`)
+
 Candidates: ranking, backlog and sprint planning, changing several issues at once, forms for status changes that require more than a resolution, creating issues offline.
 
 ### Rules for parallel work
@@ -297,7 +302,7 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - The older `/rest/api/3/search` endpoint [has been removed](https://confluence.atlassian.com/display/JIRAKB/Run+JQL+search+query+using+Jira+Cloud+REST+API), although many tutorials still use it.
 - Search results [can lag behind recent changes](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/). `reconcileIssues` requests up-to-date results for specific issues.
 - The search also answers anonymous requests, so a wrong token can look like "no issues". Fettle checks the login with `/rest/api/3/myself` first.
-- Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category.
+- Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category. The only exception is a backlog, which has no category of its own.
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
@@ -379,3 +384,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Closing the window only hides it, Cmd+Q quits | Notifications need a running app, and the window returns at once and unchanged |
 | 2026-12-29 | Jira's own emojis are shown as characters from a built-in table, Jira's logos keep their names | It works offline and copies no artwork of Atlassian |
 | 2026-12-29 | A row of the inbox leads to the comment that it quotes, also together with other changes | What the user reads in the row is what they expect to see. The top of the issue still lists everything new |
+| 2026-12-29 | One order of the statuses for the whole account instead of one per list | "My issues" mixes projects, and the same statuses return in most lists |
+| 2026-12-29 | The board of a project uses that order only within open, begun and done | Work moves to the right on a board, but begun work belongs to the top of a list |

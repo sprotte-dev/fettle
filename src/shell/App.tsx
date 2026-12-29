@@ -10,10 +10,13 @@ import {
   onSettings,
   readInbox,
   readIssue,
+  saveDashboards,
+  saveStatusOrder,
   showLists,
   takeClick,
   type Dashboard,
   type Issue,
+  type KnownStatus,
   type NewVersion,
   type Session,
 } from "../backend";
@@ -23,7 +26,6 @@ import { DashboardDialog, type DashboardTask } from "../dashboards/DashboardDial
 import { DashboardPage } from "../dashboards/DashboardPage";
 import { removeTile } from "../dashboards/layout";
 import { findSource, type Sources } from "../dashboards/sources";
-import { DashboardSaver } from "../dashboards/saver";
 import { useDashboards } from "../dashboards/useDashboards";
 import { NewIssueContext, NewIssueStore } from "../create/newIssue";
 import { InboxPage } from "../inbox/InboxPage";
@@ -34,7 +36,9 @@ import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ArrangedPage } from "../lists/ArrangedPage";
 import { titleOf } from "../lists/names";
+import { StatusOrderDialog } from "../lists/StatusOrderDialog";
 import { useRank } from "../lists/useArrangement";
+import { useStatusOrder } from "../lists/useStatusOrder";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
 import { UpdateDialog } from "../setup/UpdateDialog";
@@ -75,6 +79,7 @@ import {
   useChanged,
   useSaved,
 } from "../shared/saved";
+import { Saver } from "../shared/saver";
 import { Tooltip } from "../shared/Tooltip";
 import { pageKey } from "../shared/useFilter";
 import { FilterDialog, type FilterTask } from "./FilterDialogs";
@@ -180,12 +185,17 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   const [drafts] = useState(() => new Drafts(account));
   const [newIssue] = useState(() => new NewIssueStore());
   const [uploads] = useState(() => new Uploads(account));
-  const [saver] = useState(() => new DashboardSaver(account));
-  const [unfinished] = useState<Unfinished>(() => ({
-    flush: () => Promise.all([drafts.flush(), newIssue.flush(), saver.flush()]),
-    flushAll: () =>
-      Promise.all([drafts.flushAll(), newIssue.flushAll(), uploads.flushAll(), saver.flushAll()]),
+  const [savers] = useState((): Savers => ({
+    dashboards: new Saver("The dashboards", (dashboards) => saveDashboards(account, dashboards)),
+    statusOrder: new Saver("The order of the statuses", (order) => saveStatusOrder(account, order)),
   }));
+  const [unfinished] = useState<Unfinished>(() => {
+    const parts = [drafts, newIssue, savers.dashboards, savers.statusOrder];
+    return {
+      flush: () => Promise.all(parts.map((part) => part.flush())),
+      flushAll: () => Promise.all([...parts, uploads].map((part) => part.flushAll())),
+    };
+  });
   useDraftSaving(unfinished);
   useDropGuard();
   useEffect(() => {
@@ -198,7 +208,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window {...{ saver, session, isNew }} />
+              <Window {...{ savers, session, isNew }} />
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -207,11 +217,16 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   );
 }
 
-interface Props extends Omit<AccountProps, "account"> {
-  saver: DashboardSaver;
+interface Savers {
+  dashboards: Saver<Dashboard[]>;
+  statusOrder: Saver<KnownStatus[]>;
 }
 
-function Window({ saver, session, isNew }: Props) {
+interface Props extends Omit<AccountProps, "account"> {
+  savers: Savers;
+}
+
+function Window({ savers, session, isNew }: Props) {
   const memory = use(MemoryContext);
   const unfinished = use(UnfinishedContext);
   const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
@@ -224,6 +239,7 @@ function Window({ saver, session, isNew }: Props) {
   const [filterTask, setFilterTask] = useState<FilterTask>();
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
+  const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
   /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
   const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
@@ -297,6 +313,7 @@ function Window({ saver, session, isNew }: Props) {
       showDashboardMenu: (dashboard, anchor) => setDashboardMenu({ dashboard, anchor }),
       addToDashboard: (source, hasUnsaved) =>
         setDashboardTask({ kind: "add", source, hasUnsaved }),
+      arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
@@ -346,12 +363,13 @@ function Window({ saver, session, isNew }: Props) {
     error: dashboardsError,
     change: changeDashboards,
     changeOne: changeDashboard,
-  } = useDashboards(saver, actions.shell.tell);
+  } = useDashboards(savers.dashboards, actions.shell.tell);
   if (dashboardTask && !dashboards && dashboardsError !== undefined) {
     setDashboardTask(undefined);
     setNotice({ text: `The dashboards could not be loaded: ${dashboardsError}` });
   }
-  const rank = useRank();
+  const statusOrder = useStatusOrder(savers.statusOrder, actions.shell.tell);
+  const rank = useRank(statusOrder.order);
   const projects = useMemo(
     () => (allProjects ?? []).filter(({ isChosen }) => isChosen),
     [allProjects],
@@ -447,8 +465,9 @@ function Window({ saver, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (!dialog && !filterTask && !dashboardTask && document.activeElement === document.body) actions.parts.view?.focus?.();
-  }, [dialog, filterTask, dashboardTask, actions]);
+    if (dialog || filterTask || dashboardTask || statusDialog) return;
+    if (document.activeElement === document.body) actions.parts.view?.focus?.();
+  }, [dialog, filterTask, dashboardTask, statusDialog, actions]);
 
   if (listenError !== undefined) {
     return (
@@ -515,6 +534,7 @@ function Window({ saver, session, isNew }: Props) {
       <ArrangedPage
         {...list}
         key={key}
+        statusOrder={statusOrder.own}
         isWithoutProjects={allProjects !== undefined && projects.length === 0}
       />
     );
@@ -655,6 +675,16 @@ function Window({ saver, session, isNew }: Props) {
           onClose={() => setDashboardTask(undefined)}
         />
       )}
+      {statusDialog && statusOrder.order && (
+        <StatusOrderDialog
+          {...statusDialog}
+          order={statusOrder.order}
+          isOwn={statusOrder.own !== undefined}
+          error={statusOrder.error}
+          onChange={statusOrder.change}
+          onClose={() => setStatusDialog(undefined)}
+        />
+      )}
       <Create
         start={creating}
         projects={projects}
@@ -728,7 +758,7 @@ async function readSavedFilters({ names }: Memory) {
 }
 
 const logOutText = (unsent: number) =>
-  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts, saved filters and dashboards stay for your return."}`;
+  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts, saved filters, dashboards and the order of the statuses stay for your return."}`;
 
 function onWidthChange(handle: () => void) {
   const query = narrow();

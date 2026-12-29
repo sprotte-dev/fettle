@@ -1,0 +1,82 @@
+.popover.status-order {
+  width: min(300px, calc(100vw - 48px));
+  max-height: min(480px, calc(100vh - 144px));
+  overflow: hidden;
+}
+
+.popover.status-order:not(.anchored) {
+  margin: 72px auto 0;
+}
+
+.popover.status-order[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.status-order h1 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.status-order > header {
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.status-order > p {
+  padding: 8px 12px;
+}
+
+.status-order header p,
+.status-order > footer {
+  font-size: 12px;
+}
+
+.status-order > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-top: 1px solid var(--line);
+}
+
+.status-order .choices {
+  flex: 0 1 auto;
+  /* Browsers allow it in dialogs. */
+  user-select: none;
+}
+
+.status-order .choices:focus-visible {
+  outline: none;
+}
+
+.status-order .choice {
+  height: 28px;
+  padding: 0 12px;
+  cursor: grab;
+}
+
+.status-order .choice[data-dragged] {
+  opacity: 0.35;
+}
+
+.status-order .choice.ghost {
+  position: fixed;
+  z-index: 1;
+  inset: 0 auto auto 0;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.status-order .gap {
+  height: 0;
+  margin: 0 8px;
+}
+
+.status-order .choices[data-dragging] * {
+  cursor: grabbing;
+}

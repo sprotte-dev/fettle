@@ -31,7 +31,7 @@ import { Picker } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
 import { listKey, MemoryContext } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
-import { useDrag } from "../shared/useDrag";
+import { closestGap, useDrag } from "../shared/useDrag";
 import {
   addTile,
   changeTile,
@@ -427,19 +427,4 @@ export function DashboardPage(props: Props) {
       )}
     </Page>
   );
-}
-
-/** The space between two lists that is closest to the mouse. */
-function closestGap(area: Element, x: number, y: number) {
-  let closest: Element | null = null;
-  let shortest = Infinity;
-  for (const gap of area.querySelectorAll("[data-gap]")) {
-    const { left, right, top, bottom } = gap.getBoundingClientRect();
-    // The CSS hides one of them in a small window.
-    if (left === right) continue;
-    // First the column, then the height.
-    const distance = Math.max(left - x, x - right, 0) * 1e4 + Math.abs(y - (top + bottom) / 2);
-    if (distance < shortest) [closest, shortest] = [gap, distance];
-  }
-  return closest;
 }

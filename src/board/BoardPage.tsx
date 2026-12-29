@@ -87,7 +87,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const { value: saved, error: listError } = useList(list);
-  const { board: savedBoard, error: boardError } = useBoard(list);
+  const { board: savedBoard, error: boardError } = useBoard(list, rank);
   const error = listError ?? boardError;
   const arrangement = arranging?.arrangement;
   const savedIssues = useMemo(() => {
@@ -155,7 +155,8 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     () => ({ filter, arrangement, isPreviewing, place }),
     [filter, arrangement, isPreviewing, place],
   );
-  const columnId = (column: number) => `${id}/${sprint?.id ?? ""}/${column}`;
+  const columnId = (index: number) =>
+    `${id}/${sprint?.id ?? ""}/${columns[index].column.statusIds[0]}`;
   const selectedColumnId = position && columnId(position.column);
   // The open issue takes some of the space.
   useEffect(() => {
@@ -373,7 +374,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
           ({ column, issues, isHidden }, index) =>
             !isHidden && (
               <BoardColumn
-                key={columnId(index)}
+                key={`${index} ${columnId(index)}`}
                 boardId={id}
                 id={columnId(index)}
                 index={index}
