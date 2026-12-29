@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { emit } from "@tauri-apps/api/event";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import type { Edit } from "../backend";
@@ -117,14 +116,12 @@ test("keeps unfinished texts and what they were based on after a restart", async
   expect(backend.before).toEqual([SUMMARY]);
 });
 
-test("saves an unfinished text before the window closes", async () => {
+test("saves an unfinished text when the window loses the focus, also by closing it", async () => {
   const user = await openIssue();
   await user.keyboard("cHalf a sen");
   expect(backend.drafts).toEqual({});
 
-  await act(() => emit("tauri://close-requested"));
-
-  await waitFor(() => expect(backend.isClosed).toBe(true));
+  await act(async () => fireEvent.blur(window));
   expect(backend.drafts["comment 2"].text).toBe("Half a sen");
 });
 
@@ -167,20 +164,10 @@ test("does not send a comment twice, whatever happens while it is being saved", 
   await user.keyboard("cOnly once{Meta>}{Enter}{/Meta}{Escape}jk");
   await screen.findByText("Description 2");
   await user.keyboard("c{Meta>}{Enter}{/Meta}");
-  emit("tauri://close-requested");
   await act(async () => finish());
 
-  await waitFor(() => expect(backend.isClosed).toBe(true));
+  await waitFor(() => expect(backend.drafts).toEqual({}));
   expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("Only once") } }]]);
-  expect(backend.drafts).toEqual({});
-});
-
-test("closes the window even if the database gives no answer", async () => {
-  const user = await openIssue();
-  backend.onSaveDraft = () => new Promise(() => {});
-  await user.keyboard("cHalf a sen");
-  await act(() => emit("tauri://close-requested"));
-  await waitFor(() => expect(backend.isClosed).toBe(true), { timeout: 2000 });
 });
 
 test("goes back to a text field that is still open", async () => {

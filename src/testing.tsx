@@ -184,9 +184,8 @@ export const backend = {
   draftError: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
-  /** Run before an edit or a draft is saved, which waits for a promise. */
+  /** Runs before an edit is saved, which waits for a promise. */
   onSave: (): unknown => undefined,
-  onSaveDraft: (): unknown => undefined,
   /** Answers instead of Jira's search for people. */
   onFindPeople: (_query: string): Person[] | Promise<Person[]> => [],
   /** Every edit, retry and discard the app has asked for. */
@@ -199,8 +198,6 @@ export const backend = {
   kept: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
-  /** Whether the window is gone. */
-  isClosed: false,
 };
 
 function readList(list: ListId, issues: Issue[]) {
@@ -525,7 +522,6 @@ async function answer(command: string, payload: Payload) {
       if (backend.draftError) throw backend.draftError;
       return backend.drafts[`${field} ${id}`] ?? null;
     case "save_draft":
-      await backend.onSaveDraft();
       if (backend.draftError) throw backend.draftError;
       saveDraft(payload);
       return;
@@ -570,9 +566,6 @@ async function answer(command: string, payload: Payload) {
       return;
     case "project_url":
       return `https://example.atlassian.net/browse/${id}`;
-    case "plugin:window|destroy":
-      backend.isClosed = true;
-      return;
     case "issue_url":
       return `https://example.atlassian.net/browse/DEMO-${id}`;
     case "plugin:opener|open_url":
@@ -680,14 +673,12 @@ export function useBackend() {
       draftError: undefined,
       onLoad: (): unknown => undefined,
       onSave: (): unknown => undefined,
-      onSaveDraft: (): unknown => undefined,
       onFindPeople: () => [],
       requests: [],
       read: [],
       loaded: [],
       kept: [],
       opened: [],
-      isClosed: false,
     });
     mockWindows("main");
     mockConvertFileSrc("macos");
