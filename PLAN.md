@@ -317,11 +317,11 @@ If the membership ends, installed versions [keep working](https://developer.appl
 
 - A new version upgrades the database at its first start. Either the whole upgrade works or nothing changes.
 - Before that, Fettle makes a copy next to it (`fettle.before-update.db`), one at a time. Logging out or switching the account deletes it, because it contains issues.
-- An older version cannot open a newer database and says so. The updater never installs an older version, and a bad release is followed by a better one instead of being withdrawn. Going back by hand works with the copy, without what has changed since.
+- An older version cannot open a newer database and says so. The updater never installs an older version, and a bad release is followed by a better one instead of being withdrawn. Going back by hand works with the copy, without what has changed since. The copy is from the last update that changed the database, which can be several versions ago.
 
 ### From the self-built app to the download
 
-The download has the same identifier, so it finds the same database and login. Quit Fettle, drag the new app over the old one, and choose "Always Allow" when macOS asks about the login one last time. Unsent changes stay. `bun run install-app` remains for everyone who builds Fettle.
+The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/install-app.sh`. Without it, the download would use the data of versions in development. With it, it finds the same database and login. Quit Fettle, drag the new app over the old one, and choose "Always Allow" when macOS asks about the login one last time. Unsent changes stay. `bun run install-app` remains for everyone who builds Fettle.
 
 ### Steps
 
