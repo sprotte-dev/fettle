@@ -19,6 +19,17 @@ Linked worktrees now use their full path to keep their logins and databases sepa
 
 GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`.
 
+## Windows
+
+There is no installer yet. To try a change on a Windows PC, open its run of the workflow "CI" on GitHub, download the artifact `fettle-windows-debug` and start `fettle.exe`. With made-up data, in PowerShell:
+
+```powershell
+$env:FETTLE_DEMO = "1"
+.\fettle.exe
+```
+
+The scripts for `bun run app` and `bun run demo` are for the Mac. To build on Windows, install Rust with the Visual Studio C++ build tools and Bun, then run `bun install` and `bunx tauri dev`.
+
 ## Updates
 
 Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config src-tauri/release.conf.json`. The window has no permission for the updater itself.
