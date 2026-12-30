@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Content, Field, FieldValue, FormField } from "../backend";
+import type { Content, Field, FieldOption, FieldValue, FormField } from "../backend";
 import {
   backend,
   EMPTY_CONTENT,
@@ -306,4 +306,41 @@ test("recovers once Jira answers again", async () => {
   await user.keyboard("tast");
   await screen.findByRole("option", { name: "Tea tasters" });
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("offers unreleased versions first and learns when one was released", async () => {
+  const [autumn, winter, spring] = ["Autumn", "Winter", "Spring"].map((name) => ({
+    id: name,
+    name,
+  }));
+  backend.options.fixVersions = [
+    { ...autumn, isReleased: true },
+    { ...winter, isReleased: false },
+    { ...spring, isReleased: false },
+  ];
+  let answer = (_: FieldOption[]) => {};
+  backend.onFindOptions = () => new Promise((resolve) => (answer = resolve));
+  const user = await open([
+    field("fixVersions", "Fix versions", "versions"),
+    { kind: "choices", content: [autumn] },
+  ]);
+  await change(user, "Fix versions");
+  const namesIn = (section: string) =>
+    within(screen.getByRole("group", { name: section }))
+      .getAllByRole("option")
+      .map(({ textContent }) => textContent);
+
+  await screen.findByRole("option", { name: "Winter" });
+  expect(namesIn("Unreleased")).toEqual(["Winter", "Spring"]);
+  expect(namesIn("Released")).toEqual(["Autumn✓"]);
+  await user.keyboard("{ArrowDown}");
+
+  answer([
+    { ...autumn, isReleased: true },
+    { ...winter, isReleased: true },
+    { ...spring, isReleased: false },
+  ]);
+  await waitFor(() => expect(namesIn("Released")).toEqual(["Autumn✓", "Winter"]));
+  await user.keyboard("{Enter}");
+  expect(sent()).toEqual([{ added: [spring], removed: [] }]);
 });

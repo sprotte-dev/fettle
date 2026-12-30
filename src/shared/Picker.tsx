@@ -55,11 +55,15 @@ export function Picker<T>(props: Props<T>) {
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  const [highlighted, setHighlighted] = useState<{ index: number; id?: string }>({ index: 0 });
 
   const matches = error !== undefined
     ? undefined
     : query.trim() ? find(query) : choices?.slice(0, MOST_ROWS);
+  // What Jira sends later can change the order, and the user still means the same choice.
+  const moved = matches?.findIndex(({ id }) => id === highlighted.id) ?? -1;
+  const index = moved === -1 ? highlighted.index : moved;
+  const setIndex = (index: number) => setHighlighted({ index, id: matches?.[index]?.id });
   const selected = matches?.[index];
   const activeId = selected && rowId(listId, selected.id);
   useEffect(() => {
@@ -100,7 +104,7 @@ export function Picker<T>(props: Props<T>) {
       query={query}
       onQuery={(query) => {
         setQuery(query);
-        setIndex(0);
+        setHighlighted({ index: 0 });
         onQuery?.(query);
       }}
       listId={listId}

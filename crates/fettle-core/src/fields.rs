@@ -191,12 +191,16 @@ pub struct Form {
 pub type Options = BTreeMap<String, Vec<FieldOption>>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FieldOption {
     #[serde(flatten)]
     pub choice: Choice,
     /// Only in a cascade.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub below: Vec<Choice>,
+    /// Only for versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_released: Option<bool>,
 }
 
 impl From<Choice> for FieldOption {
@@ -204,6 +208,7 @@ impl From<Choice> for FieldOption {
         Self {
             choice,
             below: Vec::new(),
+            is_released: None,
         }
     }
 }

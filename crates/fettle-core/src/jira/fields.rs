@@ -200,6 +200,7 @@ fn option(value: &Value) -> Option<FieldOption> {
             .filter_map(option)
             .map(|option| option.choice)
             .collect(),
+        is_released: value["released"].as_bool(),
     })
 }
 
@@ -950,6 +951,13 @@ mod tests {
                 "name": "Kind of tea", "schema": kind("cascadingselect"), "operations": ["set"], "required": true,
                 "allowedValues": [{ "id": "1", "value": "Green", "children": [{ "id": "2", "value": "Sencha" }] }],
             },
+            "fixVersions": {
+                "name": "Versions", "schema": { "type": "array", "system": "fixVersions" }, "operations": ["set", "add", "remove"],
+                "allowedValues": [
+                    { "id": "1", "name": "Autumn", "archived": false, "released": true },
+                    { "id": "2", "name": "Winter", "archived": false, "released": false },
+                ],
+            },
         } }))
         .unwrap();
         let form = meta.read();
@@ -964,6 +972,7 @@ mod tests {
                 ("Kind of tea", FieldType::Cascade),
                 ("Rooms", FieldType::Choices),
                 ("Tags", FieldType::Other),
+                ("Versions", FieldType::Versions),
             ]
         );
         assert!(form.fields[0].is_required);
@@ -971,6 +980,10 @@ mod tests {
         assert_eq!(options["customfield_1"].len(), 1);
         assert_eq!(options["customfield_3"][0].below[0].name, "Sencha");
         assert!(!options.contains_key("customfield_2"));
+        assert_eq!(options["customfield_1"][0].is_released, None);
+        let versions = options["fixVersions"].iter();
+        let released: Vec<_> = versions.map(|version| version.is_released).collect();
+        assert_eq!(released, [Some(true), Some(false)]);
     }
 
     #[test]

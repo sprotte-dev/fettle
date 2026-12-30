@@ -210,6 +210,8 @@ export interface Choice {
 export interface FieldOption extends Choice {
   /** Only in a cascade. */
   below?: Choice[];
+  /** Only for versions. */
+  isReleased?: boolean;
 }
 
 /** Like "2d 4h". */

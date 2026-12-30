@@ -208,6 +208,7 @@ fn options(field: &Field) -> Option<Vec<FieldOption>> {
     let options = names.iter().map(|name| FieldOption {
         choice: choice(name),
         below: below(name).iter().map(|name| choice(name)).collect(),
+        is_released: (field.kind == FieldType::Versions).then_some(*name == "Autumn"),
     });
     Some(options.collect())
 }

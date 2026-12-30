@@ -325,19 +325,37 @@ function toChoice(type: FieldType, entries: Entry[]): Choice<Entry[]> {
   };
 }
 
+/** Most work goes into a version that is still to come. */
+const SECTIONS = ["Unreleased", "Released"];
+
 /** The options of a cascade, with those below each of them right after it. */
 const toChoices = (type: FieldType, options: FieldOption[]) =>
-  options.flatMap(({ id, name, below = [] }) => {
+  options.flatMap(({ id, name, below = [], isReleased }) => {
     const option = { id, name };
-    return [[option], ...below.map((other) => [option, other])].map((entries) =>
-      toChoice(type, entries),
-    );
+    const section = isReleased === undefined ? undefined : SECTIONS[Number(isReleased)];
+    return [[option], ...below.map((other) => [option, other])].map((entries) => ({
+      ...toChoice(type, entries),
+      section,
+    }));
   });
+
+const inSections = (choices: Choice<Entry[]>[]) =>
+  choices.toSorted((a, b) => rank(a) - rank(b));
+
+const rank = ({ section = "" }: Choice<Entry[]>) => SECTIONS.indexOf(section);
 
 /** Fields with more options than Jira sends at once. */
 const SEARCHED: FieldType[] = ["person", "people", "labels", "group", "groups", "team"];
 /** Fields whose options change too often to rely on what Fettle remembers. */
-const CHANGING: FieldType[] = ["labels", "group", "groups", "team", "sprint"];
+const CHANGING: FieldType[] = [
+  "labels",
+  "group",
+  "groups",
+  "team",
+  "sprint",
+  "version",
+  "versions",
+];
 
 /**
  * What the user can choose: at once what Fettle remembers, and then what Jira finds. Without a
@@ -348,12 +366,15 @@ function useOptions({ field: { type }, options: source }: ValueInputProps) {
   const [error, setError] = useState<string>();
   const [query, setQuery] = useState("");
 
-  /** Adds what Jira finds to the choices and returns the IDs of it. */
+  /** Updates the choices with what Jira finds and returns the IDs of it. */
   async function ask(query: string) {
     const loaded = toChoices(type, await source.find(query));
     setChoices((known = []) => {
-      const ids = new Set(known.map(({ id }) => id));
-      return [...known, ...loaded.filter(({ id }) => !ids.has(id))];
+      const choices = new Map(known.map((choice) => [choice.id, choice]));
+      for (const choice of loaded) {
+        choices.set(choice.id, { ...choices.get(choice.id), ...choice });
+      }
+      return [...choices.values()];
     });
     setError(undefined);
     return loaded.map(({ id }) => id);
@@ -385,7 +406,7 @@ function useOptions({ field: { type }, options: source }: ValueInputProps) {
   }, []);
 
   return {
-    choices,
+    choices: choices && inSections(choices),
     /** Why there is nothing to choose from. */
     error,
     /** Why there can be more. */
