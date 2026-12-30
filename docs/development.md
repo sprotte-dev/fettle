@@ -17,7 +17,7 @@ Versions in development never touch the data of the installed app. They have the
 
 Linked worktrees now use their full path to keep their logins and databases separate. If you have drafts or queued changes from the older folder-based ID, quit other development copies first. Run `bun run app --recover-worktree` from the original worktree to open the old data and finish those changes. Worktrees with the same folder name could share that login, so check the site and user before sending anything. Normal launches leave the old data in place.
 
-GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`. On `main`, the Mac job only runs when dependencies or the build setup change, because its runner costs money. When `site` changes, it also checks and builds the marketing page.
+GitHub Actions runs the tests, format and lint checks and a debug build for every pull request and every push to `main`. The Mac job uses GitHub's free Macs, and often none is available. It therefore only runs for pull requests that change code for macOS, and on `main` after every change to Rust. If it never started, run it again. When `site` changes, it also checks and builds the marketing page.
 
 ## Windows
 
