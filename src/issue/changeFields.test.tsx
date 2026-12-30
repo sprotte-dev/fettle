@@ -333,6 +333,7 @@ test("offers unreleased versions first and learns when one was released", async 
   await screen.findByRole("option", { name: "Winter" });
   expect(namesIn("Unreleased")).toEqual(["Winter", "Spring"]);
   expect(namesIn("Released")).toEqual(["Autumn✓"]);
+  await user.keyboard("{ArrowDown}");
 
   answer([
     { ...autumn, isReleased: true },
