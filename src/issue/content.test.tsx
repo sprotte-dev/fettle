@@ -726,6 +726,26 @@ test("adds the older comments above without moving what the user reads", async (
   await screen.findByText("First");
 });
 
+test("does not move the description when older comments appear next to it", async () => {
+  backend.comments["2"] = [comment(3, "Third")];
+  backend.olderComments["2"] = [comment(1, "First"), comment(2, "Second")];
+  const user = await open();
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  // The description and the comments start at the same height, and jsdom has no layout.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const comments = [...document.querySelectorAll(".comments article")];
+    return new DOMRect(0, Math.max(comments.indexOf(this), 0) * 100, 100, 100);
+  });
+  page.scrollTop = 50;
+
+  await user.click(screen.getByRole("button", { name: "Show 2 older comments" }));
+
+  await waitFor(() => expect(shownComments()).toEqual(["First", "Second", "Third"]));
+  expect(page.scrollTop).toBe(50);
+  expect(document.activeElement).toBe(page);
+  vi.restoreAllMocks();
+});
+
 test("keeps all comments when a new one replaces the first of the latest", async () => {
   backend.comments["2"] = [comment(2, "Second")];
   backend.olderComments["2"] = [comment(1, "First")];
