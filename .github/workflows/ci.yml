@@ -175,9 +175,10 @@ jobs:
     name: Rust and desktop app
     needs: changes
     if: needs.changes.outputs.macos == 'true'
-    # GitHub's own Macs are free, but often none is available. Run the job again if it never started.
-    runs-on: macos-latest
-    # A build without a cache takes long on the three cores of GitHub's Macs.
+    # GitHub's own Macs are free, but often none is available, above all with Apple Silicon. Run the
+    # job again if it never started.
+    runs-on: macos-26-intel
+    # A build without a cache takes long on the four cores of GitHub's Macs.
     timeout-minutes: 40
     env:
       # Builds faster and keeps the cache small.
