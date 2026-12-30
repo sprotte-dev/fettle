@@ -156,7 +156,9 @@ function LoginForm({
         return setAccount({ site, email: read("email") });
       }
       const token = read("token");
-      if (isRenewal && (await usesToken(token))) {
+      const isUsed = isRenewal && (await usesToken(token));
+      if (!isOpen.current) return;
+      if (isUsed) {
         const message = "Fettle already uses this token. Create a new one.";
         return show({ field: "token", message });
       }

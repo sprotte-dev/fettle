@@ -169,6 +169,9 @@ test("hides the token and opens the page that creates one", async () => {
 });
 
 test("says what is missing before it asks Jira", async () => {
+  backend.onCheckSite = async () => {
+    throw new Error("Nobody asked for the site yet.");
+  };
   const user = await renderLogin();
   await user.type(screen.getByLabelText("Jira site"), "my-team{Enter}");
 

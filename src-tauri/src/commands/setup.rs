@@ -82,9 +82,7 @@ pub async fn check_site(site: String) -> Result<String, LoginProblem> {
 /// Whether Fettle already uses this token. A renewal needs another one.
 #[tauri::command(async)]
 pub fn uses_token(background: State<sync::Background>, token: String) -> bool {
-    background
-        .login()
-        .is_ok_and(|login| login.uses_token(&token))
+    background.uses_token(&token)
 }
 
 /// Asks Jira whether the login works. Returns how many unsent changes stay behind with the

@@ -92,6 +92,8 @@ pub struct Background {
     /// The lists on screen. A dashboard has several.
     visible: watch::Sender<Vec<ListId>>,
     login: watch::Sender<Option<Login>>,
+    /// The saved token. Unlike `login`, it is there before the first sync and after Jira rejects it.
+    token: watch::Sender<Option<String>>,
 }
 
 impl Background {
@@ -154,6 +156,11 @@ impl Background {
             let error = self.status.borrow().error.clone();
             error.unwrap_or_else(|| "Fettle is still connecting to Jira.".to_owned())
         })
+    }
+
+    /// Whether this is the token that Fettle has now.
+    pub fn uses_token(&self, token: &str) -> bool {
+        self.token.borrow().as_deref() == Some(token.trim())
     }
 
     pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
@@ -221,6 +228,7 @@ pub fn start(app: AppHandle) {
 async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<(), String> {
     let background = app.state::<Background>();
     background.login.send_replace(None);
+    background.token.send_replace(None);
     let session = match &login {
         Some(login) => Session {
             login: LoginState::Keychain,
@@ -327,6 +335,8 @@ async fn connect(
     }
     let site = JiraClient::new(&credentials).ok().map(|jira| jira.site());
     let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
+    let token = Some(credentials.token.clone());
+    app.state::<Background>().token.send_replace(token);
     change_session(app, |session| {
         session.login = if is_from_environment {
             LoginState::Environment
