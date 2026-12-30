@@ -107,7 +107,7 @@ export function saveTabs({ all, activeId }: Tabs) {
 }
 
 const isRoute = ({ place, issue }: Route) =>
-  place ? typeof place.kind === "string" : typeof issue?.id === "string";
+  (place ? typeof place.kind === "string" : issue) && (!issue || typeof issue.id === "string");
 
 /** Nothing when another version has saved them in its own way. */
 export function savedTabs(saved: string | null): Tabs | undefined {

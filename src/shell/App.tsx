@@ -310,7 +310,10 @@ function Window({ savers, session, isNew }: Props) {
     setStartId(id);
   }
 
-  const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
+  const hideOverlay = () =>
+    setSidebar((current) =>
+      current.isShownNarrow ? { ...current, isShownNarrow: false } : current,
+    );
   const shownTabs = useRef(tabs);
   useLayoutEffect(() => {
     shownTabs.current = tabs;
@@ -321,12 +324,11 @@ function Window({ savers, session, isNew }: Props) {
   function changeTabs(change: (tabs: Tabs) => Tabs) {
     const { activeId: leftId } = shownTabs.current;
     wasInIssue.set(leftId, actions.parts.panel?.hasFocus() ?? false);
-    flushSync(() => {
-      setTabs(change);
-      hideOverlay();
-    });
+    flushSync(() => setTabs(change));
     const { activeId } = shownTabs.current;
-    if (activeId === leftId) return;
+    if (activeId !== leftId) flushSync(hideOverlay);
+    // The tab bar leaves together with the second tab, and takes the focus with it.
+    else if (!hasNoFocus()) return;
     focusPage(wasInIssue.get(activeId));
   }
   /** An issue that covers its list gets the focus in any case. */
@@ -340,9 +342,9 @@ function Window({ savers, session, isNew }: Props) {
   }
   function focusPage(isInIssue = false) {
     const { panel, view } = actions.parts;
-    if (panel?.coversView || isInIssue) return panel?.focus();
-    // A page that is still loading takes it later, but only from nobody.
-    (document.activeElement as HTMLElement | null)?.blur();
+    if (panel && (panel.coversView || isInIssue)) return panel.focus();
+    // A page that is still loading takes it later, but only from nobody. A dialog keeps it.
+    if (!isDialogOpen()) (document.activeElement as HTMLElement | null)?.blur();
     view?.focus?.();
   }
 
@@ -371,7 +373,11 @@ function Window({ savers, session, isNew }: Props) {
         // A tab that shows it already keeps what the user has changed there.
         const isShown =
           inTab && shownTabs.current.all.some(({ history }) => isSamePlace(history.route, route));
-        if (!isShown) memory.places.delete(`filter:${pageKey(view.list, id)}`);
+        if (!isShown) {
+          const key = pageKey(view.list, id);
+          memory.places.delete(`filter:${key}`);
+          memory.places.delete(`arrangement:${key}`);
+        }
         visitPlace(route, inTab);
       },
       open: (issue, takesFocus, commentId) => show(issue, takesFocus, commentId),
@@ -758,7 +764,7 @@ function Window({ savers, session, isNew }: Props) {
         {hasTabs && <TabBar tabs={tabs} nameOf={nameOf} onChange={changeTabs} />}
         {/* It stays mounted behind an open issue, so going back is instant. */}
         {place && (
-          <main className="page" inert={isCovered}>
+          <main key={tabs.activeId} className="page" inert={isCovered}>
             {page(place)}
           </main>
         )}

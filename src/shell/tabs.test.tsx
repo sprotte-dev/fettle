@@ -137,6 +137,23 @@ test("a saved filter and the issue next to it are there again after a restart", 
   expect(document.activeElement).toBe(screen.getByRole("listbox"));
 });
 
+test("a saved filter in a tab keeps the order that is not saved yet", async () => {
+  const arrangement = { sort: "updated", group: "none" } as const;
+  const view = { list: { kind: "mine" }, filter: { ...NO_FILTER, text: "e" }, names: {}, arrangement } as const;
+  backend.savedFilters = [{ id: 1, name: "Kettles", view }];
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Kettles" }));
+  await user.keyboard("vstatus{Enter}");
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await screen.findByText("To Do");
+
+  await user.keyboard("{Meta>}t{/Meta}{Control>}{Tab}{/Control}");
+  await screen.findByRole("heading", { name: "Kettles" });
+  screen.getByText("To Do");
+  await user.click(screen.getByRole("button", { name: "Kettles" }));
+  expect(screen.queryByText("To Do")).toBeNull();
+});
+
 test("every tab has its own way back", async () => {
   const user = await renderApp();
   await user.keyboard("{Meta>}t{/Meta}");

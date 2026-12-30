@@ -9,12 +9,12 @@ export const TEXT_FIELDS = "input, textarea, select, [role=textbox]";
 /** After a restart, or when the element that had the focus is gone. */
 export const hasNoFocus = () => document.activeElement === document.body;
 
-/**
- * Whether a page that has just loaded gets the focus. An issue that is open next to it keeps it, and
- * so does the tab bar while the user goes through it.
- */
+/** What the user goes through while the page behind it changes: the tabs, and the sidebar on top of it. */
+const KEEPS_FOCUS = "[role=tablist], .sidebar-backdrop + .sidebar";
+
+/** Whether a page that has just loaded gets the focus. An issue that is open next to it keeps it. */
 export const isFocusFree = (isIssueOpen: boolean) =>
-  hasNoFocus() || !(isIssueOpen || document.activeElement!.closest("[role=tablist]"));
+  hasNoFocus() || !(isIssueOpen || document.activeElement?.closest(KEEPS_FOCUS));
 
 const LABELS: Record<string, string> = {
   mod: IS_MAC ? "⌘" : "Ctrl+",

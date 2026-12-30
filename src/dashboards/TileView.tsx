@@ -1,4 +1,12 @@
-import { useEffectEvent, useLayoutEffect, useMemo, type MouseEvent, type ReactNode } from "react";
+import {
+  use,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import type {
   Issue,
   IssueList as ListContent,
@@ -11,7 +19,7 @@ import { arrange, type Rank } from "../lists/arrange";
 import { IssueList, ROW_HEIGHT } from "../lists/IssueList";
 import { emptyMessage } from "../lists/ListPage";
 import { shownState } from "../lists/shownState";
-import { useArrangement } from "../lists/useArrangement";
+import { savedArrangement } from "../lists/useArrangement";
 import { useList } from "../lists/useList";
 import { ACTIONS, useActions, usePickField } from "../shared/actions";
 import { filterIssues, goneFrom, NO_FILTER } from "../shared/filter";
@@ -20,6 +28,7 @@ import { isForTab } from "../shared/keys";
 import { useListFields } from "../shared/listFields";
 import type { Anchor } from "../shared/Popover";
 import { tip } from "../shared/Tooltip";
+import { MemoryContext } from "../shared/saved";
 import type { SourceInfo } from "./sources";
 
 /** What is in a list, in the order of its own page. */
@@ -79,7 +88,8 @@ interface TileReaderProps {
 
 function TileReader({ info, rows, rank, value, error, onRead }: TileReaderProps) {
   const { list, savedFilter } = info;
-  const [arrangement] = useArrangement(list, savedFilter);
+  const memory = use(MemoryContext);
+  const [arrangement] = useState(() => savedArrangement(memory, list, savedFilter));
   const filter = savedFilter?.view.filter ?? NO_FILTER;
   const fields = useListFields();
   const all = useMemo(() => {

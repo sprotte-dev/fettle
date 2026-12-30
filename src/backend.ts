@@ -796,7 +796,7 @@ export const removeLink = (account: string, issueId: string, { id, issue }: Link
  */
 export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
 
-/** However many others the user opens, these stay on this Mac. */
+/** These stay on this Mac, even when they leave every list. */
 export const saveIssuesInTabs = (account: string, ids: string[]) =>
   invoke<void>("save_issues_in_tabs", { account, ids });
 
