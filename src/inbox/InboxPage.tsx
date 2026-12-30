@@ -89,7 +89,7 @@ export const InboxPage = memo(function InboxPage({
   useEffect(() => {
     if (selectedId === undefined) return;
     document.getElementById(rowId(ID, selectedId))?.scrollIntoView({ block: "nearest" });
-  }, [selectedId]);
+  }, [selectedId, onlyUnread]);
 
   const find = (id: string | null) => items?.find(({ issue }) => issue.id === id);
 
