@@ -110,3 +110,10 @@ const observer = new IntersectionObserver(
   { rootMargin: "-40% 0px -60% 0px" },
 );
 for (const section of document.querySelectorAll("main > section")) observer.observe(section);
+
+// The page is written for the Mac. The app decides in the same way which keys it shows.
+if (navigator.userAgent.includes("Windows")) {
+  for (const key of document.querySelectorAll("kbd")) {
+    key.textContent = key.textContent.replace("Cmd", "Ctrl");
+  }
+}

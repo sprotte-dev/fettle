@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fettle: a fast Mac app for Jira Cloud</title>
-<meta name="description" content="Fettle is a fast, keyboard-driven Mac app for Jira Cloud. It keeps your issues on your Mac and keeps working offline. Free and open source.">
+<title>Fettle: a fast app for Jira Cloud on Mac and Windows</title>
+<meta name="description" content="Fettle is a fast, keyboard-driven app for Jira Cloud on Mac and Windows. It keeps your issues on your computer and keeps working offline. Free and open source.">
 <meta name="theme-color" content="#34a26b">
 <link rel="canonical" href="https://fettle.sprotte.dev/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://fettle.sprotte.dev/">
 <meta property="og:site_name" content="Fettle">
-<meta property="og:title" content="A fast Mac app for Jira Cloud">
+<meta property="og:title" content="A fast app for Jira Cloud on Mac and Windows">
 <meta property="og:description" content="Keyboard-driven, and it keeps working offline. Free and open source.">
 <meta property="og:image" content="https://fettle.sprotte.dev/preview.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Fettle: a fast, keyboard-driven Mac app for Jira Cloud. Below it, a line drawing of its window.">
+<meta property="og:image:alt" content="Fettle: a fast, keyboard-driven app for Jira Cloud on Mac and Windows. Below it, a line drawing of its window.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preload" href="fonts/special-gothic.woff2" as="font" type="font/woff2" crossorigin>
@@ -29,8 +29,8 @@
 
 <header class="cover" id="cover">
   <div class="cover-text">
-    <h1><span class="name">Fettle</span> <span class="what">A fast, keyboard-driven Mac app for Jira Cloud</span></h1>
-    <p class="lead">Your issues are kept on your Mac. Every action takes less than 50 ms, and you can keep working offline.</p>
+    <h1><span class="name">Fettle</span> <span class="what">A fast, keyboard-driven app for Jira Cloud on Mac and Windows</span></h1>
+    <p class="lead">Your issues are kept on your computer, and you can keep working offline. Every action takes less than 50 ms, measured on a Mac.</p>
     <p class="action"><a class="button" href="https://github.com/sprotte-dev/fettle">View on GitHub</a></p>
     <p class="note">Free and open source. You can <a href="#first-use">download it or build it yourself</a>. Needs macOS 26 or later.</p>
   </div>
@@ -83,13 +83,13 @@
     <li id="part-4"><b>Filter and sort</b> <span><kbd>F</kbd> filters by text, status, assignee, priority, type or label. <kbd>V</kbd> sorts and groups. Every list remembers its own choice.</span></li>
     <li id="part-5"><b>Issue page</b> <span><kbd>Enter</kbd> opens it next to the list, with description, attachments, subtasks, links and comments.</span></li>
     <li id="part-6"><b>Fields</b> <span>Click a value to change it, or press its key: <kbd>S</kbd> for the status, <kbd>A</kbd> to assign.</span></li>
-    <li id="part-7"><b>Attachments</b> <span>Drop files on the page or paste them. Files you have looked at stay on your Mac, up to 500 MB.</span></li>
+    <li id="part-7"><b>Attachments</b> <span>Drop files on the page or paste them. Files you have looked at stay on your computer, up to 500 MB.</span></li>
     <li id="part-8"><b>Search</b> <span><kbd>Cmd+K</kbd> finds issues and actions. Saved issues come first, then those from all of Jira.</span></li>
     <li id="part-9"><b>Calendar</b> <span><kbd>D</kbd> opens it. Click a day or type one, such as "fri", "31 jan" or "in 2 weeks".</span></li>
     <li id="part-10"><b>Key line</b> <span>Shows the shortcuts for what is on the screen. <kbd>?</kbd> shows all of them.</span></li>
     <li id="part-11"><b>Sync display</b> <span>The time of the last sync, how many changes are still waiting, and what went wrong if a sync failed.</span></li>
-    <li id="part-12"><b>Housing</b> <span>A Mac window, light or dark, built with Tauri.</span></li>
-    <li id="part-13"><b>Store</b> <span>A database on your Mac that holds your issues. The window reads from it and does not wait for Jira. This is why it is fast.</span></li>
+    <li id="part-12"><b>Housing</b> <span>A window for Mac or Windows, light or dark, built with Tauri.</span></li>
+    <li id="part-13"><b>Store</b> <span>A database on your computer that holds your issues. The window reads from it and does not wait for Jira. This is why it is fast.</span></li>
     <li id="part-14"><b>Cord</b> <span>The connection to Jira Cloud. Fettle checks it every 60 seconds and when you return to the window. It may be pulled out during use.</span></li>
   </ol>
 </section>
@@ -107,16 +107,19 @@
   </div>
   <div class="build">
     <h3>Build it yourself</h3>
-    <p>You need a Mac with <a href="https://rustup.rs">Rust</a>, <a href="https://bun.sh">Bun</a> and the Xcode Command Line Tools. The last line builds Fettle and puts it into your Applications folder.</p>
+    <p>On a Mac, you need <a href="https://rustup.rs">Rust</a>, <a href="https://bun.sh">Bun</a> and the Xcode Command Line Tools. The last line builds Fettle and puts it into your Applications folder.</p>
     <pre tabindex="0"><code>git clone https://github.com/sprotte-dev/fettle
 cd fettle
 bun run install-app</code></pre>
+    <p>On Windows, you need Rust with the Visual Studio C++ build tools, and Bun. Use these two lines instead of the last one. They start Fettle without installing it.</p>
+    <pre tabindex="0"><code>bun install
+bunx tauri dev</code></pre>
   </div>
   <ol class="steps">
     <li>
       <svg class="step" viewBox="0 0 360 330" role="img" aria-label="The login form of Fettle: Jira site, email and API token"><g><path class="side" d="M1.63 71.25L1.75 69.98L2.1 68.72L2.66 67.51L3.42 66.41L4.35 65.45L5.4 64.67L6.55 64.1L7.74 63.76L285.84 14.26L287.03 14.17L288.18 14.33L301.55 17.48L302.6 17.88L303.53 18.51L304.29 19.35L304.85 20.35L305.2 21.49L305.32 22.72L305.32 264.32L305.2 265.59L304.85 266.85L304.29 268.06L303.53 269.16L302.6 270.12L301.55 270.9L300.4 271.47L299.21 271.81L21.11 321.31L19.92 321.4L18.77 321.24L5.4 318.09L4.35 317.69L3.42 317.06L2.66 316.22L2.1 315.22L1.75 314.08L1.63 312.85Z"/><path class="face" d="M299.21 17.41L300.4 17.32L301.55 17.48L302.6 17.88L303.53 18.51L304.29 19.35L304.85 20.35L305.2 21.49L305.32 22.72L305.32 264.32L305.2 265.59L304.85 266.85L304.29 268.06L303.53 269.16L302.6 270.12L301.55 270.9L300.4 271.47L299.21 271.81L21.11 321.31L19.92 321.4L18.77 321.24L17.72 320.84L16.79 320.21L16.03 319.37L15.47 318.37L15.12 317.23L15 316L15 74.4L15.12 73.13L15.47 71.87L16.03 70.66L16.79 69.56L17.72 68.6L18.77 67.82L19.92 67.25L21.11 66.91Z"/><g transform="matrix(0.764 -0.136 0 0.8 15 68)"><text x="20" y="34.5" class="b lg">Log in to Jira</text><text x="20" y="55.5">Fettle works with Jira Cloud and keeps your login</text><text x="20" y="74.5">in the Keychain of this Mac.</text><text x="20" y="102.5" class="sm">Jira site</text><rect class="e" x="20" y="110" width="340" height="30" rx="6"/><text x="29" y="129.5" class="m">my-team.atlassian.net</text><text x="20" y="160.5" class="sm">Email</text><rect class="e" x="20" y="168" width="340" height="30" rx="6"/><text x="20" y="218.5" class="sm">API token</text><rect class="e" x="20" y="226" width="340" height="30" rx="6"/><circle class="k" cx="33" cy="241" r="2.4"/><circle class="k" cx="42" cy="241" r="2.4"/><circle class="k" cx="51" cy="241" r="2.4"/><circle class="k" cx="60" cy="241" r="2.4"/><circle class="k" cx="69" cy="241" r="2.4"/><circle class="k" cx="78" cy="241" r="2.4"/><circle class="k" cx="87" cy="241" r="2.4"/><circle class="k" cx="96" cy="241" r="2.4"/><circle class="k" cx="105" cy="241" r="2.4"/><circle class="k" cx="114" cy="241" r="2.4"/><circle class="k" cx="123" cy="241" r="2.4"/><circle class="k" cx="132" cy="241" r="2.4"/><circle class="k" cx="141" cy="241" r="2.4"/><circle class="k" cx="150" cy="241" r="2.4"/><circle class="k" cx="159" cy="241" r="2.4"/><circle class="k" cx="168" cy="241" r="2.4"/><circle class="k" cx="177" cy="241" r="2.4"/><circle class="k" cx="186" cy="241" r="2.4"/><rect class="mark" x="302" y="274" width="58" height="28" rx="5"/><text x="331" y="292.5" class="m" text-anchor="middle">Log in</text></g></g></svg>
       <h3>1. Log in</h3>
-      <p>Fettle asks for your Jira site, your email and an Atlassian API token (the kind without scopes). It keeps the login in your Mac's Keychain.</p>
+      <p>Fettle asks for your Jira site, your email and an Atlassian API token (the kind without scopes). It keeps the login in the Keychain of your Mac or in the Windows Credential Manager.</p>
     </li>
     <li>
       <svg class="step" viewBox="0 0 360 330" role="img" aria-label="The list of projects in front of the sidebar"><g><path class="side" d="M2.45 41.75L2.6 40.16L3.03 38.59L3.74 37.08L4.69 35.69L5.85 34.49L7.17 33.52L8.6 32.81L10.09 32.39L152.96 6.96L153.41 6.92L153.84 6.98L163.39 9.23L163.78 9.39L164.13 9.62L164.41 9.94L164.63 10.31L164.76 10.74L164.8 11.2L164.8 297.6L164.76 298.08L164.63 298.55L164.41 299L164.13 299.42L163.78 299.78L163.39 300.07L162.96 300.28L162.51 300.41L14.29 326.79L13.84 326.83L13.41 326.77L3.86 324.52L3.47 324.36L3.12 324.13L2.84 323.81L2.62 323.44L2.49 323.01L2.45 322.55Z"/><path class="face" d="M162.51 9.21L162.96 9.17L163.39 9.23L163.78 9.39L164.13 9.62L164.41 9.94L164.63 10.31L164.76 10.74L164.8 11.2L164.8 297.6L164.76 298.08L164.63 298.55L164.41 299L164.13 299.42L163.78 299.78L163.39 300.07L162.96 300.28L162.51 300.41L14.29 326.79L13.84 326.83L13.41 326.77L13.02 326.61L12.67 326.38L12.39 326.06L12.17 325.69L12.04 325.26L12 324.8L12 44L12.15 42.41L12.58 40.84L13.29 39.33L14.24 37.94L15.4 36.74L16.72 35.77L18.15 35.06L19.64 34.64Z"/><g transform="matrix(0.764 -0.136 0 0.8 12 36)"><circle class="s" cx="22" cy="20" r="6"/><circle class="s" cx="42" cy="20" r="6"/><circle class="s" cx="62" cy="20" r="6"/><rect class="mark" x="8" y="70" width="183" height="26" rx="4"/><text x="16" y="61.5">Inbox</text><text x="16" y="87.5" class="m">My issues</text><text x="16" y="113.5">Current sprint</text><text x="16" y="139.5">Recently opened</text><text x="16" y="177" class="sm">Dashboards</text><g transform="translate(169 164)"><path class="i" d="M8 3.5v9M3.5 8h9"/></g><text x="16" y="213.5" class="b">Online shop</text><text x="26" y="239.5">Shop sprint</text><text x="16" y="277.5" class="b">Smart kettle</text><text x="26" y="303.5">Kettle repairs</text><text x="16" y="341.5" class="b">Tea room</text></g></g><g><path class="side" d="M82.45 180.15L82.57 178.88L82.92 177.62L83.48 176.41L84.24 175.31L85.17 174.35L86.22 173.57L87.37 173L88.56 172.66L328.46 129.96L329.65 129.87L330.8 130.03L340.35 132.28L341.4 132.68L342.33 133.31L343.09 134.15L343.65 135.15L344 136.29L344.12 137.52L344.12 244.72L344 245.99L343.65 247.25L343.09 248.46L342.33 249.56L341.4 250.52L340.35 251.3L339.2 251.87L338.01 252.21L98.11 294.91L96.92 295L95.77 294.84L86.22 292.59L85.17 292.19L84.24 291.56L83.48 290.72L82.92 289.72L82.57 288.58L82.45 287.35Z"/><path class="face" d="M338.01 132.21L339.2 132.12L340.35 132.28L341.4 132.68L342.33 133.31L343.09 134.15L343.65 135.15L344 136.29L344.12 137.52L344.12 244.72L344 245.99L343.65 247.25L343.09 248.46L342.33 249.56L341.4 250.52L340.35 251.3L339.2 251.87L338.01 252.21L98.11 294.91L96.92 295L95.77 294.84L94.72 294.44L93.79 293.81L93.03 292.97L92.47 291.97L92.12 290.83L92 289.6L92 182.4L92.12 181.13L92.47 179.87L93.03 178.66L93.79 177.56L94.72 176.6L95.77 175.82L96.92 175.25L98.11 174.91Z"/><g transform="matrix(0.764 -0.136 0 0.8 92 176)"><path class="i" d="M17 13v20"/><text x="17" y="27.5" class="lg">Choose projects</text><path class="e" d="M0 45H330"/><rect class="mark" x="0" y="49" width="330" height="32"/><text x="17" y="69.5" class="m">Online shop<tspan dx="6" class="r">SHOP</tspan></text><path class="i" d="m303 65 3 3.5 5-7"/><text x="17" y="101.5" class="m">Smart kettle<tspan dx="6" class="r">KTL</tspan></text><path class="i" d="m303 97 3 3.5 5-7"/><text x="17" y="133.5" class="m">Tea room<tspan dx="6" class="r">ROOM</tspan></text><path class="i" d="m303 129 3 3.5 5-7"/></g></g></svg>
@@ -126,7 +129,7 @@ bun run install-app</code></pre>
     <li>
       <svg class="step" viewBox="0 0 360 330" role="img" aria-label="The store of Fettle, connected to Jira Cloud"><g><path class="side" d="M227.41 210.98L227.53 209.59L227.91 208.21L228.53 206.89L229.36 205.68L230.38 204.63L231.53 203.77L232.79 203.15L234.09 202.79L308.58 189.53L309.88 189.43L311.14 189.6L319.73 191.63L320.89 192.07L321.9 192.76L322.73 193.67L323.35 194.77L323.73 196.02L323.86 197.36L323.86 261.36L323.73 262.75L323.35 264.13L322.73 265.45L321.9 266.66L320.89 267.71L319.73 268.56L318.48 269.18L317.18 269.55L242.69 282.81L241.38 282.91L240.13 282.73L231.53 280.71L230.38 280.27L229.36 279.58L228.53 278.66L227.91 277.56L227.53 276.32L227.41 274.98Z"/><path class="face" d="M317.18 191.55L318.48 191.45L319.73 191.63L320.89 192.07L321.9 192.76L322.73 193.67L323.35 194.77L323.73 196.02L323.86 197.36L323.86 261.36L323.73 262.75L323.35 264.13L322.73 265.45L321.9 266.66L320.89 267.71L319.73 268.56L318.48 269.18L317.18 269.55L242.69 282.81L241.38 282.91L240.13 282.73L238.97 282.29L237.96 281.6L237.13 280.69L236.51 279.59L236.13 278.34L236 277L236 213L236.13 211.61L236.51 210.23L237.13 208.91L237.96 207.7L238.97 206.65L240.13 205.8L241.38 205.18L242.69 204.81Z"/><g transform="matrix(0.955 -0.17 0 1 236 206)"><text x="46" y="18.5" class="b" text-anchor="middle">Jira Cloud</text><circle class="e" cx="46" cy="47" r="20"/></g></g><path class="cord-out" d="M79 262C79 300 118 316 170 316S356 322 352 288S332 259 306 252"/><path class="cord-in" d="M79 262C79 300 118 316 170 316S356 322 352 288S332 259 306 252"/><path class="face" d="M280.82 231.01L301.83 235.96L309.98 245.07L307.18 258.79L296.23 263.4L275.22 258.45Z"/><path class="e" d="M301.83 235.96L296.23 263.4M285.15 239.22L295.65 241.7M283.75 246.08L294.26 248.56M282.35 252.94L292.86 255.42"/><g><path class="side drum" d="M1 40V246A78 23.4 0 0 0 157 246V40Z"/><ellipse class="face" cx="79" cy="40" rx="78" ry="23.4"/><ellipse class="e" cx="79" cy="40" rx="69" ry="18.4"/><path class="e" d="M64 37v-9a15 5 0 0 1 30 0v9a15 5 0 0 1-30 0Z" style="fill:var(--face)"/><path class="e" d="M64 28a15 5 0 0 0 30 0"/><path class="e" d="M1 89.44A78 23.4 0 0 0 157 89.44M1 204.8A78 23.4 0 0 0 157 204.8"/><text class="b drumtext" x="79" y="176.7" text-anchor="middle">fettle.db</text></g></svg>
       <h3>3. Let it fill</h3>
-      <p>Fettle saves the issues on your Mac and keeps them up to date. From then on you can read, search and change them with or without a connection.</p>
+      <p>Fettle saves the issues on your computer and keeps them up to date. From then on you can read, search and change them with or without a connection.</p>
     </li>
   </ol>
 </section>
@@ -154,7 +157,7 @@ bun run install-app</code></pre>
   </figure>
   <figure class="fig-half fig-search">
     <img src="shots/search.png" width="1200" height="760" loading="lazy" alt="The search of Fettle with the word kettle typed in. It lists three places to go to and four issues.">
-    <figcaption><b>Fig. 5. The search.</b> <kbd>Cmd+K</kbd> looks on your Mac first, then in all of Jira.</figcaption>
+    <figcaption><b>Fig. 5. The search.</b> <kbd>Cmd+K</kbd> looks on your computer first, then in all of Jira.</figcaption>
   </figure>
   <figure class="fig-half fig-due">
     <img src="shots/due.png" width="1200" height="760" loading="lazy" alt="An open issue in Fettle. In the calendar for its due date, someone has typed in 2 weeks, and the calendar shows Monday 11 January 2027.">
@@ -175,6 +178,7 @@ bun run install-app</code></pre>
   </figure>
   <details class="all-keys">
     <summary>All keyboard shortcuts</summary>
+    <p>Cmd on a Mac is Ctrl on Windows.</p>
     <div class="keys">
       <table>
         <caption>Moving around</caption>
@@ -256,15 +260,15 @@ bun run install-app</code></pre>
     </div>
     <div>
       <h3>Switching accounts</h3>
-      <p>Unsent changes, unfinished texts, saved filters and dashboards belong to their account. When you switch, they stay on your Mac, and Fettle only sends them once you switch back.</p>
+      <p>Unsent changes, unfinished texts, saved filters and dashboards belong to their account. When you switch, they stay on your computer, and Fettle only sends them once you switch back.</p>
     </div>
     <div>
       <h3>Opening files</h3>
-      <p>Images open large inside Fettle, other files in their default app. Anything that could be a program is only shown in the Finder.</p>
+      <p>Images open large inside Fettle, other files in their default app. Anything that could be a program is only shown in the Finder or in Explorer.</p>
     </div>
     <div>
       <h3>Storage</h3>
-      <p>Keep in a dry place. Your issues are on your Mac, and the settings (<kbd>Cmd+,</kbd>) show you where. Only the login is somewhere else: in the Keychain.</p>
+      <p>Keep in a dry place. Your issues are on your computer, and the settings (<kbd>Cmd+,</kbd>) show you where. Only the login is somewhere else: in the Keychain or, on Windows, in the Credential Manager.</p>
     </div>
     <div>
       <h3>Descaling</h3>
@@ -281,7 +285,7 @@ bun run install-app</code></pre>
     <tbody>
       <tr>
         <th scope="row">There is no connection</th>
-        <td data-label="What Fettle does">Your changes wait on your Mac, even after a restart. The sync display counts them, as in Fig. 8.</td>
+        <td data-label="What Fettle does">Your changes wait on your computer, even after a restart. The sync display counts them, as in Fig. 8.</td>
         <td data-label="Remedy">None needed. Fettle sends them when you are back online. Only new issues, attachments, links and older comments need a connection.</td>
       </tr>
       <tr>
@@ -327,7 +331,7 @@ bun run install-app</code></pre>
   <h2 id="data-title">Technical data</h2>
   <div class="times">
     <table>
-      <caption>Response times <span>The limit for every action is 50 ms.</span></caption>
+      <caption>Response times on a Mac <span>The limit for every action is 50 ms.</span></caption>
       <thead><tr><th scope="col">Action</th><th scope="col">Median</th><th scope="col">Slowest</th></tr></thead>
       <tbody>
         <tr><th scope="row">Move the selection</th><td>11 ms</td><td>13 ms</td></tr>
@@ -349,7 +353,7 @@ bun run install-app</code></pre>
   </div>
   <table class="specs">
     <caption>Specification</caption>
-    <tr><th scope="row">Type</th><td>Mac app for Jira Cloud</td></tr>
+    <tr><th scope="row">Type</th><td>App for Jira Cloud on Mac and Windows</td></tr>
     <tr><th scope="row">Built with</th><td>Tauri, Rust and React</td></tr>
     <tr><th scope="row">Sync</th><td>Every 60 seconds, and when you return to the window. Projects and Jira filters that are not on the screen: every 10 minutes</td></tr>
     <tr><th scope="row">Works offline</th><td>Reading, searching, changing fields, moving cards, commenting</td></tr>
@@ -380,7 +384,7 @@ bun run install-app</code></pre>
       <p>Model: Fettle</p><p>Price: none</p><p>License: MIT</p>
     </div>
   </section>
-  <p class="legal">Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian. The issues and people in the pictures are made up. <a href="#cover">Back to the cover</a> <a href="imprint.html">Imprint</a> <a href="privacy.html">Privacy policy</a></p>
+  <p class="legal">Fettle is an independent project and is not affiliated with Atlassian. Jira is a trademark of Atlassian. The pictures show Fettle on a Mac. The issues and people in them are made up. <a href="#cover">Back to the cover</a> <a href="imprint.html">Imprint</a> <a href="privacy.html">Privacy policy</a></p>
 </footer>
 </body>
 </html>

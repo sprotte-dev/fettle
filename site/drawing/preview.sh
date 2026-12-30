@@ -12,7 +12,7 @@ browser eval 'document.head.insertAdjacentHTML("beforeend", `<style>
   .cover { display: block; height: 630px; min-height: 0; padding: 52px 56px; }
   .cover-text h1 { display: flex; flex-direction: column; justify-content: space-between; height: 526px; }
   .name { font-size: 190px; }
-  .what { max-width: 7.3em; margin: 0; font-size: 46px; line-height: 1.1; }
+  .what { max-width: 7.3em; margin: 0; font-size: 46px; line-height: 1.1; text-wrap: wrap; }
   .cover-art { position: absolute; top: 172px; left: 500px; width: 860px; }
 </style>`);
 const what = document.querySelector(".what");
