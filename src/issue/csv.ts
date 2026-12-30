@@ -48,7 +48,8 @@ function quotedCell(text: string, start: number) {
 
 /** Excel uses the one of the country. With the right one, the rows have equally many cells. */
 function likelySeparator(text: string) {
-  const start = text.slice(0, LETTERS);
+  // What is in quotes says nothing about it.
+  const start = text.slice(0, LETTERS).replace(/"[^"]*"/g, "x");
   const [best] = SEPARATORS.map((separator) => {
     const widths = csvRows(start, 5, separator).map((row) => row.length);
     const least = Math.min(...widths);

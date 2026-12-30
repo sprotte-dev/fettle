@@ -36,7 +36,7 @@ function parse(markdown: string) {
       table(text) {
         const [names, line = ""] = text.split("\n", 2);
         if (/^[\s|:-]+$/.test(line) && /[|:]/.test(line)) {
-          const [table] = text.split(/\n[ \t]*\n/, 1);
+          const [table] = text.split(/\n *\n/, 1);
           cells += names.split("|").length * table.split("\n").length;
           if (cells > MOST_CELLS) throw new RangeError("Too many cells");
         }

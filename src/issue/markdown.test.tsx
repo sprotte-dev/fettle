@@ -64,7 +64,7 @@ test("shows a file with too many levels or cells as it is", () => {
     `${">".repeat(200)}a`,
     `${">".repeat(16_000)}a`,
     `${"*".repeat(500)}a${"*".repeat(500)}`,
-    `${"|a".repeat(5000)}|\n${"|-".repeat(5000)}|\n${"|x|\n".repeat(5000)}`,
+    `${"|a".repeat(5000)}|\n${"|-".repeat(5000)}|\n\t\n${"|x|\n".repeat(5000)}`,
   ];
   for (const text of files) {
     const { container } = render(<MarkdownText text={text} />);

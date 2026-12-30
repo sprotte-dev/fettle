@@ -19,6 +19,7 @@ test("finds the separator in the first rows", () => {
     ["Price, net, EUR", "Tea"],
     ["8,90", "Sencha"],
   ]);
+  expect(csvRows('Tea;"Price, EUR"\nAssam;8,90\nSencha;7,90')[1]).toEqual(["Assam", "8,90"]);
   expect(csvRows("Tea;Price;Note\nTotal")[0]).toEqual(["Tea", "Price", "Note"]);
 });
 
