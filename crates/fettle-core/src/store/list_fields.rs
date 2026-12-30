@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension};
 #[cfg(debug_assertions)]
 use super::json;
 use super::{
-    Changed, Store, StoreError, all_lists, choice, lists::account, read_json, save_choices,
-    save_setting,
+    Changed, Store, StoreError, all_lists, choice, lists::account, read_ids, read_json,
+    save_choices, save_setting,
 };
 #[cfg(debug_assertions)]
 use crate::fields::FieldValue;
@@ -44,11 +44,14 @@ impl Store {
         });
         let transaction = self.write()?;
         save_choices(&transaction, ALL, &fields)?;
-        let known = fields_to_load(&transaction)?;
-        save_choices(&transaction, FLAGS, &flags)?;
         let mut changed = Changed::default();
-        for id in flags.iter().filter(|id| !known.contains(id)) {
-            show_loaded_values(&transaction, id)?;
+        if self::flags(&transaction)? != flags {
+            let loaded = fields_to_load(&transaction)?;
+            save_choices(&transaction, FLAGS, &flags)?;
+            for id in flags.iter().filter(|id| !loaded.contains(id)) {
+                show_loaded_values(&transaction, id)?;
+            }
+            changed.issues = read_ids(&transaction, "SELECT id FROM issues", [])?;
             changed.lists = all_lists(&transaction)?;
         }
         transaction.commit()?;

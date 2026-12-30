@@ -242,14 +242,17 @@ impl Store {
         Ok((changed, alerts))
     }
 
-    /// Issues with news that are not saved, for example after a return to this account.
-    pub(crate) fn missing_in_inbox(&self) -> Result<Vec<String>, StoreError> {
-        read_ids(
+    /// Issues with news that are not saved, for example after a return to this account, or that lack
+    /// one of these fields.
+    pub(crate) fn missing_in_inbox(&self, fields: &[String]) -> Result<Vec<String>, StoreError> {
+        let mut ids: Vec<String> = read_ids(
             &self.db,
-            "SELECT DISTINCT issue_id FROM events JOIN sync USING (account)
-             WHERE issue_id NOT IN (SELECT id FROM issues)",
+            "SELECT DISTINCT issue_id FROM events JOIN sync USING (account)",
             [],
-        )
+        )?;
+        let complete = self.complete_ids(&ids, fields, false)?;
+        ids.retain(|id| !complete.contains(id));
+        Ok(ids)
     }
 
     /// Removes the news about issues that Jira does not show the user any more.

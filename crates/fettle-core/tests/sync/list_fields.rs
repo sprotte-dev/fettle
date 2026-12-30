@@ -6,6 +6,7 @@ use fettle_core::{
     issue::Person,
     sync::Syncer,
 };
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
 use crate::{
@@ -287,14 +288,56 @@ async fn every_list_knows_which_issues_are_flagged() {
 
 #[tokio::test]
 async fn flags_arrive_in_a_database_that_was_filled_without_them() {
-    let (setup, mut syncer) = with_flags().await;
-    // An older version has saved the issues, but did not know the field.
-    setup.store().save_site_fields(&[], &[]).unwrap();
-    assert_eq!(is_flagged(&setup), [false; 3]);
-
-    let changed = setup.store().save_site_fields(&[], &[FLAG.into()]).unwrap();
-    assert!(changed.lists.contains(&project()));
+    // Old enough to be no news again in the next round.
+    let created = Timestamp::now() - SignedDuration::from_hours(2);
+    let commented = json!({
+        "id": "5", "by": SAM, "created": created.to_string(),
+        "body": { "type": "doc", "content": [] },
+    });
+    // Only the inbox has the last one.
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![
+            FakeIssue {
+                fields: flagged(),
+                ..mine(1)
+            },
+            FakeIssue {
+                fields: flagged(),
+                ..someone_elses(2)
+            },
+            FakeIssue {
+                fields: flagged(),
+                project: 11,
+                comments: vec![commented],
+                is_watched: true,
+                changed: true,
+                ..someone_elses(3)
+            },
+        ],
+        custom_fields: vec![(FLAG, "Markiert", "multicheckboxes")],
+        ..Default::default()
+    })
+    .await;
     load_all(&mut syncer, None).await;
+    assert_eq!(is_flagged(&setup), [false; 3]);
+    let sql = "DELETE FROM issue_details WHERE issue_id = '3'";
+    setup.connection().execute(sql, []).unwrap();
 
+    setup.change(|jira| jira.flag = Some(FLAG));
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let changed = load_all(&mut syncer, None).await;
+    assert_eq!(is_flagged(&setup), [true; 3]);
+    // Its page may be open, and had the value already.
+    assert!(changed.issues.contains("1"));
+
+    // Nobody hears about a removed flag, but the inbox shows it.
+    setup.change(|jira| {
+        jira.issues[2].fields = json!({ FLAG: null });
+        jira.issues[2].version += 1;
+        jira.issues[2].changed = true;
+    });
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
     assert_eq!(is_flagged(&setup), [true, true, false]);
 }
