@@ -163,6 +163,8 @@ export function BoardLanes(props: Props) {
                   >
                     {issue && (
                       <Card
+                        // A sync must not turn a pressed card into another one.
+                        key={issue.id}
                         id={rowId(boardId, issue.id)}
                         issue={issue}
                         start={GAP / 2}
