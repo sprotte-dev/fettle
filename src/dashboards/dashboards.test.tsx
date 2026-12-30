@@ -39,8 +39,7 @@ beforeEach(() => {
 
 const sidebar = () => screen.getByRole("navigation", { name: "Lists" });
 /** The sidebar has a section with the name of every project as well. */
-const tile = (name: string) =>
-  within(screen.getByRole("main")).getByRole("region", { name });
+const tile = (name: string) => within(screen.getByRole("main")).getByRole("region", { name });
 const names = () =>
   [...document.querySelectorAll(".dashboard-column")].map((column) =>
     [...column.querySelectorAll("h2")].map((title) => title.textContent),
@@ -127,7 +126,7 @@ test("moves, renames and removes a list with the keyboard", async () => {
 
   await user.keyboard("m");
   const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-  expect(items.filter((name) => name!.startsWith("Move"))).toEqual(["Move down ⇧↓", "Move left ⇧←"]);
+  expect(items.filter((name) => name.startsWith("Move"))).toEqual(["Move down ⇧↓", "Move left ⇧←"]);
   await user.click(screen.getByRole("menuitem", { name: "Rename" }));
   await user.keyboard("Mine{Enter}");
   await waitFor(() => expect(names()[1]).toEqual(["Mine", "Kitchen"]));
@@ -177,7 +176,9 @@ test("shows a board in its own order, begun issues first", async () => {
   ];
   backend.dashboards = [dashboard([{ kind: "board", id: "5" }], [KITCHEN])];
   await openToday();
-  await waitFor(() => expect(rows("Service")).toEqual(["DEMO-22", "DEMO-23", "DEMO-21", "DEMO-24"]));
+  await waitFor(() =>
+    expect(rows("Service")).toEqual(["DEMO-22", "DEMO-23", "DEMO-21", "DEMO-24"]),
+  );
 });
 
 test("drags a list by its header without opening it", async () => {
@@ -228,7 +229,9 @@ test("adds a list to the first dashboard and says that a filter is not part of i
   backend.dashboards = null;
   const user = await renderApp();
   await user.keyboard("fkettle{Enter}{Shift>}d{/Shift}");
-  await screen.findByText("Without your unsaved changes. To add them as well, save the filter first.");
+  await screen.findByText(
+    "Without your unsaved changes. To add them as well, save the filter first.",
+  );
   await user.keyboard("{Enter}");
   await user.type(await screen.findByLabelText("Name"), "Morning{Enter}");
   await screen.findByRole("heading", { name: "Morning", level: 1 });

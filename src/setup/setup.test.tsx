@@ -85,7 +85,10 @@ test("asks for the projects after the first login, those with own issues first",
   await fillIn(user);
 
   const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
-  const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
+  const names = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
   await waitFor(() => expect(names()).toEqual(["KitchenKITCHEN4 assigned to you", "AtticATTIC"]));
   within(dialog).getByRole("button", { name: "Skip" });
 
@@ -105,7 +108,10 @@ test("keeps projects in place while choosing and skips assignment counts in sear
   const user = await renderLogin();
   await fillIn(user);
   const dialog = await screen.findByRole("dialog", { name: "Choose your projects" });
-  const names = () => within(dialog).getAllByRole("option").map((option) => option.textContent);
+  const names = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
   const before = ["KitchenKITCHEN1 assigned to you", "AtticATTIC", "ToolsTOOLS"];
   await waitFor(() => expect(names()).toEqual(before));
 
@@ -139,9 +145,7 @@ test("hides the token and opens the page that creates one", async () => {
 
   await user.click(screen.getByRole("button", { name: "Create an API token" }));
 
-  expect(backend.opened).toEqual([
-    "https://id.atlassian.com/manage-profile/security/api-tokens",
-  ]);
+  expect(backend.opened).toEqual(["https://id.atlassian.com/manage-profile/security/api-tokens"]);
 });
 
 test("says what is missing before it asks Jira", async () => {
@@ -225,7 +229,10 @@ test("takes nothing along to another account", async () => {
   await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
   await user.click(screen.getAllByRole("option")[0]);
   await user.keyboard("c");
-  await user.type(await screen.findByRole("textbox", { name: "Add a comment" }), "Only for the old one");
+  await user.type(
+    await screen.findByRole("textbox", { name: "Add a comment" }),
+    "Only for the old one",
+  );
 
   await user.keyboard("{Meta>},{/Meta}");
   await user.click(await screen.findByRole("button", { name: "Switch account" }));

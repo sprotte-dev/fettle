@@ -262,14 +262,17 @@ test("says when the filter hides everything", async () => {
   expect(screen.getAllByRole("option")).toHaveLength(4);
 });
 
-test.each(["Escape", "Enter", "ArrowDown"])("leaves a filter without matches with %s", async (key) => {
-  const user = await renderApp();
-  await user.keyboard(`fcoffee{${key}}`);
-  screen.getByText("No issue matches the filter");
-  await user.keyboard("{Escape}");
-  expect(screen.queryByRole("search")).toBeNull();
-  expect(document.activeElement).toBe(screen.getByRole("listbox"));
-});
+test.each(["Escape", "Enter", "ArrowDown"])(
+  "leaves a filter without matches with %s",
+  async (key) => {
+    const user = await renderApp();
+    await user.keyboard(`fcoffee{${key}}`);
+    screen.getByText("No issue matches the filter");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("search")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("listbox"));
+  },
+);
 
 test("previews the selected issue with Space and follows the selection", async () => {
   const user = await renderApp();
@@ -389,8 +392,14 @@ test("closes the preview when a sync removes the issue from under the mouse", as
 });
 
 test("offers priorities in the filter in the order of the site", async () => {
-  backend.priorities = [{ id: "9", name: "Urgent" }, { id: "1", name: "Normal" }];
-  backend.issues = ISSUES.map((issue, index) => ({ ...issue, priority: backend.priorities[index % 2] }));
+  backend.priorities = [
+    { id: "9", name: "Urgent" },
+    { id: "1", name: "Normal" },
+  ];
+  backend.issues = ISSUES.map((issue, index) => ({
+    ...issue,
+    priority: backend.priorities[index % 2],
+  }));
   const user = await renderApp();
   await user.keyboard("f");
   await user.click(screen.getByRole("button", { name: "Priority" }));

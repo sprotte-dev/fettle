@@ -8,7 +8,10 @@ const doc = (...content: AdfNode[]): AdfNode => ({ type: "doc", version: 1, cont
 const br: AdfNode = { type: "hardBreak" };
 
 test("turns text into paragraphs and lines and back", () => {
-  const document = doc(paragraph(text("Order tea."), br, text("And milk.")), paragraph(text("Thanks")));
+  const document = doc(
+    paragraph(text("Order tea."), br, text("And milk.")),
+    paragraph(text("Thanks")),
+  );
 
   expect(toDocument("Order tea.\nAnd milk.\n\nThanks")).toEqual(document);
   expect(toText(document)).toBe("Order tea.\nAnd milk.\n\nThanks");

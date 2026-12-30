@@ -211,7 +211,12 @@ export const setLink =
     const tr = state.tr.removeMark(from, to, link);
     if (url) {
       if (from === to) tr.insertText(url, from);
-      linkText(tr, from, from === to ? from + url.length : to, link.create({ attrs: { href: url } }));
+      linkText(
+        tr,
+        from,
+        from === to ? from + url.length : to,
+        link.create({ attrs: { href: url } }),
+      );
     }
     if (!tr.docChanged) return false;
     dispatch?.(tr);

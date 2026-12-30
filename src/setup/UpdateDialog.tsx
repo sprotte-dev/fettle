@@ -36,10 +36,7 @@ export function UpdateDialog({ found, onClose }: Props) {
     let isLoading = true;
     try {
       // The last message can arrive after the answer.
-      await downloadUpdate(
-        found.version,
-        (percentage) => isLoading && setPercentage(percentage),
-      );
+      await downloadUpdate(found.version, (percentage) => isLoading && setPercentage(percentage));
       isLoading = false;
       setPercentage(100);
       // Closing the dialog during the download means "not now".
@@ -100,15 +97,22 @@ export function UpdateDialog({ found, onClose }: Props) {
 
 function Notes({ text }: { text: string }) {
   // Texts that were edited on GitHub have the line ends of Windows.
-  const blocks = text.replaceAll("\r\n", "\n").trim().split(/\n{2,}/).filter(Boolean);
+  const blocks = text
+    .replaceAll("\r\n", "\n")
+    .trim()
+    .split(/\n{2,}/)
+    .filter(Boolean);
   return (
     <div className="notes">
       {blocks.map((block, index) =>
         block.startsWith("- ") ? (
           <ul key={index}>
-            {block.split(/^- /m).slice(1).map((item, index) => (
-              <li key={index}>{item}</li>
-            ))}
+            {block
+              .split(/^- /m)
+              .slice(1)
+              .map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
           </ul>
         ) : (
           <p key={index}>{block}</p>

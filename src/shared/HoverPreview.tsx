@@ -17,7 +17,9 @@ interface Props {
  * fields have tooltips.
  */
 export function HoverPreview({ issues, openId, isBeside, quoteFor }: Props) {
-  const element = useHover(".page [data-issue] :is(.summary, .what)", DELAY)?.closest("[data-issue]");
+  const element = useHover(".page [data-issue] :is(.summary, .what)", DELAY)?.closest(
+    "[data-issue]",
+  );
   const id = element?.getAttribute("data-issue");
   const issue = id && id !== openId && issues.find((issue) => issue.id === id);
   return issue ? (

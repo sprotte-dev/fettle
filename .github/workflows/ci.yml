@@ -58,11 +58,12 @@ jobs:
                 ;;
               # Shared across Rust and the frontend (src/shared/emojis.ts imports emojis.json;
               # package.json and bun.lock control @tauri-apps/cli and scripts.build).
-              crates/fettle-core/src/emojis.json|package.json|bun.lock)
+              # The TypeScript tests compare src/backend.ts with the commands in src-tauri/src.
+              crates/fettle-core/src/emojis.json|package.json|bun.lock|src-tauri/src/*)
                 frontend=true
                 rust=true
                 ;;
-              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts)
+              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
                 frontend=true
                 ;;
               crates/*|src-tauri/*|Cargo.toml|Cargo.lock)
@@ -96,7 +97,7 @@ jobs:
       - run: bun install --frozen-lockfile
         if: needs.changes.outputs.frontend == 'true'
       # These checks only read the checkout and touch separate caches, so run them together.
-      - name: Type check, interface tests, and Rust formatting
+      - name: TypeScript checks and tests, and Rust formatting
         env:
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_RUST: ${{ needs.changes.outputs.rust }}
@@ -112,7 +113,9 @@ jobs:
 
           if [[ "$RUN_FRONTEND" == "true" ]]; then
             start "TypeScript check" bunx tsc
-            start "Interface tests" bun run test
+            start "TypeScript lint" bun run lint
+            start "TypeScript formatting" bun run format:check
+            start "TypeScript tests" bun run test
             # Verify the production frontend bundle here too so TS-only PRs still test Vite
             # bundling without spinning up a macOS runner.
             start "Frontend build" bunx vite build

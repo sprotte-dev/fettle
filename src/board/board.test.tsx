@@ -130,7 +130,10 @@ test("sorts the issues into the columns and leaves out what is in none", async (
 test("renders only the visible cards of a full board", async () => {
   const many = Array.from({ length: 1000 }, (_, index) => issue(index + 100, "Tea", "toDo"));
   backend.issues = [...(backend.issues as Issue[]), ...many];
-  show(BOARD, many.map(({ id }) => id));
+  show(
+    BOARD,
+    many.map(({ id }) => id),
+  );
   backend.states = { "board:1": { ...SYNCED, isShortened: true } };
   await openBoard();
 
@@ -524,10 +527,7 @@ const SCRUM: Board = {
 
 test("distinguishes an omitted sprint from an empty one", async () => {
   const [first, second] = SCRUM.sprints;
-  show(
-    { ...SCRUM, sprints: [first, { ...second, issueIds: [], isShortened: true }] },
-    ["11"],
-  );
+  show({ ...SCRUM, sprints: [first, { ...second, issueIds: [], isShortened: true }] }, ["11"]);
   backend.states = { "board:1": { ...SYNCED, isShortened: true } };
   const user = await openBoard();
   expect(screen.queryByRole("note")).toBeNull();
@@ -608,7 +608,7 @@ async function openProject(ids = ["11", "12", "13"]) {
 test("shows a project as a board and keeps the filter and the selected issue", async () => {
   const user = await openProject();
   await user.keyboard("{End}");
-  const chosen = selected()!.match(/DEMO-\d+/)![0];
+  const chosen = selected().match(/DEMO-\d+/)![0];
 
   await user.click(screen.getByRole("button", { name: "Board" }));
 
@@ -673,7 +673,10 @@ test("says when a move cannot be finished without the board", async () => {
 test("keeps a selected card in sight after its priority moves it down the column", async () => {
   const many = Array.from({ length: 80 }, (_, i) => issue(i + 100, "Tea", "toDo"));
   backend.issues = many;
-  localStorage.setItem("arrangement:project:1", JSON.stringify({ sort: "priority", group: "none" }));
+  localStorage.setItem(
+    "arrangement:project:1",
+    JSON.stringify({ sort: "priority", group: "none" }),
+  );
   const user = await openProject(many.map(({ id }) => id));
   await user.keyboard("b");
   await screen.findByRole("group", { name: "To Do, 80" });
@@ -688,7 +691,7 @@ test("keeps a selected card in sight after its priority moves it down the column
   // Reading the same priority again leaves the user where they scrolled.
   const cards = () => column("To Do, 80").querySelector(".cards")!;
   fireEvent.scroll(cards(), { target: { scrollTop: 1600 } });
-  backend.issues = (backend.issues as Issue[]).map((issue) => ({ ...issue }));
+  backend.issues = backend.issues.map((issue) => ({ ...issue }));
   await finishSync({ changed: { lists: [{ kind: "project", id: "1" }] } });
   expect(cards().scrollTop).toBe(1600);
   await user.keyboard("{Meta>}1{/Meta}");
@@ -735,7 +738,8 @@ const shownColumns = () =>
     .getAllByRole("group")
     .filter((group) => group.dataset.column)
     .map((group) => group.getAttribute("aria-label"));
-const hide = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Hide ${name}` }));
+const hide = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name: `Hide ${name}` }));
 
 /** What Jira has changed appears after a sync. */
 async function changeColumns(columns: Board["columns"]) {

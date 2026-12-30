@@ -386,24 +386,25 @@ export type NewsEvent = {
   /** Whether it is meant for the user, instead of only being good to know. */
   isForUser: boolean;
   isRead: boolean;
-} & (
+} &
   /** `userAs` is a field for people that names the user from the start, such as a reviewer. */
-  | { kind: "created"; assignsUser: boolean; mentionsUser: boolean; userAs: string | null }
-  /** `text` is the beginning, without formatting. */
-  | { kind: "comment"; commentId: string; text: string; mentionsUser: boolean }
-  /** The description names the user now. */
-  | { kind: "mentioned" }
-  | { kind: "assigned"; to: string | null; toUser: boolean; fromUser: boolean }
-  /** `null` when the field was or is empty. Both are `null` for a description. */
-  | { kind: "changed"; field: ChangedField; from: string | null; to: string | null }
-  /** Someone has entered the user in this field for people. */
-  | { kind: "entered"; field: string }
-  /**
-   * A field that the user has chosen for lists. `to` is `null` when it is empty now or too
-   * complicated for one line.
-   */
-  | { kind: "fieldChanged"; field: string; to: string | null }
-);
+  (
+    | { kind: "created"; assignsUser: boolean; mentionsUser: boolean; userAs: string | null }
+    /** `text` is the beginning, without formatting. */
+    | { kind: "comment"; commentId: string; text: string; mentionsUser: boolean }
+    /** The description names the user now. */
+    | { kind: "mentioned" }
+    | { kind: "assigned"; to: string | null; toUser: boolean; fromUser: boolean }
+    /** `null` when the field was or is empty. Both are `null` for a description. */
+    | { kind: "changed"; field: ChangedField; from: string | null; to: string | null }
+    /** Someone has entered the user in this field for people. */
+    | { kind: "entered"; field: string }
+    /**
+     * A field that the user has chosen for lists. `to` is `null` when it is empty now or too
+     * complicated for one line.
+     */
+    | { kind: "fieldChanged"; field: string; to: string | null }
+  );
 
 export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
@@ -703,8 +704,7 @@ export const findInJira = (query: string) => invoke<Issue[]>("find_in_jira", { q
 export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { keyOrLink });
 
 /** `null` when the issue is no longer saved. */
-export const readIssue = (id: string) =>
-  invoke<IssueDetails | null>("read_issue", { id });
+export const readIssue = (id: string) => invoke<IssueDetails | null>("read_issue", { id });
 
 /** The issue as in a list, without its details. */
 export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
@@ -802,12 +802,10 @@ export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
 export const saveIssuesInTabs = (account: string, ids: string[]) =>
   invoke<void>("save_issues_in_tabs", { account, ids });
 
-export const searchIssues = (query: string) =>
-  invoke<Issue[]>("search_issues", { query });
+export const searchIssues = (query: string) => invoke<Issue[]>("search_issues", { query });
 
 /** The user first, then everyone else who can be assigned. Empty without a synced account. */
-export const assignablePeople = (id: string) =>
-  invoke<Person[]>("assignable_people", { id });
+export const assignablePeople = (id: string) => invoke<Person[]>("assignable_people", { id });
 
 /** Asks Jira for people who can see the issue. Needs a connection. */
 export const findPeople = (id: string, query: string) =>

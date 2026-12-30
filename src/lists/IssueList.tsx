@@ -65,7 +65,8 @@ interface Props {
 
 /** Renders only the visible rows, so thousands of issues stay fast. */
 export function IssueList(props: Props) {
-  const { id, label, groups, collapsed, onToggle, selected, marked, onOpen, onPick, onMenu } = props;
+  const { id, label, groups, collapsed, onToggle, selected, marked, onOpen, onPick, onMenu } =
+    props;
   const { showsAssignee, showsDue } = props;
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = props.scroller ?? ownScroller;

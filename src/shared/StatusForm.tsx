@@ -53,9 +53,9 @@ export function StatusForm(props: Props) {
   /** When the form opens. Later on, it only repeats what is in the form. */
   const [kept, setKept] = useState<DraftState>();
   useEffect(() => {
-    drafts.read(issueId, field).then(() => setKept(drafts.state(issueId, field)));
+    void drafts.read(issueId, field).then(() => setKept(drafts.state(issueId, field)));
     return () => {
-      drafts.flush();
+      void drafts.flush();
     };
   }, [drafts, issueId, field]);
   return kept && <Form {...props} kept={kept} />;
@@ -124,6 +124,8 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
     const status = { ...to, ...filled };
     const next = isChanged ? { text: "", status, before: startedWith(given) } : null;
     drafts.change(issue.id, statusForm(to.id), next);
+    // Only what the user does counts as input, not a new version of the issue.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [filled]);
 
   function discard() {
@@ -147,7 +149,7 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
     if (resolutions.length > 0 && !resolution) missing[RESOLUTION] = REQUIRED;
     setProblems(missing);
     if (Object.keys(missing).length > 0) return;
-    run(async () => {
+    void run(async () => {
       await saveEdit(account, issue.id, {
         field: "status",
         value: { ...to, resolution, fields: sent },

@@ -13,5 +13,5 @@ createRoot(document.getElementById("root")!).render(
 );
 
 if (import.meta.env.VITE_MEASURE === "1") {
-  import("./measure").then(({ measure }) => measure());
+  void import("./measure").then(({ measure }) => measure());
 }

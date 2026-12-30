@@ -70,7 +70,10 @@ function indexOf(names: string, start: string) {
  * Without a year, it is the next such day. `null` means no date, `undefined` that it is unclear.
  */
 export function parseDay(text: string, now = new Date()): string | null | undefined {
-  const input = text.trim().toLowerCase().replace(/[\s,]+/g, " ");
+  const input = text
+    .trim()
+    .toLowerCase()
+    .replace(/[\s,]+/g, " ");
   const today = toDay(now);
   if (/^(no|none|no date|no due date)$/.test(input)) return null;
   if (input.length > 2 && "today".startsWith(input)) return today;
@@ -80,8 +83,7 @@ export function parseDay(text: string, now = new Date()): string | null | undefi
   if (weekday !== undefined) {
     return moveDay(today, { days: ((weekday - now.getDay() + 6) % 7) + 1 });
   }
-  const [, count, unit] =
-    /^(?:in |\+)?(\d{1,3}) ?(d|days?|w|weeks?|m|months?)$/.exec(input) ?? [];
+  const [, count, unit] = /^(?:in |\+)?(\d{1,3}) ?(d|days?|w|weeks?|m|months?)$/.exec(input) ?? [];
   if (unit?.startsWith("m")) return moveDay(today, { months: Number(count) });
   if (unit) return moveDay(today, { days: Number(count) * (unit.startsWith("w") ? 7 : 1) });
 

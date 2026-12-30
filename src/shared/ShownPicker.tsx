@@ -14,7 +14,15 @@ interface Props {
 }
 
 /** Asks which parts of a page to show. Stays open, so that several can be hidden. */
-export function ShownPicker({ label, allLabel, anchor, parts, onToggle, onShowAll, onClose }: Props) {
+export function ShownPicker({
+  label,
+  allLabel,
+  anchor,
+  parts,
+  onToggle,
+  onShowAll,
+  onClose,
+}: Props) {
   const choices: Choice<number | undefined>[] = parts.map(({ name, count, isHidden }, index) => ({
     id: String(index),
     label: name,

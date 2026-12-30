@@ -218,19 +218,28 @@ export const goTo = (name: string, list: ListId, keys?: string[]): Action => ({
   name: `Go to ${name}`,
   id: listKey(list),
   keys,
-  prepare: ({ shell }) => (inTab) => shell.showList(list, inTab),
+  prepare:
+    ({ shell }) =>
+    (inTab) =>
+      shell.showList(list, inTab),
 });
 
 export const goToFilter = (filter: SavedFilter): Action => ({
   name: `Go to ${filter.name}`,
   id: `saved:${filter.id}`,
-  prepare: ({ shell }) => (inTab) => shell.showFilter(filter, inTab),
+  prepare:
+    ({ shell }) =>
+    (inTab) =>
+      shell.showFilter(filter, inTab),
 });
 
 export const goToDashboard = ({ id, name }: Dashboard): Action => ({
   name: `Go to ${name}`,
   id: `dashboard:${id}`,
-  prepare: ({ shell }) => (inTab) => shell.showDashboard(id, inTab),
+  prepare:
+    ({ shell }) =>
+    (inTab) =>
+      shell.showDashboard(id, inTab),
 });
 
 const move = (name: string, to: Move, keys: string[]): Action => ({
@@ -276,14 +285,7 @@ const onPage = (
   name: string,
   act: Exclude<
     keyof Panel,
-    | "issue"
-    | "focus"
-    | "hasFocus"
-    | "keepPlace"
-    | "coversView"
-    | "isFull"
-    | "isAlone"
-    | "editField"
+    "issue" | "focus" | "hasFocus" | "keepPlace" | "coversView" | "isFull" | "isAlone" | "editField"
   >,
   key?: string,
 ): Action => ({
@@ -450,11 +452,17 @@ const ALL = {
   },
   arrangeStatuses: {
     name: "Arrange statuses",
-    prepare: ({ shell }) => () => shell.arrangeStatuses(),
+    prepare:
+      ({ shell }) =>
+      () =>
+        shell.arrangeStatuses(),
   },
   fields: {
     name: "Choose fields for lists",
-    prepare: ({ shell }) => () => shell.chooseFields(),
+    prepare:
+      ({ shell }) =>
+      () =>
+        shell.chooseFields(),
   },
   switchLayout: {
     name: "Switch between list and board",
@@ -548,7 +556,10 @@ const ALL = {
   create: {
     name: "Create issue",
     keys: ["n"],
-    prepare: ({ shell }) => () => shell.create(),
+    prepare:
+      ({ shell }) =>
+      () =>
+        shell.create(),
   },
   projects: {
     name: "Choose projects",

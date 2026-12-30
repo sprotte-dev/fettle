@@ -157,8 +157,7 @@ export function sortFields(content: Content | null | undefined) {
     ["person", "people", "other"].includes(type) ||
     form.fields.some((field) => field.id === id);
   // The reporter has a row of its own.
-  const isEmpty = ({ id }: Field) =>
-    id !== "reporter" && !fields.some((field) => field.id === id);
+  const isEmpty = ({ id }: Field) => id !== "reporter" && !fields.some((field) => field.id === id);
   return {
     used: fields.filter(isUsed),
     others: [...fields.filter((field) => !isUsed(field)), ...(form?.fields.filter(isEmpty) ?? [])],

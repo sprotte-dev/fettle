@@ -40,9 +40,12 @@ beforeEach(() => {
 });
 
 const groups = () =>
-  [...document.querySelectorAll("main .group")].map((row) => row.textContent!.replace(/ \d+$/, ""));
+  [...document.querySelectorAll("main .group")].map((row) => row.textContent.replace(/ \d+$/, ""));
 const dialog = () => screen.getByRole("dialog", { name: "Arrange statuses" });
-const offered = () => within(dialog()).getAllByRole("option").map((row) => row.textContent);
+const offered = () =>
+  within(dialog())
+    .getAllByRole("option")
+    .map((row) => row.textContent);
 
 async function openDialog() {
   const user = await renderApp();
@@ -56,12 +59,18 @@ test("puts the statuses in order by keyboard and keeps the order after a restart
   const user = await openDialog();
   expect(offered()).toEqual(["In Progress", "In Review", "To Do", "Done"]);
 
-  await user.keyboard("{ArrowDown}{Shift>}{ArrowUp}{ArrowUp}{/Shift}{End}{Shift>}{ArrowUp}{/Shift}");
+  await user.keyboard(
+    "{ArrowDown}{Shift>}{ArrowUp}{ArrowUp}{/Shift}{End}{Shift>}{ArrowUp}{/Shift}",
+  );
   const order = ["In Review", "In Progress", "Done", "To Do"];
   expect(offered()).toEqual(order);
   // The list behind it follows at once and starts with its first issue.
   expect(groups()).toEqual(order);
-  expect(screen.getByRole("listbox", { name: "My issues", hidden: true }).getAttribute("aria-activedescendant")).toMatch(/-4$/);
+  expect(
+    screen
+      .getByRole("listbox", { name: "My issues", hidden: true })
+      .getAttribute("aria-activedescendant"),
+  ).toMatch(/-4$/);
   await waitFor(() => expect(backend.statusOrder?.map(({ name }) => name)).toEqual(order));
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("dialog")).toBeNull();

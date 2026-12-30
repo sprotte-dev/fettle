@@ -31,8 +31,7 @@ export function useCardSelection(
     position = findCard(columns, openId) ?? position;
   }
   position ??= closestCard(columns, place);
-  const selected: Issue | undefined =
-    position && columns[position.column].issues[position.index];
+  const selected: Issue | undefined = position && columns[position.column].issues[position.index];
   if (
     position &&
     selected &&

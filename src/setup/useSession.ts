@@ -12,9 +12,9 @@ export function useSession() {
   useEffect(() => {
     const listening = onSession(() => announceLocal("session"));
     // It may have changed unnoticed before.
-    listening.then(() => announceLocal("session"));
+    void listening.then(() => announceLocal("session"));
     return () => {
-      listening.then((stop) => stop());
+      void listening.then((stop) => stop());
     };
   }, []);
   return value;

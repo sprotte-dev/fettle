@@ -40,7 +40,9 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   /** Without an ID, whatever comes first is selected. */
   const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
-  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) => run(() => show(issue, inTab)));
+  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) =>
+    run(() => show(issue, inTab)),
+  );
 
   const key = findKey(query, projects);
   // Nothing contains a whole link.
@@ -69,6 +71,8 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
         return act ? [{ id, name, key: actionKey(action), choose }] : [];
       })
       .slice(0, MOST_ACTIONS);
+    // `run` does the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, context, query]);
   const choices = key
     ? [
@@ -152,7 +156,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       onSelect={(index) => setSelection({ index, id: idAt(index) })}
       onEnter={(inTab) => {
         if (choice) choice.choose(inTab);
-        else if (issue) openResult(issue, inTab);
+        else if (issue) void openResult(issue, inTab);
       }}
       onClose={onClose}
     >

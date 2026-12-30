@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { addLink, findInJira, linkTypes, openIssue, searchIssues, type Issue, type Link } from "../backend";
+import {
+  addLink,
+  findInJira,
+  linkTypes,
+  openIssue,
+  searchIssues,
+  type Issue,
+  type Link,
+} from "../backend";
 import { Picker, type Choice } from "../shared/Picker";
 import { useChoices, useChoosing, useIssueChoices } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
@@ -112,7 +120,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
       isBusy={isBusy}
       onChoose={(other) => {
         // The results may still belong to what was typed before.
-        if (shown?.query === query) run((isOpen) => link(other, isOpen));
+        if (shown?.query === query) void run((isOpen) => link(other, isOpen));
       }}
       onClose={onClose}
     />

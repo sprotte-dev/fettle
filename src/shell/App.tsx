@@ -247,7 +247,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   });
   useDraftSaving(unfinished);
   useEdited((issueId, edit) => {
-    if (edit.field === "status") drafts.forget(issueId, statusForm(edit.value.id));
+    if (edit.field === "status") void drafts.forget(issueId, statusForm(edit.value.id));
   });
   useDropGuard();
   useEffect(() => {
@@ -350,8 +350,7 @@ function Window({ savers, session, isNew }: Props) {
 
   const [actions] = useState(() => {
     const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
-    const toggle = (dialog: Dialog) =>
-      setDialog((open) => (open === dialog ? undefined : dialog));
+    const toggle = (dialog: Dialog) => setDialog((open) => (open === dialog ? undefined : dialog));
     /** Every visit to a saved filter gets another number. */
     let visit = 0;
     const visitPlace = (route: Route, inTab = false) => {
@@ -430,8 +429,7 @@ function Window({ savers, session, isNew }: Props) {
         setNotice({ text: `Fettle now starts with ${dashboard?.name ?? "My issues"}` });
       },
       showDashboardMenu: (dashboard, anchor) => setDashboardMenu({ dashboard, anchor }),
-      addToDashboard: (source, hasUnsaved) =>
-        setDashboardTask({ kind: "add", source, hasUnsaved }),
+      addToDashboard: (source, hasUnsaved) => setDashboardTask({ kind: "add", source, hasUnsaved }),
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
       chooseFields: (anchor) => setFieldDialog({ anchor }),
       toggleSearch: () => toggle("search"),
@@ -482,6 +480,8 @@ function Window({ savers, session, isNew }: Props) {
       back: hasPast ? move(goBack) : undefined,
       forward: hasFuture ? move(goForward) : undefined,
     };
+    // The functions for tabs do the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, hasPast, hasFuture, hasTabs]);
   useLayoutEffect(() => actions.provide("ways", ways), [actions, ways]);
   useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
@@ -545,7 +545,9 @@ function Window({ savers, session, isNew }: Props) {
   // Those of a removed project come back together with it.
   const filters = useMemo(
     () =>
-      (allFilters ?? []).filter(({ view }) => titleOf(view.list, projects, jiraFilters) !== undefined),
+      (allFilters ?? []).filter(
+        ({ view }) => titleOf(view.list, projects, jiraFilters) !== undefined,
+      ),
     [allFilters, projects, jiraFilters],
   );
   const searchable = useMemo(
@@ -578,7 +580,8 @@ function Window({ savers, session, isNew }: Props) {
     if (allProjects && allJiraFilters && titleOf(place, projects, jiraFilters) === undefined) {
       return { place: MINE };
     }
-    const isGone = knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
+    const isGone =
+      knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
     return isGone ? { ...route, filterId: undefined } : route;
   }
   const settled = cleanTabs(tabs, settle);
@@ -606,7 +609,7 @@ function Window({ savers, session, isNew }: Props) {
   }
   const visible = new Map(shownLists().map((list) => [listKey(list), list]));
   const showVisible = useEffectEvent(() => {
-    showLists([...visible.values()]);
+    void showLists([...visible.values()]);
   });
   // Another order is no reason to tell the sync.
   const visibleKeys = [...visible.keys()].sort().join(" ");
@@ -647,6 +650,8 @@ function Window({ savers, session, isNew }: Props) {
   useEffect(() => {
     if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
     if (hasNoFocus()) focusPage();
+    // `focusPage` does the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
@@ -947,7 +952,7 @@ function useSettingsMenu(actions: Actions) {
       if (!isDialogOpen()) actions.run("settings");
     });
     return () => {
-      listening.then((stop) => stop());
+      void listening.then((stop) => stop());
     };
   }, [actions]);
 }
@@ -1005,7 +1010,8 @@ function onWidthChange(handle: () => void) {
 function findField(issue: Issue, field: Picked["field"]) {
   if (field === "any") return;
   const id = typeof field === "object" ? field.id : field;
-  const order = (place: Element) => ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
+  const order = (place: Element) =>
+    ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
   const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].sort(
     (a, b) => order(a) - order(b),
   );

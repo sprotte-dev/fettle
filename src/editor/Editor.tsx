@@ -59,7 +59,7 @@ export function Editor(props: EditorProps) {
   useEffect(() => {
     if (Loaded) return;
     let isGone = false;
-    loadEditor().then(() => {
+    void loadEditor().then(() => {
       if (isGone) return;
       setHadFocus(document.activeElement === placeholder.current);
       setLoaded(() => loaded);
@@ -71,6 +71,8 @@ export function Editor(props: EditorProps) {
   useImperativeHandle(
     Loaded ? undefined : props.ref,
     () => ({ focus: () => placeholder.current?.focus() }),
+    // The loaded editor takes over the ref.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
     [Loaded],
   );
 

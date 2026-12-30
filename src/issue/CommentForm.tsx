@@ -43,7 +43,7 @@ export function CommentForm({ details, people, field, onLeave }: Props) {
     if (!body) return;
     // The next comment starts with the team again.
     setChosen(undefined);
-    comment.save({ field: "comment", value: { body, audience } });
+    void comment.save({ field: "comment", value: { body, audience } });
   }
 
   return (

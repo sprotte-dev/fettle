@@ -203,7 +203,7 @@ export function ParentPicker({ issue, anchor, onClose }: PickerProps) {
       isBusy={isBusy}
       onChoose={(parent) => {
         const value = parent && { id: parent.id, key: parent.key, summary: parent.summary };
-        run(() => saveEdit(account, issue.id, { field: "parent", value }));
+        void run(() => saveEdit(account, issue.id, { field: "parent", value }));
       }}
       onClose={onClose}
     />

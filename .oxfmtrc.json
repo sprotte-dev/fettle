@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  // Only what CI checks together with the TypeScript code.
+  "ignorePatterns": [
+    "*.md",
+    "*.toml",
+    "*.yaml",
+    "*.yml",
+    ".vscode",
+    "bun.lock",
+    "crates",
+    "site",
+    "src-tauri",
+    "src/editor/fixtures"
+  ]
+}

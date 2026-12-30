@@ -36,7 +36,19 @@ export const rowId = (listId: string, id: string) => `${listId}-${id}`;
 
 /** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {
-  const { label, placeholder, anchor, width = WIDTH, height = HEIGHT, query, onQuery, listId, activeId, index, count } = props;
+  const {
+    label,
+    placeholder,
+    anchor,
+    width = WIDTH,
+    height = HEIGHT,
+    query,
+    onQuery,
+    listId,
+    activeId,
+    index,
+    count,
+  } = props;
 
   function onKeyDown(event: KeyboardEvent) {
     // Enter and the arrow keys belong to the input method while it composes a character.

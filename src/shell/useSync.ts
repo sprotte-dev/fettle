@@ -32,7 +32,7 @@ export function useSync() {
       () => {
         if (!active) return;
         // What was read before may have changed unnoticed.
-        announce("all");
+        void announce("all");
         setListening(true);
         syncStatus().then(
           (status) => setSync((current) => current ?? status),

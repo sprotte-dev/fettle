@@ -179,7 +179,9 @@ test("does not send a comment twice, whatever happens while it is being saved", 
   await finish();
 
   await waitFor(() => expect(backend.drafts).toEqual({}));
-  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("Only once") } }]]);
+  expect(backend.requests).toEqual([
+    ["2", { field: "comment", value: { body: plain("Only once") } }],
+  ]);
 });
 
 test("goes back to a text field that is still open", async () => {
@@ -298,7 +300,9 @@ test("keeps what it cannot edit when the rest of a description changes", async (
   const table = {
     type: "table",
     attrs: { layout: "wide", fromTheFuture: [1, { a: 2 }] },
-    content: [{ type: "tableRow", content: [{ type: "tableCell", content: plain("A cell").content }] }],
+    content: [
+      { type: "tableRow", content: [{ type: "tableCell", content: plain("A cell").content }] },
+    ],
   };
   const colored = {
     type: "text",
@@ -316,10 +320,7 @@ test("keeps what it cannot edit when the rest of a description changes", async (
   await waitFor(() => expect(backend.requests).toHaveLength(1));
   const changed = { type: "paragraph", content: [{ ...colored, text: "Below!" }] };
   expect(backend.requests).toEqual([
-    [
-      "2",
-      { field: "description", value: { type: "doc", version: 1, content: [table, changed] } },
-    ],
+    ["2", { field: "description", value: { type: "doc", version: 1, content: [table, changed] } }],
   ]);
 });
 

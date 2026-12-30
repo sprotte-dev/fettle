@@ -177,7 +177,7 @@ export function RichEditor(props: EditorProps) {
             const link = (event.target as Element).closest("a");
             if (!link) return false;
             event.preventDefault();
-            if (event.metaKey || event.ctrlKey) openUrl(link.href);
+            if (event.metaKey || event.ctrlKey) void openUrl(link.href);
             return false;
           },
         },
@@ -220,7 +220,8 @@ export function RichEditor(props: EditorProps) {
 
   // Without this, it would have the focus from before, but no cursor.
   useLayoutEffect(() => {
-    if (view && !view.isDestroyed && !isReadOnly && document.activeElement === view.dom) view.focus();
+    if (view && !view.isDestroyed && !isReadOnly && document.activeElement === view.dom)
+      view.focus();
   }, [view, isReadOnly]);
 
   useImperativeHandle(
