@@ -67,7 +67,8 @@ interface Props {
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
   const { unread, sync, newVersion, onUpdate, onRenewLogin, ways, isOverlay } = props;
-  const releasesOf = current?.kind === "release" ? projectOf(current, projects) : undefined;
+  const releasesOf =
+    !currentFilter && current?.kind === "release" ? projectOf(current, projects) : undefined;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);

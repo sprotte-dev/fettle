@@ -221,12 +221,13 @@ function EditDialog({ projectId, release, releases, onDone, onClose }: EditProps
       await createRelease(account, projectId, { name, description, start, date });
       return onDone(`Created ${name}`);
     }
-    await changeRelease(account, release.id, {
+    const change = {
       ...(name !== before.name && { name }),
       ...(description !== before.description && { description }),
       ...(start !== before.start && { start }),
       ...(date !== before.date && { date }),
-    });
+    };
+    if (Object.keys(change).length > 0) await changeRelease(account, release.id, change);
   }
 
   return (

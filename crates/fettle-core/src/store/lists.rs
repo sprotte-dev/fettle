@@ -711,7 +711,7 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
             )
             OR name ->> 'kind' = 'board' AND name ->> 'id' NOT IN (SELECT id FROM boards)
             OR name ->> 'kind' = 'release' AND (
-                name ->> 'id' NOT IN (SELECT id FROM releases) OR state ->> 'synced' < ?2
+                name ->> 'id' NOT IN (SELECT id FROM releases) OR coalesce(state ->> 'synced', '') < ?2
             )
             OR name ->> 'kind' = 'filter' AND name ->> 'id' NOT IN (
                 SELECT id FROM filters WHERE account = ?1 AND is_chosen

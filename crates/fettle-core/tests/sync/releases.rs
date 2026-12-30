@@ -222,9 +222,20 @@ async fn only_a_release_on_the_screen_keeps_loading() {
     assert_eq!(saved(&setup).len(), 2);
     assert_eq!(ids(&setup, &list("1")), ["1", "2"]);
 
-    load_all(&mut syncer, Some(&all())).await;
-    load_all(&mut syncer, Some(&list("1"))).await;
+    // The user's own change can have an effect on the others, even if they leave the page at once.
+    let change = ReleaseChange {
+        is_archived: Some(true),
+        ..Default::default()
+    };
+    let outcome = syncer.login().unwrap().change_release("2", &change).await;
+    outcome.unwrap().save(&mut setup.store()).unwrap();
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
     assert_eq!(saved(&setup).len(), 3);
+    assert_eq!(ids(&setup, &list("1")), ["1", "2"]);
+
+    load_all(&mut syncer, Some(&list("1"))).await;
     assert_eq!(ids(&setup, &list("1")), ["1", "2", "4"]);
 }
 

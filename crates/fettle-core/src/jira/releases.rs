@@ -83,7 +83,8 @@ impl JiraClient {
         Ok(raw.into())
     }
 
-    /// The issues get the other release instead, or none.
+    /// The issues get the other release instead, or none. Those that it affected do not: nobody knows
+    /// whether the other one has the same problem.
     pub(crate) async fn delete_release(
         &self,
         id: &str,
@@ -91,7 +92,7 @@ impl JiraClient {
     ) -> Result<(), JiraError> {
         self.note_issues(&format!("fixVersion = {id}")).await?;
         let body = match move_to.map(number) {
-            Some(other) => json!({ "moveFixIssuesTo": other, "moveAffectedIssuesTo": other }),
+            Some(other) => json!({ "moveFixIssuesTo": other }),
             None => json!({}),
         };
         let path = format!("/rest/api/3/version/{id}/removeAndSwap");

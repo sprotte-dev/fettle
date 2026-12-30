@@ -757,9 +757,9 @@ export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
 
-/** Returns the ID. Like everything that changes releases, this needs a connection. */
+/** Like everything that changes releases, this needs a connection. */
 export const createRelease = (account: string, projectId: string, release: NewRelease) =>
-  invoke<string>("create_release", { account, projectId, release });
+  invoke<void>("create_release", { account, projectId, release });
 
 export const changeRelease = (account: string, id: string, change: ReleaseChange) =>
   invoke<void>("change_release", { account, id, change });

@@ -10,7 +10,6 @@ use tauri::{AppHandle, State};
 use crate::is_demo;
 use crate::{LocalStore, sync, sync::Background};
 
-/// Returns the ID.
 #[tauri::command]
 pub async fn create_release(
     app: AppHandle,
@@ -19,19 +18,17 @@ pub async fn create_release(
     account: String,
     project_id: String,
     release: NewRelease,
-) -> Result<String, String> {
+) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let (id, changed) =
-            store.with(|store| demo::releases::create(store, &project_id, release))?;
+        let changed = store.with(|store| demo::releases::create(store, &project_id, release))?;
         sync::notify(&app, changed);
-        return Ok(id);
+        return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
     let created = login.create_release(&project_id, &release).await;
     let created = created.map_err(|error| error.to_string())?;
-    show(&app, &store, &background, &created)?;
-    Ok(created.id().to_owned())
+    show(&app, &store, &background, &created)
 }
 
 #[tauri::command]

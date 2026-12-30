@@ -64,6 +64,7 @@ impl Store {
              ON CONFLICT DO UPDATE SET release = excluded.release",
             [&release.id, &release.project_id, &json(&release)],
         )?;
+        outdate(&transaction, &release.project_id)?;
         transaction.commit()?;
         Ok(Changed {
             projects: true,
@@ -78,7 +79,16 @@ impl Store {
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        transaction.execute("DELETE FROM releases WHERE id = ?1", [id])?;
+        let project_id: Option<String> = transaction
+            .query_row(
+                "DELETE FROM releases WHERE id = ?1 RETURNING project_id",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(project_id) = project_id {
+            outdate(&transaction, &project_id)?;
+        }
         let mut changed = remove_unused_lists(&transaction, account)?;
         transaction.commit()?;
         changed.projects = true;
@@ -94,6 +104,16 @@ impl Store {
             .optional()?;
         Ok(release)
     }
+}
+
+/// The user has just changed a release. The changed state makes the sync drop an answer from before
+/// that, and load all of them again even if nobody looks at them.
+fn outdate(db: &Connection, project_id: &str) -> Result<(), StoreError> {
+    db.execute(
+        "UPDATE lists SET state = json_set(state, '$.fullySynced', NULL) WHERE name = ?1",
+        [json(&ListId::Releases(project_id.into()))],
+    )?;
+    Ok(())
 }
 
 fn releases_of(db: &Connection, project_id: &str) -> Result<Vec<Release>, StoreError> {

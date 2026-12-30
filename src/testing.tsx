@@ -349,10 +349,8 @@ async function answerReleases(command: string, payload: Payload) {
   const { release, change } = payload;
   backend.requests.push([command, id ?? projectId, release ?? change ?? moveTo]);
   await backend.onChangeRelease();
-  let created: string | undefined;
   if (command === "create_release") {
-    created = `new ${release.name}`;
-    const added = { ...makeRelease(created, projectId), ...release };
+    const added = { ...makeRelease(release.name, projectId), ...release };
     update((all, id) => (id === projectId ? [...all, added] : all));
   } else if (command === "change_release") {
     const { moveOpenTo, ...changed } = change;
@@ -367,8 +365,7 @@ async function answerReleases(command: string, payload: Payload) {
   const lists = [id, moveTo, change?.moveOpenTo].flatMap((id) =>
     id ? [{ kind: "release" as const, id }] : [],
   );
-  await emit("sync", { status: backend.status, changed: { issues: [], lists, projects: true } });
-  return created;
+  return emit("sync", { status: backend.status, changed: { issues: [], lists, projects: true } });
 }
 
 export const makeRelease = (name: string, projectId = "1"): Release => ({

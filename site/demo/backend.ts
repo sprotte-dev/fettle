@@ -373,8 +373,7 @@ function answer(command: string, payload: Payload): unknown {
       const added = { ...RELEASES[0], isReleased: false, ...release, id: newId, projectId };
       releases = [...releases, added];
       lists[`release:${newId}`] = [];
-      void tellAboutReleases();
-      return newId;
+      return tellAboutReleases();
     }
     case "change_release": {
       if (isOffline) throw NEEDS_CONNECTION;

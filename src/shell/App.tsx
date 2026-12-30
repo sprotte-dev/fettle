@@ -722,14 +722,16 @@ function Window({ savers, session, isNew }: Props) {
   function listsIn(route: Route): ListId[] {
     const { place } = route;
     if (!place) return [];
-    if (place.kind === "release") {
-      // Its page also shows its name, dates and status.
-      const release = findRelease(projects, place.id);
-      return release ? [{ kind: "releases", id: release.projectId }, place] : [];
-    }
-    if (place.kind !== "dashboard") return [place];
     const tiles = dashboardOf(route)?.columns.flat() ?? [];
-    return tiles.flatMap(({ source }) => findSource(source, sources)?.list ?? []);
+    const lists =
+      place.kind === "dashboard"
+        ? tiles.flatMap(({ source }) => findSource(source, sources)?.list ?? [])
+        : [place];
+    return lists.flatMap((list) => {
+      // The name, the dates and the status of a release come from there.
+      const release = list.kind === "release" && findRelease(projects, list.id);
+      return release ? [{ kind: "releases", id: release.projectId }, list] : [list];
+    });
   }
   const { place, filterId } = history.route;
   /** What is on the screen: one tab, or two side by side. */

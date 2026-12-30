@@ -143,6 +143,13 @@ test("sends only what was edited and keeps it when Jira refuses", async () => {
     "Winter",
     { name: "Winter 2099", date: null },
   ]);
+
+  // Without a change, there is nothing that Jira could refuse.
+  const count = backend.requests.length;
+  await choose(user, "Winter 2099", "Edit");
+  await user.click((await sheet("Edit Winter 2099")).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toHaveLength(count);
 });
 
 test("releases, moves the open issues and takes it back", async () => {

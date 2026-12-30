@@ -76,21 +76,16 @@ pub(super) fn fill(store: &mut Store, issues: &[IssueDetails]) -> Result<(), Sto
     Ok(())
 }
 
-pub fn create(
-    store: &mut Store,
-    project_id: &str,
-    new: NewRelease,
-) -> Result<(String, Changed), StoreError> {
-    let id = format!("new-{}", Timestamp::now().as_millisecond());
+pub fn create(store: &mut Store, project_id: &str, new: NewRelease) -> Result<Changed, StoreError> {
     let mut releases = all(store, project_id)?;
     releases.push(Release {
-        id: id.clone(),
+        id: format!("new-{}", Timestamp::now().as_millisecond()),
         project_id: project_id.into(),
         start: new.start,
         date: new.date,
         ..release(&new.name, &new.description, None, None)
     });
-    Ok((id, save(store, project_id, releases)?))
+    save(store, project_id, releases)
 }
 
 pub fn change(store: &mut Store, id: &str, change: ReleaseChange) -> Result<Changed, StoreError> {

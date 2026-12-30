@@ -61,13 +61,6 @@ impl Login {
 }
 
 impl ReleaseOutcome {
-    pub fn id(&self) -> &str {
-        match &self.release {
-            Outcome::Saved(release) => &release.id,
-            Outcome::Deleted(id) => id,
-        }
-    }
-
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
         match &self.release {
             Outcome::Saved(release) => store.save_release(&self.account, release),
