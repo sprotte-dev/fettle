@@ -8,13 +8,12 @@ import {
 } from "react";
 import { allComments, type Comment, type HistoryEntry, type IssueDetails } from "../backend";
 import { useActions } from "../shared/actions";
-import { PersonName } from "../shared/Avatar";
-import { fullDate } from "../shared/dates";
-import { RichText } from "../shared/RichText";
 import { SETTLED } from "../shared/useIssue";
 import { tip } from "../shared/Tooltip";
 import type { Spot } from "../shell/history";
 import { Change } from "./Change";
+import { CommentThread } from "./CommentThread";
+import { inThreads, type Thread } from "./threads";
 import { VIEWS, type ActivityView } from "./useActivityView";
 import { useHistory } from "./useHistory";
 import "../shared/Switch.css";
@@ -45,8 +44,9 @@ interface Props {
 }
 
 /**
- * What people have written and changed, the latest last. An issue comes with its latest comments.
- * The older ones and the history are loaded when the user wants them.
+ * What people have written and changed, the latest last. Replies are below what they reply to. An
+ * issue comes with its latest comments. The older ones and the history are loaded when the user
+ * wants them.
  */
 export function Activity(props: Props) {
   const { view, onShow, details, isCurrent, fresh, wanted, spot, onLeave, children } = props;
@@ -92,9 +92,9 @@ export function Activity(props: Props) {
   const changes = hasChanges
     ? changesOf(details, history.entries).filter(({ created }) => Date.parse(created) >= since)
     : [];
-  const all = inOrder(hasComments ? comments : [], changes);
+  const all = inOrder(hasComments ? inThreads(comments) : [], changes);
   const isWhole = !hasChanges || isExpanded || (hasComments && wanted !== undefined);
-  const hidden = isWhole ? 0 : Math.max(all.length - LATEST, 0);
+  const hidden = isWhole ? 0 : countOlder(all);
   const isBusy = hasComments && isLoading;
 
   function showOlder() {
@@ -146,32 +146,21 @@ export function Activity(props: Props) {
           {olderName()}
         </button>
       )}
-      {all.slice(hidden).map(({ comment, change }) =>
-        comment ? (
-          <article
-            key={comment.id}
-            data-comment={comment.id}
-            data-wanted={sought?.id === comment.id || undefined}
-            onAnimationEnd={() => setDone(sought)}
-          >
-            <p>
-              <strong>
-                <PersonName person={comment.author} none="Unknown" />
-              </strong>{" "}
-              <span className="muted">
-                {comment.isWaiting ? "Not sent yet" : fullDate(comment.created)}
-              </span>
-              {comment.isInternal && <span className="internal">Only your team</span>}
-              {fresh.has(comment.id) && <span className="is-new">New</span>}
-            </p>
-            <div className="rich-text">
-              <RichText node={comment.body} />
-            </div>
-          </article>
-        ) : (
-          <Change key={`change ${change.id}`} entry={change} />
-        ),
-      )}
+      {all
+        .slice(hidden)
+        .map(({ thread, change }) =>
+          thread ? (
+            <CommentThread
+              key={thread.id}
+              thread={thread}
+              fresh={fresh}
+              wantedId={sought?.id}
+              onSeen={() => setDone(sought)}
+            />
+          ) : (
+            <Change key={`change ${change.id}`} entry={change} />
+          ),
+        )}
       {/* A text that is not sent yet stays in there. */}
       <div hidden={!hasComments}>{children}</div>
     </section>
@@ -187,20 +176,33 @@ function changesOf(
   return [{ id: "created", author: creator ?? reporter, created, items: [] }, ...entries];
 }
 
-type Item =
-  | { comment: Comment; change?: undefined }
-  | { comment?: undefined; change: HistoryEntry };
+type Item = { thread: Thread; change?: undefined } | { thread?: undefined; change: HistoryEntry };
 
-function inOrder(comments: Comment[], changes: HistoryEntry[]): Item[] {
+function inOrder(threads: Thread[], changes: HistoryEntry[]): Item[] {
   const items: Item[] = [
     ...changes.map((change) => ({ change })),
-    ...comments.map((comment) => ({ comment })),
+    ...threads.map((thread) => ({ thread })),
   ];
-  if (changes.length === 0 || comments.length === 0) return items;
+  if (changes.length === 0 || threads.length === 0) return items;
+  return items.sort((a, b) => startOf(a) - startOf(b));
+}
+
+const startOf = ({ thread, change }: Item) =>
+  timeOf(thread ? (thread.first ?? thread.replies[0]) : change);
+const endOf = ({ thread, change }: Item) =>
+  timeOf(thread ? (thread.replies.at(-1) ?? thread.first!) : change);
+
+function timeOf(entry: Comment | HistoryEntry) {
   // Jira does not have it yet, and its clock can be ahead of the one here.
-  const timeOf = ({ comment, change }: Item) =>
-    comment?.isWaiting ? Infinity : Date.parse((comment ?? change).created);
-  return items.sort((a, b) => timeOf(a) - timeOf(b));
+  return "isWaiting" in entry && entry.isWaiting ? Infinity : Date.parse(entry.created);
+}
+
+/** How many items come before the latest ones. A new reply also keeps its older thread in sight. */
+function countOlder(items: Item[]) {
+  const first = items.at(-LATEST);
+  if (!first) return 0;
+  const start = startOf(first);
+  return items.findIndex((item) => item === first || endOf(item) >= start);
 }
 
 function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLeave: () => void) {

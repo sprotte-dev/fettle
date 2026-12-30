@@ -1,5 +1,6 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
+    slice,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -10,10 +11,11 @@ use reqwest::{
     redirect::Policy,
 };
 use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::json;
 
 use self::{
     fields::FieldNames,
-    raw::{RawComments, RawIssue, RawUser},
+    raw::{RawCommentList, RawComments, RawIssue, RawUser},
 };
 use crate::{
     credentials::Credentials,
@@ -54,6 +56,8 @@ const LIST_FIELDS: [&str; 13] = [
 ];
 /// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
 const COMMENT_OVERLAP: usize = 10;
+/// Jira does not accept the IDs of more comments in one request.
+const COMMENTS_PER_REQUEST: usize = 1000;
 /// Also what a team has added. The work log can be long, and Fettle does not show it.
 const ALL_FIELDS: &str = "*all,-worklog";
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -129,6 +133,8 @@ pub struct JiraClient {
     changed: Arc<Mutex<Vec<(String, Instant)>>>,
     /// The projects and types whose tabs Jira has told since the login.
     known_tabs: Arc<Mutex<HashSet<(String, String)>>>,
+    /// What comments reply to, by ID, as far as Jira has told since the login. It never changes.
+    known_parents: Arc<Mutex<HashMap<String, Option<String>>>>,
 }
 
 impl JiraClient {
@@ -146,6 +152,7 @@ impl JiraClient {
             token: credentials.token.clone(),
             changed: Arc::default(),
             known_tabs: Arc::default(),
+            known_parents: Arc::default(),
         })
     }
 
@@ -205,12 +212,48 @@ impl JiraClient {
             ),
         ]);
         let DescribedIssue { issue, names } = self.send(request).await?;
-        Ok(issue.with_details(&names))
+        let mut issue = issue.with_details(&names);
+        self.add_parents(slice::from_mut(&mut issue)).await?;
+        Ok(issue)
     }
 
     /// Like `issue`. `None` when it is gone or hidden from the user.
     pub async fn find_issue(&self, id: &str) -> Result<Option<IssueDetails>, JiraError> {
         unless_refused(self.issue(id).await)
+    }
+
+    /// Adds which comments are replies. Jira leaves this out when it sends them with their issue.
+    async fn add_parents(&self, issues: &mut [IssueDetails]) -> Result<(), JiraError> {
+        let known = || self.known_parents.lock().expect("no earlier use panicked");
+        let unknown: Vec<u64> = {
+            let known = known();
+            issues
+                .iter()
+                // A single comment has nothing to reply to.
+                .filter(|details| details.comment_count > 1)
+                .flat_map(|details| &details.comments)
+                .filter(|comment| !known.contains_key(&comment.id))
+                .filter_map(|comment| comment.id.parse().ok())
+                .collect()
+        };
+        for ids in unknown.chunks(COMMENTS_PER_REQUEST) {
+            let request = self
+                .request(Method::POST, "/rest/api/3/comment/list")
+                .json(&json!({ "ids": ids }));
+            let Some(list) = unless_refused(self.send::<RawCommentList>(request).await)? else {
+                break;
+            };
+            let mut known = known();
+            // Without those that someone has deleted meanwhile, Fettle would ask again every time.
+            known.extend(ids.iter().map(|id| (id.to_string(), None)));
+            let comments = list.values.into_iter().map(Comment::from);
+            known.extend(comments.map(|comment| (comment.id, comment.parent_id)));
+        }
+        let known = known();
+        for comment in issues.iter_mut().flat_map(|details| &mut details.comments) {
+            comment.parent_id = known.get(&comment.id).cloned().flatten();
+        }
+        Ok(())
     }
 
     /// All comments of an issue, oldest first.

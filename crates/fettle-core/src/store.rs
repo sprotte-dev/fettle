@@ -230,6 +230,8 @@ const MIGRATIONS: &[&str] = &[
     WHERE content ->> '$.form' IS NOT NULL",
     // NULL without swimlanes, and until the next sync has loaded them.
     "ALTER TABLE boards ADD COLUMN swimlanes TEXT",
+    // The saved comments do not say what they reply to. The next sync loads everything again.
+    "UPDATE sync SET fully_synced_ms = 0",
 ];
 
 #[derive(Debug, thiserror::Error)]

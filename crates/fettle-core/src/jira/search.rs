@@ -41,7 +41,7 @@ pub(crate) struct Found<T> {
 impl JiraClient {
     /// Loads all issues that match the JQL query.
     pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
-        let found = self
+        let mut found = self
             .search_described(
                 jql,
                 ALL_FIELDS,
@@ -51,6 +51,7 @@ impl JiraClient {
                 RawIssue::with_details,
             )
             .await?;
+        self.add_parents(&mut found.issues).await?;
         Ok(found.issues)
     }
 

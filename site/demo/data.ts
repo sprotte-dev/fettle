@@ -461,6 +461,7 @@ const DESCRIPTIONS: Record<string, AdfNode> = {
 
 const comment = (id: string, author: Person, hours: number, ...content: AdfNode[]): Comment => ({
   id,
+  parentId: null,
   author,
   created: hoursAgo(hours),
   body: document(...content),
@@ -482,15 +483,18 @@ const COMMENTS: Record<string, Comment[]> = {
       5,
       paragraph("The voucher work touches the same table. I can add the column if that helps."),
     ),
-    comment(
-      "c",
-      ME,
-      0.7,
-      paragraph(
-        mention(SAM),
-        " Yes please. I have the rest, including a test with a declined card.",
+    {
+      ...comment(
+        "c",
+        ME,
+        0.7,
+        paragraph(
+          mention(SAM),
+          " Yes please. I have the rest, including a test with a declined card.",
+        ),
       ),
-    ),
+      parentId: "b",
+    },
   ],
   "KTL-58": [
     comment("d", KIM, 20, paragraph("It is louder with the lid closed, but only a bit.")),

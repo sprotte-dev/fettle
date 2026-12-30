@@ -255,6 +255,7 @@ impl Store {
                     details.comment_count += 1;
                     details.comments.push(Comment {
                         id: format!("waiting-{}", change.id),
+                        parent_id: None,
                         author: Some(state.user.clone()),
                         created: change.created,
                         updated: None,

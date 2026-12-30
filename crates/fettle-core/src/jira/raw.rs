@@ -146,10 +146,19 @@ pub(super) struct RawComments<T = RawComment> {
     pub(super) total: u32,
 }
 
+/// Comments that were asked for by their IDs.
+#[derive(Deserialize)]
+pub(super) struct RawCommentList {
+    pub(super) values: Vec<RawComment>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawComment {
     id: String,
+    /// Only in replies, and never in comments that come with their issue. Jira sends this one as
+    /// a number and does not document it.
+    parent_id: Option<Value>,
     author: Option<RawUser>,
     created: Timestamp,
     updated: Option<Timestamp>,
@@ -246,6 +255,11 @@ impl From<RawComment> for Comment {
     fn from(raw: RawComment) -> Self {
         Self {
             id: raw.id,
+            parent_id: match raw.parent_id {
+                Some(Value::Number(id)) => Some(id.to_string()),
+                Some(Value::String(id)) => Some(id),
+                _ => None,
+            },
             author: raw.author.map(Person::from),
             created: raw.created,
             updated: raw.updated,

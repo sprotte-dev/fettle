@@ -219,6 +219,10 @@ impl FakeJira {
 }
 
 pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
+    let mut comments = comments(issue, false);
+    for comment in comments["comments"].as_array_mut().unwrap() {
+        comment.as_object_mut().unwrap().remove("parentId");
+    }
     let transitions: Vec<_> = STATUSES
         .iter()
         .map(|(id, ..)| {
@@ -241,7 +245,7 @@ pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
         "status": status_json(&issue.status),
         "assignee": issue.assignee.as_deref().map(user),
         "updated": format!("2026-12-01T10:00:{:02}.000+0100", issue.version),
-        "comment": comments(issue, false),
+        "comment": comments,
     });
     let others = issue.fields.as_object().unwrap().clone();
     fields.as_object_mut().unwrap().extend(others);
@@ -251,6 +255,22 @@ pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
         "fields": fields,
         "transitions": transitions,
     })
+}
+
+/// The comments with these IDs. Unlike those that come with an issue, they say what they reply to.
+pub(super) fn listed_comments(issues: &[FakeIssue], request: &Request) -> Value {
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let ids = body["ids"].as_array().unwrap();
+    let mut found = Vec::new();
+    for issue in issues {
+        let mut comments = comments(issue, false);
+        found.append(comments["comments"].as_array_mut().unwrap());
+    }
+    found.retain(|comment| {
+        let id = comment["id"].as_str().unwrap();
+        ids.iter().any(|wanted| wanted.as_u64() == id.parse().ok())
+    });
+    json!({ "values": found })
 }
 
 fn one_page(issue: &FakeIssue, request: &Request, newest_first: bool) -> Value {
@@ -283,6 +303,9 @@ fn comments(issue: &FakeIssue, with_properties: bool) -> Value {
                 "body": comment["body"],
                 "jsdPublic": !is_internal,
             });
+            if let Some(parent) = comment.get("parentId") {
+                result["parentId"] = parent.clone();
+            }
             if with_properties {
                 result["properties"] = json!(properties.map_or(&[][..], Vec::as_slice));
             }
