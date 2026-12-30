@@ -299,7 +299,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         </button>
         {issue?.isFlagged && (
           <span className="flagged">
-            <FlagIcon /> Flagged
+            <FlagIcon /> <span>Flagged</span>
           </span>
         )}
         {unsent.length > 0 && (
