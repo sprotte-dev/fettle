@@ -2,13 +2,13 @@
   position: fixed;
   inset: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   /* The first one is for the tabs. */
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
 .app.with-sidebar {
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .app > .sidebar {
@@ -20,12 +20,115 @@
   grid-column: 1 / -1;
 }
 
-.app.with-sidebar > .tab-bar {
+.app > .halves {
+  position: relative;
+  display: flex;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.halves[data-split] {
+  --left: clamp(280px, var(--share) * 100%, 100% - 280px);
+}
+
+.app.with-sidebar > :is(.tab-bar, .halves, .drop-halves) {
   grid-column-start: 2;
 }
 
-.app > :is(.page, .issue-panel) {
+/* A tab, or one of two next to each other. */
+.half {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.half > :is(.page, .issue-panel) {
+  grid-row: 1;
+}
+
+.halves[data-split] > .half:first-child {
+  flex: 0 0 var(--left);
+}
+
+/* The keys belong to this one. */
+.halves[data-split] > .half[data-active]::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--patina);
+}
+
+.halves[data-split] > .half:not([data-active]) > * > .toolbar > * {
+  opacity: 0.6;
+}
+
+/* Its text says where to go on, so it needs no ring. */
+.half > .issue-panel:focus,
+.list-elsewhere {
+  outline: none;
+}
+
+.list-elsewhere {
+  display: flex;
+  flex: 1;
+}
+
+/* The keys that close it belong to the other half. */
+.half:not([data-active]) .preview:not([data-hovered]) {
+  display: none;
+}
+
+.split-edge {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 calc(var(--left) - 4px);
+  width: 9px;
+  cursor: col-resize;
+}
+
+.split-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 4px;
+  background: var(--line);
+}
+
+.split-edge:is(:hover, :active)::after {
+  background: var(--muted);
+}
+
+/* The mouse can be ahead of the edge. */
+body:has(.split-edge:active) {
+  cursor: col-resize;
+}
+
+/* Where a tab can land. */
+.drop-halves {
+  z-index: 3;
   grid-row: 2;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px;
+  background: rgb(0 0 0 / 0.08);
+}
+
+.drop-halves > div {
+  border: 1px dashed var(--muted);
+  border-radius: 8px;
+}
+
+.drop-halves > div[data-over] {
+  border: 1px solid var(--patina);
+  background: color-mix(in srgb, var(--patina) 18%, transparent);
 }
 
 .app > .bottom {
@@ -42,21 +145,17 @@
 /* Leaves room for the window buttons, which have a bar of their own on Windows. */
 :root:not([data-system="windows"]) {
   .app:not(.with-sidebar, [data-tabs]) .page .toolbar,
-  .app[data-covered]:not(.with-sidebar, [data-tabs]) .issue-panel .toolbar,
+  .app:not(.with-sidebar, [data-tabs]) .half[data-covered] .issue-panel .toolbar,
   .app:not(.with-sidebar) > .tab-bar {
     padding-left: 84px;
   }
 }
 
-.app[data-covered] > :is(.page, .issue-panel) {
-  grid-area: 2 / 1 / 3 / -1;
+.half[data-covered] > :is(.page, .issue-panel) {
+  grid-area: 1 / 1 / 2 / -1;
 }
 
-.app.with-sidebar[data-covered] > :is(.page, .issue-panel) {
-  grid-column-start: 2;
-}
-
-.app[data-covered] > .issue-panel {
+.half[data-covered] > .issue-panel {
   z-index: 1;
   width: auto;
   border-left: 0;
@@ -66,14 +165,16 @@
   flex: 1;
 }
 
-.page > .message {
+.page > .message,
+.list-elsewhere > .message,
+.issue-panel > .message {
   margin: auto;
 }
 
 /* The same width as in App.tsx */
 @media (max-width: 760px) {
   .page {
-    grid-area: 2 / 1 / 3 / -1;
+    grid-area: 1 / 1 / 2 / -1;
   }
 }
 

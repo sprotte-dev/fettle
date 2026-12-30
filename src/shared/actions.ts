@@ -34,7 +34,7 @@ export type Pickable = Field | OtherField | ListField | "any";
 export const isLoaded = (issue: Issue, field: Field) =>
   field === "status" || field === "assignee" || issue.isComplete;
 
-/** What the window can always do. */
+/** What the window can always do. In a split view, every half has its own. */
 export interface Shell {
   showList: (list: ListId, inTab?: boolean) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
@@ -48,12 +48,18 @@ export interface Shell {
   openFull: (issue: Issue, commentId?: string) => void;
   /** Gives the issue a tab of its own, without leaving the current one. */
   openInTab: (issue: Issue, commentId?: string) => void;
+  /** Shows the issue next to what is here, instead of what the other half shows. */
+  openBeside: (issue: Issue, commentId?: string) => void;
   /** Opens a tab with the page that Fettle starts with. */
   newTab: () => void;
   /** Shows the list next to the open issue again. */
   leaveFull: () => void;
-  /** Whether the window is so small that an issue always covers the list. */
+  /** Whether there is only space for one thing at a time. */
   isNarrow: () => boolean;
+  /** Whether an issue always covers the list. */
+  alwaysCovers: () => boolean;
+  /** Whether the keys belong to this half of the window. The other one must not take the focus. */
+  isActive: () => boolean;
   closeIssue: () => void;
   /** The open issue is no longer saved, so there is no way back to it. */
   leaveGoneIssue: (id: string) => void;
@@ -175,6 +181,9 @@ export interface Ways {
   nextTab?: () => void;
   previousTab?: () => void;
   closeTab?: () => void;
+  /** Both only in a split view. */
+  otherHalf?: () => void;
+  separate?: () => void;
 }
 
 interface Parts {
@@ -349,7 +358,7 @@ const ALL = {
     prepare: (context) => {
       const { shell, issue, panel } = context;
       if (panel?.isFull) return shell.leaveFull;
-      if (!issue || panel?.isAlone || shell.isNarrow()) return;
+      if (!issue || panel?.isAlone || shell.alwaysCovers()) return;
       return () => shell.openFull(issue, startOf(issue, context));
     },
   },
@@ -361,6 +370,17 @@ const ALL = {
       const { shell, issue, panel } = context;
       if (!issue || (panel?.isAlone && panel.issue?.id === issue.id)) return;
       return () => shell.openInTab(issue, startOf(issue, context));
+    },
+  },
+  openBeside: {
+    name: "Open side by side",
+    keys: ["shift+Enter"],
+    isInMenu: true,
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      const isHere = panel?.isAlone && panel.issue?.id === issue?.id;
+      if (!issue || isHere || shell.isNarrow()) return;
+      return () => shell.openBeside(issue, startOf(issue, context));
     },
   },
   status: pick("Change status", "status", "s"),
@@ -552,6 +572,16 @@ const ALL = {
     name: "Previous tab",
     keys: ["ctrl+shift+Tab"],
     prepare: ({ ways }) => ways?.previousTab,
+  },
+  otherHalf: {
+    name: "Go to the other half",
+    keys: ["w"],
+    prepare: ({ ways }) => ways?.otherHalf,
+  },
+  separate: {
+    name: "Turn the split view into two tabs",
+    keys: ["shift+w"],
+    prepare: ({ ways }) => ways?.separate,
   },
   create: {
     name: "Create issue",

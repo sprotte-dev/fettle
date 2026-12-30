@@ -13,7 +13,7 @@ export interface Route {
   issue?: OpenIssue;
 }
 
-interface OpenIssue {
+export interface OpenIssue {
   id: string;
   /** What the list or the search knew about it, so that it is there at once. */
   known?: Issue;

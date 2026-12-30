@@ -308,7 +308,7 @@ Work on several issues and lists at the same time, without losing the place in a
 - [x] **11A Full view:** an issue can cover its list, with the fields next to the texts. The layout follows the width of the page, not of the window, so that it also fits into half of a split.
 - [x] **11B Back and forward:** following a link to another issue no longer loses the first one, and going back finds the place in it
 - [x] **11C Tabs:** issues and lists in tabs, which come back after a restart. The bar only appears with a second tab.
-- [ ] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
+- [x] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
 
 **Done when:** two issues can be compared, and a third one stays open meanwhile, without the browser.
 

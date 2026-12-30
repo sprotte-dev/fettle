@@ -4,6 +4,7 @@ import { TextSelection, type Command, type EditorState } from "prosemirror-state
 import { EditorView } from "prosemirror-view";
 import "prosemirror-view/style/prosemirror.css";
 import {
+  use,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
@@ -12,7 +13,7 @@ import {
   type ReactPortal,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { isActionKey } from "../shared/actions";
+import { ActionsContext, isActionKey } from "../shared/actions";
 import { useLinks } from "../shared/issueLinks";
 import { isComposing, matchesKey } from "../shared/keys";
 import { RichText, type AdfNode } from "../shared/RichText";
@@ -190,9 +191,11 @@ export function RichEditor(props: EditorProps) {
     setEditor({ view, state: view.state });
   }, [value]);
 
+  const actions = use(ActionsContext);
   // Only now, all parts have their size.
   const takeFocus = useEffectEvent((view: EditorView) => {
-    if (!takesFocus) return;
+    // The user can have gone to the other half meanwhile.
+    if (!takesFocus || actions?.shell.isActive() === false) return;
     const position = clicked && view.posAtCoords({ left: clicked.x, top: clicked.y })?.pos;
     const { tr } = view.state;
     if (position) tr.setSelection(TextSelection.near(tr.doc.resolve(position)));

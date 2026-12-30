@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type {
   Board,
@@ -50,6 +50,8 @@ interface Props {
   savedFilter: SavedFilter | undefined;
   /** Can also be an issue that is not on the board. */
   openId: string | undefined;
+  /** Whether the keys belong to this half of the window. */
+  isActive: boolean;
   /** Whether the open issue lies on top of the page instead of next to it. */
   isCovered: boolean;
   /** The issue whose menu is open. */
@@ -74,8 +76,9 @@ interface Drag {
 const NO_ISSUES: Issue[] = [];
 const NO_COLUMNS: Column[] = [];
 
-export function BoardPage(props: Props) {
-  const { list, title, savedFilter, openId, isCovered, marked, sync, rank, arranging } = props;
+export const BoardPage = memo(function BoardPage(props: Props) {
+  const { list, title, savedFilter, openId, isActive, isCovered, marked, sync, rank, arranging } =
+    props;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const fields = useListFields();
@@ -141,8 +144,9 @@ export function BoardPage(props: Props) {
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
+    if (!actions.shell.isActive()) return;
     if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [isOpen, isLoaded]);
+  }, [actions.shell, isOpen, isLoaded]);
 
   const place = selected && arrangement && placeOf(selected, arrangement, rank, fields);
   /** After any of these changes, the selected card can be anywhere. */
@@ -171,7 +175,11 @@ export function BoardPage(props: Props) {
     ghost,
     handle: "[data-issue]",
     inner: ".cards",
-    findTarget: (x, y) => document.elementFromPoint(x, y)?.closest("[data-column]") ?? null,
+    findTarget(x, y) {
+      const column = document.elementFromPoint(x, y)?.closest("[data-column]");
+      // The other half can show another board.
+      return column && scroller.current?.contains(column) ? column : null;
+    },
     onStart(card) {
       const issueId = card.getAttribute("data-issue")!;
       const position = findCard(columns, issueId);
@@ -392,7 +400,8 @@ export function BoardPage(props: Props) {
     );
   }
 
-  const asked = drag ? undefined : moves.find(({ question }) => question);
+  // The user can be writing in the other half when Jira answers.
+  const asked = drag || !isActive ? undefined : moves.find(({ question }) => question);
   return (
     <Page
       title={savedFilter?.name ?? title}
@@ -476,7 +485,7 @@ export function BoardPage(props: Props) {
           isBeside
         />
       ) : (
-        <HoverPreview issues={inSprint} openId={openId} isBeside />
+        <HoverPreview page={scroller} issues={inSprint} openId={openId} isBeside />
       )}
       {asked && (
         <MoveQuestion
@@ -523,7 +532,7 @@ export function BoardPage(props: Props) {
       )}
     </Page>
   );
-}
+});
 
 function MoveQuestion({
   question,

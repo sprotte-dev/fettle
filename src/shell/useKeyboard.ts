@@ -4,7 +4,16 @@ import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
 /** Holding the key down must not go on to the next step. */
-const ONCE: ActionId[] = ["open", "fullView", "close", "openInTab", "newTab", "closeTab"];
+const ONCE: ActionId[] = [
+  "open",
+  "fullView",
+  "close",
+  "openInTab",
+  "openBeside",
+  "otherHalf",
+  "newTab",
+  "closeTab",
+];
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
