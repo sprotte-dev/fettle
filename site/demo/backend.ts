@@ -160,6 +160,7 @@ function save(id: string, edit: Edit) {
   if (edit.field === "comment") {
     const comment: Comment = {
       id: `new ${updated}`,
+      parentId: null,
       author: ME,
       created: updated,
       body: edit.value.body,

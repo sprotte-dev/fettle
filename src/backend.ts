@@ -284,6 +284,8 @@ export interface Transition {
 
 export interface Comment {
   id: string;
+  /** The first comment of the thread that this one replies to. `null` when it is no reply. */
+  parentId: string | null;
   author: Person | null;
   created: string;
   body: AdfNode;

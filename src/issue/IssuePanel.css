@@ -537,6 +537,39 @@
   border-radius: 6px;
 }
 
+/* Below what they reply to, with a line that leads to each of them. */
+.replies {
+  margin-left: 32px;
+}
+
+.replies article {
+  position: relative;
+}
+
+.replies article::before,
+.replies article:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: -13px;
+  left: -17px;
+  border-left: 1px solid var(--line);
+}
+
+.replies article::before {
+  width: 16px;
+  height: 34px;
+  border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: 6px;
+}
+
+.replies article:not(:last-child)::after {
+  bottom: 0;
+}
+
+.thread > p {
+  margin: 12px 0 0;
+}
+
 .activity article > .rich-text {
   margin-top: 6px;
 }

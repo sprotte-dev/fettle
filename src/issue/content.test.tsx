@@ -606,6 +606,7 @@ test("starts at the comment that the link names", async () => {
       created: "2026-01-02T10:00:00Z",
       body: plain("Use vinegar"),
       isInternal: false,
+      parentId: null,
       isWaiting: false,
     },
   ];
@@ -756,8 +757,9 @@ test("closes the menu of a link that a sync has removed", async () => {
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 });
 
-const comment = (day: number, content: string): Comment => ({
+const comment = (day: number, content: string, repliesTo?: number): Comment => ({
   id: String(day),
+  parentId: repliesTo === undefined ? null : String(repliesTo),
   author: SAM,
   created: `2026-11-0${day}T10:00:00Z`,
   body: plain(content),
@@ -830,6 +832,64 @@ test("keeps all comments when a new one replaces the first of the latest", async
   await finishSync({ changed: { issues: ["2"] } });
 
   await waitFor(() => expect(shownComments()).toEqual(["First", "Second", "Third"]));
+});
+
+const threads = () =>
+  [...document.querySelectorAll(".thread")].map((thread) =>
+    [...thread.querySelectorAll(":scope > p, .rich-text")].map(({ textContent }) => textContent),
+  );
+
+test("shows replies below the comment that they reply to", async () => {
+  backend.comments["2"] = [
+    comment(1, "First"),
+    comment(2, "Second"),
+    comment(3, "Reply", 1),
+    comment(4, "Another reply", 1),
+  ];
+  backend.history["2"] = [change(3, NEW_STATUS)];
+  const user = await open();
+
+  const expected = [["First", "Reply", "Another reply"], ["Second"]];
+  expect(threads()).toEqual(expected);
+  within(screen.getByRole("group", { name: "Replies" })).getByText("Another reply");
+
+  await user.click(show("All"));
+  await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  expect(threads()).toEqual(expected);
+  const order = [...document.querySelectorAll(".thread, .change")];
+  expect(order.map(({ className }) => className)).toEqual(["thread", "thread", "change"]);
+});
+
+test("puts a reply below its comment as soon as that one is loaded", async () => {
+  backend.comments["2"] = [comment(3, "Third"), comment(4, "Reply", 1)];
+  backend.olderComments["2"] = [comment(1, "First"), comment(2, "Second")];
+  const user = await open();
+  expect(threads()).toEqual([["Third"], ["Reply to an earlier comment", "Reply"]]);
+  const reply = screen.getByText("Reply").closest("article");
+
+  await user.click(screen.getByRole("button", { name: "Show 2 older comments" }));
+
+  await waitFor(() => expect(threads()).toEqual([["First", "Reply"], ["Second"], ["Third"]]));
+  // The page can only keep its place at something that stays.
+  expect(screen.getByText("Reply").closest("article")).toBe(reply);
+});
+
+test("keeps an old comment in sight when it has a new reply", async () => {
+  const changes = Array.from({ length: 22 }, (_, day) => change(day + 5, NEW_STATUS));
+  backend.comments["2"] = [
+    comment(1, "First"),
+    comment(2, "Second"),
+    { ...comment(3, "Reply", 2), created: "2026-11-28T10:00:00Z" },
+  ];
+  backend.history["2"] = changes;
+  const user = await open();
+
+  await user.click(show("All"));
+
+  await waitFor(() => expect(shownChanges()).toHaveLength(22));
+  expect(threads()).toEqual([["Second", "Reply"]]);
+  await user.click(show("Show older activity"));
+  expect(threads()).toEqual([["First"], ["Second", "Reply"]]);
 });
 
 test("says why the older comments are missing", async () => {

@@ -226,6 +226,9 @@ pub struct Resolution {
 #[serde(rename_all = "camelCase")]
 pub struct Comment {
     pub id: String,
+    /// The comment that this one replies to. For a reply to a reply, this is still the first
+    /// comment of the thread.
+    pub parent_id: Option<String>,
     /// `None` when Jira does not tell, for example for a deleted account. The ID is empty in
     /// comments that an older version has saved.
     #[serde(deserialize_with = "read_author")]

@@ -263,6 +263,7 @@ impl FakeJira {
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
+            "comment/list" => ok(issue::listed_comments(&self.issues, request)),
             "issue/bulkfetch" => ok(self.bulk(request)),
             "changelog/bulkfetch" => ok(self.history(request)),
             "search/jql" if method == "GET" => self.answer_search(request),

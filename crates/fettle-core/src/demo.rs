@@ -604,6 +604,7 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
         .enumerate()
         .map(|(index, text)| Comment {
             id: format!("{number}-{index}"),
+            parent_id: (index == 1).then(|| format!("{number}-0")),
             author: Some(people()[(number + index) % 3].clone()),
             created: updated - SignedDuration::from_hours(3 - index as i64),
             updated: None,

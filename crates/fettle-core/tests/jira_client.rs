@@ -16,7 +16,7 @@ use jiff::civil::date;
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{basic_auth, header, method, path, query_param, query_param_is_missing},
+    matchers::{basic_auth, body_json, header, method, path, query_param, query_param_is_missing},
 };
 
 const EMAIL: &str = "demo@example.com";
@@ -110,6 +110,17 @@ async fn loads_all_pages_of_a_search() {
         .expect(1)
         .mount(&server)
         .await;
+    // Only here, Jira says which comments are replies.
+    let reply = json!({
+        "id": "7", "parentId": 6, "created": "2026-12-27T08:00:00.000-0500", "body": {},
+    });
+    Mock::given(method("POST"))
+        .and(path("/rest/api/3/comment/list"))
+        .and(body_json(json!({ "ids": [7] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "values": [reply] })))
+        .expect(1)
+        .mount(&server)
+        .await;
 
     let issues = client(&server.uri()).issues(JQL).await.unwrap();
 
@@ -188,6 +199,7 @@ async fn loads_all_pages_of_a_search() {
                 ]),
                 comments: vec![Comment {
                     id: "7".into(),
+                    parent_id: Some("6".into()),
                     author: Some(Person {
                         id: "alex".into(),
                         name: "Alex Mug".into(),

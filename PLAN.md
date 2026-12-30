@@ -451,6 +451,7 @@ Updates do not depend on any of this, because Fettle checks its own signature, a
 - Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category. The only exception is a backlog, which has no category of its own.
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
+- A reply to a comment has a `parentId`, a number that Jira does not document. `/rest/api/3/issue/{id}/comment` and `/rest/api/3/comment/list` (up to 1,000 IDs) send it, but it is missing in the comments that come with an issue or a search. Checked against a real Jira on 2026-12-30.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
 - `/rest/api/3/issue/createmeta/{project}/issuetypes` and `.../{type}` say what a new issue can have. The older request for everything at once is deprecated.
 - The fields for a new issue come with `hasDefaultValue`. On the test site, Jira also sent `defaultValue` for options, priorities and security levels, but not for people. Fettle has not seen the format for dates, texts and other types there, and ignores what it cannot read.

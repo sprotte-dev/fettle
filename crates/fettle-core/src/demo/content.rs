@@ -176,8 +176,15 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
                 ]),
                 _ => {}
             }
+            // The first one is a reply to a comment that has to be loaded.
+            let first = match index {
+                18 => Some(9),
+                33 | 35 => Some(32),
+                _ => None,
+            };
             Comment {
                 id: format!("{SHOWCASE}-{index}"),
+                parent_id: first.map(|first| format!("{SHOWCASE}-{first}")),
                 author: Some(people()[index % 3].clone()),
                 created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
                 updated: None,

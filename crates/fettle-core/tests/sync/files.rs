@@ -404,6 +404,50 @@ async fn misses_no_comment_when_someone_deletes_one_meanwhile() {
 }
 
 #[tokio::test]
+async fn knows_which_comments_are_replies() {
+    const LIST: &str = "/rest/api/3/comment/list";
+    let comment = |id: &str, parent: Value| json!({ "id": id, "parentId": parent, "body": {} });
+    let (setup, mut syncer, login) = logged_in(FakeJira {
+        issues: vec![FakeIssue {
+            comments: vec![comment("7", json!(null)), comment("8", json!(7))],
+            ..mine(1)
+        }],
+        ..Default::default()
+    })
+    .await;
+    let saved = |setup: &Setup| -> Vec<_> {
+        let comments = setup.details("1").comments.into_iter();
+        comments.map(|comment| comment.parent_id).collect()
+    };
+    let reply = || Some("7".to_owned());
+    assert_eq!(saved(&setup), [None, reply()]);
+    let all = login.comments("1").await.unwrap();
+    assert_eq!(all[1].parent_id, reply());
+
+    // Fettle only asks for comments that are new.
+    setup.change(|jira| jira.issues[0].changed = true);
+    sync(&mut syncer).await;
+    assert_eq!(setup.requests_to(LIST).await, 1);
+    let answer = |jira: &mut FakeJira, id: &str| {
+        jira.issues[0].comments.push(comment(id, json!(7)));
+        jira.issues[0].changed = true;
+        jira.issues[0].version += 1;
+    };
+    setup.change(|jira| answer(jira, "9"));
+    sync(&mut syncer).await;
+    assert_eq!(saved(&setup), [None, reply(), reply()]);
+    assert_eq!(setup.requests_to(LIST).await, 2);
+
+    // Without an answer after a restart, everything else still arrives.
+    setup.change(|jira| {
+        answer(jira, "10");
+        jira.failing = Some(("comment/list", 500));
+    });
+    sync(&mut setup.syncer()).await;
+    assert_eq!(saved(&setup), [None, reply(), reply(), None]);
+}
+
+#[tokio::test]
 async fn loads_the_whole_history_without_what_jira_only_notes_for_itself() {
     let rank = json!({ "field": "Rank", "from": "", "to": "", "toString": "Ranked higher" });
     let change = |id: &str, items: Value| {

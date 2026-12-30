@@ -255,6 +255,7 @@ impl Store {
                     details.comment_count += 1;
                     details.comments.push(Comment {
                         id: format!("waiting-{}", change.id),
+                        parent_id: None,
                         author: Some(state.user.clone()),
                         created: change.created,
                         updated: None,
@@ -556,7 +557,7 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             issue.id,
             details_from.as_millisecond(),
             details.description,
-            json(&details.comments),
+            json(&add_known_parents(db, &issue.id, &details.comments)?),
             details.comment_count,
             content.as_ref().map(json),
         ])?;
@@ -613,6 +614,25 @@ fn add_known_forms<'a>(
         }
     }
     Ok(transitions.into())
+}
+
+/// Jira does not always say what a comment replies to, and that never changes.
+fn add_known_parents(
+    db: &Connection,
+    issue_id: &str,
+    comments: &[Comment],
+) -> Result<Vec<Comment>, StoreError> {
+    let known: Option<Vec<Comment>> = db
+        .prepare_cached("SELECT comments FROM issue_details WHERE issue_id = ?1")?
+        .query_row([issue_id], |row| read_json(row, "comments"))
+        .optional()?;
+    let known = known.unwrap_or_default();
+    let mut comments = comments.to_vec();
+    for comment in comments.iter_mut().filter(|new| new.parent_id.is_none()) {
+        let same = known.iter().find(|known| known.id == comment.id);
+        comment.parent_id = same.and_then(|known| known.parent_id.clone());
+    }
+    Ok(comments)
 }
 
 fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreError> {

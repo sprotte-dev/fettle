@@ -116,6 +116,7 @@ test("an issue that stays open is read, but keeps its place", async () => {
       author: SAM,
       created: "2026-11-01T10:00:00Z",
       body: plain("Old"),
+      parentId: null,
       isWaiting: false,
       isInternal: false,
     },
@@ -124,6 +125,7 @@ test("an issue that stays open is read, but keeps its place", async () => {
       author: SAM,
       created: "2026-12-01T10:00:00Z",
       body: plain("Which kettle?"),
+      parentId: null,
       isWaiting: false,
       isInternal: false,
     },
@@ -248,6 +250,7 @@ const written = (id: string, text: string): Comment => ({
   author: SAM,
   created: "2026-12-01T10:00:00Z",
   body: plain(text),
+  parentId: null,
   isWaiting: false,
   isInternal: false,
 });
