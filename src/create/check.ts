@@ -2,6 +2,7 @@ import type {
   CreateField,
   CreateForm,
   CreateType,
+  FieldValue,
   FilledField,
   NewIssue,
   Project,
@@ -16,8 +17,17 @@ const LONGEST_SUMMARY = 255;
 export const hasField = (form: CreateForm, type: CreateType, field: CreateField) =>
   form.fields.includes(field) || (field === "parent" && type.isSubtask);
 
+/** The default values of Jira, and the release that Fettle proposes. */
+export const defaultsOf = (
+  { release }: Draft,
+  { defaults }: CreateForm,
+): Record<string, FieldValue> =>
+  release ? { ...defaults, fixVersions: { kind: "choices", content: [release] } } : defaults;
+
 /** Adds the default values of all fields that the user has left alone. */
-export function withDefaults(draft: Draft, { defaults, others }: CreateForm): Draft {
+export function withDefaults(draft: Draft, form: CreateForm): Draft {
+  const { others } = form;
+  const defaults = defaultsOf(draft, form);
   const defaultOf = (id: string) => (isIn(draft.emptied, id) ? undefined : defaults[id]);
   const description = defaultOf("description");
   // Jira does not allow an empty priority.

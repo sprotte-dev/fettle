@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import type { Release } from "../backend";
+import type { CreateForm, FieldType, NewIssue, Release } from "../backend";
 import { toDay } from "../shared/dates";
 import { backend, makeRelease, renderApp, SYNCED, useBackend } from "../testing";
 
@@ -205,4 +205,125 @@ test("deletes a release and shows the others", async () => {
   await main().findByRole("heading", { name: /Kitchen releases/ });
   expect(rows()).toEqual(["Spring", "Autumn"]);
   expect(backend.requests).toEqual([["delete_release", "Winter", "Spring"]]);
+});
+
+const field = (id: string, name: string, type: FieldType) => ({
+  id,
+  name,
+  type,
+  isRequired: false,
+});
+const FORM: CreateForm = {
+  fields: ["summary"],
+  required: ["summary"],
+  priorities: [],
+  others: [field("fixVersions", "Fix versions", "versions")],
+  defaults: {},
+  unsupported: [],
+  needsReporter: false,
+};
+
+/** Opens the dialog for a new issue on the page of a release. Only tasks have fix versions. */
+async function createIn(name: string) {
+  const type = (id: string) => ({ id, name: id, isSubtask: false, level: 0 });
+  backend.projects.unshift({ ...backend.projects[0], id: "2", name: "Attic", releases: [] });
+  backend.offered = {
+    types: [type("Task"), type("Bug")],
+    forms: { Task: FORM, Bug: { ...FORM, others: [] } },
+  };
+  backend.options.fixVersions = [WINTER, SPRING].map(({ id, name }) => ({ id, name }));
+  const user = await renderApp();
+  const sidebar = within(screen.getByRole("navigation", { name: "Lists" }));
+  await user.click((await sidebar.findAllByRole("button", { name: /^Releases/ }))[1]);
+  if (name === "Summer") await user.click(main().getByRole("button", { name: /Archived/ }));
+  await user.click(row(name));
+  await main().findByRole("region", { name: `About ${name}` });
+  await user.keyboard("n");
+  return { user, dialog: await newIssue() };
+}
+
+async function newIssue() {
+  const dialog = await sheet("New issue");
+  const create = dialog.getByRole("button", { name: /^Create/ });
+  await waitFor(() => expect(create.getAttribute("aria-disabled")).toBe("false"));
+  return dialog;
+}
+
+const fixVersions = (dialog: Awaited<ReturnType<typeof newIssue>>) =>
+  dialog.queryByRole("button", { name: /^Fix versions/ })?.getAttribute("aria-label");
+
+test("a new issue begins with the release on the screen", async () => {
+  const { user, dialog } = await createIn("Winter");
+  dialog.getByRole("button", { name: "Kitchen" });
+  expect(fixVersions(dialog)).toBe("Fix versions: Winter");
+
+  // Another type may have no fix versions.
+  await user.click(dialog.getByRole("button", { name: "Task" }));
+  await user.click(screen.getByRole("option", { name: "Bug" }));
+  await waitFor(() => expect(fixVersions(dialog)).toBeUndefined());
+  expect(dialog.queryByText(/will not be sent/)).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Bug" }));
+  await user.click(screen.getByRole("option", { name: "Task" }));
+  await waitFor(() => expect(fixVersions(dialog)).toBe("Fix versions: Winter"));
+
+  await user.type(dialog.getByRole("textbox", { name: "Summary" }), "Kettle leaks");
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  await screen.findByText("Created DEMO-9");
+  const [{ project, fields }] = backend.requests as NewIssue[];
+  expect(project.id).toBe("1");
+  expect(fields).toMatchObject([
+    { id: "fixVersions", value: { kind: "choices", content: [{ id: "Winter", name: "Winter" }] } },
+  ]);
+});
+
+test("a proposed release alone is no unfinished issue", async () => {
+  const { user, dialog } = await createIn("Winter");
+  expect(dialog.queryByRole("button", { name: "Discard" })).toBeNull();
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("img", { name: "Unfinished" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "My issues" }));
+  await user.keyboard("n");
+  expect(fixVersions(await newIssue())).toBeUndefined();
+});
+
+test("a removed release stays removed", async () => {
+  const { user, dialog } = await createIn("Winter");
+  await user.type(dialog.getByRole("textbox", { name: "Summary" }), "Kettle leaks");
+  await user.click(dialog.getByRole("button", { name: /^Fix versions/ }));
+  await user.click(await screen.findByRole("option", { name: /Winter/ }));
+  expect(fixVersions(dialog)).toBeUndefined();
+  fireEvent(screen.getByRole("dialog", { name: "Fix versions" }), new Event("cancel"));
+
+  await user.click(dialog.getByRole("button", { name: "Close" }));
+  await user.keyboard("n");
+  const again = await newIssue();
+  expect(fixVersions(again)).toBeUndefined();
+  await user.click(again.getByRole("button", { name: /^Create/ }));
+  await screen.findByText("Created DEMO-9");
+  expect(backend.requests).toMatchObject([{ summary: "Kettle leaks", fields: [] }]);
+});
+
+test("an unfinished issue from before gets no release", async () => {
+  backend.unfinished.draft = {
+    project: { id: "1", key: "KITCHEN", name: "Kitchen" },
+    kind: null,
+    summary: "Kettle leaks",
+    description: null,
+    assignee: null,
+    priority: null,
+    labels: [],
+    parent: null,
+  };
+  const { dialog } = await createIn("Winter");
+  expect(dialog.getByRole<HTMLTextAreaElement>("textbox", { name: "Summary" }).value).toBe(
+    "Kettle leaks",
+  );
+  expect(fixVersions(dialog)).toBeUndefined();
+});
+
+test("an archived release is not proposed", async () => {
+  const { dialog } = await createIn("Summer");
+  dialog.getByRole("button", { name: "Kitchen" });
+  expect(fixVersions(dialog)).toBeUndefined();
 });

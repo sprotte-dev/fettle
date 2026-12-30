@@ -13,6 +13,7 @@ use super::{
 use crate::{
     change::{Change, Edit, EntriesEdit, FieldEdit},
     fields::{Choice, FIX_VERSIONS, FieldValue},
+    issue::IssueDetails,
     list::{ListId, Release},
 };
 
@@ -182,6 +183,21 @@ pub(super) fn touched_by(db: &Connection, edit: &Edit) -> Result<Vec<(ListId, bo
         Some((list, is_added))
     });
     Ok(lists.collect())
+}
+
+/// The saved lists of the releases that a new issue is in.
+pub(super) fn releases_with(
+    db: &Connection,
+    details: &IssueDetails,
+) -> Result<Vec<ListId>, StoreError> {
+    let fields = (details.content.iter()).flat_map(|content| content.fields.iter().flatten());
+    let releases: Vec<_> = fields
+        .filter(|filled| filled.field.id == FIX_VERSIONS)
+        .flat_map(|filled| filled.value.entries())
+        .map(|release| ListId::Release(release.id))
+        .collect();
+    let lists = all_lists(db)?.into_iter();
+    Ok(lists.filter(|list| releases.contains(list)).collect())
 }
 
 /// Does what Jira has just done. The next sync could be a minute away.

@@ -7,6 +7,7 @@ import {
   forgetAttempt,
   saveNewIssue,
   unfinishedIssue,
+  type Choice,
   type Creation,
   type Field,
   type FieldValue,
@@ -38,6 +39,8 @@ export interface Draft {
   labels: string[];
   /** Its type decides which types the new issue can have. */
   parent: (Parent & { kind: Kind | null }) | null;
+  /** The one that Fettle proposes as fix version, like a default value of Jira. */
+  release: Choice | null;
   /** Everything else, also what the chosen type does not have. */
   fields: FilledField[];
   /** Those whose default value the user has removed. */
@@ -75,7 +78,11 @@ export const hasContent = (draft: Draft | null | undefined) =>
       draft.emptied.length),
   );
 
-export const blank = (project: Project | null, parent: Draft["parent"] = null): Draft => ({
+export const blank = (
+  project: Project | null,
+  parent: Draft["parent"] = null,
+  release: Draft["release"] = null,
+): Draft => ({
   project,
   kind: null,
   summary: "",
@@ -84,6 +91,7 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
   priority: null,
   labels: [],
   parent,
+  release,
   fields: [],
   emptied: [],
 });
@@ -97,14 +105,15 @@ const withEmptied = (emptied: Field[], { id, name, type }: Field, isEmptied: boo
   ...(isEmptied ? [{ id, name, type }] : []),
 ];
 
-/** Older versions saved the description as plain text and knew neither other fields nor defaults. */
+/** Older versions saved the description as plain text and knew less about an issue. */
 function restore(saved: unknown): Draft | null {
   if (!saved) return null;
   // oxlint-disable-next-line typescript/no-useless-default-assignment
-  const { description, fields = [], emptied = [], ...draft } = saved as Draft;
+  const { description, release = null, fields = [], emptied = [], ...draft } = saved as Draft;
   return {
     ...draft,
     description: typeof description === "string" ? toDocument(description) : description,
+    release,
     fields,
     emptied,
   };

@@ -9,7 +9,9 @@ use super::{
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    read_json, save_choices, save_setting, setting, sync_state,
+    read_json,
+    releases::releases_with,
+    save_choices, save_setting, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -132,6 +134,11 @@ impl Store {
                 if find_list(&transaction, &list)?.is_some()
                     && add_to_list(&transaction, &list, id)?
                 {
+                    changed.lists.insert(list);
+                }
+            }
+            for list in releases_with(&transaction, details)? {
+                if add_to_list(&transaction, &list, id)? {
                     changed.lists.insert(list);
                 }
             }
