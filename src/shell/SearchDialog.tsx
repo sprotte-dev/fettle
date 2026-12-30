@@ -10,6 +10,7 @@ import {
 } from "../backend";
 import { IssueList, type IssueGroup } from "../lists/IssueList";
 import { actionKey, useActions, type Action } from "../shared/actions";
+import { isForTab } from "../shared/keys";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
@@ -39,9 +40,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   /** Without an ID, whatever comes first is selected. */
   const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
-  const { opening, openFromJira, cancelOpening } = useOpening((issue) =>
-    run(() => window.shell.open(issue, true)),
-  );
+  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) => run(() => show(issue, inTab)));
 
   const key = findKey(query, projects);
   // Nothing contains a whole link.
@@ -66,12 +65,21 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       .flatMap((action) => {
         const act = action.prepare?.(context);
         const { name, id = name } = action;
-        return act ? [{ id, name, key: actionKey(action), choose: () => run(act) }] : [];
+        const choose = (inTab: boolean) => run(() => act?.(inTab));
+        return act ? [{ id, name, key: actionKey(action), choose }] : [];
       })
       .slice(0, MOST_ACTIONS);
   }, [actions, context, query]);
   const choices = key
-    ? [{ id: "key", name: `Open ${key}`, key: undefined, choose: () => openFromJira(key) }, ...matches]
+    ? [
+        {
+          id: "key",
+          name: `Open ${key}`,
+          key: undefined,
+          choose: (inTab: boolean) => openFromJira(key, inTab),
+        },
+        ...matches,
+      ]
     : matches;
 
   const saved = error === undefined && shown ? shown.issues : NO_ISSUES;
@@ -119,10 +127,15 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     act();
   }
 
-  function openResult(issue: Issue) {
-    if (more.includes(issue)) return openFromJira(issue.key);
+  function show(issue: Issue, inTab: boolean) {
+    if (inTab) window.shell.openInTab(issue);
+    else window.shell.open(issue, true);
+  }
+
+  function openResult(issue: Issue, inTab: boolean) {
+    if (more.includes(issue)) return openFromJira(issue.key, inTab);
     // The results may still belong to what was typed before.
-    if (shown?.query === query) run(() => window.shell.open(issue, true));
+    if (shown?.query === query) run(() => show(issue, inTab));
   }
 
   const isSearched = text.length < SHORTEST_QUERY || jira?.found !== undefined;
@@ -137,9 +150,9 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       index={index}
       count={count}
       onSelect={(index) => setSelection({ index, id: idAt(index) })}
-      onEnter={() => {
-        if (choice) choice.choose();
-        else if (issue) openResult(issue);
+      onEnter={(inTab) => {
+        if (choice) choice.choose(inTab);
+        else if (issue) openResult(issue, inTab);
       }}
       onClose={onClose}
     >
@@ -153,7 +166,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
                 className="choice"
                 role="option"
                 aria-selected={other === choice}
-                onClick={other.choose}
+                onClick={(event) => other.choose(isForTab(event))}
               >
                 <span>{other.name}</span>
                 {other.key && <kbd className="muted">{other.key}</kbd>}
@@ -194,7 +207,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
 }
 
 /** Opens an issue that may have to come from Jira first. */
-function useOpening(onOpened: (issue: Issue) => void) {
+function useOpening(onOpened: (issue: Issue, inTab: boolean) => void) {
   const [opening, setOpening] = useState<{ key: string; error?: string }>();
   /** The one the user is still waiting for. */
   const awaited = useRef<string>(undefined);
@@ -205,14 +218,14 @@ function useOpening(onOpened: (issue: Issue) => void) {
     [],
   );
 
-  async function openFromJira(key: string) {
+  async function openFromJira(key: string, inTab: boolean) {
     if (awaited.current === key) return;
     awaited.current = key;
     setOpening({ key });
     try {
       const issue = await readIssue(await openIssue(key));
       if (!issue) throw `${key} is no longer saved. Try again.`;
-      if (awaited.current === key) onOpened(issue);
+      if (awaited.current === key) onOpened(issue, inTab);
     } catch (error) {
       if (awaited.current !== key) return;
       awaited.current = undefined;

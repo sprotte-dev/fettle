@@ -7,6 +7,7 @@ import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
+import { isFocusFree } from "../shared/keys";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
@@ -103,7 +104,7 @@ export function ListPage(props: Props) {
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
-    if (!isOpen && isLoaded) scroller.current?.focus();
+    if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
   const hasNoMatch = isLoaded && matching.length === 0;
@@ -217,7 +218,9 @@ export function ListPage(props: Props) {
             selected={selected}
             place={selected && placeOf(selected, arrangement, rank, fields)}
             marked={marked}
-            onOpen={(issue) => actions.shell.open(issue, false)}
+            onOpen={(issue, inTab) =>
+              inTab ? actions.shell.openInTab(issue) : actions.shell.open(issue, false)
+            }
             onPick={pickField}
             onMenu={actions.shell.showMenu}
             scroller={scroller}

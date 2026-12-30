@@ -23,6 +23,7 @@ import {
 import { HoverPreview } from "../shared/HoverPreview";
 import { MoreIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
+import { isFocusFree } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
 import { NameDialog } from "../shared/NameDialog";
 import { Message, Page } from "../shared/Page";
@@ -128,7 +129,7 @@ export function DashboardPage(props: Props) {
     // An open issue keeps the focus. Another list must not, or it would become the current one
     // when the user returns to the window.
     const isElsewhere = focused !== document.body && !scroller.current?.contains(focused);
-    if (isOpen && isElsewhere) return;
+    if (isElsewhere && !isFocusFree(isOpen)) return;
     // The user can have moved it to one of its buttons.
     if (!elementOf(current)?.contains(focused)) focus();
   });
@@ -209,9 +210,9 @@ export function DashboardPage(props: Props) {
     onChange(removeTile(columns, source));
   }
 
-  function openTile({ info }: FilledTile) {
-    if (info?.savedFilter) shell.showFilter(info.savedFilter);
-    else if (info) shell.showList(info.list);
+  function openTile({ info }: FilledTile, inTab = false) {
+    if (info?.savedFilter) shell.showFilter(info.savedFilter, inTab);
+    else if (info) shell.showList(info.list, inTab);
   }
 
   function openMenu(tile: FilledTile, anchor: Anchor) {
@@ -340,11 +341,12 @@ export function DashboardPage(props: Props) {
                     marked={marked}
                     isDragged={tile.key === dragged?.key}
                     sync={sync}
-                    onOpen={(issue) => {
+                    onOpen={(issue, inTab) => {
+                      if (inTab) return shell.openInTab(issue);
                       select(tile, tile.issues.indexOf(issue));
                       shell.open(issue, false);
                     }}
-                    onOpenList={() => openTile(tile)}
+                    onOpenList={(inTab) => openTile(tile, inTab)}
                     onFocus={() => tile !== current && select(tile)}
                     onMenu={(anchor) => openMenu(tile, anchor)}
                   />,

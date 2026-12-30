@@ -706,6 +706,9 @@ export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { k
 export const readIssue = (id: string) =>
   invoke<IssueDetails | null>("read_issue", { id });
 
+/** The issue as in a list, without its details. */
+export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
+
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
 
@@ -794,6 +797,10 @@ export const removeLink = (account: string, issueId: string, { id, issue }: Link
  * until 50 others have been opened.
  */
 export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
+
+/** However many others the user opens, these stay on this Mac. */
+export const saveIssuesInTabs = (account: string, ids: string[]) =>
+  invoke<void>("save_issues_in_tabs", { account, ids });
 
 export const searchIssues = (query: string) =>
   invoke<Issue[]>("search_issues", { query });

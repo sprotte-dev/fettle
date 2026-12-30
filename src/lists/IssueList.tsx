@@ -12,6 +12,7 @@ import type { Issue, Person, StatusCategory } from "../backend";
 import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
 import { ChevronIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
 import { StatusIcon } from "../shared/StatusIcon";
@@ -46,7 +47,7 @@ interface Props {
   place?: string;
   /** Shown as the one a menu belongs to. */
   marked?: Issue;
-  onOpen: (issue: Issue) => void;
+  onOpen: (issue: Issue, inTab: boolean) => void;
   /** `field` is what `data-field` says, see `usePickField`. */
   onPick?: (field: string, issue: Issue, anchor: Element) => void;
   onMenu?: (issue: Issue, point: { x: number; y: number }) => void;
@@ -117,9 +118,10 @@ export function IssueList(props: Props) {
   function onClick(event: MouseEvent) {
     const issue = find(event);
     if (!issue) return;
+    if (isForTab(event)) return onOpen(issue, true);
     const field = (event.target as Element).closest("[data-field]");
     if (field && onPick) onPick(field.getAttribute("data-field")!, issue, field);
-    else onOpen(issue);
+    else onOpen(issue, false);
   }
 
   function onContextMenu(event: MouseEvent) {

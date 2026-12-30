@@ -12,6 +12,7 @@ import { OWN_LISTS } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
 import { BackIcon, ChevronIcon, PlusIcon, SettingsIcon, StateIcon, UpdateIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -30,7 +31,8 @@ const SETUP: [ActionId, () => ReactNode][] = [
 export type Place = ListId | { kind: "dashboard"; id: string };
 
 interface Props {
-  current: Place;
+  /** Missing while an issue has the tab for itself. */
+  current: Place | undefined;
   /** The saved filter on the screen, which belongs to `current`. */
   currentFilter: SavedFilter | undefined;
   /** Those the user has chosen. */
@@ -66,7 +68,9 @@ export function Sidebar(props: Props) {
   useEffect(() => {
     if (!isOverlay) return;
     const previous = document.activeElement as HTMLElement | null;
-    nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
+    const current = nav.current?.querySelector<HTMLElement>("[aria-current]");
+    // An issue in a tab of its own is in no list.
+    (current ?? nav.current?.querySelector<HTMLElement>(".items button"))?.focus();
     return () => previous?.focus();
   }, [isOverlay]);
 
@@ -74,9 +78,9 @@ export function Sidebar(props: Props) {
     <button
       type="button"
       className={list.kind}
-      aria-current={!currentFilter && listKey(list) === listKey(current) ? "page" : undefined}
+      aria-current={!currentFilter && current && listKey(list) === listKey(current) ? "page" : undefined}
       {...(action && tip(ACTIONS[action].name, action))}
-      onClick={() => shell.showList(list)}
+      onClick={(event) => shell.showList(list, isForTab(event))}
     >
       <span className="name">{name}</span>
       {list.kind === "inbox" && unread > 0 && (
@@ -116,9 +120,9 @@ export function Sidebar(props: Props) {
                 key={dashboard.id}
                 type="button"
                 aria-current={
-                  current.kind === "dashboard" && current.id === dashboard.id ? "page" : undefined
+                  current?.kind === "dashboard" && current.id === dashboard.id ? "page" : undefined
                 }
-                onClick={() => shell.showDashboard(dashboard.id)}
+                onClick={(event) => shell.showDashboard(dashboard.id, isForTab(event))}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   shell.showDashboardMenu(dashboard, { x: event.clientX, y: event.clientY });
@@ -136,7 +140,7 @@ export function Sidebar(props: Props) {
                   key={filter.id}
                   type="button"
                   aria-current={filter.id === currentFilter?.id ? "page" : undefined}
-                  onClick={() => shell.showFilter(filter)}
+                  onClick={(event) => shell.showFilter(filter, isForTab(event))}
                   onContextMenu={(event) => {
                     event.preventDefault();
                     setMenu({ filter, anchor: { x: event.clientX, y: event.clientY } });

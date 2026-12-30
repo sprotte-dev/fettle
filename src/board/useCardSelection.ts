@@ -25,7 +25,8 @@ export function useCardSelection(
   const [followedId, setFollowedId] = useState<string>();
 
   let position = findCard(columns, place.id);
-  if (openId !== followedId) {
+  // Before the cards are loaded, there is nothing to select.
+  if (openId !== followedId && columns.some(({ issues }) => issues.length > 0)) {
     setFollowedId(openId);
     position = findCard(columns, openId) ?? position;
   }

@@ -46,6 +46,17 @@ impl Store {
         )
     }
 
+    /// The issue without its details, which is much less to read.
+    pub fn issue_row(&self, id: &str) -> Result<Option<Issue>, StoreError> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let Some(state) = sync_state(&snapshot)? else {
+            return Ok(None);
+        };
+        let unsent = queue::unsent(&snapshot, &state.account)?;
+        let rest = "FROM issues WHERE issues.id = ?1";
+        Ok(read_issues(&snapshot, &unsent, &state.user, rest, [id])?.pop())
+    }
+
     /// The saved issues that match the query, most recently updated first.
     pub fn search(&self, query: &str) -> Result<Vec<Issue>, StoreError> {
         self.search_in("issues", [], query, usize::MAX)

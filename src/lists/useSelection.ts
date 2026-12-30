@@ -27,7 +27,8 @@ export function useSelection(
   const indexOf = (id: string | undefined) => ordered.findIndex((issue) => issue.id === id);
 
   let index = indexOf(selection.id);
-  if (openId !== followedId) {
+  // Before the issues are loaded, there is nothing to select.
+  if (openId !== followedId && ordered.length > 0) {
     setFollowedId(openId);
     if (openId !== undefined && indexOf(openId) >= 0) index = indexOf(openId);
   }

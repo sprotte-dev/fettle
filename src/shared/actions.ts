@@ -36,9 +36,9 @@ export const isLoaded = (issue: Issue, field: Field) =>
 
 /** What the window can always do. */
 export interface Shell {
-  showList: (list: ListId) => void;
+  showList: (list: ListId, inTab?: boolean) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
-  showFilter: (filter: SavedFilter) => void;
+  showFilter: (filter: SavedFilter, inTab?: boolean) => void;
   /**
    * Without `takesFocus`, the arrow keys keep moving through the list. The page of the issue starts
    * at the comment, or else at the top, unless the issue is open already.
@@ -46,6 +46,10 @@ export interface Shell {
   open: (issue: Issue, takesFocus: boolean, commentId?: string) => void;
   /** Lets the issue cover the list. Otherwise like `open`. */
   openFull: (issue: Issue, commentId?: string) => void;
+  /** Gives the issue a tab of its own, without leaving the current one. */
+  openInTab: (issue: Issue, commentId?: string) => void;
+  /** Opens a tab with the page that Fettle starts with. */
+  newTab: () => void;
   /** Shows the list next to the open issue again. */
   leaveFull: () => void;
   /** Whether the window is so small that an issue always covers the list. */
@@ -67,7 +71,7 @@ export interface Shell {
   saveFilter: (view: FilterView, current?: SavedFilter) => void;
   renameFilter: (filter: SavedFilter) => void;
   deleteFilter: (filter: SavedFilter) => void;
-  showDashboard: (id: string) => void;
+  showDashboard: (id: string, inTab?: boolean) => void;
   createDashboard: () => void;
   renameDashboard: (dashboard: Dashboard) => void;
   deleteDashboard: (dashboard: Dashboard) => void;
@@ -149,6 +153,8 @@ export interface Panel {
   coversView: boolean;
   /** Whether the user has chosen that. A small window leaves no choice. */
   isFull: boolean;
+  /** Whether there is no view behind it, because the issue has a tab of its own. */
+  isAlone: boolean;
   editSummary?: () => void;
   editDescription?: () => void;
   comment?: () => void;
@@ -156,7 +162,7 @@ export interface Panel {
   editField?: (id: string) => void;
   /** Goes back to a text that is not sent yet. */
   continueText?: () => void;
-  openParent?: () => void;
+  openParent?: (inTab?: boolean) => void;
   /** Asks for files. */
   attach?: () => void;
   link?: () => void;
@@ -166,6 +172,9 @@ export interface Panel {
 export interface Ways {
   back?: () => void;
   forward?: () => void;
+  nextTab?: () => void;
+  previousTab?: () => void;
+  closeTab?: () => void;
 }
 
 interface Parts {
@@ -197,10 +206,11 @@ export interface Action {
   /** Only useful with its key, so Cmd+K leaves it out. */
   isKeyOnly?: boolean;
   /**
-   * Returns what to do, or nothing while the action is not allowed. Left out when the part of the
+   * Returns what to do, in a new tab if it opens a list and is asked to, or nothing while the
+   * action is not allowed. Left out when the part of the
    * window that has the focus handles the key itself, see `isActionKey`.
    */
-  prepare?: (context: Context) => (() => void) | undefined;
+  prepare?: (context: Context) => ((inTab?: boolean) => void) | undefined;
 }
 
 /** Also for the projects, boards and filters of the user, which are not known in advance. */
@@ -208,19 +218,19 @@ export const goTo = (name: string, list: ListId, keys?: string[]): Action => ({
   name: `Go to ${name}`,
   id: listKey(list),
   keys,
-  prepare: ({ shell }) => () => shell.showList(list),
+  prepare: ({ shell }) => (inTab) => shell.showList(list, inTab),
 });
 
 export const goToFilter = (filter: SavedFilter): Action => ({
   name: `Go to ${filter.name}`,
   id: `saved:${filter.id}`,
-  prepare: ({ shell }) => () => shell.showFilter(filter),
+  prepare: ({ shell }) => (inTab) => shell.showFilter(filter, inTab),
 });
 
 export const goToDashboard = ({ id, name }: Dashboard): Action => ({
   name: `Go to ${name}`,
   id: `dashboard:${id}`,
-  prepare: ({ shell }) => () => shell.showDashboard(id),
+  prepare: ({ shell }) => (inTab) => shell.showDashboard(id, inTab),
 });
 
 const move = (name: string, to: Move, keys: string[]): Action => ({
@@ -266,7 +276,14 @@ const onPage = (
   name: string,
   act: Exclude<
     keyof Panel,
-    "issue" | "focus" | "hasFocus" | "keepPlace" | "coversView" | "isFull" | "editField"
+    | "issue"
+    | "focus"
+    | "hasFocus"
+    | "keepPlace"
+    | "coversView"
+    | "isFull"
+    | "isAlone"
+    | "editField"
   >,
   key?: string,
 ): Action => ({
@@ -330,8 +347,18 @@ const ALL = {
     prepare: (context) => {
       const { shell, issue, panel } = context;
       if (panel?.isFull) return shell.leaveFull;
-      if (!issue || shell.isNarrow()) return;
+      if (!issue || panel?.isAlone || shell.isNarrow()) return;
       return () => shell.openFull(issue, startOf(issue, context));
+    },
+  },
+  openInTab: {
+    name: "Open in new tab",
+    keys: ["mod+Enter"],
+    isInMenu: true,
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      if (!issue || (panel?.isAlone && panel.issue?.id === issue.id)) return;
+      return () => shell.openInTab(issue, startOf(issue, context));
     },
   },
   status: pick("Change status", "status", "s"),
@@ -473,6 +500,7 @@ const ALL = {
     prepare: ({ shell, view, panel, overlay }) => {
       if (overlay) return overlay.close;
       if (!panel) return view?.leave;
+      if (panel.isAlone) return;
       return panel.isFull ? shell.leaveFull : shell.closeIssue;
     },
   },
@@ -496,6 +524,26 @@ const ALL = {
     name: "Go forward",
     keys: ["mod+ArrowRight", "mod+]"],
     prepare: ({ ways }) => ways?.forward,
+  },
+  newTab: {
+    name: "New tab",
+    keys: ["mod+t"],
+    prepare: ({ shell }) => shell.newTab,
+  },
+  closeTab: {
+    name: "Close tab",
+    keys: ["mod+w"],
+    prepare: ({ ways }) => ways?.closeTab,
+  },
+  nextTab: {
+    name: "Next tab",
+    keys: ["ctrl+Tab"],
+    prepare: ({ ways }) => ways?.nextTab,
+  },
+  previousTab: {
+    name: "Previous tab",
+    keys: ["ctrl+shift+Tab"],
+    prepare: ({ ways }) => ways?.previousTab,
   },
   create: {
     name: "Create issue",

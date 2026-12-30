@@ -18,13 +18,13 @@ const START = startAt({ place: { kind: "mine" } });
 test("leads back and forward until the user goes somewhere else", () => {
   const sprint = go(START, { place: { kind: "sprint" } });
   const back = goBack(sprint);
-  expect(back.route.place.kind).toBe("mine");
-  expect(goForward(back).route.place.kind).toBe("sprint");
+  expect(back.route.place?.kind).toBe("mine");
+  expect(goForward(back).route.place?.kind).toBe("sprint");
   expect(goBack(back)).toEqual(back);
 
   const elsewhere = go(back, { place: { kind: "recent" } });
   expect(goForward(elsewhere)).toEqual(elsewhere);
-  expect(goBack(elsewhere).route.place.kind).toBe("mine");
+  expect(goBack(elsewhere).route.place?.kind).toBe("mine");
 });
 
 test("does not come back to issues that the user only passes in a list", () => {
@@ -67,7 +67,7 @@ test("no step leads to what is on the screen already", () => {
 test("leaves out what is gone", () => {
   const sprint: Route = { place: { kind: "sprint" } };
   const visited = go(go(START, { place: { kind: "project", id: "1" } }), sprint);
-  const settle = (route: Route) => (route.place.kind === "project" ? START.route : route);
+  const settle = (route: Route) => (route.place?.kind === "project" ? START.route : route);
   expect(clean(visited, settle).past).toEqual([START.route]);
   expect(clean(goBack(visited), settle)).toEqual({ ...START, future: [sprint] });
   expect(clean(START, settle)).toBe(START);

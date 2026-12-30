@@ -9,6 +9,7 @@ import { fullDate, shortDate } from "../shared/dates";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ReadIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
+import { isFocusFree, isForTab } from "../shared/keys";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
@@ -59,7 +60,7 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
-    if (!isOpen && hasRows) scroller.current?.focus();
+    if (hasRows && isFocusFree(isOpen)) scroller.current?.focus();
   }, [isOpen, hasRows]);
 
   useEffect(() => {
@@ -136,7 +137,9 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
         tabIndex={0}
         onClick={(event) => {
           const issue = issueAt(event);
-          if (issue) actions.shell.open(issue, false, commentOf(issue));
+          if (!issue) return;
+          if (isForTab(event)) actions.shell.openInTab(issue, commentOf(issue));
+          else actions.shell.open(issue, false, commentOf(issue));
         }}
         onContextMenu={(event) => {
           const issue = issueAt(event);

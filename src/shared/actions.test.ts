@@ -8,12 +8,14 @@ const press = (key: string, modifiers: KeyboardEventInit = {}) =>
   new KeyboardEvent("keydown", { key, ...modifiers });
 
 test("no key belongs to two actions", () => {
-  const keys = ACTION_IDS.flatMap((id) => ACTIONS[id].keys ?? []);
+  // A text field handles its key itself and may share it.
+  const keys = ACTION_IDS.flatMap((id) => (ACTIONS[id].prepare && ACTIONS[id].keys) || []);
   expect(new Set(keys).size).toBe(keys.length);
   for (const shortcut of keys) {
     const parts = shortcut.split("+");
     const event = press(parts.pop()!, {
       metaKey: parts.includes("mod"),
+      ctrlKey: parts.includes("ctrl"),
       shiftKey: parts.includes("shift"),
     });
     expect(keys.filter((other) => matchesKey(event, other))).toEqual([shortcut]);

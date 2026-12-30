@@ -15,6 +15,11 @@ pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDeta
     store.with(|store| store.issue(id))
 }
 
+#[tauri::command(async)]
+pub fn read_issue_row(store: State<LocalStore>, id: &str) -> Result<Option<Issue>, String> {
+    store.with(|store| store.issue_row(id))
+}
+
 /// Loads everything about an issue that is only saved in part or outdated.
 #[tauri::command]
 pub async fn load_issue(
@@ -68,6 +73,18 @@ pub async fn all_comments(
 #[tauri::command(async)]
 pub fn keep_issue(app: AppHandle, store: State<LocalStore>, id: &str) -> Result<(), String> {
     let changed = store.with(|store| store.keep_issue(id))?;
+    sync::notify(&app, changed);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn save_issues_in_tabs(
+    app: AppHandle,
+    store: State<LocalStore>,
+    account: &str,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    let changed = store.with(|store| store.save_issues_in_tabs(account, &ids))?;
     sync::notify(&app, changed);
     Ok(())
 }

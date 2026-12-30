@@ -4,6 +4,7 @@ import { isLoaded, useActions, type Field } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { fullDate, longDay } from "../shared/dates";
 import { EditIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { valueIn } from "../shared/listFields";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
@@ -117,7 +118,7 @@ function Parent({ issue }: { issue: Issue }) {
         <button
           type="button"
           {...tip("Open parent", "openParent")}
-          onClick={() => actions.run("openParent")}
+          onClick={(event) => actions.parts.panel?.openParent?.(isForTab(event))}
         >
           <span className="muted">{key}</span> <span>{summary}</span>
         </button>

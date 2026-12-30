@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { removeLink, type Content, type Link, type LinkedIssue } from "../backend";
-import { useActions } from "../shared/actions";
+import { ACTIONS, useActions } from "../shared/actions";
 import { copy } from "../shared/clipboard";
 import { CloseIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
 import { useChoosing } from "../shared/pickers";
 import { Popover, type Anchor } from "../shared/Popover";
@@ -14,7 +15,7 @@ import "./Links.css";
 interface Props {
   issueId: string;
   content: Content;
-  onOpen: (issue: LinkedIssue) => void;
+  onOpen: (issue: LinkedIssue, inTab: boolean) => void;
   /** Gives the focus back to the page when the row that had it is gone. */
   onRemoved: () => void;
 }
@@ -35,7 +36,7 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
       <button
         type="button"
         className="content-row"
-        onClick={() => onOpen(issue)}
+        onClick={(event) => onOpen(issue, isForTab(event))}
         onContextMenu={(event) => {
           event.preventDefault();
           const anchor = { x: event.clientX, y: event.clientY };
@@ -87,7 +88,8 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
           name={menu.issue.key}
           anchor={menu.anchor}
           items={[
-            { name: "Open", run: () => onOpen(menu.issue) },
+            { name: "Open", run: () => onOpen(menu.issue, false) },
+            { name: ACTIONS.openInTab.name, run: () => onOpen(menu.issue, true) },
             {
               name: "Copy key",
               run: () => shell.tell(copy(menu.issue.key), `Copied ${menu.issue.key}`),

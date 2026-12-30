@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { readIssue, type Column, type Issue, type Transition } from "../backend";
+import { readIssue, readSession, type Column, type Issue, type Transition } from "../backend";
 import { useActions } from "../shared/actions";
 import {
   allowedTransitions,
@@ -78,10 +78,12 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
       show({ question });
     };
     /** Without the board, nothing else notices that something newer has happened. */
-    const isOutdated = async () =>
-      hasLeft.current &&
-      // Without any page, the window belongs to another account by now.
-      (!actions.parts.view || (await readIssue(issue.id))?.status.id !== issue.status.id);
+    const isOutdated = async () => {
+      if (!hasLeft.current) return false;
+      const [session, saved] = await Promise.all([readSession(), readIssue(issue.id)]);
+      // The user can have switched to another account, whose issues can have the same IDs.
+      return (session.account ?? "") !== account || saved?.status.id !== issue.status.id;
+    };
 
     try {
       if (earlier) {

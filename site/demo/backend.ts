@@ -325,6 +325,7 @@ function answer(command: string, payload: Payload): unknown {
     case "read_board":
       return list.kind === "project" ? projectBoard(list.id) : findBoard(list);
     case "read_issue":
+    case "read_issue_row":
       return byId(id) ?? null;
     case "search_issues":
       return search(query).slice(0, 50);

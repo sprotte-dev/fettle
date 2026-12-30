@@ -118,8 +118,9 @@ export function useMentions(
   return {
     activeId: isShown ? rowId(listId, matches[index].id) : undefined,
     /** Returns whether the key was for the list. */
-    onKey({ key }: KeyboardEvent) {
-      if (!isShown) return false;
+    onKey({ key, ctrlKey }: KeyboardEvent) {
+      // Ctrl+Tab goes to the next tab.
+      if (!isShown || (key === "Tab" && ctrlKey)) return false;
       if (key === "ArrowDown") select((index + 1) % matches.length);
       else if (key === "ArrowUp") select((index - 1 + matches.length) % matches.length);
       else if (key === "Enter" || key === "Tab") insert(matches[index]);
