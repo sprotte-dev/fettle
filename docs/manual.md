@@ -34,10 +34,10 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
 | F | Filter the list by text, status, assignee, priority, type, label or one of your fields |
 | Cmd+S | Save the filter of a list or board under a name |
-| V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. |
+| V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. On a board, it chooses the lanes, and on the board of a project also the order. |
 | B | In a project: switch between list and board |
 | H | On a board: show or hide columns |
-| G | In a list with groups: collapse or expand groups |
+| G | In a list with groups or on a board with lanes: collapse or expand them |
 | Cmd+← Cmd+→ | Go back and forward, also with Cmd+[ and Cmd+] or the buttons at the side of the mouse. In a text, Cmd with an arrow moves the cursor. |
 | Cmd+Enter or Cmd+click | Open an issue or a list in a new tab, also from the search and the sidebar |
 | Cmd+T | New tab with the page that Fettle starts with |
@@ -116,6 +116,8 @@ Boards from Jira show the columns of Jira. On every board, drag a card to anothe
 Lists can also show the fields of your Jira, such as a reviewer or story points. Press V and then "Choose fields", click the plus in the filter, open the settings (Cmd+,), or find "Choose fields for lists" with Cmd+K. The chosen fields appear in every row and on every card where they are filled, a click changes them, and you can filter, sort and group by them. To always have the issues that you review at hand, filter a project by the reviewer and save the filter. The choice is the same for all lists. Fettle only loads chosen fields with its lists, so a few of them keep it fast. After you choose one, the values of issues that you have never opened arrive with the next sync. Long texts and the fields of other apps are only on the page of an issue. If a saved filter uses a field that you have removed, Fettle says so instead of showing too much.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
+
+If a board in Jira has swimlanes, Fettle shows the same ones as rows across the columns: by queries, assignees, stories, epics or projects. Press V to turn them off for this board with "None", to come back to "Swimlanes from Jira", or to group the cards by something else: by assignee, priority, epic or one of the fields that you have chosen for your lists. The boards of projects have no swimlanes in Jira, but can be grouped the same way. Click the title of a lane to collapse it, or press G. ↑ and ↓ go on to the next lane, ← and → go to the next column and stay in the lane if it has a card there. Dragging a card changes its status, wherever in the other column you drop it. Each board remembers its own choice, also for its saved filters, and it changes nothing in Jira. Lanes without a visible card are left out, and so are all lanes from Jira while their queries find no card. Only Jira knows which cards belong to a query, so a changed card can move to another lane with the next sync.
 
 A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed since. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 

@@ -200,13 +200,7 @@ interface GroupTitleProps extends Pick<IssueGroup, "category" | "person"> {
 function GroupTitle({ title, count, category, person, start, ...props }: GroupTitleProps) {
   const { isCollapsed, onToggle } = props;
   const style = { transform: `translateY(${start}px)`, height: ROW_HEIGHT };
-  const content = (
-    <>
-      {category && <StatusIcon status={{ name: title, category }} />}
-      {person !== undefined && <Avatar person={person} />}
-      {title} <span className="muted">{count}</span>
-    </>
-  );
+  const content = <GroupName {...{ title, count, category, person }} />;
   if (!onToggle) {
     return (
       <div className="row group" role="presentation" style={style}>
@@ -227,6 +221,21 @@ function GroupTitle({ title, count, category, person, start, ...props }: GroupTi
       {content}
       <ChevronIcon />
     </button>
+  );
+}
+
+export function GroupName({
+  title,
+  count,
+  category,
+  person,
+}: Pick<GroupTitleProps, "title" | "count" | "category" | "person">) {
+  return (
+    <>
+      {category && <StatusIcon status={{ name: title, category }} />}
+      {person !== undefined && <Avatar person={person} />}
+      {title} <span className="muted">{count}</span>
+    </>
   );
 }
 

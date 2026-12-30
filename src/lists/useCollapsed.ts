@@ -1,17 +1,17 @@
 import { useMemo } from "react";
 import type { ListId } from "../backend";
 import { listKey, useStored } from "../shared/saved";
-import type { Grouping } from "./arrange";
+import type { Grouping, LaneGrouping } from "./arrange";
 
 const NONE: string[] = [];
 
 /**
- * The keys of the groups that the user has collapsed in a list, also after a restart. Every filter
- * saved for the list shares them, and every way to group has its own.
+ * The keys of the groups or lanes that the user has collapsed in a list or board, also after a
+ * restart. Every filter saved for the list shares them, and every way to group has its own.
  */
-export function useCollapsed(list: ListId, group: Grouping) {
+export function useCollapsed(list: ListId, group: Grouping | LaneGrouping) {
   const [stored, store] = useStored(`collapsed:${listKey(list)}`);
-  const saved = useMemo<Partial<Record<Grouping, string[]>>>(
+  const saved = useMemo<Partial<Record<Grouping | LaneGrouping, string[]>>>(
     () => JSON.parse(stored ?? "{}"),
     [stored],
   );

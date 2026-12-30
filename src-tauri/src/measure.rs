@@ -86,6 +86,7 @@ fn add_project(store: &mut Store) -> Result<(), StoreError> {
                 .collect(),
         ),
         sprints: Vec::new(),
+        swimlanes: None,
     };
     store.save_board(&board)?;
 

@@ -543,7 +543,17 @@ export interface Board {
   columns: Column[] | null;
   /** The running sprints of a Scrum board. */
   sprints: Sprint[];
+  /** `null` when Jira shows the board without them. */
+  swimlanes: Swimlanes | null;
 }
+
+/** How Jira divides a board into rows that go across its columns. */
+export type Swimlanes =
+  /** `rest` names the lane for the issues that are in none of the others. */
+  | { by: "queries"; lanes: { id: string; name: string; issueIds: string[] }[]; rest: string }
+  | { by: "assignee"; unassignedFirst: boolean }
+  /** With "story", subtasks are with the issue that they belong to. */
+  | { by: "story" | "epic" | "project" };
 
 export interface Column {
   name: string;

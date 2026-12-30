@@ -1,14 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  memo,
-  use,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type Ref,
-} from "react";
+import { memo, use, useLayoutEffect, useRef, type CSSProperties, type Ref } from "react";
 import type { Issue } from "../backend";
 import { PersonName } from "../shared/Avatar";
 import { HideIcon } from "../shared/icons";
@@ -18,11 +9,12 @@ import { MemoryContext } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
 import type { CardMove } from "./useMoves";
+import { useReveal } from "./useReveal";
 
 export const CARD_HEIGHT = 98;
-const GAP = 6;
+export const GAP = 6;
 /** From one card to the next. */
-const PITCH = CARD_HEIGHT + GAP;
+export const PITCH = CARD_HEIGHT + GAP;
 
 /** What a column does with the dragged card. `browser` means that Jira has to ask for more. */
 export type Drop = "home" | "allowed" | "browser" | "blocked";
@@ -68,17 +60,13 @@ export const BoardColumn = memo(function BoardColumn(props: Props) {
     overscan: 4,
   });
 
-  const shown = useRef(places.has(placeKey) ? { selectedId, reveal } : undefined);
-  const scrollToSelected = useEffectEvent(() => {
-    const target = issues.findIndex((issue) => issue.id === selectedId);
-    if (target >= 0) virtualizer.scrollToIndex(target);
+  useReveal(selectedId, reveal, {
+    isBack: places.has(placeKey),
+    scrollToSelected() {
+      const target = issues.findIndex((issue) => issue.id === selectedId);
+      if (target >= 0) virtualizer.scrollToIndex(target);
+    },
   });
-  useEffect(() => {
-    // A column that comes back stays where the user has left it.
-    if (selectedId === shown.current?.selectedId && reveal === shown.current?.reveal) return;
-    shown.current = { selectedId, reveal };
-    scrollToSelected();
-  }, [selectedId, reveal]);
 
   return (
     <section
@@ -89,24 +77,7 @@ export const BoardColumn = memo(function BoardColumn(props: Props) {
       data-empty={issues.length === 0 ? "" : undefined}
       data-drop={drop}
     >
-      <h2>
-        <span className="name" {...tip(name)}>
-          {name}
-        </span>{" "}
-        <span className="muted">{issues.length}</span>
-        {drop === "browser" && <span className="hint muted">Opens in Jira</span>}
-        {/* The keyboard has its own way to hide it. */}
-        <button
-          type="button"
-          className="icon-button hide"
-          tabIndex={-1}
-          aria-label={`Hide ${name}`}
-          data-toggle-column
-          {...tip("Hide column")}
-        >
-          <HideIcon />
-        </button>
-      </h2>
+      <ColumnTitle name={name} count={issues.length} drop={drop} />
       <div
         ref={scroller}
         id={id}
@@ -135,6 +106,35 @@ export const BoardColumn = memo(function BoardColumn(props: Props) {
   );
 });
 
+interface TitleProps {
+  name: string;
+  count: number;
+  drop: Drop | undefined;
+}
+
+export function ColumnTitle({ name, count, drop }: TitleProps) {
+  return (
+    <h2>
+      <span className="name" {...tip(name)}>
+        {name}
+      </span>{" "}
+      <span className="muted">{count}</span>
+      {drop === "browser" && <span className="hint muted">Opens in Jira</span>}
+      {/* The keyboard has its own way to hide it. */}
+      <button
+        type="button"
+        className="icon-button hide"
+        tabIndex={-1}
+        aria-label={`Hide ${name}`}
+        data-toggle-column
+        {...tip("Hide column")}
+      >
+        <HideIcon />
+      </button>
+    </h2>
+  );
+}
+
 /** The card at the same height in the column next to it. */
 export function indexBeside(index: number, from: HTMLElement, to: HTMLElement) {
   const height = index * PITCH - from.scrollTop;
@@ -153,7 +153,7 @@ interface CardProps {
   isWaiting: boolean;
 }
 
-const Card = memo(function Card({ id, issue, start, ...props }: CardProps) {
+export const Card = memo(function Card({ id, issue, start, ...props }: CardProps) {
   return (
     <div
       id={id}

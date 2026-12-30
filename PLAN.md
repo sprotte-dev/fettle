@@ -461,6 +461,7 @@ Updates do not depend on any of this, because Fettle checks its own signature, a
 - Jira may add numbers (`localId`), reorder marks or drop empty parts of a description. Fettle ignores these when it looks for conflicts, everything else counts.
 - Webhooks need a public server, so Fettle has to poll.
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
+- No documented endpoint has the swimlanes of a board (JRACLOUD-94725). `/rest/greenhopper/1.0/xboard/work/allData.json?rapidViewId=<ID>`, which the page of a board in Jira uses, has `swimlanesData` with the strategy (`custom` stands for queries) and, for queries, the lanes with the IDs of their cards. A login with an API token is enough. Checked on the test site for `custom`, `parentChild` and `none`, the other names come from the documentation for creating boards. Jira can change it at any time, so a board has no swimlanes without it.
 - The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
 - Loading is slow for full issues (1 to 3 seconds per 100) and fast for list fields: 400 issues in four parallel blocks took 0.9 seconds. Page tokens only allow one page after the other, blocks of IDs load in parallel.
 - API tokens with scopes do not work with the address of the site (JRACLOUD-94545), so the login asks for one without them.
@@ -545,3 +546,5 @@ Updates do not depend on any of this, because Fettle checks its own signature, a
 | 2026-12-30 | A split is a tab with two halves, not a feature of its own | There is one way to open something elsewhere, and combining or separating tabs loses nothing |
 | 2026-12-30 | No second window | Every window would have its own copy of unfinished texts, and they could overwrite each other |
 | 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |
+| 2026-12-30 | Swimlanes come from an endpoint of Jira that is not documented | There is no other way, and boards work without it |
+| 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |

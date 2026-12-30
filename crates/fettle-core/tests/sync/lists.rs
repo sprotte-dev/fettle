@@ -7,7 +7,7 @@ use fettle_core::{
     fields::{Choice, FieldValue, FilledField},
     issue::Resolution,
     jira::JiraError,
-    list::{BoardKind, ListId, ListState},
+    list::{BoardKind, ListId, ListState, Swimlanes},
     store::Changed,
     sync::{SyncError, Syncer, lookup},
 };
@@ -15,7 +15,7 @@ use fettle_core::{
 use serde_json::json;
 
 use crate::{
-    fake_jira::{FakeIssue, FakeJira, PROJECT, SAM, Setup, me, mine, status},
+    fake_jira::{FakeIssue, FakeJira, PROJECT, SAM, SWIMLANES, Setup, me, mine, status},
     in_sprint, sync,
 };
 
@@ -280,6 +280,69 @@ async fn a_kanban_board_keeps_the_order_and_has_the_status_changes() {
     // A board of a team-managed project does not say that it has sprints.
     let simple = setup.store().board("6").unwrap().unwrap();
     assert_eq!(simple.kind, BoardKind::Scrum);
+}
+
+#[tokio::test]
+async fn a_board_has_the_swimlanes_of_jira() {
+    let lane = |id: u64, name: &str, issue_ids: &[u64], position: u64| {
+        json!({
+            "id": id, "name": name, "issueIds": issue_ids, "position": position,
+            "defaultSwimlane": name == "Everything Else",
+        })
+    };
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(3),
+        boards: vec![(5, "kanban")],
+        swimlanes: json!({
+            "swimlaneStrategy": "custom",
+            "customSwimlanesData": {
+                "swimlanes": [
+                    lane(9, "Everything Else", &[3], 2),
+                    lane(8, "Later", &[], 1),
+                    lane(7, "Urgent", &[2, 1], 0),
+                ],
+            },
+        }),
+        ..Default::default()
+    })
+    .await;
+    let mut load = async |setup: &Setup| {
+        syncer.begin_round();
+        load_all(&mut syncer, Some(&board(5))).await;
+        assert_eq!(state(setup, &board(5)).error, None);
+        setup.store().board("5").unwrap().unwrap().swimlanes
+    };
+
+    let lanes = load(&setup).await;
+    let Some(Swimlanes::Queries { lanes: found, rest }) = &lanes else {
+        panic!("{lanes:?}");
+    };
+    assert_eq!(rest, "Everything Else");
+    let found: Vec<_> = found
+        .iter()
+        .map(|lane| (lane.name.as_str(), lane.issue_ids.join(",")))
+        .collect();
+    let expected = [("Urgent", "2,1"), ("Later", "")];
+    assert_eq!(found, expected.map(|(name, ids)| (name, ids.into())));
+
+    // They stay during an outage.
+    setup.change(|jira| jira.failing = Some((SWIMLANES, 503)));
+    assert_eq!(load(&setup).await, lanes);
+
+    setup.change(|jira| {
+        jira.failing = None;
+        jira.swimlanes = json!({ "swimlaneStrategy": "assigneeUnassignedFirst" });
+    });
+    let unassigned_first = true;
+    assert_eq!(
+        load(&setup).await,
+        Some(Swimlanes::Assignee { unassigned_first })
+    );
+    // Jira can change this answer or refuse it, and the board still works.
+    setup.change(|jira| jira.swimlanes = json!("new"));
+    assert_eq!(load(&setup).await, None);
+    setup.change(|jira| jira.failing = Some((SWIMLANES, 401)));
+    assert_eq!(load(&setup).await, None);
 }
 
 #[tokio::test]

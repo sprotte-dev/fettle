@@ -512,6 +512,7 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
         kind: BoardKind::Kanban,
         columns: None,
         sprints: Vec::new(),
+        swimlanes: None,
     };
     store.save_board(&board).unwrap();
     store
@@ -646,6 +647,7 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
             kind: BoardKind::Kanban,
             columns: Some(columns.into()),
             sprints: Vec::new(),
+            swimlanes: None,
         })
         .unwrap();
 

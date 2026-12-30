@@ -232,7 +232,15 @@ test("saves the filter of a board", async () => {
       name: "Kitchen",
       isChosen: true,
       boards: [
-        { id: "1", name: "Stove", projectId: "1", kind: "kanban", columns: null, sprints: [] },
+        {
+          id: "1",
+          name: "Stove",
+          projectId: "1",
+          kind: "kanban",
+          columns: null,
+          sprints: [],
+          swimlanes: null,
+        },
       ],
     },
   ];

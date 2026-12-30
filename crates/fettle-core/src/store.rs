@@ -228,6 +228,8 @@ const MIGRATIONS: &[&str] = &[
     "DELETE FROM choices WHERE what LIKE 'edit form %';
     UPDATE issue_details SET content = json_remove(content, '$.form')
     WHERE content ->> '$.form' IS NOT NULL",
+    // NULL without swimlanes, and until the next sync has loaded them.
+    "ALTER TABLE boards ADD COLUMN swimlanes TEXT",
 ];
 
 #[derive(Debug, thiserror::Error)]
