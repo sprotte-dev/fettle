@@ -1,13 +1,13 @@
 @font-face {
   font-family: "Special Gothic";
-  src: url("fonts/special-gothic.woff2") format("woff2");
+  src: url("/fonts/special-gothic.woff2") format("woff2");
   font-weight: 400 700;
   font-stretch: 75% 100%;
   font-display: swap;
 }
 @font-face {
   font-family: "Special Gothic Expanded";
-  src: url("fonts/special-gothic-expanded.woff2") format("woff2");
+  src: url("/fonts/special-gothic-expanded.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
@@ -876,7 +876,7 @@ caption {
 .back::before {
   content: "";
   grid-area: 2 / 2;
-  background: url(logo.svg) 100% 0 / contain no-repeat;
+  background: url("/logo.svg") 100% 0 / contain no-repeat;
 }
 .meaning {
   grid-column: 1 / -1;
@@ -1003,7 +1003,7 @@ caption {
   }
 }
 
-/* The drawing stays in place while it comes apart, see apart.js. */
+/* The drawing stays in place while it comes apart, see apart.ts. */
 .drawing.moving .flag {
   display: none;
 }

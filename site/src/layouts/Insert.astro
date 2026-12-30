@@ -1,0 +1,24 @@
+---
+// The imprint and the privacy policy.
+import Bar from "../components/Bar.astro";
+import Page from "./Page.astro";
+
+interface Props {
+  title: string;
+  description: string;
+}
+const { title, description } = Astro.props;
+---
+
+<Page title={`${title} | Fettle`} description={description} class="insert">
+  <Bar label="Fettle" home="/" />
+  <main>
+    <h1>{title}</h1>
+    <slot />
+  </main>
+  <footer>
+    <p class="legal">
+      <a href="/">Back to the manual</a> <slot name="footer" />
+    </p>
+  </footer>
+</Page>

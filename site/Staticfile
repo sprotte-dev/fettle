@@ -1,0 +1,2 @@
+# For Railway: an unknown address is an error and does not show the home page.
+index_fallback: false

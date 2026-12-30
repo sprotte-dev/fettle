@@ -15,7 +15,7 @@ concurrency:
 jobs:
   # Skips checks a pull request cannot affect (inspired by T3 Code's `changes` job).
   # Pushes to main always run everything as a backstop and to keep the Rust cache warm.
-  # Fails open: any diff error or unrecognized file runs both suites.
+  # Fails open: any diff error or unrecognized file runs all of them.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -23,6 +23,7 @@ jobs:
     outputs:
       frontend: ${{ steps.detect.outputs.frontend }}
       rust: ${{ steps.detect.outputs.rust }}
+      site: ${{ steps.detect.outputs.site }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -40,6 +41,7 @@ jobs:
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
             echo "frontend=true" >> "$GITHUB_OUTPUT"
             echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "site=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -47,11 +49,13 @@ jobs:
             echo "Could not resolve changed files; running all checks."
             echo "frontend=true" >> "$GITHUB_OUTPUT"
             echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "site=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           frontend=false
           rust=false
+          site=false
           while IFS= read -r file; do
             case "$file" in
               docs/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
@@ -63,7 +67,15 @@ jobs:
                 frontend=true
                 rust=true
                 ;;
-              src/*|site/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
+              # Not part of the published page.
+              site/demo/*|site/drawing/*|site/serve.ts)
+                frontend=true
+                ;;
+              site/*)
+                frontend=true
+                site=true
+                ;;
+              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
                 frontend=true
                 ;;
               crates/*|src-tauri/*|Cargo.toml|Cargo.lock)
@@ -72,6 +84,7 @@ jobs:
               *)
                 frontend=true
                 rust=true
+                site=true
                 ;;
             esac
           done <<< "$files"
@@ -80,6 +93,7 @@ jobs:
           printf '  %s\n' "$files"
           echo "frontend=$frontend" | tee -a "$GITHUB_OUTPUT"
           echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
 
   linux:
     name: Interface and formatting
@@ -96,11 +110,15 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
       - run: bun install --frozen-lockfile
         if: needs.changes.outputs.frontend == 'true'
-      # These checks only read the checkout and touch separate caches, so run them together.
+      - run: bun install --frozen-lockfile
+        if: needs.changes.outputs.site == 'true'
+        working-directory: site
+      # These checks do not need each other's output, so run them together.
       - name: TypeScript checks and tests, and Rust formatting
         env:
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_RUST: ${{ needs.changes.outputs.rust }}
+          RUN_SITE: ${{ needs.changes.outputs.site }}
         run: |
           log_dir=$(mktemp -d)
           pids=() titles=()
@@ -119,6 +137,10 @@ jobs:
             # Verify the production frontend bundle here too so TS-only PRs still test Vite
             # bundling without spinning up a macOS runner.
             start "Frontend build" bunx vite build
+          fi
+          if [[ "$RUN_SITE" == "true" ]]; then
+            # One after the other, because both write the types of Astro.
+            start "Website check and build" bash -c "bun run --cwd site check && bun run --cwd site build"
           fi
           if [[ "$RUN_RUST" == "true" ]]; then
             start "Rust formatting" cargo fmt --all --check
