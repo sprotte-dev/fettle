@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import { imageUrl, type Attachment, type Preview } from "../backend";
 import { CloseIcon, DownloadIcon, ExternalIcon, LoadingIcon } from "../shared/icons";
 import type { ShownImage } from "../shared/Media";
@@ -7,6 +7,7 @@ import { useAccount } from "../shared/saved";
 import { fileSize } from "../shared/text";
 import { tip } from "../shared/Tooltip";
 import { csvRows } from "./csv";
+import { colorJson } from "./json";
 import { usePreview } from "./usePreview";
 import "./FileViewer.css";
 
@@ -15,6 +16,10 @@ const LETTERS = 100_000;
 const CELLS = 10_000;
 /** A file with more is no real table. */
 const COLUMNS = 1000;
+
+/** Longer Markdown stays plain text, because it only appears as a whole. */
+const LONGEST_MARKDOWN = 500_000;
+const MarkdownText = lazy(() => import("./MarkdownText"));
 
 interface Actions {
   onOpen: (attachment: Attachment) => void;
@@ -135,13 +140,7 @@ function AttachmentViewer({ issueId, attachment, ...props }: AttachmentProps) {
         </p>
       );
     }
-    if (!preview) {
-      return (
-        <p>
-          <LoadingIcon />
-        </p>
-      );
-    }
+    if (!preview) return <Loading />;
     if (isShown) return <Content issueId={issueId} attachment={attachment} preview={preview} />;
     return (
       <div className="no-preview">
@@ -167,6 +166,12 @@ function AttachmentViewer({ issueId, attachment, ...props }: AttachmentProps) {
   );
 }
 
+const Loading = () => (
+  <p>
+    <LoadingIcon />
+  </p>
+);
+
 interface ContentProps {
   issueId: string;
   attachment: Attachment;
@@ -182,14 +187,33 @@ function Content({ issueId, attachment: { id, name }, preview }: ContentProps) {
   if (text.trim() === "") return <p>This file is empty.</p>;
   if (/\.csv$/i.test(name)) return <Table text={text} />;
   if (/\.tsv$/i.test(name)) return <Table text={text} separator={"\t"} />;
+  if (/\.(json|jsonl|geojson)$/i.test(name)) return <Text text={text} color={colorJson} />;
+  if (/\.(md|markdown)$/i.test(name) && text.length <= LONGEST_MARKDOWN) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <Page>
+          <MarkdownText text={text} />
+        </Page>
+      </Suspense>
+    );
+  }
   return <Text text={text} />;
 }
 
-function Text({ text }: { text: string }) {
+interface TextProps {
+  text: string;
+  color?: (text: string) => ReactNode;
+}
+
+function Text({ text, color }: TextProps) {
   const [count, setCount] = useState(LETTERS);
+  const shown = useMemo(() => {
+    const start = text.slice(0, count);
+    return color ? color(start) : start;
+  }, [text, count, color]);
   return (
     <Page onMore={count < text.length ? () => setCount(count + LETTERS) : undefined}>
-      <pre>{text.slice(0, count)}</pre>
+      <pre>{shown}</pre>
     </Page>
   );
 }
@@ -238,7 +262,7 @@ function Table({ text, separator }: { text: string; separator?: string }) {
 }
 
 /** `onMore` is missing when everything is there. */
-function Page({ onMore, children }: { onMore: (() => void) | undefined; children: ReactNode }) {
+function Page({ onMore, children }: { onMore?: (() => void) | undefined; children: ReactNode }) {
   return (
     // With the focus, the arrow keys scroll it.
     <div ref={focus} className="file-page" tabIndex={-1}>

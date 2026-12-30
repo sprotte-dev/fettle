@@ -22,7 +22,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-.viewer h2 {
+.viewer > header h2 {
   flex: 1;
   overflow: hidden;
   font-size: 13px;
@@ -31,7 +31,7 @@
   text-overflow: ellipsis;
 }
 
-.viewer img {
+.viewer > img {
   flex: 1;
   min-height: 0;
   padding: 16px;
@@ -82,19 +82,50 @@
   user-select: text;
 }
 
-.file-page pre {
+.file-page > pre {
   margin: 16px 0 0;
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.file-page table {
+.file-page > pre .name {
+  color: var(--patina);
+}
+
+.file-page > pre .string {
+  color: light-dark(#8f5a00, #e0b277);
+}
+
+.file-page > pre .number {
+  color: light-dark(#2670d9, #75a9f5);
+}
+
+.file-page > pre .word {
+  color: light-dark(#9447d1, #c08cf0);
+}
+
+.file-page .rich-text {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 0;
+}
+
+/* A whole document has more levels than a comment. */
+.file-page .rich-text h2 {
+  font-size: 20px;
+}
+
+.file-page .rich-text h3 {
+  font-size: 16px;
+}
+
+.file-page > table {
   border-collapse: separate;
   border-spacing: 0;
 }
 
-.file-page :is(th, td) {
+.file-page > table :is(th, td) {
   min-width: 60px;
   max-width: 420px;
   padding: 5px 16px 5px 0;
@@ -105,7 +136,7 @@
   overflow-wrap: break-word;
 }
 
-.file-page th {
+.file-page > table th {
   position: sticky;
   top: 0;
   font-weight: 600;
