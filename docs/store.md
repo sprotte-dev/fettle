@@ -38,7 +38,7 @@ Create a new API token for the demo account before each submission and enter it 
 
 > Fettle shows your Jira issues in a fast window of its own instead of a browser tab.
 >
-> Fettle saves your lists and issues on your PC, so they open right away. What it has loaded once is also there without a connection. What you change shows immediately and reaches Jira in the background.
+> Fettle saves your lists and issues on your PC, so they open right away. You can also read and edit these saved issues without a connection. What you change shows immediately and reaches Jira in the background.
 >
 > Most actions take a single key: change the status, assign, comment, search. The mouse works as well.
 >
