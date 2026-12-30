@@ -1,6 +1,7 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Fragment, type ReactNode } from "react";
 import { emojiText } from "./emojis";
+import { useLinks } from "./issueLinks";
+import { isForTab } from "./keys";
 import { Media } from "./Media";
 import { safeUrl } from "./urls";
 import "./RichText.css";
@@ -168,19 +169,33 @@ function attribute(attrs: AdfNode["attrs"], name: string) {
   return value === undefined || typeof value === "object" ? undefined : String(value);
 }
 
-/** Opens in the browser. Other people write this text, so only harmless kinds of links work. */
+/**
+ * Opens in the browser, or in Fettle if it leads to an issue. Other people write this text, so only
+ * harmless kinds of links work.
+ */
 export function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
+  const links = useLinks();
   // The opener plugin insists on a lowercase scheme.
   const target = safeUrl(url);
   if (!target) return children;
+  const showMenu = links.menuFor(target);
   return (
     <a
       href={target}
       title={url}
       onClick={(event) => {
         event.preventDefault();
-        openUrl(target);
+        // A click on the text around it starts editing.
+        event.stopPropagation();
+        links.open(target, isForTab(event));
       }}
+      onContextMenu={
+        showMenu &&
+        ((event) => {
+          event.preventDefault();
+          showMenu({ x: event.clientX, y: event.clientY });
+        })
+      }
     >
       {children}
     </a>

@@ -1,4 +1,3 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { redo, undo, undoDepth } from "prosemirror-history";
 import "prosemirror-gapcursor/style/gapcursor.css";
 import { TextSelection, type Command, type EditorState } from "prosemirror-state";
@@ -14,6 +13,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { isActionKey } from "../shared/actions";
+import { useLinks } from "../shared/issueLinks";
 import { isComposing, matchesKey } from "../shared/keys";
 import { RichText, type AdfNode } from "../shared/RichText";
 import { open, write } from "./adf";
@@ -92,6 +92,9 @@ export function RichEditor(props: EditorProps) {
     return true;
   });
   const send = useEffectEvent(() => props.onSend());
+  const links = useLinks();
+  /** The text stays on the screen. */
+  const openLink = useEffectEvent((url: string) => links.open(url, true));
 
   /** Only opening a text must not change it. */
   function finishAddress(view: EditorView) {
@@ -177,7 +180,7 @@ export function RichEditor(props: EditorProps) {
             const link = (event.target as Element).closest("a");
             if (!link) return false;
             event.preventDefault();
-            if (event.metaKey || event.ctrlKey) openUrl(link.href);
+            if (event.metaKey || event.ctrlKey) openLink(link.href);
             return false;
           },
         },
