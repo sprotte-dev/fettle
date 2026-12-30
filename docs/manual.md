@@ -84,7 +84,7 @@ Descriptions and comments have formatting, which you can type like in Markdown o
 | `# ` to `###### ` | Heading, also with Cmd+Option+1 to 6. Cmd+Option+0 makes it normal text again. |
 | `- `, `1. `, `[] ` | Bullets, numbers and tasks, also with Cmd+Shift+8, 7 and 6. Tab and Shift+Tab change the level. |
 | `> `, ```` ``` ````, `---` | Quote (Cmd+Shift+9), code block, line. Three times Enter leaves a code block. |
-| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one, and an issue in a new tab. |
+| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one: an issue in a new tab, but in the browser while you create an issue. |
 | `@` | Mention someone who can see the issue |
 | Backspace | Right after typing one of these, it brings back the characters |
 
