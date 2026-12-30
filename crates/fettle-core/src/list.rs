@@ -48,6 +48,10 @@ pub struct ListState {
     /// The last time all issues were loaded instead of only the changed ones.
     #[serde(default)]
     pub fully_synced: Option<Timestamp>,
+    /// When Fettle first began to load the list, or the user last changed a release in it. A new time
+    /// makes the sync drop an answer from before that.
+    #[serde(default)]
+    pub touched: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

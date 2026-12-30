@@ -1,5 +1,6 @@
 //! Releases of the chosen projects, and which issues are in them.
 
+use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{
@@ -106,12 +107,15 @@ impl Store {
     }
 }
 
-/// The user has just changed a release. The changed state makes the sync drop an answer from before
-/// that, and load all of them again even if nobody looks at them.
+/// The user has just changed a release, so all of them load again even if nobody looks at them.
 fn outdate(db: &Connection, project_id: &str) -> Result<(), StoreError> {
     db.execute(
-        "UPDATE lists SET state = json_set(state, '$.fullySynced', NULL) WHERE name = ?1",
-        [json(&ListId::Releases(project_id.into()))],
+        "UPDATE lists SET state = json_set(state, '$.fullySynced', NULL, '$.touched', ?2)
+         WHERE name = ?1",
+        [
+            json(&ListId::Releases(project_id.into())),
+            Timestamp::now().to_string(),
+        ],
     )?;
     Ok(())
 }

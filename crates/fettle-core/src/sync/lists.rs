@@ -216,6 +216,7 @@ impl Syncer {
             // The window shows this before the first answer arrives.
             let state = ListState {
                 is_loading: true,
+                touched: Some(Timestamp::now()),
                 ..state
             };
             self.changed
@@ -362,6 +363,7 @@ impl Syncer {
                     Some(_) => previous.fully_synced,
                     None => Some(started),
                 },
+                touched: previous.touched,
             },
             waiting,
         });

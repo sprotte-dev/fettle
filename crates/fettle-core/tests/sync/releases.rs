@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::{
     fake_jira::{FakeIssue, FakeJira, PROJECT, Setup, release},
-    lists::{chosen, ids, load_all, someone_elses},
+    lists::{chosen, ids, load_all, someone_elses, state},
     sync,
 };
 
@@ -228,7 +228,12 @@ async fn only_a_release_on_the_screen_keeps_loading() {
         ..Default::default()
     };
     let outcome = syncer.login().unwrap().change_release("2", &change).await;
-    outcome.unwrap().save(&mut setup.store()).unwrap();
+    let outcome = outcome.unwrap();
+    outcome.save(&mut setup.store()).unwrap();
+    // Each of several changes in a row has to be noticed by a sync that is already waiting.
+    let before = state(&setup, &all());
+    outcome.save(&mut setup.store()).unwrap();
+    assert_ne!(state(&setup, &all()), before);
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
     load_all(&mut syncer, None).await;
