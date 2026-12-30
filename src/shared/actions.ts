@@ -51,6 +51,8 @@ export interface Shell {
   /** Whether the window is so small that an issue always covers the list. */
   isNarrow: () => boolean;
   closeIssue: () => void;
+  /** The open issue is no longer saved, so there is no way back to it. */
+  leaveGoneIssue: (id: string) => void;
   /**
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.
@@ -160,7 +162,14 @@ export interface Panel {
   link?: () => void;
 }
 
+/** Where the user can go from here. Each is missing when there is nothing. */
+export interface Ways {
+  back?: () => void;
+  forward?: () => void;
+}
+
 interface Parts {
+  ways?: Ways;
   view?: View;
   panel?: Panel;
   /** Covers the view until it is closed. */
@@ -477,6 +486,17 @@ const ALL = {
   mine: goTo("My issues", { kind: "mine" }, ["mod+1"]),
   sprint: goTo("Current sprint", { kind: "sprint" }, ["mod+2"]),
   recent: goTo("Recently opened", { kind: "recent" }, ["mod+3"]),
+  back: {
+    name: "Go back",
+    // Brackets need another key on many keyboards.
+    keys: ["mod+ArrowLeft", "mod+["],
+    prepare: ({ ways }) => ways?.back,
+  },
+  forward: {
+    name: "Go forward",
+    keys: ["mod+ArrowRight", "mod+]"],
+    prepare: ({ ways }) => ways?.forward,
+  },
   create: {
     name: "Create issue",
     keys: ["n"],

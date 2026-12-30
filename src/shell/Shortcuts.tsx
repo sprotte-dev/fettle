@@ -7,7 +7,7 @@ import "./Shortcuts.css";
 export const GROUPS: [string, ActionId[]][] = [
   [
     "Everywhere",
-    ["search", "create", "inbox", "mine", "sprint", "recent", "projects", "jiraFilters", "sidebar", "settings", "shortcuts"],
+    ["search", "create", "inbox", "mine", "sprint", "recent", "back", "forward", "projects", "jiraFilters", "sidebar", "settings", "shortcuts"],
   ],
   [
     "Lists and boards",

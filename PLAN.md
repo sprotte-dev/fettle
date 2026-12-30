@@ -253,7 +253,7 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] One row per issue for everything that others have done (table `events`), with what is meant for the user first
 - [x] Read and unread per account, also after a restart, and marks for new comments inside the issue
 - [x] Notifications of macOS for mentions and new assignments only, and the number of unread issues on the Dock icon
-- [x] From a row or a notification straight to the comment it is about, which the preview shows as well (`src/issue/useScrollToComment.ts`)
+- [x] From a row or a notification straight to the comment it is about, which the preview shows as well (`src/issue/useSpot.ts`)
 - [x] Closing the window keeps Fettle running, so that notifications still arrive (`window.rs`)
 
 **9B Dashboards** (`src/dashboards`)
@@ -306,7 +306,7 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 Work on several issues and lists at the same time, without losing the place in any of them. One pull request each, in this order.
 
 - [x] **11A Full view:** an issue can cover its list, with the fields next to the texts. The layout follows the width of the page, not of the window, so that it also fits into half of a split.
-- [ ] **11B Back and forward:** following a link to another issue no longer loses the first one, and going back finds the place in it
+- [x] **11B Back and forward:** following a link to another issue no longer loses the first one, and going back finds the place in it
 - [ ] **11C Tabs:** issues and lists in tabs, which come back after a restart. The bar only appears with a second tab.
 - [ ] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
 

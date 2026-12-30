@@ -37,6 +37,7 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | B | In a project: switch between list and board |
 | H | On a board: show or hide columns |
 | G | In a list with groups: collapse or expand groups |
+| Cmd+← Cmd+→ | Go back and forward, also with Cmd+[ and Cmd+]. In a text, Cmd with an arrow moves the cursor. |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for the resolution and the fields that Jira requires for it. |
@@ -103,7 +104,7 @@ Lists can also show the fields of your Jira, such as a reviewer or story points.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
 
-A saved filter appears in the sidebar and always opens as it was saved. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you filter by, but not another order or grouping. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
 ## Dashboards
 
@@ -114,6 +115,8 @@ A dashboard shows several lists at once: My issues, the current sprint, projects
 People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
 
 In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
+
+The parent, a linked issue or a search result opens instead of the issue on the screen. Cmd+← or the arrow at the top of the sidebar goes back to it, where you have scrolled to. It also reopens an issue that you have closed, and returns to the last list. Issues that you only pass on the way through a list, with J and K or a click on another row, are left out, and so is everything that is gone by then.
 
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 

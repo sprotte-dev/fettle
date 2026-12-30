@@ -34,7 +34,8 @@ export function Tooltip() {
   );
 }
 
-interface ActionButtonProps extends Pick<ComponentProps<"button">, "aria-pressed" | "children"> {
+interface ActionButtonProps
+  extends Pick<ComponentProps<"button">, "aria-pressed" | "children" | "disabled"> {
   action: ActionId;
 }
 
