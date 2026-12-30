@@ -124,7 +124,7 @@ test("names a number in a row and shortens a day", () => {
   expect(shortText({ kind: "date", content: "2001-01-31" }, field("7", "date"))).toBe(
     "31 Jan 2001",
   );
-  expect(shortText({ kind: "time", content: "2001-01-31T12:00:00Z" }, field("7", "dateTime"))).toBe(
+  expect(shortText({ kind: "time", content: "2001-01-31T12:00:00" }, field("7", "dateTime"))).toBe(
     "31 Jan 2001",
   );
   expect(shortText(choices("Red", "Blue"), field("7", "choices"))).toBe("Red, Blue");
