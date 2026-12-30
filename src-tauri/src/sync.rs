@@ -228,7 +228,7 @@ pub fn start(app: AppHandle) {
 async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<(), String> {
     let background = app.state::<Background>();
     background.login.send_replace(None);
-    background.token.send_replace(None);
+    let token = login.as_ref().map(|login| login.token().to_owned());
     let session = match &login {
         Some(login) => Session {
             login: LoginState::Keychain,
@@ -264,6 +264,7 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
         last_sync,
         error: None,
     });
+    background.token.send_replace(token);
     background.session.send_replace(session);
     notifications::remove_all();
     notifications::update_badge(app);

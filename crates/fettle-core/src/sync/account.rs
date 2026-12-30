@@ -88,6 +88,10 @@ impl CheckedLogin {
         &self.credentials.email
     }
 
+    pub fn token(&self) -> &str {
+        &self.credentials.token
+    }
+
     pub fn token_expires(&self) -> Option<Date> {
         self.credentials.token_expires
     }
