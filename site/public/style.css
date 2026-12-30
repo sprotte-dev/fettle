@@ -293,7 +293,6 @@ main > .daily, main > .data, main > .care { display: grid; grid-template-columns
 .all-keys summary::after { content: "+"; width: 1em; font-size: 26px; line-height: 1; text-align: center; }
 .all-keys[open] summary::after { content: "\2212"; }
 .all-keys summary:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.all-keys > p { padding-bottom: 6px; }
 .keys { columns: 4; column-gap: clamp(24px, 2.8vw, 44px); padding-block: 12px 6px; }
 .daily table { width: 100%; border-collapse: collapse; }
 .keys table { margin-bottom: 26px; break-inside: avoid; }
