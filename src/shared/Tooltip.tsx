@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { ACTIONS, actionKey, useActions, type ActionId } from "./actions";
 import { useHover } from "./hover";
 import { nextTo } from "./Popover";
@@ -6,8 +6,6 @@ import "./Tooltip.css";
 
 const DELAY = 500;
 const WIDTH = 280;
-/** About how much space it needs. The value of a field can be long. */
-const heightOf = (text = "") => Math.max(60, Math.ceil(text.length / 30) * 20);
 
 /** Gives an element a tooltip, with the key of the action that a click on it runs. */
 export const tip = (text: string, action?: ActionId) => ({
@@ -21,17 +19,24 @@ export const raise = (element: HTMLElement | null) => element?.showPopover();
 /** Shows the tooltip of whatever the mouse rests on. The window needs it only once. */
 export function Tooltip() {
   const element = useHover("[data-tip]", DELAY);
+  const tooltip = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  // The value of a field can be long, so only its height says on which side there is enough space.
+  useLayoutEffect(() => {
+    tooltip.current?.showPopover();
+    setHeight(tooltip.current?.offsetHeight ?? 0);
+  }, [element]);
   if (!(element instanceof HTMLElement || element instanceof SVGElement)) return null;
   const { tip, tipKey } = element.dataset;
   return (
     <div
-      ref={raise}
+      ref={tooltip}
       popover="manual"
       className="tooltip"
       role="tooltip"
       style={{
-        ...nextTo(element, { width: WIDTH, height: heightOf(tip) }),
-        // Nobody can scroll in it.
+        ...nextTo(element, { width: WIDTH, height }),
+        // Nobody can scroll in it, and it is measured first.
         maxHeight: "none",
       }}
     >
