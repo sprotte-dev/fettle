@@ -437,12 +437,12 @@ async fn knows_which_comments_are_replies() {
     assert_eq!(saved(&setup), [None, reply(), reply()]);
     assert_eq!(setup.requests_to(LIST).await, 2);
 
-    // Without an answer, everything else still arrives.
+    // Without an answer after a restart, everything else still arrives.
     setup.change(|jira| {
         answer(jira, "10");
-        jira.failing = Some(("comment/list", 403));
+        jira.failing = Some(("comment/list", 500));
     });
-    sync(&mut syncer).await;
+    sync(&mut setup.syncer()).await;
     assert_eq!(saved(&setup), [None, reply(), reply(), None]);
 }
 

@@ -240,8 +240,15 @@ impl JiraClient {
             let request = self
                 .request(Method::POST, "/rest/api/3/comment/list")
                 .json(&json!({ "ids": ids }));
-            let Some(list) = unless_refused(self.send::<RawCommentList>(request).await)? else {
-                break;
+            let list: RawCommentList = match self.send(request).await {
+                Ok(list) => list,
+                Err(
+                    error @ (JiraError::LoginRejected
+                    | JiraError::RateLimited { .. }
+                    | JiraError::Unreachable { .. }),
+                ) => return Err(error),
+                // Comments also work without it, and nothing else may fail because of it.
+                Err(_) => break,
             };
             let mut known = known();
             // Without those that someone has deleted meanwhile, Fettle would ask again every time.
