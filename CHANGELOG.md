@@ -2,6 +2,19 @@
 
 What is new in each version, in words for users. Fettle shows these texts before an update, so they only use paragraphs and lists with `-`.
 
+## 0.4.0
+
+- Tabs keep several issues and lists open. Cmd+click or Cmd+Enter opens one in a new tab.
+- See two tabs side by side. Press Shift+Enter on an issue, or drag a tab onto the left or right half of the window.
+- An issue can cover its list, with its fields next to the texts. Press Z, or Enter a second time.
+- Go back and forward with Cmd+← and Cmd+→, or with the arrows at the top of the sidebar.
+- Links to issues on your Jira site open in Fettle instead of the browser.
+- When you choose a version, the unreleased ones come first.
+- Every comment has a box of its own, so you can see where it starts and ends.
+- A click on a link in a description no longer starts editing it.
+
+After the update, macOS asks for the password of your Mac, because Fettle has no certificate from Apple yet. Choose "Always Allow".
+
 ## 0.3.0
 
 - Collapse groups in lists, such as a long backlog. Click the title of a group, or press G.
