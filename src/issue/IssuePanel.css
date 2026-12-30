@@ -306,11 +306,25 @@
 }
 
 .comments article {
-  margin-top: 14px;
+  margin-top: 12px;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.comments article > .rich-text {
+  margin-top: 6px;
+}
+
+.comments article > .rich-text > :first-child {
+  margin-top: 0;
+}
+
+.comments article > .rich-text > :last-child {
+  margin-bottom: 0;
 }
 
 .comments article[data-wanted] {
-  border-radius: 1px;
   animation: wanted 2.4s ease-in;
 }
 
@@ -318,8 +332,6 @@
   0%,
   50% {
     background: var(--selected);
-    /* Space around it that moves nothing. */
-    box-shadow: 0 0 0 8px var(--selected);
   }
 }
 
