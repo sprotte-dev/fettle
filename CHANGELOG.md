@@ -2,6 +2,18 @@
 
 What is new in each version, in words for users. Fettle shows these texts before an update, so they only use paragraphs and lists with `-`.
 
+## 0.6.0
+
+- Attachments open in Fettle: text, CSV files as a table, Markdown, JSON and PDF. This also works for links to them in a comment.
+- Boards show their swimlanes from Jira. Press V to group the cards by assignee, priority, epic or another field instead.
+- Replies are below the comment they answer.
+- In the side panel, the description comes right after the main fields. "Choose main fields" decides which ones these are, and "All fields" shows the others.
+- The inbox can show only what is unread. Click "Unread" at the top or press Shift+U.
+- Issues that are flagged as an impediment have a flag.
+- When you change a status, you can also fill in the optional fields that Jira offers for it. Choose "More fields" or press Shift+Enter.
+
+On the Mac, the system asks for your password after the update, because Fettle has no certificate from Apple yet. Choose "Always Allow".
+
 ## 0.5.0
 
 - See the history of an issue: who has changed what, with the value before and after. Press Shift+H to switch between comments, history and both.
