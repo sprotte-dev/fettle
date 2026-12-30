@@ -18,12 +18,13 @@ interface Props {
   attachments: Attachment[];
   /** The IDs of those that are being downloaded. */
   loading: string[];
+  onShow: (attachment: Attachment) => void;
   onOpen: (attachment: Attachment) => void;
   onSave: (attachment: Attachment) => void;
 }
 
 /** The files of the issue, the newest first, below those that are still on their way to Jira. */
-export function Attachments({ issueId, attachments, loading, onOpen, onSave }: Props) {
+export function Attachments({ issueId, attachments, loading, onShow, onOpen, onSave }: Props) {
   const account = useAccount();
   const { uploads, shown: sending } = useUploads(issueId);
   const [showsAll, setShowsAll] = useState(false);
@@ -52,7 +53,7 @@ export function Attachments({ issueId, attachments, loading, onOpen, onSave }: P
                 type="button"
                 className="content-row"
                 aria-busy={isLoading}
-                onClick={() => onOpen(attachment)}
+                onClick={() => onShow(attachment)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   setMenu({ id, anchor: { x: event.clientX, y: event.clientY } });
@@ -95,7 +96,8 @@ export function Attachments({ issueId, attachments, loading, onOpen, onSave }: P
           name={marked.name}
           anchor={menu.anchor}
           items={[
-            { name: "Open", run: () => onOpen(marked) },
+            { name: "Show", run: () => onShow(marked) },
+            { name: "Open in default app", run: () => onOpen(marked) },
             { name: "Save in Downloads", run: () => onSave(marked) },
           ]}
           onClose={() => setMenu(undefined)}

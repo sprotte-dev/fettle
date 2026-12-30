@@ -458,6 +458,8 @@ function answer(command: string, payload: Payload): unknown {
     case "issue_url":
     case "project_url":
       return "";
+    case "preview_attachment":
+      return { kind: "text", text: PAYMENT_LOG };
     // Everything that needs a real Mac or a real Jira does nothing here.
     default:
       return;
@@ -494,6 +496,13 @@ export const controls = {
   },
   idOf: (key: string) => issues.find((issue) => issue.key === key)?.id,
 };
+
+/** The only file that is not an image. */
+const PAYMENT_LOG = `09:12:04 Voucher TEA-10 applied, 10.00 EUR
+09:12:05 Payment of 24.50 EUR started
+09:12:09 Payment confirmed
+09:12:09 Gift note is missing on the receipt
+`;
 
 /** A gift card with a note, instead of a file from Jira. */
 const PICTURE = `data:image/svg+xml,${encodeURIComponent(

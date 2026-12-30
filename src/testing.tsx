@@ -36,6 +36,7 @@ import type {
   NewIssue,
   NewVersion,
   Person,
+  Preview,
   Priority,
   ProjectChoice,
   SavedFilter,
@@ -189,6 +190,8 @@ const freshBackend = () => ({
     { id: "1", outward: "blocks", inward: "is blocked by" },
     { id: "2", outward: "relates to", inward: "relates to" },
   ] as LinkType[],
+  /** What `preview_attachment` returns, or why it fails, by the ID of the attachment. */
+  previews: {} as Record<string, Preview | Error>,
   /** Runs before a file or a link is changed, which waits for a promise. */
   onSend: (): unknown => undefined,
   uploadOutcome: { result: "attached" } as UploadOutcome,
@@ -324,6 +327,11 @@ async function answerContent(command: string, payload: Payload) {
       const history = backend.history[id] ?? [];
       if (history instanceof Error) throw history.message;
       return history;
+    }
+    case "preview_attachment": {
+      const preview = backend.previews[id] ?? { kind: "unknown" };
+      if (preview instanceof Error) throw preview.message;
+      return preview;
     }
     case "open_attachment":
     case "save_attachment": {

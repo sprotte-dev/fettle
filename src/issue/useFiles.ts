@@ -5,7 +5,7 @@ import { useActions } from "../shared/actions";
 import type { ShownImage } from "../shared/Media";
 import { FILE_MANAGER } from "../shared/system";
 
-export function useFiles(issueId: string, showImage: (image: ShownImage) => void) {
+export function useFiles(issueId: string, show: (file: ShownImage | Attachment) => void) {
   const account = useAccount();
   const { shell } = useActions();
   /** The IDs of files that are on their way to this Mac. A second click must not open them twice. */
@@ -23,11 +23,14 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
     }
   }
 
-  function openFile(attachment: Attachment) {
+  function showFile(attachment: Attachment) {
     const { id, name, isImage } = attachment;
-    if (isImage) {
-      return showImage({ url: imageUrl(account, issueId, { attachment: id }), name, attachment });
-    }
+    if (!isImage) return show(attachment);
+    show({ url: imageUrl(account, issueId, { attachment: id }), name, attachment });
+  }
+
+  function openFile(attachment: Attachment) {
+    const { id, name } = attachment;
     const opening = run(attachment, async () =>
       (await openAttachment(account, issueId, id))
         ? undefined
@@ -46,6 +49,7 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
 
   return {
     loading,
+    showFile,
     openFile,
     saveFile,
     openInJira: () => shell.tell(openInJira(issueId)),

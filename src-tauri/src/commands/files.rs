@@ -14,7 +14,7 @@ use std::{
 use fettle_core::demo;
 use fettle_core::{
     app,
-    files::{self, Cache, FileError, Size},
+    files::{self, Cache, FileError, Preview, Size},
     issue::Attachment,
     jira::files::TransferError,
     sync::files::known_media,
@@ -34,8 +34,8 @@ use crate::{
     sync::{self, Background},
 };
 
-/// Addresses with this scheme show images in the window. The content security policy allows it for
-/// nothing else.
+/// Addresses with this scheme show images and PDF files in the window. The content security policy
+/// allows it for nothing else.
 pub const SCHEME: &str = "fettle-file";
 /// More at once would get in the way of the sync.
 const MOST_DOWNLOADS: usize = 4;
@@ -89,21 +89,21 @@ struct Upload {
     path: PathBuf,
 }
 
-/// Answers a request for an image. That is the picture of a `person`, or something in an `issue`:
-/// either `attachment` or `media` with a `name`. With `small`, it is only as large as a list needs.
-/// Everything that is not an image of this account does not exist.
-pub async fn show_image(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
+/// Answers a request for an image or a PDF file. That is the picture of a `person`, or something in an
+/// `issue`: either `attachment` or `media` with a `name`. With `small`, an image is only as large as a
+/// list needs. Everything else, and what belongs to another account, does not exist.
+pub async fn show_file(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
     let url: Option<Url> = url.parse().ok();
     let query = url.map(|url| url.query_pairs().into_owned().collect());
     let query: HashMap<String, String> = query.unwrap_or_default();
-    let (image, caching) = match query.get("person") {
+    let (shown, caching) = match query.get("person") {
         // Lists show the same people again and again, and their IDs are the same everywhere.
         Some(id) => (find_picture(app, id).await, "max-age=3600"),
         // Issues of another account can have the same IDs.
-        None => (find_image(app, &query).await, "no-store"),
+        None => (find_shown(app, &query).await, "no-store"),
     };
     let response = Response::builder().header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    let response = match image {
+    let response = match shown {
         Some((kind, bytes)) => response
             .header(header::CONTENT_TYPE, kind)
             .header(header::CACHE_CONTROL, caching)
@@ -116,20 +116,26 @@ pub async fn show_image(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
     response.expect("the headers are valid")
 }
 
-type Image = (&'static str, Vec<u8>);
+/// The type of a file and what is in it.
+type Shown = (&'static str, Vec<u8>);
 
-async fn find_picture(app: &AppHandle, person_id: &str) -> Option<Image> {
+async fn find_picture(app: &AppHandle, person_id: &str) -> Option<Shown> {
     let store = app.state::<LocalStore>();
     let (account, address) = store.with(|store| store.picture(person_id)).ok()??;
     read_image(&fetch(app, &account, Wanted::Picture(&address)).await.ok()?)
 }
 
-fn read_image(path: &Path) -> Option<Image> {
+fn read_image(path: &Path) -> Option<Shown> {
     let bytes = fs::read(path).ok()?;
     Some((files::image_type(&bytes)?, bytes))
 }
 
-async fn find_image(app: &AppHandle, query: &HashMap<String, String>) -> Option<Image> {
+fn read_pdf(path: &Path) -> Option<Shown> {
+    let bytes = fs::read(path).ok()?;
+    files::is_pdf(&bytes).then_some(("application/pdf", bytes))
+}
+
+async fn find_shown(app: &AppHandle, query: &HashMap<String, String>) -> Option<Shown> {
     let issue_id = query.get("issue")?;
     let (account, attachments) = saved_attachments(app, issue_id).ok()?;
     if query.get("account")? != &account {
@@ -142,16 +148,22 @@ async fn find_image(app: &AppHandle, query: &HashMap<String, String>) -> Option<
             find_media(app, &account, issue_id, media_id?, name).await?
         }
     };
-    if !attachment.is_image {
+    let is_image = attachment.is_image;
+    if !is_image && files::is_too_large(&attachment.name, attachment.size) {
         return None;
     }
-    let size = if query.contains_key("small") {
+    let size = if is_image && query.contains_key("small") {
         Size::Small
     } else {
         Size::Full
     };
     let wanted = Wanted::Attachment(&attachment, size);
-    read_image(&fetch(app, &account, wanted).await.ok()?)
+    let path = fetch(app, &account, wanted).await.ok()?;
+    if is_image {
+        read_image(&path)
+    } else {
+        read_pdf(&path)
+    }
 }
 
 fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Attachment>), String> {
@@ -281,20 +293,45 @@ fn text(error: impl ToString) -> String {
     error.to_string()
 }
 
-async fn find_and_fetch(
+fn find_attachment(
     app: &AppHandle,
     expected: &str,
     issue_id: &str,
     id: &str,
-) -> Result<(Attachment, PathBuf), String> {
+) -> Result<Attachment, String> {
     let (account, attachments) = saved_attachments(app, issue_id)?;
     if account != expected {
         return Err(OTHER_ACCOUNT.into());
     }
     let attachment = attachments.into_iter().find(|known| known.id == id);
-    let attachment = attachment.ok_or("This file is not attached any more.")?;
-    let path = fetch(app, &account, Wanted::Attachment(&attachment, Size::Full)).await?;
+    attachment.ok_or("This file is not attached any more.".into())
+}
+
+async fn find_and_fetch(
+    app: &AppHandle,
+    account: &str,
+    issue_id: &str,
+    id: &str,
+) -> Result<(Attachment, PathBuf), String> {
+    let attachment = find_attachment(app, account, issue_id, id)?;
+    let path = fetch(app, account, Wanted::Attachment(&attachment, Size::Full)).await?;
     Ok((attachment, path))
+}
+
+/// Finds out how the window can show a file that is not an image, and downloads it for that.
+#[tauri::command]
+pub async fn preview_attachment(
+    app: AppHandle,
+    account: String,
+    issue_id: String,
+    id: String,
+) -> Result<Preview, String> {
+    let attachment = find_attachment(&app, &account, &issue_id, &id)?;
+    if files::is_too_large(&attachment.name, attachment.size) {
+        return Ok(Preview::TooLarge);
+    }
+    let path = fetch(&app, &account, Wanted::Attachment(&attachment, Size::Full)).await?;
+    files::preview(&path).map_err(text)
 }
 
 /// Opens a file with its default app. What could be a program is only shown in the Finder, which

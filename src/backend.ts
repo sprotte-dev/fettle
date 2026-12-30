@@ -778,11 +778,21 @@ const fileUrl = (query: Record<string, string>) =>
 export const pictureUrl = (personId: string) => fileUrl({ person: personId });
 
 /**
- * The address of an image, which only works in an `img`. It fails when the image is not there or
- * when it is not certain which one is meant.
+ * The address of an image for an `img`, or of an attached PDF file for an `iframe`. It fails when the
+ * file is not there or when it is not certain which one is meant.
  */
 export const imageUrl = (account: string, issueId: string, image: ImageSource) =>
   fileUrl({ account, issue: issueId, ...image });
+
+export type Preview =
+  | { kind: "pdf" }
+  | { kind: "text"; text: string }
+  | { kind: "tooLarge" }
+  | { kind: "unknown" };
+
+/** Finds out how the window can show a file that is not an image. Needs a connection at first. */
+export const previewAttachment = (account: string, issueId: string, id: string) =>
+  invoke<Preview>("preview_attachment", { account, issueId, id });
 
 /**
  * Opens a file with its default app. Resolves to `false` when it could be a program, which is only

@@ -144,7 +144,7 @@ test("never loads an image from another website", async () => {
   expect(document.querySelector("img:not(.avatar img)")).toBeNull();
 });
 
-test("opens a file in a text, but Jira when two files have its name", async () => {
+test("shows a file in a text, but Jira when two files have its name", async () => {
   const menu = { id: "uuid", type: "file", alt: "menu.pdf" };
   backend.descriptions["2"] = {
     type: "doc",
@@ -154,15 +154,80 @@ test("opens a file in a text, but Jira when two files have its name", async () =
   const inText = () => document.querySelector<HTMLElement>(".file-button")!;
 
   await user.click(inText());
-  expect(backend.requests).toEqual([["open_attachment", "7"]]);
+  screen.getByRole("dialog", { name: "menu.pdf" });
+  cancel();
 
   const attachments = [attachment("7", "menu.pdf"), attachment("8", "menu.pdf")];
   backend.contents["2"] = { ...EMPTY_CONTENT, attachments };
   await finishSync({ changed: { issues: ["2"] } });
   await waitFor(() => expect(files().getAllByRole("listitem")).toHaveLength(2));
   await user.click(inText());
-  expect(backend.requests).toHaveLength(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(backend.opened).toHaveLength(1);
+});
+
+test("shows the file that a link in a comment leads to", async () => {
+  const file = (id: string) => `https://example.atlassian.net/secure/attachment/${id}/prices.csv`;
+  const link = (text: string, href: string) => ({
+    type: "text",
+    text,
+    marks: [{ type: "link", attrs: { href } }],
+  });
+  const paragraph = [link("the prices", file("7")), link("of another issue", file("8"))];
+  const body = { type: "doc", content: [{ type: "paragraph", content: paragraph }] };
+  backend.comments["2"] = [{ ...comment(1, ""), body }];
+  backend.previews["7"] = { kind: "text", text: "Tea;Price\nSencha;8,90\n" };
+  const user = await open({ attachments: [attachment("7", "prices.csv")] });
+
+  await user.click(screen.getByRole("link", { name: "the prices" }));
+  const viewer = within(screen.getByRole("dialog", { name: "prices.csv" }));
+  await viewer.findByRole("columnheader", { name: "Price" });
+  viewer.getByRole("cell", { name: "8,90" });
+  expect(backend.opened).toEqual([]);
+
+  cancel();
+  await user.click(screen.getByRole("link", { name: "of another issue" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(backend.opened).toEqual([file("8")]);
+});
+
+test("shows a long text in parts and a PDF file in a frame", async () => {
+  backend.previews["7"] = { kind: "text", text: `${"a".repeat(100_000)}The end` };
+  backend.previews["8"] = { kind: "pdf" };
+  const user = await open({
+    attachments: [attachment("7", "tea.log"), attachment("8", "menu.pdf")],
+  });
+
+  await user.click(files().getByRole("button", { name: /^tea\.log/ }));
+  const more = await screen.findByRole("button", { name: "Show more" });
+  expect(screen.queryByText(/The end$/)).toBeNull();
+  await user.click(more);
+  screen.getByText(/The end$/);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+  cancel();
+  await user.click(files().getByRole("button", { name: /^menu\.pdf/ }));
+  const frame = await screen.findByTitle<HTMLIFrameElement>("menu.pdf");
+  expect(new URL(frame.src).search).toBe("?account=me+example.atlassian.net&issue=2&attachment=8");
+});
+
+test("offers to save or open a file without a preview", async () => {
+  const user = await open({ attachments: [attachment("7", "labels.zip")] });
+  backend.previews["7"] = new Error("Could not reach Jira.");
+  await user.click(files().getByRole("button", { name: /^labels/ }));
+  const viewer = within(screen.getByRole("dialog", { name: "labels.zip" }));
+  await viewer.findByText(/could not be loaded: Could not reach Jira\./);
+
+  backend.previews["7"] = { kind: "unknown" };
+  await user.click(viewer.getByRole("button", { name: "Try again" }));
+  await viewer.findByText("Fettle has no preview for this kind of file.");
+  await user.click(viewer.getByRole("button", { name: "Save in Downloads" }));
+  await screen.findByText("Saved labels.zip in Downloads");
+  await user.click(viewer.getByRole("button", { name: "Open in default app" }));
+  expect(backend.requests).toEqual([
+    ["save_attachment", "7"],
+    ["open_attachment", "7"],
+  ]);
 });
 
 test("lists the newest files first and opens them", async ({ onTestFinished }) => {
@@ -193,7 +258,8 @@ test("lists the newest files first and opens them", async ({ onTestFinished }) =
   const { promise, resume } = pause();
   backend.onSend = () => promise;
   const pdf = files().getByRole("button", { name: /^2\.pdf/ });
-  await user.dblClick(pdf);
+  await user.pointer({ keys: "[MouseRight]", target: pdf });
+  await user.click(screen.getByRole("menuitem", { name: "Open in default app" }));
   expect(pdf.getAttribute("aria-busy")).toBe("true");
   await resume();
   expect(backend.requests).toEqual([["open_attachment", "1"]]);
@@ -203,10 +269,12 @@ test("says that it does not open programs, and saves with the right-click menu",
   const user = await open({ attachments: [attachment("7", "descale.command")] });
   const row = files().getByRole("button", { name: /^descale/ });
 
-  await user.click(row);
+  const showMenu = () => user.pointer({ keys: "[MouseRight]", target: row });
+  await showMenu();
+  await user.click(screen.getByRole("menuitem", { name: "Open in default app" }));
   await screen.findByText(/descale.command could be a program/);
 
-  await user.pointer({ keys: "[MouseRight]", target: row });
+  await showMenu();
   await user.click(screen.getByRole("menuitem", { name: "Save in Downloads" }));
   await screen.findByText("Saved descale.command in Downloads");
 });

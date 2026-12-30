@@ -19,7 +19,7 @@ export interface Files {
   /** Missing until they are loaded. */
   attachments: Attachment[] | undefined;
   showImage: (image: ShownImage) => void;
-  openFile: (attachment: Attachment) => void;
+  showFile: (attachment: Attachment) => void;
   openInJira: () => void;
 }
 
@@ -41,7 +41,7 @@ export function Media({ node }: { node: AdfNode }) {
   const { issueId, attachments = [] } = files;
   const known = attachments.find(({ mediaId }) => mediaId !== null && mediaId === id);
   const withName = attachments.filter((attachment) => attachment.name === name);
-  // Without an ID to compare, the name is enough to open a file when only one has it.
+  // Without an ID to compare, the name is enough to show a file when only one has it.
   const isCertain = withName.length === 1 && withName[0].mediaId === null;
   const file = known ?? (isCertain ? withName[0] : undefined);
   const isImage = file ? file.isImage : IMAGE_NAME.test(name) || Number(width) > 0;
@@ -54,7 +54,7 @@ export function Media({ node }: { node: AdfNode }) {
   const [open, hint] = isImage
     ? [() => files.showImage(image), "Show the image"]
     : file
-      ? [() => files.openFile(file), "Open the file"]
+      ? [() => files.showFile(file), "Show the file"]
       : [files.openInJira, "Open in Jira"];
   return <FileButton name={name} hint={hint} onClick={open} />;
 }

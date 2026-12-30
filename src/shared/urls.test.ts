@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { issueLink } from "./urls";
+import { attachmentLink, issueLink } from "./urls";
 
 const SITE = "https://tea.atlassian.net";
 
@@ -21,4 +21,25 @@ test("leaves all other links to the browser", () => {
     "mailto:tea@example.com",
   ];
   expect(others.filter((url) => issueLink(url, SITE))).toEqual([]);
+});
+
+test("finds the attachment that a link leads to", () => {
+  const paths = [
+    "/secure/attachment/12/menu.pdf",
+    "/secure/attachment/12",
+    "/secure/thumbnail/12/pot.png?default=false",
+    "/rest/api/3/attachment/content/12",
+    "/rest/api/latest/attachment/thumbnail/12",
+    "/jira/rest/api/3/attachment/content/12",
+    "/servicedesk/customershim/secure/attachment/12/menu.pdf",
+  ];
+  expect(paths.map((path) => attachmentLink(SITE + path, SITE))).toEqual(paths.map(() => "12"));
+
+  const others = [
+    "https://pot.atlassian.net/secure/attachment/12/menu.pdf",
+    `${SITE}/secure/attachment/12a`,
+    `${SITE}/secure/attachmentzip/12.zip`,
+    `${SITE}/browse/TEA-12`,
+  ];
+  expect(others.filter((url) => attachmentLink(url, SITE))).toEqual([]);
 });

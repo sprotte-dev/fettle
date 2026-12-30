@@ -5,7 +5,9 @@ use std::{fs, path::Path};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::{PICTURED, fields, key, me, paragraph, people, picture, project_of, status, summary};
+use super::{
+    PICTURED, SITE, fields, key, me, paragraph, people, picture, project_of, status, summary,
+};
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
@@ -20,7 +22,7 @@ pub(super) const COMMENTS: u32 = 37;
 const ACCOUNT: &str = "demo";
 
 /// By ID. The two called "steam.png" can only be told apart by their media ID.
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 11] = [
     ("1", "kettle.png"),
     ("2", "steam.png"),
     ("3", "steam.png"),
@@ -31,6 +33,10 @@ const FILES: [(&str, &str); 7] = [
     ),
     ("6", "descale.command"),
     ("7", "cupboard.png"),
+    ("8", "Tea prices.csv"),
+    ("9", "Tea labels.zip"),
+    ("10", "How to descale.md"),
+    ("11", "kettle.json"),
 ];
 const PICTURE: (usize, usize) = (640, 400);
 
@@ -141,12 +147,24 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
         "Has anyone looked inside?",
         "The lid was not closed. It is still silent with the lid closed.",
     ];
+    let file_link = |id: &str, name: &str| {
+        json!({ "type": "text", "text": name, "marks": [{ "type": "link", "attrs": {
+            "href": format!("{SITE}/rest/api/3/attachment/content/{id}"),
+        } }] })
+    };
     (0..COMMENTS as usize)
         .map(|index| {
             let mut body = document(texts[index % texts.len()]);
             let content = body["content"].as_array_mut().expect("it has a paragraph");
             match index {
                 5 => content.push(image("7", "cupboard.png")),
+                35 => content.push(json!({ "type": "paragraph", "content": [
+                    { "type": "text", "text": "Please use " },
+                    file_link("8", "Tea prices.csv"),
+                    { "type": "text", "text": " and print the " },
+                    file_link("9", "labels"),
+                    { "type": "text", "text": "." },
+                ] })),
                 34 => content.push(image("3", "steam.png")),
                 36 => content.extend([
                     checked("Lid closed", "check_mark"),
@@ -295,10 +313,60 @@ fn file(id: &str, name: &str, picture: (usize, usize)) -> Vec<u8> {
     match name.rsplit_once('.') {
         Some((_, "png")) => png(picture, id.parse().unwrap_or_default()),
         Some((_, "pdf")) => PDF.into(),
+        Some((_, "csv")) => PRICES.into(),
+        Some((_, "md")) => DESCALING.into(),
+        Some((_, "json")) => KETTLE.into(),
+        Some((_, "zip")) => b"PK\x05\x06".iter().copied().chain([0; 18]).collect(),
         Some((_, "command")) => "#!/bin/sh\necho 'Descaling'\n".into(),
         _ => "The spare kettle is in the cupboard next to the window.\n".into(),
     }
 }
+
+/// With semicolons, like Excel in many countries.
+const PRICES: &str = "Tea;Origin;Price per 100 g;Note
+Sencha;Japan;8,90;80 °C, two minutes
+Assam;India;5,20;\"Strong; good with milk\"
+Earl Grey;Blend;6,40;
+Rooibos;South Africa;4,10;\"No caffeine.
+Also good cold.\"
+";
+
+const DESCALING: &str = "---
+owner: Kitchen
+---
+# How to descale the kettle
+
+Do this **every month**, or when it gets *loud*. See [the supplier](https://example.com/descale).
+
+1. Fill it with `1 l` of water
+2. Add the vinegar
+   - White vinegar only
+   - ~~Red vinegar~~
+3. Boil it twice
+
+- [x] Buy vinegar
+- [ ] Tell everyone
+
+> Never use it for tea in between.
+
+| Water | Vinegar |
+| --- | --- |
+| 1 l | 100 ml |
+
+```sh
+kettle --descale --times 2
+```
+";
+
+const KETTLE: &str = r#"{
+  "name": "Spare kettle",
+  "litres": 1.7,
+  "whistles": false,
+  "owner": null,
+  "tags": ["kitchen", "urgent"],
+  "note": "He said \"boil it twice\""
+}
+"#;
 
 const PDF: &str = "%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj

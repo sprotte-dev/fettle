@@ -4,7 +4,7 @@
 use std::{
     fs::{self, File, FileTimes},
     hash::{DefaultHasher, Hash, Hasher},
-    io,
+    io::{self, Read},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicU64, Ordering},
@@ -14,6 +14,9 @@ use std::{
 #[cfg_attr(target_os = "macos", path = "files/mac.rs")]
 #[cfg_attr(windows, path = "files/windows.rs")]
 mod system;
+
+use encoding_rs::{Encoding, WINDOWS_1252};
+use serde::Serialize;
 
 use crate::app;
 use system::{is_running, quarantine, replace};
@@ -27,6 +30,13 @@ const LONGEST_NAME: usize = if cfg!(windows) { 100 } else { 200 };
 const UNFINISHED: &str = "unfinished";
 /// Complete files that only need to last until the app closes.
 const OVERSIZED: &str = "oversized";
+
+/// More text would slow the window down, in bytes.
+const LONGEST_TEXT: u64 = 5_000_000;
+/// How every PDF file starts.
+const PDF: &[u8] = b"%PDF-";
+/// Of a PDF, which has to fit into memory.
+const LARGEST_PDF: u64 = 50_000_000;
 
 /// Images that the window can show. SVG is not one of them, because it can contain scripts.
 const IMAGES: [(&str, &[&str]); 7] = [
@@ -349,6 +359,58 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// How the window can show a file that is not an image.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Preview {
+    Pdf,
+    Text { text: String },
+    TooLarge,
+    Unknown,
+}
+
+/// Whether a file with this name is too large for a preview, which saves downloading it.
+pub fn is_too_large(name: &str, size: u64) -> bool {
+    let (_, ending) = split_ending(name);
+    let is_pdf = ending.eq_ignore_ascii_case(".pdf");
+    size > if is_pdf { LARGEST_PDF } else { LONGEST_TEXT }
+}
+
+/// Decides by what is in the file, because its name can be wrong.
+pub fn preview(path: &Path) -> Result<Preview, FileError> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(PDF.len() as u64)
+        .read_to_end(&mut bytes)?;
+    if is_pdf(&bytes) {
+        return Ok(Preview::Pdf);
+    }
+    if file.metadata()?.len() > LONGEST_TEXT {
+        return Ok(Preview::TooLarge);
+    }
+    file.read_to_end(&mut bytes)?;
+    Ok(read_text(&bytes).map_or(Preview::Unknown, |text| Preview::Text { text }))
+}
+
+pub fn is_pdf(bytes: &[u8]) -> bool {
+    bytes.starts_with(PDF)
+}
+
+/// `None` when it is something else, or when only another app can make it readable.
+fn read_text(bytes: &[u8]) -> Option<String> {
+    let marked = Encoding::for_bom(bytes).map(|(encoding, _)| encoding);
+    let text = match (marked, str::from_utf8(bytes)) {
+        (None, Ok(text)) => text.into(),
+        // Excel on Windows saves CSV files like this.
+        (encoding, _) => encoding.unwrap_or(WINDOWS_1252).decode(bytes).0,
+    };
+    // Logs can contain colors, which start with an escape character.
+    let is_binary = |letter: char| letter.is_control() && !"\t\n\r\u{c}\u{1b}".contains(letter);
+    let is_text = !text.contains(is_binary) && !text.starts_with("{\\rtf");
+    is_text.then(|| text.into_owned())
+}
+
 /// Copies a file into a folder without replacing anything. Returns the name of the copy.
 pub fn save_copy(file: &Path, folder: &Path, name: &str) -> Result<String, FileError> {
     let name = safe_name(name);
@@ -501,6 +563,35 @@ mod tests {
         assert!(is_image("binary/octet-stream", "a.PNG"));
         assert!(!is_image("image/svg+xml", "a.png"));
         assert!(!is_image("application/octet-stream", "a.svg"));
+    }
+
+    #[test]
+    fn previews_files_by_their_content() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("file");
+        let show = |content: &[u8]| {
+            fs::write(&path, content).unwrap();
+            preview(&path).unwrap()
+        };
+        let text = |text: &str| Preview::Text { text: text.into() };
+
+        assert_eq!(
+            show("Tee;Preis\nGrün;5 €".as_bytes()),
+            text("Tee;Preis\nGrün;5 €")
+        );
+        assert_eq!(show(b"\xef\xbb\xbfTee"), text("Tee"));
+        assert_eq!(show(b"\xff\xfeT\0e\0e\0"), text("Tee"));
+        assert_eq!(show(b"Gr\xfcn;5 \x80"), text("Grün;5 €"));
+        assert_eq!(show(b""), text(""));
+        assert_eq!(show(b"%PDF-1.4"), Preview::Pdf);
+        assert_eq!(show(b"PK\x03\x04\0\0"), Preview::Unknown);
+        assert_eq!(show(b"{\\rtf1 Tea}"), Preview::Unknown);
+
+        let long = vec![b'a'; LONGEST_TEXT as usize + 1];
+        assert_eq!(show(&long), Preview::TooLarge);
+        assert!(is_too_large("tea.log", LONGEST_TEXT + 1));
+        assert!(!is_too_large("Tea.PDF", LONGEST_TEXT + 1));
+        assert!(is_too_large("Tea.PDF", LARGEST_PDF + 1));
     }
 
     #[test]
