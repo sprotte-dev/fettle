@@ -82,7 +82,10 @@
 @container issue (min-width: 940px) {
   .issue-content {
     display: grid;
-    grid-template: "head facts" auto "body facts" 1fr / minmax(0, 1fr) 300px;
+    grid-template:
+      "head facts" auto
+      "body facts" auto
+      "comments facts" 1fr / minmax(0, 1fr) 300px;
     column-gap: 32px;
     max-width: 1080px;
     padding: 24px 32px;
@@ -95,6 +98,10 @@
 
   .issue-body {
     grid-area: body;
+  }
+
+  .comments {
+    grid-area: comments;
     padding-bottom: 40px;
   }
 
@@ -116,6 +123,30 @@
 
   .issue-content .facts > :last-child {
     margin-bottom: 0;
+  }
+}
+
+/* On a large screen, the comments are next to the description instead of far below it. Longer lines
+   would only make the texts harder to read. */
+@container issue (min-width: 1400px) {
+  .issue-content {
+    grid-template:
+      "head comments facts" auto
+      "body comments facts" 1fr / minmax(0, 7fr) minmax(0, 5fr) 300px;
+    max-width: 1760px;
+  }
+
+  /* Loading older comments depends on where the texts end. */
+  .issue-body {
+    align-self: start;
+    margin-bottom: 40px;
+  }
+
+  .issue-content > .comments {
+    margin-top: 0;
+    padding: 0 0 40px 24px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
   }
 }
 

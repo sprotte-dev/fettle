@@ -107,9 +107,12 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
       (element) =>
         !facts.current?.contains(element) && element.getBoundingClientRect().bottom > top,
     );
+    // The comments can be next to the other texts, which count first.
+    const texts = visible.filter((element) => !element.closest(".comments"));
+    const candidates = texts.length > 0 ? texts : visible;
     // Of a list and its items, it is the item at the top of the page.
     const landmark =
-      visible.findLast((element) => element.getBoundingClientRect().top <= top) ?? visible[0];
+      candidates.findLast((element) => element.getBoundingClientRect().top <= top) ?? candidates[0];
     if (!landmark || page.scrollTop === 0) return change();
     const before = landmark.getBoundingClientRect().top;
     change();
@@ -358,25 +361,27 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                           Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
                         </button>
                       </p>
-                      <Comments
-                        key={`comments ${id}`}
-                        details={details}
-                        isCurrent={!isLoading && loadError === undefined}
-                        fresh={freshComments}
-                        wanted={wanted}
-                        spot={spot}
-                        onLeave={focusPage}
-                      >
-                        <CommentForm
-                          details={details}
-                          people={people}
-                          field={commentField}
-                          onLeave={focusPage}
-                        />
-                      </Comments>
                     </>
                   )}
                 </div>
+                {details && (
+                  <Comments
+                    key={`comments ${id}`}
+                    details={details}
+                    isCurrent={!isLoading && loadError === undefined}
+                    fresh={freshComments}
+                    wanted={wanted}
+                    spot={spot}
+                    onLeave={focusPage}
+                  >
+                    <CommentForm
+                      details={details}
+                      people={people}
+                      field={commentField}
+                      onLeave={focusPage}
+                    />
+                  </Comments>
+                )}
               </FilesContext>
             </IssueLinks>
           </div>

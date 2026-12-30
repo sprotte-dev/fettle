@@ -104,7 +104,7 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   const [isLoading, setLoading] = useState(false);
   const latestRequest = useRef(0);
   /** What the user was looking at when the older ones arrived. */
-  const place = useRef<{ comment: Element; top: number; hadFocus: boolean }>(undefined);
+  const place = useRef<{ kept?: Element; top: number; hadFocus: boolean }>(undefined);
 
   /** Resolves to all comments or to why it has failed, and to neither after another request. */
   async function request(): Promise<{ all?: Comment[]; error?: string }> {
@@ -115,11 +115,14 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
       if (!isLatest()) return {};
       const comment = section.current?.querySelector("article");
       const hadFocus = document.activeElement === section.current?.querySelector("button");
+      const top = section.current?.getBoundingClientRect().top ?? Infinity;
+      // On a large screen, the other texts are next to the comments and would scroll along.
+      const texts = section.current?.previousElementSibling?.getBoundingClientRect();
+      const isBesideTexts = texts !== undefined && texts.bottom > Math.max(top, 0);
       // Further down, nothing on the screen moves.
-      const isInSight =
-        section.current && section.current.getBoundingClientRect().top < innerHeight;
-      if (comment && (isInSight || hadFocus)) {
-        place.current = { comment, top: comment.getBoundingClientRect().top, hadFocus };
+      if (comment && (top < innerHeight || hadFocus)) {
+        const kept = isBesideTexts ? undefined : comment;
+        place.current = { kept, top: comment.getBoundingClientRect().top, hadFocus };
       }
       setLoaded(all);
       return { all };
@@ -153,10 +156,10 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   // Nothing may move away from under the eyes of the user.
   useLayoutEffect(() => {
     if (!place.current) return;
-    const { comment, top, hadFocus } = place.current;
+    const { kept, top, hadFocus } = place.current;
     place.current = undefined;
-    const scroller = comment.closest(".issue");
-    if (scroller) scroller.scrollTop += comment.getBoundingClientRect().top - top;
+    const scroller = kept?.closest(".issue");
+    if (kept && scroller) scroller.scrollTop += kept.getBoundingClientRect().top - top;
     if (hadFocus && document.activeElement === document.body) onLeave();
   }, [loaded, onLeave]);
 
