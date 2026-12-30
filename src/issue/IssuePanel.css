@@ -27,8 +27,16 @@
   text-overflow: ellipsis;
 }
 
-.issue-panel .toolbar :is(.key, .unsent) {
+.issue-panel .toolbar :is(.key, .flagged, .unsent) {
   flex-shrink: 0;
+}
+
+.issue-panel .toolbar .flagged {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  /* Small text needs more contrast than the icon. */
+  color: color-mix(in srgb, var(--flag) 85%, var(--text));
 }
 
 /* The fields are in sight then, see below. */
@@ -40,8 +48,15 @@
 
 /* There is no space for all of them. */
 @container issue-panel (width < 440px) {
-  .issue-panel .toolbar .parent:has(~ .unsent) {
+  .issue-panel .toolbar :is(.parent:has(~ .unsent), .flagged span) {
     display: none;
+  }
+
+  .issue-panel .toolbar .unsent {
+    flex-shrink: 1;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 }
 

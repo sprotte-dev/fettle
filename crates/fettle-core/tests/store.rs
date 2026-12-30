@@ -34,6 +34,7 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
             updated: updated.parse().unwrap(),
             is_mine: true,
             in_sprint: false,
+            is_flagged: false,
         },
         details_from: Some(updated.parse().unwrap()),
         description: None,

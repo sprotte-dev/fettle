@@ -23,6 +23,7 @@ use crate::{
         search::IDS_PER_REQUEST,
         unless_refused,
     },
+    list::ListId,
     store::{StoreError, inbox::InboxUpdate},
 };
 
@@ -167,8 +168,9 @@ impl Syncer {
         }
         issues.extend(new);
         // Most of the issues that mention the user have no news, and nothing would keep them.
-        let with_events: HashSet<&String> = events.iter().map(|(id, _)| id).collect();
-        issues.retain(|details| with_events.contains(&details.issue.id));
+        let in_inbox = self.store.list_ids(&ListId::Inbox)?;
+        let kept: HashSet<&String> = events.iter().map(|(id, _)| id).chain(&in_inbox).collect();
+        issues.retain(|details| kept.contains(&details.issue.id));
 
         let (changed, alerts) = self.store.save_inbox(&InboxUpdate {
             issues,
@@ -206,13 +208,16 @@ impl Syncer {
     }
 
     async fn load_missing(&mut self) -> Result<(), SyncError> {
-        let missing = self.store.missing_in_inbox()?;
+        let missing = self.store.missing_in_inbox(&self.lists.fields)?;
         if missing.is_empty() {
             return Ok(());
         }
         let issues = load_blocks(&self.jira, &missing, &self.lists.fields, false).await?;
         self.changed.extend(self.store.save_issues(&issues)?);
-        let gone = not_in(&missing, &issues);
+        // Those that only lack a field can be missing in the answer for other reasons.
+        let saved = self.store.complete_ids(&missing, &[], false)?;
+        let mut gone = not_in(&missing, &issues);
+        gone.retain(|id| !saved.contains(*id));
         if !gone.is_empty() {
             self.changed.extend(self.store.forget_events(&gone)?);
         }

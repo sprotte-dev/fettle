@@ -11,6 +11,7 @@ import { EmptyList } from "../lists/ListPage";
 import { useSelection } from "../lists/useSelection";
 import { useActions, useProvide } from "../shared/actions";
 import { Avatar } from "../shared/Avatar";
+import { FlagIcon } from "../shared/FlagIcon";
 import { fullDate, shortDate } from "../shared/dates";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ReadIcon } from "../shared/icons";
@@ -303,7 +304,10 @@ const Row = memo(function Row({ item, isSelected, isMarked }: RowProps) {
       <span className="dot" role="img" aria-label={isUnread(item) ? "Unread" : undefined} />
       <Avatar person={pieces[0].person} />
       <span className="key muted">{issue.key}</span>
-      <span className="summary">{issue.summary}</span>
+      <span className="summary">
+        {issue.isFlagged && <FlagIcon />}
+        {issue.summary}
+      </span>
       <time className="muted" dateTime={created} {...tip(fullDate(created))}>
         {shortDate(created)}
       </time>

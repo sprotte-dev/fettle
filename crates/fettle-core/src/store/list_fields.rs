@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension};
 #[cfg(debug_assertions)]
 use super::json;
 use super::{
-    Changed, Store, StoreError, all_lists, choice, lists::account, read_json, save_choices,
-    save_setting,
+    Changed, Store, StoreError, all_lists, choice, lists::account, read_ids, read_json,
+    save_choices, save_setting,
 };
 #[cfg(debug_assertions)]
 use crate::fields::FieldValue;
@@ -16,6 +16,7 @@ use crate::fields::{FieldChoice, SiteField, kind_in_every_list};
 /// The setting with the IDs of the chosen fields.
 const CHOSEN: &str = "listFields";
 const ALL: &str = "fields";
+const FLAGS: &str = "flags";
 
 impl Store {
     /// All fields of the site that lists can show, by name.
@@ -29,18 +30,33 @@ impl Store {
         Ok(fields.collect())
     }
 
-    /// Replaces the fields of the site. The user's choice stays.
-    pub fn save_site_fields(&mut self, fields: &[SiteField]) -> Result<Changed, StoreError> {
+    /// Replaces the fields of the site. The user's choice stays. `flags` are the IDs of those that
+    /// flag an issue: every list has them, like a field that the user has chosen.
+    pub fn save_site_fields(
+        &mut self,
+        fields: &[SiteField],
+        flags: &[String],
+    ) -> Result<Changed, StoreError> {
         let before = self.list_fields()?;
         let mut fields = fields.to_vec();
         fields.sort_by_cached_key(|SiteField { field, .. }| {
             (field.name.to_lowercase(), field.id.clone())
         });
-        save_choices(&self.db, ALL, &fields)?;
-        Ok(Changed {
-            projects: self.list_fields()? != before,
-            ..Default::default()
-        })
+        let transaction = self.write()?;
+        save_choices(&transaction, ALL, &fields)?;
+        let mut changed = Changed::default();
+        if self::flags(&transaction)? != flags {
+            let loaded = fields_to_load(&transaction)?;
+            save_choices(&transaction, FLAGS, &flags)?;
+            for id in flags.iter().filter(|id| !loaded.contains(id)) {
+                show_loaded_values(&transaction, id)?;
+            }
+            changed.issues = read_ids(&transaction, "SELECT id FROM issues", [])?;
+            changed.lists = all_lists(&transaction)?;
+        }
+        transaction.commit()?;
+        changed.projects = self.list_fields()? != before;
+        Ok(changed)
     }
 
     /// Shows a field in lists, or removes it. Issues whose page is loaded have it at once, the next
@@ -58,7 +74,7 @@ impl Store {
             projects: true,
             ..Default::default()
         };
-        if kind_in_every_list(id).is_some() {
+        if kind_in_every_list(id).is_some() || flags(&transaction)?.iter().any(|flag| flag == id) {
             transaction.commit()?;
             return Ok(changed);
         }
@@ -71,15 +87,7 @@ impl Store {
             [&path],
         )?;
         if is_chosen {
-            transaction.execute(
-                "UPDATE issues SET fields = json_set(fields, ?1, json(coalesce(
-                    (SELECT filled.value -> '$.value' FROM json_each(content, '$.fields') AS filled
-                     WHERE filled.value ->> '$.id' = ?2), 'null')))
-                 FROM issue_details
-                 WHERE issue_id = issues.id AND fields IS NOT NULL
-                   AND details_ms >= updated_ms AND json_type(content, '$.fields') = 'array'",
-                [&path, id],
-            )?;
+            show_loaded_values(&transaction, id)?;
             let all: Vec<SiteField> = choice(&transaction, ALL)?.unwrap_or_default();
             let site_field = all.into_iter().find(|site| site.field.id == id);
             // Jira would only say that the issues of all other projects do not have it.
@@ -120,11 +128,35 @@ impl Store {
     }
 }
 
-/// The IDs of the chosen fields that a list does not have anyway.
+/// The IDs of the chosen fields that a list does not have anyway, and of those that flag an issue.
 pub(super) fn fields_to_load(db: &Connection) -> Result<Vec<String>, StoreError> {
     let mut ids = chosen(db)?;
     ids.retain(|id| kind_in_every_list(id).is_none());
+    for flag in flags(db)? {
+        if !ids.contains(&flag) {
+            ids.push(flag);
+        }
+    }
     Ok(ids)
+}
+
+/// The IDs of the fields that flag an issue. Empty until the sync has asked for all fields.
+pub(super) fn flags(db: &Connection) -> Result<Vec<String>, StoreError> {
+    Ok(choice(db, FLAGS)?.unwrap_or_default())
+}
+
+/// Gives the lists a field of all issues whose page is loaded.
+fn show_loaded_values(db: &Connection, id: &str) -> Result<(), StoreError> {
+    db.execute(
+        "UPDATE issues SET fields = json_set(fields, ?1, json(coalesce(
+            (SELECT filled.value -> '$.value' FROM json_each(content, '$.fields') AS filled
+             WHERE filled.value ->> '$.id' = ?2), 'null')))
+         FROM issue_details
+         WHERE issue_id = issues.id AND fields IS NOT NULL
+           AND details_ms >= updated_ms AND json_type(content, '$.fields') = 'array'",
+        [&path_of(id), id],
+    )?;
+    Ok(())
 }
 
 fn chosen(db: &Connection) -> Result<Vec<String>, StoreError> {

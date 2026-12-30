@@ -13,7 +13,7 @@ use super::{
     Changed, Store, StoreError, SyncState,
     fields::{share_form, share_status_options, shared_form, shared_tabs},
     json,
-    list_fields::{fields_to_load, path_of},
+    list_fields::{fields_to_load, flags, path_of},
     lists::{account, keep},
     pictures::save_pictures,
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
@@ -172,8 +172,9 @@ impl Store {
             .filter(|state| state.account == account)
             .ok_or(StoreError::NoAccount)?;
         let unsent = queue::unsent(&snapshot, account)?;
+        let flags = flags(&snapshot)?;
         for issue in &mut found {
-            show_changes(issue, &unsent, &state.user);
+            show_changes(issue, &unsent, &state.user, &flags);
         }
         Ok(found)
     }
@@ -231,7 +232,8 @@ impl Store {
         };
         let status_in_jira = details.issue.status.clone();
         let unsent = queue::unsent(&snapshot, &state.account)?;
-        show_changes(&mut details.issue, &unsent, &state.user);
+        let flags = flags(&snapshot)?;
+        show_changes(&mut details.issue, &unsent, &state.user, &flags);
 
         // Until the new status is sent, the user can always go back.
         if details.issue.status.id != status_in_jira.id
@@ -761,18 +763,19 @@ pub(super) fn read_issues(
     rest: &str,
     params: impl Params,
 ) -> Result<Vec<Issue>, StoreError> {
+    let flags = flags(db)?;
     let mut query = db.prepare(&format!("SELECT {LIST_COLUMNS}, {IN_SPRINT} {rest}"))?;
     let issues = query
         .query_map(params, |row| {
             let mut issue = read_issue(row)?;
-            show_changes(&mut issue, unsent, user);
+            show_changes(&mut issue, unsent, user, &flags);
             Ok(issue)
         })?
         .collect::<Result<_, _>>()?;
     Ok(issues)
 }
 
-/// `show_changes` fills in `is_mine`, because it depends on unsent changes too.
+/// `show_changes` fills in `is_mine` and `is_flagged`, because they depend on unsent changes too.
 fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
     let fields: Option<Fields> = read_json(row, "fields")?;
     Ok(Issue {
@@ -785,16 +788,21 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
         updated: read_time(row, "updated_ms")?,
         is_mine: false,
         in_sprint: row.get("in_sprint")?,
+        is_flagged: false,
         is_complete: fields.is_some(),
         fields: fields.unwrap_or_default(),
     })
 }
 
-fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person) {
+fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, flags: &[String]) {
     for change in unsent {
         if change.issue_id == issue.id {
             change.edit.apply_to(issue);
         }
     }
     issue.is_mine = issue.assignee.as_ref().is_some_and(|a| a.id == user.id);
+    let others = &issue.fields.others;
+    issue.is_flagged = flags
+        .iter()
+        .any(|id| matches!(others.get(id), Some(Some(_))));
 }

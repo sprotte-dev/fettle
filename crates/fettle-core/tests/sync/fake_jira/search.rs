@@ -188,6 +188,7 @@ impl FakeJira {
         let with_transitions = expands("transitions");
         let issues = self.issues.iter();
         let found: Vec<_> = issues
+            .filter(|issue| self.missing_details != Some(issue.id))
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
                 let mut body = for_list(issue, with_transitions, &self.form_of_done());

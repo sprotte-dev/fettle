@@ -145,6 +145,7 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
                     fields: Fields {
                         kind: Some(Kind {
                             id: "10004".into(),
@@ -263,6 +264,7 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
                     fields: Fields::default(),
                     is_complete: true,
                 },
@@ -288,6 +290,7 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-07-01T07:00:00Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
                     fields: Fields::default(),
                     is_complete: true,
                 },

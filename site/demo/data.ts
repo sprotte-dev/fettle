@@ -69,6 +69,7 @@ interface More {
   due?: number;
   labels?: string[];
   parent?: string;
+  isFlagged?: boolean;
 }
 type Row = [
   key: string,
@@ -131,7 +132,7 @@ const ROWS: Row[] = [
     "Bug",
     ME,
     3,
-    { due: 2, labels: ["firmware"] },
+    { due: 2, labels: ["firmware"], isFlagged: true },
   ],
   [
     "SHOP-139",
@@ -141,7 +142,7 @@ const ROWS: Row[] = [
     "Bug",
     ME,
     6.5,
-    { labels: ["email"] },
+    { labels: ["email"], isFlagged: true },
   ],
   ["ROOM-24", "Print the winter menu", "todo", 3, "Task", ME, 9, { due: 6 }],
   [
@@ -235,7 +236,7 @@ const ROWS: Row[] = [
     "Bug",
     ALEX,
     3.4,
-    { labels: ["checkout"], parent: "SHOP-96" },
+    { labels: ["checkout"], parent: "SHOP-96", isFlagged: true },
   ],
   ["SHOP-155", "Let people reorder their last basket", "todo", 3, "Story", null, 4.4],
   [
@@ -328,6 +329,7 @@ export const ISSUES: Issue[] = ROWS.map(
       assignee,
       updated: hoursAgo(hours),
       isMine: assignee === ME,
+      isFlagged: more.isFlagged ?? false,
       kind: kind(type),
       labels: more.labels ?? [],
       parent: parent ? { id: idOf(parent[0]), key: parent[0], summary: parent[1] } : null,
