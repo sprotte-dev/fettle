@@ -21,7 +21,7 @@ GitHub Actions runs the tests, format and lint checks and a debug build for ever
 
 ## Windows
 
-There is no installer yet. To try a change on a Windows PC, open its run of the workflow "CI" on GitHub, download the artifact `fettle-windows-debug` and start `fettle.exe`. With made-up data, in PowerShell:
+To try a change on a Windows PC, open its run of the workflow "CI" on GitHub and download the artifact `fettle-windows-debug`. It has an installer for "Fettle Dev", which stays apart from an installed Fettle, and `fettle.exe`, which runs without being installed. With made-up data, in PowerShell:
 
 ```powershell
 $env:FETTLE_DEMO = "1"
@@ -29,6 +29,8 @@ $env:FETTLE_DEMO = "1"
 ```
 
 The scripts for `bun run app` and `bun run demo` are for the Mac. To build on Windows, install Rust with the Visual Studio C++ build tools and Bun, then run `bun install` and `bunx tauri dev`.
+
+The installer comes from Tauri's template for NSIS. It needs no administrator and puts Fettle into `%LOCALAPPDATA%\Fettle`, next to the folder with the data. `src-tauri/installer.nsh` adds what the uninstaller has to clean up.
 
 ## Updates
 
@@ -41,13 +43,15 @@ To try an update without a release, use a throwaway key, an identifier of its ow
 3. Serve `latest.json` with `version`, `notes` and, under `platforms`, the `url` and `signature` (the content of the `.sig` file) for `darwin-aarch64`.
 4. Put the older version into Applications and start it with `open --env FETTLE_DEMO=1`.
 
+On Windows, build with `--bundles nsis`, sign the installer itself with `bunx tauri signer sign --app-version <version>`, and name the platform `windows-x86_64`. The installer starts the new version without the variables of the old one, so set `FETTLE_DEMO` for the whole user.
+
 Fettle asks once a day, and after a failure again within an hour. To make it ask again, delete the folder of the test identifier in `~/Library/WebKit`.
 
 ## Releases
 
-1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update.
+1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update, on both systems: say "On the Mac" or "On Windows" where it matters.
 2. After the merge, start the workflow "Release" (`.github/workflows/release.yml`) on `main`. When the app is built, GitHub asks for an approval, because the next job gets the key for updates.
-3. The result is a draft. Download `Fettle.dmg` from it with a browser and try it. If something is wrong, fix it and start the workflow again: it replaces the draft.
+3. The result is a draft. Download `Fettle.dmg` and `Fettle-Setup.exe` from it with a browser and try them. If something is wrong, fix it and start the workflow again: it replaces the draft.
 4. Publish the draft. Only this creates the tag, and Fettle offers the update from then on. GitHub can name the previous release for about two minutes longer, and until then "Check now" says "This is the latest version".
 
 Never withdraw a published release: installed versions do not go back. Publish a better one instead.
