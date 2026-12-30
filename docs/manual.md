@@ -176,6 +176,10 @@ A downloaded Fettle asks GitHub once a day whether there is a new version, and s
 
 The login is in the macOS Keychain, which only lets known programs read it. Fettle has no certificate from Apple yet, so every update is a new program for macOS. It asks for the password of your Mac before Fettle may use the login: choose "Always Allow".
 
+On Windows, the login is in the Credential Manager, which does not ask. During an update, Fettle closes, a small window shows the progress, and the new version starts.
+
+To remove Fettle from Windows, open Settings, Apps, Installed apps. Your issues and the login stay, unless you choose "Delete the application data" there. This also deletes changes that are not in Jira yet.
+
 ### If you build Fettle yourself
 
 A version that you have built does not look for updates. Quit Fettle, get the new version with `git pull` and run `bun run install-app` again. To switch to the download, quit Fettle and drag the downloaded one over it. Your login, issues and unsent changes stay.
@@ -197,7 +201,7 @@ An older version cannot open the database of a newer one. Before a new version c
 
 To go back, quit Fettle and install the older version. All versions are on the [page of the releases](https://github.com/sprotte-dev/fettle/releases). If it opens your data, you are done. Only if it says that the database was created by a newer version, quit it again and use the copy:
 
-1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist.
+1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist. On Windows, the folder is `%LOCALAPPDATA%\dev.sprotte.fettle`.
 2. Rename `fettle.before-update.db` to `fettle.db`.
 
 The copy is from the last update that tried to change the database, which can be several versions ago. Only versions that know its format can open it. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at that time are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.

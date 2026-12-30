@@ -351,6 +351,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 3. Tony tries the draft and publishes it with one click. Only then do the tag and the public download exist, and Fettle offers the update. Before that, everyone with a GitHub account can already get the files from the page of the run, because the repository is public.
 
 - **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half has been started with Rosetta, not on a real Intel Mac. Fettle needs macOS 26, the last version for Intel Macs. It has only been used on macOS 27 so far.
+- **One installer for Windows:** `Fettle-Setup.exe` for x64, which Windows on ARM can run as well. It installs for one user and needs no administrator.
 - **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.
 - **Secrets** belong to a GitHub environment "release" that only works on `main` and that Tony has to approve for each run. The workflow has no other trigger than the button, so pull requests and forks never get near it. The job with the secrets runs none of the code that the app is made of and cannot write to the repository. No job uses a cache that others could have filled.
 - **`fettle-cli` is not part of the download.** It would be a second program with its own Keychain question. Whoever needs it can still build it.
@@ -412,8 +413,27 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 
 **It ships**
 
-- [ ] Installer, updates and the release workflow
-- [ ] Decide on code signing. Without it, Windows will probably warn users.
+- [x] Installer, updates and the release workflow, tried from one version to the next on GitHub's Windows with made-up data
+- [ ] First release for Windows, after Tony has tried its draft on a real PC. Then README and website.
+- [ ] Tony decides on code signing
+
+### The signature on Windows
+
+Checked on 2026-12-30:
+
+| Way | Cost | What it means |
+|---|---|---|
+| None | Free | Windows [warns](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) with "Windows protected your PC", and "Run anyway" is behind "More info". Every version starts again without a reputation. Where [Smart App Control](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Fettle does not start at all. |
+| [SignPath Foundation](https://signpath.org/terms) | Free for open source | Windows shows "SignPath Foundation" as the publisher. The project needs a release first, a page about signing, and an approval by hand for every release. |
+| [Certum Open Source](https://shop.certum.eu/open-source-code-signing-on-simplysign.html) | About 49 EUR | Windows shows Tony's name after "Open Source Developer". It is not clear whether GitHub Actions can use it. |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | About 10 USD a month | Individuals only in the USA and Canada |
+| [Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | Free | Microsoft signs the app, but it has to be packed as MSIX, and the Store updates it instead of Fettle. |
+
+No certificate removes the warning at once any more, not even an expensive one. It disappears when enough people have installed Fettle, and with a certificate this carries over to the next version.
+
+**Suggestion:** the first release without a certificate, as on the Mac, then apply at SignPath, which only accepts projects with a release.
+
+Updates do not depend on any of this, because Fettle checks its own signature, and files that it loads itself cause no warning. Smart App Control is the exception.
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 
