@@ -139,7 +139,8 @@ impl Entry {
 fn value(id: Option<String>, text: Option<String>) -> Option<HistoryValue> {
     let id = id.filter(|id| !id.is_empty());
     let has_several = id.as_ref().is_some_and(|id| id.starts_with('['));
-    let text = text?;
+    // Archiving an issue has only the raw value. An empty text means that there is none.
+    let text = text.or_else(|| id.clone())?;
     let text = if has_several {
         without_brackets(&text)
     } else {

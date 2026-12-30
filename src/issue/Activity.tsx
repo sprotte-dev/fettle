@@ -86,9 +86,11 @@ export function Activity(props: Props) {
   }, [isUnknown, sought]);
 
   const lacksComments = hasComments && missing > 0;
-  // Changes between comments that are not there yet would look as if nobody had written anything.
   const oldest = comments[0] ? Date.parse(comments[0].created) : Infinity;
-  const since = lacksComments ? oldest : -Infinity;
+  // Changes between comments that are not there yet would look as if nobody had written anything.
+  // Once the user has asked for them, the page says that they are loading or could not be loaded.
+  const saysWhy = isExpanded && (isLoading || error !== undefined);
+  const since = lacksComments && !saysWhy ? oldest : -Infinity;
   const changes = hasChanges
     ? changesOf(details, history.entries).filter(({ created }) => Date.parse(created) >= since)
     : [];

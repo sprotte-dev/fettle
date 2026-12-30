@@ -12,6 +12,7 @@ const NAMES: Record<string, string> = {
   timeoriginalestimate: "Original estimate",
   IssueParentAssociation: "Parent",
   Version: "Affects version",
+  softArchived: "Archived",
 };
 
 const DURATIONS = ["timespent", "timeestimate", "timeoriginalestimate"];

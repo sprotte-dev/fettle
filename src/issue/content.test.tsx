@@ -916,7 +916,9 @@ test("loads the history again after a change and says why it is missing", async 
 test("shows everything that is here even if Jira does not send the older comments", async () => {
   backend.comments["2"] = Array.from({ length: 9 }, (_, day) => comment(day + 1, `${day + 1}`));
   backend.olderComments["2"] = new Error("Could not reach Jira.");
-  backend.history["2"] = Array.from({ length: 15 }, (_, day) => change(day + 10, NEW_STATUS));
+  const beforeTheComments = { ...change(1, NEW_STATUS), id: "0", created: "2026-01-01T09:00:00Z" };
+  const later = Array.from({ length: 15 }, (_, day) => change(day + 10, NEW_STATUS));
+  backend.history["2"] = [beforeTheComments, ...later];
   const user = await open();
   await user.click(show("All"));
   await waitFor(() => expect(shownChanges()).toHaveLength(15));
@@ -926,6 +928,7 @@ test("shows everything that is here even if Jira does not send the older comment
 
   await activity().findByText(/Could not reach Jira/);
   expect(shownComments()).toHaveLength(9);
+  expect(shownChanges()).toHaveLength(16);
 });
 
 test("leaves the comment field in its place when the history arrives", async () => {

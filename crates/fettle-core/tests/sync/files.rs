@@ -429,6 +429,10 @@ async fn loads_the_whole_history_without_what_jira_only_notes_for_itself() {
                     "field": "Reviewer", "from": "[]", "fromString": "[]",
                     "to": "[sam, kim]", "toString": "[Sam Potter, Kim Kettle]",
                 },
+                {
+                    "field": "softArchived", "from": "false", "fromString": null,
+                    "to": "true", "toString": null,
+                },
             ]),
         ),
     ];
@@ -467,6 +471,11 @@ async fn loads_the_whole_history_without_what_jira_only_notes_for_itself() {
                 "Reviewer".into(),
                 None,
                 value(Some("[sam, kim]"), "Sam Potter, Kim Kettle")
+            ),
+            (
+                "softArchived".into(),
+                value(Some("false"), "false"),
+                value(Some("true"), "true")
             ),
         ]
     );
