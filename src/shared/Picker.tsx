@@ -7,7 +7,7 @@ import { finder } from "./text";
 import "./Picker.css";
 
 /** Nobody scrolls further than this, typing a name is faster. */
-const MOST_ROWS = 100;
+export const MOST_ROWS = 100;
 
 export interface Choice<T> {
   id: string;

@@ -131,7 +131,8 @@ export interface View {
   isStart?: boolean;
   /** Only on the page with the releases of a project. */
   createRelease?: () => void;
-  /** Only on the page of a release that can be changed. */
+  /** Both only on the page of a release that can be changed. */
+  addToRelease?: () => void;
   editRelease?: () => void;
   chooseSprint?: () => void;
   /** Asks which columns of the board to show. */
@@ -463,6 +464,10 @@ const ALL = {
   createRelease: {
     name: "New release",
     prepare: ({ view }) => view?.createRelease,
+  },
+  addToRelease: {
+    name: "Add issues to the release",
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.addToRelease),
   },
   editRelease: {
     name: "Edit release",

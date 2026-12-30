@@ -175,10 +175,11 @@ export function ListPage(props: Props) {
     unsaved: toSave,
     addToDashboard: () =>
       actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
-    editRelease:
-      release && !release.isArchived
-        ? () => actions.shell.manageRelease({ kind: "edit", release })
-        : undefined,
+    ...(release &&
+      !release.isArchived && {
+        addToRelease: () => actions.shell.manageRelease({ kind: "addIssues", release }),
+        editRelease: () => actions.shell.manageRelease({ kind: "edit", release }),
+      }),
     leave: isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });

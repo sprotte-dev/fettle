@@ -1,10 +1,12 @@
 import { changeRelease, type Release, type ReleaseChange } from "../backend";
 import type { Shell } from "../shared/actions";
 import type { Item } from "../shared/Menu";
+import type { Anchor } from "../shared/Popover";
 
 /** What needs a dialog. */
 export type ReleaseTask =
   | { kind: "create"; projectId: string }
+  | { kind: "addIssues"; release: Release; anchor?: Anchor }
   | { kind: "edit"; release: Release }
   | { kind: "finish"; release: Release }
   | { kind: "delete"; release: Release };

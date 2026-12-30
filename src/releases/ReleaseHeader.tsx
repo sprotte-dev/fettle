@@ -40,19 +40,31 @@ export function ReleaseHeader({ release, list }: Props) {
           {dateText(release)}
         </span>
         <Progress issues={issues} />
-        <span className="space" />
-        <button type="button" className="step" onClick={next.run}>
-          {next.name}
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={`Options of ${release.name}`}
-          {...tip("Edit, archive or delete")}
-          onClick={(event) => setMenu(event.currentTarget)}
-        >
-          <MoreIcon />
-        </button>
+        <span className="steps">
+          {!release.isArchived && (
+            <button
+              type="button"
+              className="step"
+              onClick={({ currentTarget: anchor }) =>
+                shell.manageRelease({ kind: "addIssues", release, anchor })
+              }
+            >
+              Add issues
+            </button>
+          )}
+          <button type="button" className="step" onClick={next.run}>
+            {next.name}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={`Options of ${release.name}`}
+            {...tip("Edit, archive or delete")}
+            onClick={(event) => setMenu(event.currentTarget)}
+          >
+            <MoreIcon />
+          </button>
+        </span>
       </div>
       {description && <p>{description}</p>}
       {menu && (

@@ -56,7 +56,8 @@ impl FakeJira {
                 return ids.any(|id| id == issue.id.to_string());
             }
             if jql.starts_with("text ~") {
-                return true;
+                let is_in = |project| jql.contains(&format!("project = {project} "));
+                return !jql.contains("project = ") || is_in(issue.project);
             }
             if let Some(is_in_release) = self.search_release(issue, jql) {
                 return is_in_release;

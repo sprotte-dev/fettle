@@ -178,6 +178,9 @@ function save(id: string, edit: Edit) {
     const { added, removed } = edit.value;
     const labels = issue.labels.filter((label) => !removed.includes(label));
     change(id, { labels: [...labels, ...added] });
+  } else if (edit.field === "entries") {
+    // Only the page of a release does this, and it only adds.
+    for (const { id: release } of edit.value.added) (lists[`release:${release}`] ??= []).push(id);
   } else if (edit.field === "field") {
     // Only the reporter, see `FORM_OF_ISSUE`.
     const { value } = edit.value;

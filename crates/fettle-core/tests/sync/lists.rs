@@ -757,20 +757,28 @@ async fn an_issue_of_a_project_gets_its_details_when_it_joins_the_sprint() {
 async fn finds_and_opens_issues_that_are_not_saved() {
     let mut tea = someone_elses(3);
     tea.summary = "Order more tea";
-    let setup = Setup::with_issues(vec![mine(1), someone_elses(2), tea]).await;
+    let elsewhere = FakeIssue {
+        project: 11,
+        ..someone_elses(2)
+    };
+    let setup = Setup::with_issues(vec![mine(1), elsewhere, tea]).await;
     let mut syncer = setup.syncer();
     assert!(syncer.login().is_none());
     sync(&mut syncer).await;
     let login = syncer.login().unwrap();
 
-    let found = async |query: &str| -> Vec<String> {
-        let found = login.find(query).await.unwrap();
+    let found_in = async |query: &str, project_id: Option<&str>| -> Vec<String> {
+        let found = login.find(query, project_id).await.unwrap();
         let found = setup.store().show_found(found).unwrap();
         found.into_iter().map(|issue| issue.id).collect()
     };
+    let found = async |query: &str| found_in(query, None).await;
     // Text search finds everything, including the direct match for DEMO-2.
     assert_eq!(found("tea").await, ["3", "1", "2"]);
     assert_eq!(found("demo-2").await, ["2", "1", "3"]);
+    // Issue 2 is in another project, and only its key finds it.
+    assert_eq!(found_in("tea", Some("10")).await, ["3", "1"]);
+    assert_eq!(found_in("demo-2", Some("10")).await, ["2", "1", "3"]);
 
     let link = "https://example.atlassian.net/browse/DEMO-3?focusedCommentId=1";
     let key = lookup::key_of(link).unwrap();

@@ -112,8 +112,12 @@ impl JiraClient {
     }
 
     /// Finds issues by words in any of their texts, the latest first. The last word may be
-    /// unfinished.
-    pub async fn find(&self, text: &str) -> Result<Vec<IssueDetails>, JiraError> {
+    /// unfinished. With a project, only its issues take up the limited number of results.
+    pub async fn find(
+        &self,
+        text: &str,
+        project_id: Option<&str>,
+    ) -> Result<Vec<IssueDetails>, JiraError> {
         let words: Vec<String> = text
             // Everything else has a meaning of its own in Jira's search.
             .split(|letter: char| !letter.is_alphanumeric())
@@ -123,7 +127,9 @@ impl JiraClient {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let jql = format!("text ~ \"{}\" ORDER BY updated DESC", words.join(" "));
+        let project = project_id.map_or_else(String::new, |id| format!(" AND project = {id}"));
+        let words = words.join(" ");
+        let jql = format!("text ~ \"{words}\"{project} ORDER BY updated DESC");
         let fields = LIST_FIELDS.join(",");
         let found: Found<RawIssue> = self
             .search(&jql, &fields, None, MOST_FOUND, Some(MOST_FOUND))
