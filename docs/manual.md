@@ -76,7 +76,7 @@ If a row quotes a comment, its preview shows the comment above the description, 
 
 Opening an issue marks it as read, and the top of the issue says what is new. It returns when something else happens. Writing a comment also marks everything before it as read, no matter where you write it. The numbers next to "Inbox" and on the Dock icon count the unread issues. After a break, Fettle catches up with the last 30 days. Read news disappear after the same time, unread ones after 90 days.
 
-For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when the first one arrives.
+For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when you have the first unread issue. Without it, the Dock icon shows no number either.
 
 On Windows, the number is on the button in the taskbar. After you close the window, Fettle stays in the notification area next to the clock: a click on its icon brings the window back, and a right click offers "Quit Fettle".
 

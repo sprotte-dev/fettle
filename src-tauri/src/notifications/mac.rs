@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{path::Path, sync::Mutex};
 
 use block2::{DynBlock, RcBlock};
 use objc2::{
@@ -16,26 +16,55 @@ use tauri::{AppHandle, Manager};
 
 use super::{Click, Notification, open};
 
+/// What macOS is being asked, because it turns down a second question while the first is open.
+static QUESTION: Mutex<Question> = Mutex::new(Question {
+    is_open: false,
+    waiting: Vec::new(),
+});
+
+struct Question {
+    is_open: bool,
+    /// The notifications to show after a yes, with their account.
+    waiting: Vec<(String, Notification)>,
+}
+
 pub fn show(_app: &AppHandle, account: &str, notifications: Vec<Notification>) {
+    ask(notifications
+        .into_iter()
+        .map(|notification| (account.to_owned(), notification)));
+}
+
+/// Shows the notifications if the user allows it. macOS asks them only the first time.
+fn ask(notifications: impl Iterator<Item = (String, Notification)>) {
     let Some(center) = center() else { return };
-    let account = account.to_owned();
-    // Asks only the first time, when the user can see what it is about.
+    {
+        let mut question = QUESTION.lock().expect("nothing panics with it");
+        question.waiting.extend(notifications);
+        if std::mem::replace(&mut question.is_open, true) {
+            return;
+        }
+    }
     let options = UNAuthorizationOptions::Alert
         | UNAuthorizationOptions::Sound
         | UNAuthorizationOptions::Badge;
-    let add = RcBlock::new(move |is_allowed: Bool, _: *mut NSError| {
+    let answered = RcBlock::new(|is_allowed: Bool, _: *mut NSError| {
+        let waiting = {
+            let mut question = QUESTION.lock().expect("nothing panics with it");
+            question.is_open = false;
+            std::mem::take(&mut question.waiting)
+        };
         if !is_allowed.as_bool() {
             return;
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();
-        for notification in &notifications {
+        for (account, notification) in &waiting {
             center.addNotificationRequest_withCompletionHandler(
-                &request(&account, notification),
+                &request(account, notification),
                 None,
             );
         }
     });
-    center.requestAuthorizationWithOptions_completionHandler(options, &add);
+    center.requestAuthorizationWithOptions_completionHandler(options, &answered);
 }
 
 fn request(account: &str, notification: &Notification) -> Retained<UNNotificationRequest> {
@@ -76,10 +105,13 @@ pub fn remove_all() {
     }
 }
 
-/// On the Dock icon.
+/// On the Dock icon. macOS hides the number until the user has allowed notifications.
 pub fn set_badge(app: &AppHandle, count: i64) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_badge_count(Some(count).filter(|count| *count > 0));
+    }
+    if count > 0 {
+        ask(std::iter::empty());
     }
 }
 
