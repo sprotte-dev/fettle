@@ -53,10 +53,11 @@ test("says what is new, and saves unfinished texts before it installs", async ()
   const dialog = await openUpdate(user);
   within(dialog).getByRole("heading", { name: "Fettle 0.3.0" });
   within(dialog).getByText("Boards are faster.");
-  expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent?.trim())).toEqual([
-    "Hide columns",
-    "New icons",
-  ]);
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent?.trim()),
+  ).toEqual(["Hide columns", "New icons"]);
 
   await user.click(updateButton(dialog));
   await within(dialog).findByText("40 %");

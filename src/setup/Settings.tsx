@@ -86,7 +86,9 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
     <span>
       {user && <strong>{user.name}</strong>}
       <br />
-      <span className="muted">{[email, site && new URL(site).host].filter(Boolean).join(", ")}</span>
+      <span className="muted">
+        {[email, site && new URL(site).host].filter(Boolean).join(", ")}
+      </span>
     </span>
   );
   switch (login) {

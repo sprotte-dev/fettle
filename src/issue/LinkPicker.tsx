@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { addLink, findInJira, linkTypes, openIssue, searchIssues, type Issue, type Link } from "../backend";
+import {
+  addLink,
+  findInJira,
+  linkTypes,
+  openIssue,
+  searchIssues,
+  type Issue,
+  type Link,
+} from "../backend";
 import { Picker, type Choice } from "../shared/Picker";
 import { useChoices, useChoosing, useIssueChoices } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";

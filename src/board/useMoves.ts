@@ -105,7 +105,10 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
 
       show({ isSaving: true });
       const save = applyTransition(account, issue, transition);
-      saves.current.set(issue.id, save.catch(() => {}));
+      saves.current.set(
+        issue.id,
+        save.catch(() => {}),
+      );
       await save.finally(() => saves.current.delete(issue.id));
     } catch (error) {
       if (!isWanted()) return;

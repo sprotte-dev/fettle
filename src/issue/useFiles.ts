@@ -37,7 +37,10 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
 
   const saveFile = (attachment: Attachment) =>
     shell.tell(
-      run(attachment, async () => `Saved ${await saveAttachment(account, issueId, attachment.id)} in Downloads`),
+      run(
+        attachment,
+        async () => `Saved ${await saveAttachment(account, issueId, attachment.id)} in Downloads`,
+      ),
     );
 
   return {

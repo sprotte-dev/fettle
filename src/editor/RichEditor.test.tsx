@@ -49,9 +49,16 @@ test("keeps the language field focused while choosing an IME candidate", () => {
 test("discards saved names and late replies when the mention provider changes", async () => {
   let answer!: (people: Person[]) => void;
   const late = new Promise<Person[]>((resolve) => (answer = resolve));
-  const saved = vi.fn().mockResolvedValueOnce([{ id: "1", name: "Sam" }]).mockReturnValue(late);
+  const saved = vi
+    .fn()
+    .mockResolvedValueOnce([{ id: "1", name: "Sam" }])
+    .mockReturnValue(late);
   const editor = (scope: string, load: People["saved"]) => (
-    <RichEditor {...props} value={plain("@")} people={{ scope, saved: load, find: async () => [] }} />
+    <RichEditor
+      {...props}
+      value={plain("@")}
+      people={{ scope, saved: load, find: async () => [] }}
+    />
   );
   const { rerender } = render(editor("first", saved));
   act(() => field().focus());

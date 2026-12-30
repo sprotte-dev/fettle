@@ -339,8 +339,7 @@ const toChoices = (type: FieldType, options: FieldOption[]) =>
     }));
   });
 
-const inSections = (choices: Choice<Entry[]>[]) =>
-  choices.toSorted((a, b) => rank(a) - rank(b));
+const inSections = (choices: Choice<Entry[]>[]) => choices.toSorted((a, b) => rank(a) - rank(b));
 
 const rank = ({ section = "" }: Choice<Entry[]>) => SECTIONS.indexOf(section);
 

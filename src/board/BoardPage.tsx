@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import type {
   Board,
@@ -40,14 +33,7 @@ import { ShownPicker } from "../shared/ShownPicker";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
-import {
-  fillColumns,
-  findCard,
-  nextFilled,
-  nextVisible,
-  waysInto,
-  type Position,
-} from "./columns";
+import { fillColumns, findCard, nextFilled, nextVisible, waysInto, type Position } from "./columns";
 import { HiddenColumns } from "./HiddenColumns";
 import { useBoard, useSprint } from "./useBoard";
 import { useCardSelection } from "./useCardSelection";
@@ -147,9 +133,10 @@ export function BoardPage(props: Props) {
   const hasCards = columns.some(({ issues }) => issues.length > 0);
   const hiddenCount = columns.filter(({ isHidden }) => isHidden).length;
   // Older saved boards only recorded the limit for the board as a whole.
-  const isShortened = sprint && board?.sprints.some((item) => item.isShortened)
-    ? sprint.isShortened
-    : saved?.state.isShortened;
+  const isShortened =
+    sprint && board?.sprints.some((item) => item.isShortened)
+      ? sprint.isShortened
+      : saved?.state.isShortened;
   const isLoaded = error === undefined && saved !== undefined && board !== undefined;
 
   // Also when the open issue closes, so that the arrow keys work again.
@@ -190,9 +177,12 @@ export function BoardPage(props: Props) {
       const position = findCard(columns, issueId);
       if (!position) return false;
       const issue = select(position);
-      flushSync(() => setDrag({ issue, width: card.getBoundingClientRect().width, board, issues, moves }));
+      flushSync(() =>
+        setDrag({ issue, width: card.getBoundingClientRect().width, board, issues, moves }),
+      );
       allowedTransitions(issueId).then(
-        (transitions) => setDrag((drag) => (drag?.issue === issue ? { ...drag, transitions } : drag)),
+        (transitions) =>
+          setDrag((drag) => (drag?.issue === issue ? { ...drag, transitions } : drag)),
         // Dropping the card tries again and then says why it failed.
         () => {},
       );
@@ -476,7 +466,9 @@ export function BoardPage(props: Props) {
         </div>
       )}
 
-      {drag && <Ghost ref={ghost} issue={drag.issue} style={{ width: drag.width, height: CARD_HEIGHT }} />}
+      {drag && (
+        <Ghost ref={ghost} issue={drag.issue} style={{ width: drag.width, height: CARD_HEIGHT }} />
+      )}
       {drag ? null : isPreviewing && !isOpen && selected ? (
         <IssuePreview
           issue={selected}

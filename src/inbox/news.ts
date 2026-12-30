@@ -72,14 +72,18 @@ function lastOf<T extends NewsEvent>(events: T[], describe: (event: T, count: nu
 function mentioned(event: NewsEvent, count: number): Piece {
   const text = count > 1 ? `mentioned you ${count} times` : "mentioned you";
   if (event.kind !== "comment") {
-    return piece(event, event.kind === "created" ? "mentioned you in a new issue" : `${text} in the description`);
+    return piece(
+      event,
+      event.kind === "created" ? "mentioned you in a new issue" : `${text} in the description`,
+    );
   }
   return { ...piece(event, text), quote: event.text, commentId: event.commentId };
 }
 
 function assigned(event: Of<"assigned">): Piece {
   if (event.toUser) return piece(event, "assigned this to you");
-  if (event.to === null) return piece(event, event.fromUser ? "unassigned you" : "removed the assignee");
+  if (event.to === null)
+    return piece(event, event.fromUser ? "unassigned you" : "removed the assignee");
   const text = event.to === event.author?.name ? "took this over" : `assigned this to ${event.to}`;
   return piece(event, event.fromUser ? `${text} instead of you` : text);
 }
@@ -104,7 +108,9 @@ function commented(comments: Of<"comment">[]): Piece[] {
     const names = [...new Set(comments.map(({ author }) => nameOf(author)).reverse())];
     return {
       ...piece(last, count === 1 ? "commented" : `wrote ${count} comments`),
-      who: list.format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names),
+      who: list.format(
+        names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names,
+      ),
       quote: last.text,
       commentId: last.commentId,
     };

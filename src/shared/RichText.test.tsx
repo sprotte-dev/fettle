@@ -56,7 +56,9 @@ test("shows a character for the emojis of Jira", () => {
     attrs: { id: `atlassian-${name}`, shortName: `:${name}:`, text: `:${name}:` },
   });
   const { container } = render(
-    <RichText node={{ type: "doc", content: ["check_mark", "red_star", "logo_jira"].map(emoji) }} />,
+    <RichText
+      node={{ type: "doc", content: ["check_mark", "red_star", "logo_jira"].map(emoji) }}
+    />,
   );
 
   expect(container.textContent).toBe("✅★:logo_jira:");
@@ -85,9 +87,7 @@ test("opens web links in the browser", () => {
   const isAllowedToNavigate = fireEvent.click(screen.getByRole("link"));
 
   expect(isAllowedToNavigate).toBe(false);
-  expect(opened).toMatchObject([
-    ["plugin:opener|open_url", { url: "https://example.com/tea" }],
-  ]);
+  expect(opened).toMatchObject([["plugin:opener|open_url", { url: "https://example.com/tea" }]]);
 });
 
 test("accepts links whose scheme is not written in lowercase", () => {

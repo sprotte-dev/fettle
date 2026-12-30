@@ -52,7 +52,9 @@ test("a request for a comment does not start where the user was before", () => {
 });
 
 test("no step leads to what is on the screen already", () => {
-  const passed = openIssue(openIssue(START, tea, { isPassing: false }), kettle, { isPassing: true });
+  const passed = openIssue(openIssue(START, tea, { isPassing: false }), kettle, {
+    isPassing: true,
+  });
   const passedBack = openIssue(passed, tea, { isPassing: true });
   expect(goBack(passedBack).route.issue).toBeUndefined();
   const passedOn = openIssue(passedBack, tins, { isPassing: true });

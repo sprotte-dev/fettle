@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Comment, Content, LinkedIssue } from "../backend";
 import type { AdfNode } from "../shared/RichText";
@@ -84,7 +92,9 @@ test("shows an image at its place with its space reserved, and large after a cli
   const picture = screen.getByRole("button", { name: "Show kettle.png" });
   expect(picture.style.aspectRatio).toBe("800 / 400");
   expect(picture.style.width).toBe("800px");
-  expect(sourceOf(picture)).toBe("account=me+example.atlassian.net&issue=2&media=uuid&name=kettle.png");
+  expect(sourceOf(picture)).toBe(
+    "account=me+example.atlassian.net&issue=2&media=uuid&name=kettle.png",
+  );
 
   await user.click(picture);
   const viewer = within(screen.getByRole("dialog", { name: "kettle.png" }));
@@ -172,7 +182,9 @@ test("lists the newest files first and opens them", async ({ onTestFinished }) =
   const picture = files().getByRole("button", { name: /^1\.png/ });
   expect(sourceOf(picture)).toBe("account=me+example.atlassian.net&issue=2&attachment=0&small=");
   await user.click(picture);
-  expect(sourceOf(screen.getByRole("dialog", { name: "1.png" }))).toBe("account=me+example.atlassian.net&issue=2&attachment=0");
+  expect(sourceOf(screen.getByRole("dialog", { name: "1.png" }))).toBe(
+    "account=me+example.atlassian.net&issue=2&attachment=0",
+  );
   cancel();
 
   const { promise, resume } = pause();

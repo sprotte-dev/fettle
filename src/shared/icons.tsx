@@ -159,7 +159,13 @@ export const LoadingIcon = () => (
 export function StateIcon({ state }: { state: ListState | undefined }) {
   if (state?.error) {
     return (
-      <svg className="state-icon" viewBox="0 0 14 14" role="img" aria-label={state.error} {...tip(state.error)}>
+      <svg
+        className="state-icon"
+        viewBox="0 0 14 14"
+        role="img"
+        aria-label={state.error}
+        {...tip(state.error)}
+      >
         <path d="M7 1.8 12.8 12H1.2Z" />
         <path d="M7 5.6v2.9m0 1.6v.1" />
       </svg>

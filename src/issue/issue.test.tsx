@@ -199,7 +199,9 @@ test("adds a comment and keeps an unfinished one", async () => {
 
   await screen.findByText("The jug is fine");
   await screen.findByText("Not sent yet");
-  expect(backend.requests).toEqual([["2", { field: "comment", value: { body: plain("The jug is fine") } }]]);
+  expect(backend.requests).toEqual([
+    ["2", { field: "comment", value: { body: plain("The jug is fine") } }],
+  ]);
 
   // Leaving the field makes the shortcuts work again.
   await user.keyboard("jk{Escape}");

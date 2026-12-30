@@ -47,7 +47,7 @@ export class Uploads {
       share: 0,
       error,
       // Older versions saved interrupted uploads with only the warning.
-      unconfirmed: upload.unconfirmed ?? (error === LOST),
+      unconfirmed: upload.unconfirmed ?? error === LOST,
     }));
   }
 
@@ -58,7 +58,10 @@ export class Uploads {
   add({ id: issueId, key: issueKey }: Issue, files: File[]) {
     for (const file of files) {
       const id = ++this.latestId;
-      this.set([...this.all, { id, issueId, issueKey, file, name: nameOf(file, id), share: 0 }], id);
+      this.set(
+        [...this.all, { id, issueId, issueKey, file, name: nameOf(file, id), share: 0 }],
+        id,
+      );
     }
   }
 

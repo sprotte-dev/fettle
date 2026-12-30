@@ -296,8 +296,7 @@ export const EMPTY_CONTENT: Content = {
   form: { fields: [], canEdit: true, isGeneral: false },
 };
 
-const contentOf = (id: string): Content =>
-  backend.contents[id] ?? EMPTY_CONTENT;
+const contentOf = (id: string): Content => backend.contents[id] ?? EMPTY_CONTENT;
 
 /** The file that the window is handing over. There is never more than one. */
 let upload: { issueId: string; name: string; parts: ArrayBuffer[] };
@@ -492,7 +491,15 @@ async function create(
 
 async function answer(command: string, payload: Payload) {
   if (
-    ["change_issue", "add_link", "remove_link", "mark_events", "open_attachment", "save_attachment", "begin_upload"].includes(command) &&
+    [
+      "change_issue",
+      "add_link",
+      "remove_link",
+      "mark_events",
+      "open_attachment",
+      "save_attachment",
+      "begin_upload",
+    ].includes(command) &&
     payload.account !== backend.session.account
   ) {
     throw "Another Jira account.";
@@ -514,7 +521,10 @@ async function answer(command: string, payload: Payload) {
   const { id, query, edit, list, url } = payload;
   // Tests can supply existing filters directly. Remember their IDs even after deletion.
   if (command === "save_view" || command === "delete_view") {
-    backend.lastFilterId = Math.max(backend.lastFilterId, ...backend.savedFilters.map((filter) => filter.id));
+    backend.lastFilterId = Math.max(
+      backend.lastFilterId,
+      ...backend.savedFilters.map((filter) => filter.id),
+    );
   }
   switch (command) {
     case "read_list":
@@ -522,7 +532,10 @@ async function answer(command: string, payload: Payload) {
     case "list_states": {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);
       const filters = backend.jiraFilters.filter(({ isChosen }) => isChosen);
-      const keys = [...chosen.map(({ id }) => `project:${id}`), ...filters.map(({ id }) => `filter:${id}`)];
+      const keys = [
+        ...chosen.map(({ id }) => `project:${id}`),
+        ...filters.map(({ id }) => `filter:${id}`),
+      ];
       const synced = Object.fromEntries(keys.map((key) => [key, SYNCED]));
       return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
         const [kind, id] = key.split(":");
@@ -616,7 +629,14 @@ async function answer(command: string, payload: Payload) {
       backend.session = backend.nextSession;
       return emit("session");
     case "log_out":
-      backend.session = { ...SESSION, account: null, user: null, login: "missing", site: null, email: null };
+      backend.session = {
+        ...SESSION,
+        account: null,
+        user: null,
+        login: "missing",
+        site: null,
+        email: null,
+      };
       return emit("session");
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
@@ -693,7 +713,10 @@ async function answer(command: string, payload: Payload) {
         if (field === "comment" || field === "labels" || !backend.retriedFields.has(key)) count++;
         backend.retriedFields.add(key);
       }
-      backend.changes = { waiting: count, rejected: rejected.filter((change) => change !== target) };
+      backend.changes = {
+        waiting: count,
+        rejected: rejected.filter((change) => change !== target),
+      };
       return;
     }
     case "assignable_people":

@@ -27,7 +27,13 @@ test("changes the status of the selected issue from the list", async () => {
 
 test("asks for the resolution when Jira requires one", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: false, fields: [], hasUnknownForm: false, resolutions: [DONE, { id: "11", name: "Won't do" }] },
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      fields: [],
+      hasUnknownForm: false,
+      resolutions: [DONE, { id: "11", name: "Won't do" }],
+    },
   ];
   const user = await renderApp();
 
@@ -104,14 +110,21 @@ test("asks for all fields that Jira requires", async () => {
   });
 });
 
-const FORM = { to: STATUSES[2], needsInput: false, hasUnknownForm: false, resolutions: [DONE], fields: [SEVERITY, NOTES] };
+const FORM = {
+  to: STATUSES[2],
+  needsInput: false,
+  hasUnknownForm: false,
+  resolutions: [DONE],
+  fields: [SEVERITY, NOTES],
+};
 
 async function openForm(user: Awaited<ReturnType<typeof renderApp>>) {
   await user.keyboard("s");
   await user.click(await screen.findByRole("option", { name: "Done" }));
   return within(await screen.findByRole("dialog", { name: "Change status of DEMO-2 to Done" }));
 }
-const closeForm = () => fireEvent(screen.getByRole("dialog", { name: /to Done$/ }), new Event("cancel"));
+const closeForm = () =>
+  fireEvent(screen.getByRole("dialog", { name: /to Done$/ }), new Event("cancel"));
 
 test("brings back an unfinished form until the status has changed", async () => {
   backend.transitions = [FORM];
@@ -225,7 +238,9 @@ test("leaves out what Jira does not ask for any more", async () => {
 });
 
 test("opens Jira for a status that needs more information", async () => {
-  backend.transitions = [{ to: STATUSES[2], needsInput: true, resolutions: [], fields: [], hasUnknownForm: false }];
+  backend.transitions = [
+    { to: STATUSES[2], needsInput: true, resolutions: [], fields: [], hasUnknownForm: false },
+  ];
   const user = await renderApp();
 
   await user.keyboard("s");
@@ -264,7 +279,15 @@ test("finds out what an unknown form requires before it changes the status", asy
 
   backend.loadError = undefined;
   backend.onLoad = () => {
-    backend.transitions = [{ to: STATUSES[2], needsInput: false, resolutions: [DONE], fields: [], hasUnknownForm: false }];
+    backend.transitions = [
+      {
+        to: STATUSES[2],
+        needsInput: false,
+        resolutions: [DONE],
+        fields: [],
+        hasUnknownForm: false,
+      },
+    ];
   };
   await user.keyboard("done");
   expect(screen.queryByRole("alert")).toBeNull();
@@ -357,7 +380,9 @@ test("keeps the calendar and its selection within four-digit years", async () =>
   screen.getByRole("button", { name: /31 Dec 9999/, pressed: true });
   await user.clear(screen.getByRole("textbox"));
   await user.keyboard("0001-01-01{ArrowUp}{PageUp}{Enter}");
-  await waitFor(() => expect(backend.requests).toEqual([["2", { field: "due", value: "0001-01-01" }]]));
+  await waitFor(() =>
+    expect(backend.requests).toEqual([["2", { field: "due", value: "0001-01-01" }]]),
+  );
 });
 
 test("finds a parent and removes it again", async () => {
@@ -366,7 +391,9 @@ test("finds a parent and removes it again", async () => {
   await user.keyboard("{Shift>}p{/Shift}");
   await screen.findByRole("dialog", { name: "Change parent of DEMO-2" });
   await user.keyboard("tins");
-  await waitFor(() => expect(within(screen.getByRole("dialog")).getAllByRole("option")).toHaveLength(1));
+  await waitFor(() =>
+    expect(within(screen.getByRole("dialog")).getAllByRole("option")).toHaveLength(1),
+  );
   await user.keyboard("{Enter}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

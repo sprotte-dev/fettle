@@ -40,7 +40,9 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   /** Without an ID, whatever comes first is selected. */
   const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
-  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) => run(() => show(issue, inTab)));
+  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) =>
+    run(() => show(issue, inTab)),
+  );
 
   const key = findKey(query, projects);
   // Nothing contains a whole link.

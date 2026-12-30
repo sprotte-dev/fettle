@@ -1,5 +1,11 @@
 import { memo, use, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { markEvents, type InboxItem, type Issue, type ListState, type SyncStatus } from "../backend";
+import {
+  markEvents,
+  type InboxItem,
+  type Issue,
+  type ListState,
+  type SyncStatus,
+} from "../backend";
 import { defaultArrangement } from "../lists/arrange";
 import { EmptyList } from "../lists/ListPage";
 import { useSelection } from "../lists/useSelection";
@@ -109,7 +115,8 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
     move: (to) => {
       const issue = move(to);
       // At the end of the list, it is still the same one.
-      if (issue && isOpen && issue.id !== openId) actions.shell.open(issue, false, commentOf(issue));
+      if (issue && isOpen && issue.id !== openId)
+        actions.shell.open(issue, false, commentOf(issue));
     },
     commentOf,
     preview: selected && (() => setPreviewing(!isPreviewing)),
@@ -204,7 +211,10 @@ function useSections(items: InboxItem[] | undefined) {
     () =>
       (items ?? []).map((item) => {
         const section = sectionOf(item);
-        return { item, section: section === "read" ? (kept.get(item.issue.id) ?? section) : section };
+        return {
+          item,
+          section: section === "read" ? (kept.get(item.issue.id) ?? section) : section,
+        };
       }),
     [items, kept],
   );
@@ -214,7 +224,9 @@ function useSections(items: InboxItem[] | undefined) {
   if (isTidying) {
     if (moved.length === 0) setTidying(false);
   } else if (moved.length > 0) {
-    setKept(new Map([...kept, ...moved.map(({ item, section }) => [item.issue.id, section] as const)]));
+    setKept(
+      new Map([...kept, ...moved.map(({ item, section }) => [item.issue.id, section] as const)]),
+    );
   }
 
   const sections = useMemo(

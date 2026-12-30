@@ -4,7 +4,11 @@ import { describe, latestNews, quoteOf, sectionOf, sentence } from "./news";
 
 const PEOPLE = ["Sam Potter", "Alex Mug", "Kim Kettle", "Robin Spoon"];
 
-type News = NewsEvent extends infer E ? (E extends NewsEvent ? Omit<E, keyof Common> : never) : never;
+type News = NewsEvent extends infer E
+  ? E extends NewsEvent
+    ? Omit<E, keyof Common>
+    : never
+  : never;
 type Common = Pick<NewsEvent, "id" | "created" | "author" | "isForUser" | "isRead">;
 
 let count = 0;
@@ -81,7 +85,11 @@ test("names the other fields", () => {
   expect(say(change("due", "2026-12-01", null))).toBe("Sam Potter removed the due date");
   expect(say(change("attachment", null, "tea.png"))).toBe("Sam Potter attached tea.png");
   expect(
-    say(change("priority", null, "Low"), change("priority", "Low", "High"), change("sprint", null, "A")),
+    say(
+      change("priority", null, "Low"),
+      change("priority", "Low", "High"),
+      change("sprint", null, "A"),
+    ),
   ).toBe("Sam Potter changed the priority and the sprint");
 });
 
@@ -122,12 +130,15 @@ test("one event for the user is enough for their section, until it is read", () 
 });
 
 test("the quoted comment is the latest mention, or else the latest comment", () => {
-  const quoted = (...events: NewsEvent[]) =>
-    quoteOf({ issue: {} as Issue, events })?.commentId;
+  const quoted = (...events: NewsEvent[]) => quoteOf({ issue: {} as Issue, events })?.commentId;
   expect(quoted(by(0, comment("a")), by(1, comment("b", true)), by(2, comment("c")))).toBe("b");
-  expect(quoted(by(0, comment("a")), by(1, comment("b")), by(2, status("To do", "Done")))).toBe("b");
+  expect(quoted(by(0, comment("a")), by(1, comment("b")), by(2, status("To do", "Done")))).toBe(
+    "b",
+  );
   expect(quoted(by(0, assigned("Me", true)), by(0, comment("a")))).toBe("a");
   expect(quoted(by(0, status("To do", "Done")))).toBeUndefined();
   // Only the last thing that happened is in a row without anything new.
-  expect(quoted(by(0, comment("a"), true, true), by(0, status("To do", "Done"), true, true))).toBeUndefined();
+  expect(
+    quoted(by(0, comment("a"), true, true), by(0, status("To do", "Done"), true, true)),
+  ).toBeUndefined();
 });

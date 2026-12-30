@@ -93,11 +93,7 @@ export function RichText({ node }: { node: AdfNode }) {
       // Plain text has to name the color of a star, here it is visible.
       const isStar = text.endsWith(" ★");
       return (
-        <span
-          className="emoji"
-          data-name={attr("shortName")}
-          title={isStar ? text : undefined}
-        >
+        <span className="emoji" data-name={attr("shortName")} title={isStar ? text : undefined}>
           {isStar ? "★" : text}
         </span>
       );

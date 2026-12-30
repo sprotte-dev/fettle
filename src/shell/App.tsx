@@ -350,8 +350,7 @@ function Window({ savers, session, isNew }: Props) {
 
   const [actions] = useState(() => {
     const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
-    const toggle = (dialog: Dialog) =>
-      setDialog((open) => (open === dialog ? undefined : dialog));
+    const toggle = (dialog: Dialog) => setDialog((open) => (open === dialog ? undefined : dialog));
     /** Every visit to a saved filter gets another number. */
     let visit = 0;
     const visitPlace = (route: Route, inTab = false) => {
@@ -430,8 +429,7 @@ function Window({ savers, session, isNew }: Props) {
         setNotice({ text: `Fettle now starts with ${dashboard?.name ?? "My issues"}` });
       },
       showDashboardMenu: (dashboard, anchor) => setDashboardMenu({ dashboard, anchor }),
-      addToDashboard: (source, hasUnsaved) =>
-        setDashboardTask({ kind: "add", source, hasUnsaved }),
+      addToDashboard: (source, hasUnsaved) => setDashboardTask({ kind: "add", source, hasUnsaved }),
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
       chooseFields: (anchor) => setFieldDialog({ anchor }),
       toggleSearch: () => toggle("search"),
@@ -545,7 +543,9 @@ function Window({ savers, session, isNew }: Props) {
   // Those of a removed project come back together with it.
   const filters = useMemo(
     () =>
-      (allFilters ?? []).filter(({ view }) => titleOf(view.list, projects, jiraFilters) !== undefined),
+      (allFilters ?? []).filter(
+        ({ view }) => titleOf(view.list, projects, jiraFilters) !== undefined,
+      ),
     [allFilters, projects, jiraFilters],
   );
   const searchable = useMemo(
@@ -578,7 +578,8 @@ function Window({ savers, session, isNew }: Props) {
     if (allProjects && allJiraFilters && titleOf(place, projects, jiraFilters) === undefined) {
       return { place: MINE };
     }
-    const isGone = knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
+    const isGone =
+      knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
     return isGone ? { ...route, filterId: undefined } : route;
   }
   const settled = cleanTabs(tabs, settle);
@@ -1005,7 +1006,8 @@ function onWidthChange(handle: () => void) {
 function findField(issue: Issue, field: Picked["field"]) {
   if (field === "any") return;
   const id = typeof field === "object" ? field.id : field;
-  const order = (place: Element) => ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
+  const order = (place: Element) =>
+    ["true", "false"].indexOf(place.getAttribute("aria-selected") ?? "");
   const places = [...document.querySelectorAll(`[data-issue="${CSS.escape(issue.id)}"]`)].sort(
     (a, b) => order(a) - order(b),
   );

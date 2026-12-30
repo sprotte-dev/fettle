@@ -10,7 +10,10 @@
   --patina: light-dark(#23736e, #62b8ae);
   accent-color: var(--patina);
 
-  font: 13px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+  font:
+    13px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
   color: var(--text);
   background: var(--surface);
   -webkit-font-smoothing: antialiased;

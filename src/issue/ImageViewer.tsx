@@ -45,7 +45,13 @@ export function ImageViewer({ image, onSave, onOpenInJira, onClose }: Props) {
           </button>
         </p>
       ) : (
-        <img src={url} alt={name} draggable={false} onClick={onClose} onError={() => setFailed(true)} />
+        <img
+          src={url}
+          alt={name}
+          draggable={false}
+          onClick={onClose}
+          onError={() => setFailed(true)}
+        />
       )}
     </Popover>
   );

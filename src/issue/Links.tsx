@@ -46,8 +46,7 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
         <span className="status" {...tip(issue.status.name)}>
           <StatusIcon status={issue.status} isNamed />
         </span>{" "}
-        <span className="muted">{issue.key}</span>{" "}
-        <span className="name">{issue.summary}</span>
+        <span className="muted">{issue.key}</span> <span className="name">{issue.summary}</span>
       </button>
       {link && (
         <button
@@ -76,9 +75,7 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
           {[...new Set(links.map(({ relation }) => relation))].map((relation) => (
             <div key={relation} role="group" aria-label={relation}>
               <h3>{relation}</h3>
-              <ul>
-                {links.map((link) => link.relation === relation && row(link.issue, link))}
-              </ul>
+              <ul>{links.map((link) => link.relation === relation && row(link.issue, link))}</ul>
             </div>
           ))}
         </Section>

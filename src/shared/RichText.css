@@ -53,7 +53,9 @@
 .rich-text code {
   padding: 1px 4px;
   border-radius: 4px;
-  font: 12px ui-monospace, monospace;
+  font:
+    12px ui-monospace,
+    monospace;
   background: var(--chrome);
 }
 

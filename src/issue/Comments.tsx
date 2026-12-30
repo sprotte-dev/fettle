@@ -1,4 +1,11 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { allComments, type Comment, type IssueDetails } from "../backend";
 import { useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
@@ -109,7 +116,8 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
       const comment = section.current?.querySelector("article");
       const hadFocus = document.activeElement === section.current?.querySelector("button");
       // Further down, nothing on the screen moves.
-      const isInSight = section.current && section.current.getBoundingClientRect().top < innerHeight;
+      const isInSight =
+        section.current && section.current.getBoundingClientRect().top < innerHeight;
       if (comment && (isInSight || hadFocus)) {
         place.current = { comment, top: comment.getBoundingClientRect().top, hadFocus };
       }

@@ -40,24 +40,55 @@ async function run() {
 
   for (let run = 0; run < RUNS; run++) {
     const before = selectedRow();
-    move.push(await time(() => press("ArrowDown"), () => selectedRow() !== before));
-    open.push(await time(() => press("Enter"), () => find(".rich-text") !== null));
+    move.push(
+      await time(
+        () => press("ArrowDown"),
+        () => selectedRow() !== before,
+      ),
+    );
+    open.push(
+      await time(
+        () => press("Enter"),
+        () => find(".rich-text") !== null,
+      ),
+    );
     const title = issueTitle();
     next.push(
-      await time(() => press("j"), () => issueTitle() !== title && find(".rich-text") !== null),
+      await time(
+        () => press("j"),
+        () => issueTitle() !== title && find(".rich-text") !== null,
+      ),
     );
-    back.push(await time(() => press("Escape"), () => find(".issue") === null));
+    back.push(
+      await time(
+        () => press("Escape"),
+        () => find(".issue") === null,
+      ),
+    );
 
     openSearch.push(
-      await time(() => press("k", { metaKey: true }), () => find(".palette .row") !== null),
+      await time(
+        () => press("k", { metaKey: true }),
+        () => find(".palette .row") !== null,
+      ),
     );
     // DEMO-1000 would also find DEMO-10000.
     const key = `DEMO-${1100 + run * 100}`;
-    search.push(await time(() => type(key), () => find(".palette .key")?.textContent === key));
+    search.push(
+      await time(
+        () => type(key),
+        () => find(".palette .key")?.textContent === key,
+      ),
+    );
     press("k", { metaKey: true });
     await shown(() => find(".palette") === null);
 
-    openStatus.push(await time(() => press("s"), () => find(".choice") !== null));
+    openStatus.push(
+      await time(
+        () => press("s"),
+        () => find(".choice") !== null,
+      ),
+    );
     const status = selectedStatus();
     changeStatus.push(
       await time(
@@ -79,7 +110,12 @@ async function run() {
   await shown(() => find(".filter-bar") === null);
 
   for (let run = 0; run < RUNS; run++) {
-    openBoard.push(await time(() => goTo("Kettle board"), () => selectedColumn() !== null));
+    openBoard.push(
+      await time(
+        () => goTo("Kettle board"),
+        () => selectedColumn() !== null,
+      ),
+    );
     const start = selectedColumn()!;
     const right = start.nextElementSibling !== null;
     const target = right ? start.nextElementSibling : start.previousElementSibling;
@@ -89,7 +125,12 @@ async function run() {
     const card = selectedRow();
     const back = () => press(right ? "ArrowLeft" : "ArrowRight", { shiftKey: true });
     moveCard.push(await time(back, () => selectedRow() === card && selectedColumn() === start));
-    openProject.push(await time(() => goTo("Kettles"), () => find(".list .row") !== null));
+    openProject.push(
+      await time(
+        () => goTo("Kettles"),
+        () => find(".list .row") !== null,
+      ),
+    );
   }
 
   goTo("My issues");

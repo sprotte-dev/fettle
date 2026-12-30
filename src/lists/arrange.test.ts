@@ -79,8 +79,16 @@ test("groups issues and keeps their order in each group", () => {
 
 test("keeps a priority named unknown separate from missing priorities", () => {
   const named = { ...BASE, priority: { id: "10001", name: "unknown" } };
-  const groups = arrange([ISSUES[3], named, ISSUES[2]], { sort: "opened", group: "priority" }, rank);
-  expect(groups.map(({ title }) => title)).toEqual(["unknown", "No priority", "Priority not loaded yet"]);
+  const groups = arrange(
+    [ISSUES[3], named, ISSUES[2]],
+    { sort: "opened", group: "priority" },
+    rank,
+  );
+  expect(groups.map(({ title }) => title)).toEqual([
+    "unknown",
+    "No priority",
+    "Priority not loaded yet",
+  ]);
 });
 
 const field = (id: string, name: string, type: ListField["type"]): ListField => ({
@@ -122,7 +130,10 @@ test("sorts and groups by the fields that the user has chosen for lists", () => 
 
 test("keeps the same people together, even if they share a name", () => {
   const [a, b] = ["a", "b"].map((id) => ({ id, name: "Sam" }));
-  const issues = [[a, b], [b, a]].map((content, index) => ({
+  const issues = [
+    [a, b],
+    [b, a],
+  ].map((content, index) => ({
     ...BASE,
     id: `${index}`,
     others: { 7: { kind: "people" as const, content } },
@@ -139,7 +150,9 @@ test("sorts the names in a field like people do", () => {
     id: `${index}`,
     others: { 9: { kind: "text" as const, content } },
   }));
-  const [{ issues: sorted }] = arrange(issues, { sort: byField(team), group: "none" }, rank, [team]);
+  const [{ issues: sorted }] = arrange(issues, { sort: byField(team), group: "none" }, rank, [
+    team,
+  ]);
   expect(sorted.map(({ id }) => names[Number(id)])).toEqual(["Özil", "Team 9", "Team 10", "Zoe"]);
   const groups = arrange(issues, { sort: "opened", group: byField(team) }, rank, [team]);
   expect(groups.map(({ title }) => title)).toEqual(["Özil", "Team 9", "Team 10", "Zoe"]);

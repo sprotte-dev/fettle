@@ -57,9 +57,11 @@ test("keeps the filter name and dialog in place until the sidebar has refreshed"
   const user = await renderApp();
   await user.keyboard("fkettle{Meta>}s{/Meta}");
   let finish = () => {};
-  const read = vi.spyOn(commands, "listSavedFilters").mockImplementationOnce(
-    () => new Promise((resolve) => (finish = () => resolve(backend.savedFilters))),
-  );
+  const read = vi
+    .spyOn(commands, "listSavedFilters")
+    .mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(backend.savedFilters))),
+    );
   onTestFinished(() => read.mockRestore());
   await saveAs(user, "Kettles");
 
@@ -229,7 +231,9 @@ test("saves the filter of a board", async () => {
       key: "KIT",
       name: "Kitchen",
       isChosen: true,
-      boards: [{ id: "1", name: "Stove", projectId: "1", kind: "kanban", columns: null, sprints: [] }],
+      boards: [
+        { id: "1", name: "Stove", projectId: "1", kind: "kanban", columns: null, sprints: [] },
+      ],
     },
   ];
   backend.boards = [
@@ -349,7 +353,10 @@ test("choosing a filter that Jira has found moves nothing, so that the same key 
   const dialog = await screen.findByRole("dialog", { name: "Choose Jira filters" });
   await user.type(within(dialog).getByRole("combobox"), "tea");
   await within(dialog).findByText("Tea C");
-  const shown = () => within(dialog).getAllByRole("option").map(({ textContent }) => textContent);
+  const shown = () =>
+    within(dialog)
+      .getAllByRole("option")
+      .map(({ textContent }) => textContent);
 
   await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
   await waitFor(() => expect(shown()).toEqual(["Tea A", "Tea B", "Tea C✓"]));
