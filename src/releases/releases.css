@@ -113,6 +113,17 @@
   }
 }
 
+/* Half of a split window can be this narrow. */
+@container (max-width: 480px) {
+  .release-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .release-row :is(.date, svg) {
+    display: none;
+  }
+}
+
 .release-header {
   flex-shrink: 0;
   padding: 8px 8px 8px 16px;
@@ -142,6 +153,7 @@
 .release-header .step,
 .toolbar .new-release {
   padding: 2px 10px;
+  white-space: nowrap;
   color: var(--text);
   background: var(--selected);
 }

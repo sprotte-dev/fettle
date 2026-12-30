@@ -189,6 +189,16 @@ function TargetField({ name, stay, targets, value, isLocked, onChange }: TargetF
   );
 }
 
+/** The release that gets the issues. Someone else can finish or delete it meanwhile. */
+function useTarget(release: Release, releases: Release[]) {
+  const [target, setTarget] = useState<Release>();
+  const targets = targetsFor(release, releases);
+  const isGone = target && !targets.some(({ id }) => id === target.id);
+  const check = () =>
+    isGone ? `${target.name} is not planned any more. Choose again.` : undefined;
+  return { target, setTarget, targets, check };
+}
+
 interface EditProps extends Part {
   projectId: string;
   /** Missing for a new one. */
@@ -285,12 +295,11 @@ function FinishDialog({ release, releases, onDone, onClose }: Part & { release: 
   const { id, name } = release;
   const account = useAccount();
   const [date, setDate] = useState(() => toDay(new Date()));
-  const [target, setTarget] = useState<Release>();
-  const targets = targetsFor(release, releases);
+  const { target, setTarget, targets, check } = useTarget(release, releases);
   const { value: count, error } = useSaved({
     key: id,
     read: () => countUnresolved(account, id),
-    isAffected: () => false,
+    isAffected: ({ lists }) => lists.some((list) => list.kind === "release" && list.id === id),
   });
   const isOne = count === 1;
   return (
@@ -299,6 +308,7 @@ function FinishDialog({ release, releases, onDone, onClose }: Part & { release: 
       action="Release"
       // Nobody should learn about them afterwards.
       isBlocked={count === undefined}
+      check={check}
       onSave={async () => {
         await changeRelease(account, id, { isReleased: true, date, moveOpenTo: target?.id });
         onDone(
@@ -328,7 +338,7 @@ function FinishDialog({ release, releases, onDone, onClose }: Part & { release: 
                   : `${count.toLocaleString("en")} ${isOne ? "issue is" : "issues are"} not resolved yet.`}
             </p>
           )}
-          {!!count && targets.length > 0 && (
+          {(target || (!!count && targets.length > 0)) && (
             <TargetField
               name={isOne ? "This issue" : "These issues"}
               stay={`Stay in ${name}`}
@@ -347,12 +357,12 @@ function FinishDialog({ release, releases, onDone, onClose }: Part & { release: 
 function DeleteDialog({ release, releases, onDone, onClose }: Part & { release: Release }) {
   const { id, name } = release;
   const account = useAccount();
-  const [target, setTarget] = useState<Release>();
-  const targets = targetsFor(release, releases);
+  const { target, setTarget, targets, check } = useTarget(release, releases);
   return (
     <Sheet
       title={`Delete ${name}?`}
       action="Delete"
+      check={check}
       onSave={async () => {
         await deleteRelease(account, id, target?.id);
         onDone(`Deleted ${name}`);
@@ -365,7 +375,7 @@ function DeleteDialog({ release, releases, onDone, onClose }: Part & { release: 
             Jira removes it for everyone, also where it is an affected version. Its issues stay.
             {!release.isArchived && " To keep it out of the way instead, archive it."}
           </p>
-          {targets.length > 0 && (
+          {(target || targets.length > 0) && (
             <TargetField
               name="Its issues"
               stay="Leave without this release"
