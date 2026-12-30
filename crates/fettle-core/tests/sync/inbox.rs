@@ -636,6 +636,53 @@ async fn notices_a_mention_that_an_edit_has_added() {
 }
 
 #[tokio::test]
+async fn leaves_out_news_from_a_newer_version_and_keeps_them() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
+        jira.issues[0].comments = vec![
+            comment("5", SAM, 9, text("Look")),
+            comment("6", SAM, 8, text("Here")),
+        ];
+        jira.issues[1].comments = vec![comment("7", SAM, 7, text("Look"))];
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+
+    let set_kind = |kind: &str| {
+        let sql = "UPDATE events SET event = json_set(event, '$.kind', ?1)
+                   WHERE id IN ('comment:5', 'comment:7')";
+        assert_eq!(setup.connection().execute(sql, [kind]).unwrap(), 2);
+    };
+    set_kind("fromTheFuture");
+    assert_eq!(only(&setup), [event("comment:6", true)]);
+    assert_eq!(setup.store().unread_issues().unwrap(), 1);
+
+    // The sync looks at the unknown one to find out whether the mention is new.
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        let mut edited = comment("5", SAM, 9, mention());
+        edited["updated"] = minutes_ago(1).to_string().into();
+        jira.issues[0].comments[0] = edited;
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(
+        only(&setup),
+        [event("comment:6", true), event("edited:5", true)]
+    );
+
+    set_kind("comment");
+    assert_eq!(inbox(&setup).len(), 2);
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+}
+
+#[tokio::test]
 async fn a_project_that_is_gone_does_not_hide_the_others() {
     let (setup, mut syncer) = started(FakeJira::default()).await;
     for project in [PROJECT, 11] {
