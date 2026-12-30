@@ -25,6 +25,7 @@ import { MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
+import type { Spot } from "../shell/history";
 import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
 import { Comments } from "./Comments";
@@ -38,7 +39,7 @@ import { LongFields, longTextsOf } from "./MoreFields";
 import { Summary } from "./Summary";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
-import { useScrollToComment } from "./useScrollToComment";
+import { useSpot } from "./useSpot";
 import "./IssuePanel.css";
 
 /** The page keeps the first visible one of these in its place when its width changes. */
@@ -47,9 +48,10 @@ const LANDMARKS = "h1, h2, li, tr, form, .rich-text > *, .rich-text p";
 interface Props {
   id: string;
   /** What the list or the search already knows, so that the issue is there at once. */
-  known: Issue | undefined;
+  known?: Issue;
   /** Where the page starts instead of at the top. Another object asks for it again. */
-  comment: { id: string } | undefined;
+  comment?: { id: string };
+  spot: Spot;
   /** What others have done lately. */
   inboxItem: InboxItem | undefined;
   /** The title of the list that the issue covers. */
@@ -59,7 +61,8 @@ interface Props {
 }
 
 /** The open issue. It stays the same panel while the user moves through the list. */
-export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull }: Props) {
+export function IssuePanel(props: Props) {
+  const { id, known, comment: wanted, spot, inboxItem, back, isFull } = props;
   const actions = useActions();
   const { shell } = actions;
   const memory = use(MemoryContext);
@@ -98,6 +101,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
     const before = landmark.getBoundingClientRect().top;
     change();
     page.scrollTop += landmark.getBoundingClientRect().top - before;
+    spot.top = page.scrollTop;
   }
   function leaveText() {
     setEditing(undefined);
@@ -168,20 +172,19 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
   const people = peopleOf(id);
 
   const isGone = details === null;
-  const close = useEffectEvent(shell.closeIssue);
+  const leaveGone = useEffectEvent(shell.leaveGoneIssue);
   useEffect(() => {
-    if (isGone) close();
+    if (isGone) leaveGone();
   }, [isGone]);
 
   useLayoutEffect(() => {
-    scroller.current!.scrollTop = 0;
-    // It scrolls on its own next to the texts.
+    // They scroll on their own next to the texts.
     if (facts.current) facts.current.scrollTop = 0;
     return () => {
       awaited.current = undefined;
     };
   }, [id]);
-  useScrollToComment(scroller, wanted);
+  useSpot(scroller, spot, wanted);
 
   // Issues the user only passes on the way to another one do not count as opened.
   useEffect(() => {

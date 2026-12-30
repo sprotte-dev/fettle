@@ -10,8 +10,8 @@ import type {
 } from "../backend";
 import { OWN_LISTS } from "../lists/names";
 import { shownState } from "../lists/shownState";
-import { ACTIONS, useActions, useProvide, type ActionId } from "../shared/actions";
-import { PlusIcon, SettingsIcon, StateIcon, UpdateIcon } from "../shared/icons";
+import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
+import { BackIcon, ChevronIcon, PlusIcon, SettingsIcon, StateIcon, UpdateIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -47,13 +47,14 @@ interface Props {
   /** The number of a newer version of Fettle. */
   newVersion: string | undefined;
   onUpdate: () => void;
+  ways: Ways;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
 }
 
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
-  const { unread, sync, newVersion, onUpdate, isOverlay } = props;
+  const { unread, sync, newVersion, onUpdate, ways, isOverlay } = props;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -91,7 +92,14 @@ export function Sidebar(props: Props) {
     <>
       {isOverlay && <div className="sidebar-backdrop" onClick={shell.toggleSidebar} />}
       <nav ref={nav} className="sidebar" aria-label="Lists" style={{ width }}>
-        <div className="window-buttons" data-tauri-drag-region />
+        <div className="window-buttons" data-tauri-drag-region="deep">
+          <ActionButton action="back" disabled={!ways.back}>
+            <BackIcon />
+          </ActionButton>
+          <ActionButton action="forward" disabled={!ways.forward}>
+            <ChevronIcon />
+          </ActionButton>
+        </div>
         <div className="items">
           {OWN_ACTIONS.map((kind) => (
             <Fragment key={kind}>{item({ kind }, OWN_LISTS[kind], kind)}</Fragment>

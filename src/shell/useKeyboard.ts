@@ -20,8 +20,7 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
     const isInDialog = isDialogOpen();
     if (isInDialog && id !== openDialog) return;
 
-    const isPlain = !event.metaKey && !event.ctrlKey;
-    if (isPlain && event.target instanceof Element && needsKey(event.target, event)) return;
+    if (event.target instanceof Element && needsKey(event.target, event)) return;
 
     const run = ACTIONS[id].prepare?.(actions.context());
     if (!run) return;
@@ -37,8 +36,11 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
   }, []);
 }
 
-function needsKey(target: Element, { key, shiftKey }: KeyboardEvent) {
-  if (target.closest(TEXT_FIELDS)) return true;
+function needsKey(target: Element, { key, shiftKey, metaKey, ctrlKey }: KeyboardEvent) {
+  const isWriting = target.closest(TEXT_FIELDS) !== null;
+  // There, they move the cursor to the start or end of the line.
+  if (metaKey || ctrlKey) return isWriting && key.startsWith("Arrow");
+  if (isWriting) return true;
   if ((key === "Enter" || key === " ") && target.closest(CONTROLS)) return true;
   if (!target.closest(".issue") || !SCROLL_KEYS.includes(key)) return false;
   // With Shift, the arrow keys extend selected text.

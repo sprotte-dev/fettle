@@ -2,6 +2,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -64,6 +65,7 @@ import {
   goToFilter,
   type ActionId,
   type Shell,
+  type Ways,
 } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
 import {
@@ -102,23 +104,23 @@ import { JiraFilterPicker } from "./JiraFilterPicker";
 import { ListFieldsPicker, withDistinctNames } from "./ListFieldsPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
+import {
+  besideList,
+  go,
+  goBack,
+  goForward,
+  openIssue,
+  replace,
+  startAt,
+  withoutIssue,
+  type History,
+  type Route,
+} from "./history";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar, type Place } from "./Sidebar";
 import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
 import "./App.css";
-
-interface Route {
-  place: Place;
-  /** The saved filter through which the user looks at it. */
-  filterId?: number;
-  /** The open issue next to it. */
-  issueId?: string;
-  /** Whether the issue covers the list. It always does in a small window. */
-  isFull?: boolean;
-  /** Where the page of the issue starts. Every request is another object. */
-  comment?: { id: string };
-}
 
 type Dialog =
   | "search"
@@ -250,19 +252,15 @@ function Window({ savers, session, isNew }: Props) {
   const memory = use(MemoryContext);
   const unfinished = use(UnfinishedContext);
   const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
-  const [route, setRoute] = useState<Route>(() => ({
-    place: startId === undefined ? MINE : { kind: "dashboard", id: startId },
-  }));
-  /** What the list or the search knew about the open issue. */
-  const [known, setKnown] = useState<Issue>();
+  const [history, setHistory] = useState(() =>
+    startAt({ place: startId === undefined ? MINE : { kind: "dashboard", id: startId } }),
+  );
   const [dialog, setDialog] = useState<Dialog>();
   const [filterTask, setFilterTask] = useState<FilterTask>();
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
   const [fieldDialog, setFieldDialog] = useState<{ anchor?: Anchor }>();
-  /** Goes up whenever the user goes to a saved filter, which then starts as it was saved. */
-  const [visit, setVisit] = useState(0);
   const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<Picked>();
@@ -285,29 +283,29 @@ function Window({ savers, session, isNew }: Props) {
     const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
     const toggle = (dialog: Dialog) =>
       setDialog((open) => (open === dialog ? undefined : dialog));
+    /** Every visit to a saved filter gets another number. */
+    let visit = 0;
+    const visitPlace = (route: Route) => {
+      setHistory((history) => go(history, route));
+      hideOverlay();
+    };
+    const change = (change: (route: Route) => Route) =>
+      setHistory((history) => replace(history, change(history.route)));
     function show(issue: Issue, takesFocus: boolean, commentId?: string, isFull?: boolean) {
       flushSync(() => {
-        setKnown(issue);
-        setRoute((route) => {
-          const current = route.issueId === issue.id ? route.comment : undefined;
-          const comment = commentId === undefined ? current : { id: commentId };
-          return { ...route, issueId: issue.id, comment, isFull: isFull ?? route.isFull };
-        });
+        // Without the focus, the user is still moving through the list.
+        const options = { commentId, isFull, isPassing: !takesFocus };
+        setHistory((history) => openIssue(history, issue, options));
         hideOverlay();
       });
       const { panel } = actions.parts;
       if (takesFocus || panel?.coversView) panel?.focus();
     }
     const actions: Actions = new Actions({
-      showList(list) {
-        setRoute({ place: list });
-        hideOverlay();
-      },
+      showList: (list) => visitPlace({ place: list }),
       showFilter({ id, view }) {
         memory.places.delete(`filter:${pageKey(view.list, id)}`);
-        setVisit((visit) => visit + 1);
-        setRoute({ place: view.list, filterId: id });
-        hideOverlay();
+        visitPlace({ place: view.list, filterId: id, visit: ++visit });
       },
       open: (issue, takesFocus, commentId) => show(issue, takesFocus, commentId),
       openFull(issue, commentId) {
@@ -318,13 +316,13 @@ function Window({ savers, session, isNew }: Props) {
       },
       leaveFull() {
         const { panel } = actions.parts;
-        panel?.keepPlace(() => flushSync(() => setRoute((route) => ({ ...route, isFull: false }))));
+        panel?.keepPlace(() => flushSync(() => change(besideList)));
         // The button that was clicked can have it.
         panel?.focus();
       },
       isNarrow: () => narrow().matches,
-      closeIssue: () =>
-        setRoute((route) => ({ ...route, issueId: undefined, isFull: undefined })),
+      closeIssue: () => setHistory((history) => go(history, withoutIssue(history.route))),
+      leaveGoneIssue: () => change(withoutIssue),
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);
@@ -341,10 +339,7 @@ function Window({ savers, session, isNew }: Props) {
       saveFilter: (view, current) => openFilter({ kind: "save", view, current }),
       renameFilter: (filter) => openFilter({ kind: "rename", filter }),
       deleteFilter: (filter) => openFilter({ kind: "delete", filter }),
-      showDashboard(id) {
-        setRoute({ place: { kind: "dashboard", id } });
-        hideOverlay();
-      },
+      showDashboard: (id) => visitPlace({ place: { kind: "dashboard", id } }),
       createDashboard: () => setDashboardTask({ kind: "create" }),
       renameDashboard: (dashboard) => setDashboardTask({ kind: "rename", dashboard }),
       deleteDashboard: (dashboard) => setDashboardTask({ kind: "delete", dashboard }),
@@ -379,6 +374,18 @@ function Window({ savers, session, isNew }: Props) {
     });
     return actions;
   });
+  const ways = useMemo((): Ways => {
+    /** The focus follows, as after a click on a link. */
+    const move = (step: (history: History) => History) => () => {
+      flushSync(() => setHistory(step));
+      actions.parts.panel?.focus();
+    };
+    return {
+      back: history.past.length > 0 ? move(goBack) : undefined,
+      forward: history.future.length > 0 ? move(goForward) : undefined,
+    };
+  }, [actions, history]);
+  useLayoutEffect(() => actions.provide("ways", ways), [actions, ways]);
   useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
   useSettingsMenu(actions);
   useNotifications(actions, memory.account);
@@ -462,7 +469,9 @@ function Window({ savers, session, isNew }: Props) {
     allJiraFilters &&
     allFilters && { projects: allProjects, jiraFilters: allJiraFilters, filters: allFilters };
 
-  const { place, issueId, filterId } = route;
+  const { route } = history;
+  const { place, issue: open, filterId } = route;
+  const setRoute = (route: Route) => setHistory((history) => replace(history, route));
   const filter = filters.find(({ id }) => id === filterId);
   const dashboard =
     place.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
@@ -545,8 +554,8 @@ function Window({ savers, session, isNew }: Props) {
   if (!isListening || !rank || !fields) return null;
 
   const title = placeName ?? "";
-  const isCovered = issueId !== undefined && (isNarrow || route.isFull === true);
-  const shared = { title, openId: issueId, isCovered, marked: menu?.issue, sync };
+  const isCovered = open !== undefined && (isNarrow || open.isFull === true);
+  const shared = { title, openId: open?.id, isCovered, marked: menu?.issue, sync };
 
   function page() {
     if (place.kind === "dashboard") {
@@ -586,7 +595,7 @@ function Window({ savers, session, isNew }: Props) {
       );
     }
     // Another list or filter needs another page.
-    const key = `${pageKey(place, filterId)} ${visit}`;
+    const key = `${pageKey(place, filterId)} ${route.visit}`;
     const list = { ...shared, list: place, savedFilter: filter, rank: rank! };
     return place.kind === "board" ? (
       <BoardPage {...list} key={key} />
@@ -622,25 +631,24 @@ function Window({ savers, session, isNew }: Props) {
             newVersion={newVersion?.version}
             onUpdate={() => setDialog(newVersion)}
             isOverlay={isNarrow}
+            ways={ways}
           />
         )}
         {/* It stays mounted behind an open issue, so going back is instant. */}
         <main className="page" inert={isCovered}>
           {page()}
         </main>
-        {issueId !== undefined && (
+        {open && (
           <IssuePanel
-            id={issueId}
-            known={known}
-            comment={route.comment}
-            inboxItem={inbox.value?.find(({ issue }) => issue.id === issueId)}
+            {...open}
+            inboxItem={inbox.value?.find(({ issue }) => issue.id === open.id)}
             back={isCovered ? (filter?.name ?? title) : undefined}
             isFull={isCovered && !isNarrow}
           />
         )}
         <Footer
           notice={notice?.text}
-          hints={issueId === undefined ? hintsFor(place) : isNarrow ? NARROW_HINTS : ISSUE_HINTS}
+          hints={!open ? hintsFor(place) : isNarrow ? NARROW_HINTS : ISSUE_HINTS}
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}
@@ -708,7 +716,11 @@ function Window({ savers, session, isNew }: Props) {
           // An updated one is on the screen already.
           onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
           onDeleted={({ id }) => {
-            setRoute((route) => (route.filterId === id ? { ...route, filterId: undefined } : route));
+            setHistory((history) =>
+              history.route.filterId === id
+                ? replace(history, { ...history.route, filterId: undefined })
+                : history,
+            );
             changeDashboards((dashboards) =>
               dashboards.map((dashboard) => ({
                 ...dashboard,

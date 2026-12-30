@@ -447,6 +447,24 @@ test("groups linked issues, counts finished subtasks and opens them", async () =
   await screen.findByRole("article", { name: "DEMO-9" });
 });
 
+test("goes back from a linked issue to the same place, unless the user is writing", async () => {
+  const user = await open({ links: [blockedBy(3, "Descale the kettle")] });
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  page.scrollTo({ top: 300 });
+  await user.click(linkedRow(3));
+  await screen.findByText("Description 3");
+  expect(page.scrollTop).toBe(0);
+
+  await user.keyboard("c{Meta>}{ArrowLeft}{/Meta}");
+  screen.getByRole("article", { name: "DEMO-3" });
+  await user.keyboard("{Escape}{Meta>}{ArrowLeft}{/Meta}");
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+  expect(page.scrollTop).toBe(300);
+
+  await user.click(screen.getByRole("button", { name: "Go forward" }));
+  screen.getByRole("article", { name: "DEMO-3" });
+});
+
 test("does not open a linked issue when the user has gone on", async () => {
   const user = await open({ links: [blockedBy(9, "Serve breakfast")] });
   const { promise, resume } = pause();
