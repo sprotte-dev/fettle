@@ -237,6 +237,7 @@ mod tests {
             site: "https://example.atlassian.net".into(),
             email: "demo@example.com".into(),
             token: "token".into(),
+            token_expires: None,
         })
         .unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();

@@ -449,7 +449,7 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 
 ## Not planned
 
-- OAuth: it needs a small backend to protect the client secret
+- OAuth: it needs a small backend to protect the client secret, the admins of a site see it as a connected app and can block it, and all users would share one request limit
 - Managing Jira: workflows, boards, permissions
 - Linux
 
@@ -560,5 +560,7 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 | 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |
 | 2026-12-30 | Fettle for Windows comes from the Microsoft Store instead of a download with a certificate | It is free, and the only way without a security warning at the first start |
 | 2026-12-30 | Swimlanes come from an endpoint of Jira that is not documented | There is no other way, and boards work without it |
+| 2026-12-30 | The login stays with API tokens and gets shorter instead of using OAuth | Fettle is only another interface for Jira. An app that companies have to approve would be too official |
+| 2026-12-30 | The user tells Fettle the last day of a token | Jira does not tell it to an app, and a reminder is better than a login that stops working |
 | 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |
 | 2026-12-30 | Optional fields of a status only appear on request when Jira requires nothing or only a resolution | Changing a status has to stay one step, and an unfinished form still opens by itself, so nothing gets lost |

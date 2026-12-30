@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 import { about, type ListField, type Session, type SyncStatus } from "../backend";
+import { shortDay } from "../shared/dates";
 import { useListFields } from "../shared/listFields";
 import { OWN_FIELDS, useMainFields } from "../shared/mainFields";
 import { Popover } from "../shared/Popover";
@@ -7,7 +8,7 @@ import { useSaved } from "../shared/saved";
 import { LOGIN_STORE } from "../shared/system";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
 import { useUpdates } from "./updates";
-import { needsLogin } from "./useSession";
+import { expiresSoon, lastDay, needsLogin } from "./useSession";
 import "./setup.css";
 
 const APPEARANCES: [Appearance, string][] = [
@@ -26,6 +27,7 @@ interface Props {
   siteFields: ListField[] | undefined;
   /** Each of these opens instead of the settings. */
   onLogin: () => void;
+  onRenewLogin: () => void;
   onLogOut: () => void;
   onProjects: () => void;
   onJiraFilters: () => void;
@@ -98,8 +100,9 @@ export function Settings(props: Props) {
   );
 }
 
-function Account({ session, sync, onLogin, onLogOut }: Props) {
+function Account({ session, sync, onLogin, onRenewLogin, onLogOut }: Props) {
   const { user, login, site, email } = session;
+  const tokenEnd = lastDay(session);
   const who = (
     <span>
       {user && <strong>{user.name}</strong>}
@@ -126,9 +129,18 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
       return (
         <>
           <div className="line">{who}</div>
-          {needsLogin(session) && <p className="path">Jira does not accept this login any more.</p>}
+          {needsLogin(session) ? (
+            <p className="path">Jira does not accept this login any more.</p>
+          ) : (
+            tokenEnd && <p className="path">The API token expires on {shortDay(tokenEnd)}.</p>
+          )}
           <div className="line">
             <span />
+            {expiresSoon(session) && (
+              <button type="button" onClick={onRenewLogin}>
+                Renew your login
+              </button>
+            )}
             <button type="button" onClick={onLogin}>
               {needsLogin(session) ? "Log in again" : "Switch account"}
             </button>

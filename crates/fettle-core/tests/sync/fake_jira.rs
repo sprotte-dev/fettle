@@ -427,6 +427,7 @@ impl Setup {
             site: self.site(),
             email: "demo@example.com".into(),
             token: "demo-token".into(),
+            token_expires: None,
         };
         Syncer::new(&credentials, self.store()).unwrap()
     }

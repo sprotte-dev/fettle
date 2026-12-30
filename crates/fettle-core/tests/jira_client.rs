@@ -33,6 +33,7 @@ fn credentials(site: &str) -> Credentials {
         site: site.into(),
         email: EMAIL.into(),
         token: TOKEN.into(),
+        token_expires: None,
     }
 }
 

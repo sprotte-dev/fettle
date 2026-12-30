@@ -17,6 +17,7 @@ fn client(site: String) -> JiraClient {
         site,
         email: "me@example.com".into(),
         token: "token".into(),
+        token_expires: None,
     })
     .unwrap()
 }

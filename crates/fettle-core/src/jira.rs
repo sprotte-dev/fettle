@@ -10,7 +10,10 @@ use reqwest::{
     header::{HeaderMap, RETRY_AFTER},
     redirect::Policy,
 };
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{
+    Deserialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use serde_json::json;
 
 use self::{
@@ -154,6 +157,20 @@ impl JiraClient {
             known_tabs: Arc::default(),
             known_parents: Arc::default(),
         })
+    }
+
+    /// Whether the site exists. This sends no login. A site that answers only to some people exists
+    /// as well.
+    pub(crate) async fn find_site(&self) -> Result<(), JiraError> {
+        // Not from the link of the user, which can contain a password.
+        let url = format!("{}/rest/api/3/serverInfo", self.site());
+        match self.send::<IgnoredAny>(self.http.get(url)).await {
+            Ok(_)
+            | Err(JiraError::LoginRejected | JiraError::RequestFailed { status: 403, .. }) => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// The user this login belongs to. Fails when Jira does not accept the login. The search alone

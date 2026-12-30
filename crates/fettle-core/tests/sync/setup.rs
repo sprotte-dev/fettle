@@ -9,10 +9,12 @@ use fettle_core::{
     list::ListId,
     sync::{
         SyncError,
-        account::{CheckedLogin, LoginField, LoginProblem, log_out},
+        account::{CheckedLogin, LoginField, LoginProblem, check_site, log_out},
     },
 };
+use jiff::civil::date;
 use serde_json::json;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
 use crate::{
     fake_jira::{ME, SAM, Setup, mine},
@@ -46,11 +48,12 @@ impl Vault for TestVault {
 
 async fn check(setup: &Setup) -> Result<CheckedLogin, LoginProblem> {
     let link = format!("{}/browse/DEMO-1", setup.site());
-    CheckedLogin::check(&link, " demo@example.com ", "secret-token\n").await
+    let expires = Some(date(2027, 12, 1));
+    CheckedLogin::check(&link, " demo@example.com ", "secret-token\n", expires).await
 }
 
 async fn problem(site: &str) -> LoginProblem {
-    let result = CheckedLogin::check(site, "demo@example.com", "secret-token").await;
+    let result = CheckedLogin::check(site, "demo@example.com", "secret-token", None).await;
     result.err().expect("this login does not work")
 }
 
@@ -76,11 +79,13 @@ async fn a_working_login_is_saved_without_spaces_and_with_the_address_of_the_sit
     assert_eq!(saved.site, setup.site());
     assert_eq!(saved.email, "demo@example.com");
     assert_eq!(saved.token, "secret-token");
+    assert_eq!(saved.token_expires, Some(date(2027, 12, 1)));
     let state = setup.store().sync_state().unwrap().unwrap();
     assert_eq!(state.user.id, ME);
     assert_eq!(setup.store().last_sync().unwrap(), None);
 
-    sync(&mut setup.syncer()).await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
     assert_eq!(setup.saved_ids(), ["1"]);
     assert!(setup.store().last_sync().unwrap().is_some());
 }
@@ -104,6 +109,44 @@ async fn says_what_is_wrong_with_a_login() {
     for site in ["https://example.com", "http://my-team.atlassian.net", ""] {
         assert_eq!(problem(site).await.field, Some(LoginField::Site), "{site}");
     }
+}
+
+#[tokio::test]
+async fn finds_the_site_before_there_is_a_token() {
+    let answers = async |answer: ResponseTemplate| {
+        let server = MockServer::start().await;
+        Mock::given(path("/rest/api/3/serverInfo"))
+            .respond_with(answer)
+            .mount(&server)
+            .await;
+        let link = server.uri().replace("://", "://me:secret@") + "/browse/DEMO-1";
+        let result = check_site(&link).await;
+        for request in server.received_requests().await.unwrap() {
+            assert!(!request.headers.contains_key("authorization"));
+        }
+        result.map(|site| assert_eq!(site, server.uri()))
+    };
+
+    let info = json!({ "deploymentType": "Cloud" });
+    let found = ResponseTemplate::new(200).set_body_json(info);
+    answers(found).await.unwrap();
+    // Some sites tell strangers nothing.
+    for status in [401, 403] {
+        answers(ResponseTemplate::new(status)).await.unwrap();
+    }
+
+    let missing = answers(ResponseTemplate::new(404)).await.unwrap_err();
+    assert_eq!(missing.field, Some(LoginField::Site));
+    let gone = json!({ "errorMessages": ["This site is not available."] });
+    for status in [404, 410] {
+        let answer = ResponseTemplate::new(status).set_body_json(&gone);
+        answers(answer).await.unwrap_err();
+    }
+    let wifi = ResponseTemplate::new(200).set_body_string("<h1>Welcome</h1>");
+    let other = answers(wifi).await.unwrap_err();
+    assert!(other.message.contains("Something other than Jira"));
+    let typo = check_site("https://example.com").await.unwrap_err();
+    assert_eq!(typo.field, Some(LoginField::Site));
 }
 
 #[tokio::test]

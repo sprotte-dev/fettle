@@ -18,7 +18,7 @@ use fettle_core::{
         wait_before_next_sync,
     },
 };
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
@@ -53,6 +53,8 @@ pub struct Session {
     pub login: LoginState,
     pub site: Option<String>,
     pub email: Option<String>,
+    /// The last day of the token, if the user has said it.
+    pub token_expires: Option<Date>,
     /// Jira does not accept the login any more.
     pub is_rejected: bool,
 }
@@ -90,6 +92,8 @@ pub struct Background {
     /// The lists on screen. A dashboard has several.
     visible: watch::Sender<Vec<ListId>>,
     login: watch::Sender<Option<Login>>,
+    /// The saved token. Unlike `login`, it is there before the first sync and after Jira rejects it.
+    token: watch::Sender<Option<String>>,
 }
 
 impl Background {
@@ -152,6 +156,11 @@ impl Background {
             let error = self.status.borrow().error.clone();
             error.unwrap_or_else(|| "Fettle is still connecting to Jira.".to_owned())
         })
+    }
+
+    /// Whether this is the token that Fettle has now.
+    pub fn uses_token(&self, token: &str) -> bool {
+        self.token.borrow().as_deref() == Some(token.trim())
     }
 
     pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
@@ -219,11 +228,13 @@ pub fn start(app: AppHandle) {
 async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<(), String> {
     let background = app.state::<Background>();
     background.login.send_replace(None);
+    let token = login.as_ref().map(|login| login.token().to_owned());
     let session = match &login {
         Some(login) => Session {
             login: LoginState::Keychain,
             site: Some(login.site().to_owned()),
             email: Some(login.email().to_owned()),
+            token_expires: login.token_expires(),
             is_rejected: false,
         },
         None => Session {
@@ -253,6 +264,7 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
         last_sync,
         error: None,
     });
+    background.token.send_replace(token);
     background.session.send_replace(session);
     notifications::remove_all();
     notifications::update_badge(app);
@@ -324,6 +336,8 @@ async fn connect(
     }
     let site = JiraClient::new(&credentials).ok().map(|jira| jira.site());
     let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
+    let token = Some(credentials.token.clone());
+    app.state::<Background>().token.send_replace(token);
     change_session(app, |session| {
         session.login = if is_from_environment {
             LoginState::Environment
@@ -332,6 +346,7 @@ async fn connect(
         };
         session.site = site;
         session.email = Some(credentials.email.clone());
+        session.token_expires = credentials.token_expires;
     });
     Ok(Some((credentials, syncer)))
 }
@@ -556,6 +571,7 @@ mod tests {
             site: "demo".into(),
             email: "me@example.com".into(),
             token: "old".into(),
+            token_expires: None,
         };
         assert!(can_connect(&login, None).unwrap());
         let changed = (login.clone(), LoginEnd::Changed);

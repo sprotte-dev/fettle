@@ -1,5 +1,6 @@
 use std::env;
 
+use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
 const ACCOUNT: &str = "jira";
@@ -84,6 +85,9 @@ pub struct Credentials {
     pub site: String,
     pub email: String,
     pub token: String,
+    /// The last day of the token, as far as the user has said. Jira does not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_expires: Option<Date>,
 }
 
 /// Where the login is saved. Tests have their own, so that none of them touches the Keychain.
@@ -135,9 +139,26 @@ impl Credentials {
 
     pub fn from_environment() -> Result<Option<Self>, CredentialsError> {
         match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
-            [Some(site), Some(email), Some(token)] => Ok(Some(Self { site, email, token })),
+            [Some(site), Some(email), Some(token)] => Ok(Some(Self {
+                site,
+                email,
+                token,
+                token_expires: None,
+            })),
             [None, None, None] => Ok(None),
             _ => Err(CredentialsError::IncompleteEnvironment),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_login_from_before_the_expiry_was_known_still_works() {
+        let old = r#"{"site":"demo","email":"me@example.com","token":"secret"}"#;
+        let login: Credentials = serde_json::from_str(old).unwrap();
+        assert_eq!(login.token_expires, None);
     }
 }

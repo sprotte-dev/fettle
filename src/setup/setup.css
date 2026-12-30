@@ -17,20 +17,32 @@
   padding: 48px 20px 20px;
 }
 
-.login > h1 + p {
+.login .step > .muted {
   margin-top: 4px;
+}
+
+.login .account {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+
+.login ol {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding-left: 18px;
+}
+
+.login li::marker {
+  color: var(--muted);
 }
 
 .login button.link {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin: 8px 0 0 -8px;
-}
-
-.login .help {
-  margin-top: 2px;
-  font-size: 12px;
+  padding: 0;
+  color: var(--patina);
 }
 
 .link svg {
