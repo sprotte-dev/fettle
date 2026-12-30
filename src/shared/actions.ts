@@ -90,6 +90,8 @@ export interface Shell {
   arrangeStatuses: (anchor?: Anchor) => void;
   /** Asks which fields to show in lists and on boards. */
   chooseFields: (anchor?: Anchor) => void;
+  /** Asks which fields to show below the title of an issue. */
+  chooseMainFields: (anchor?: Anchor) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
@@ -493,6 +495,13 @@ const ALL = {
       ({ shell }) =>
       () =>
         shell.chooseFields(),
+  },
+  mainFields: {
+    name: "Choose main fields of issues",
+    prepare:
+      ({ shell }) =>
+      () =>
+        shell.chooseMainFields(),
   },
   switchLayout: {
     name: "Switch between list and board",

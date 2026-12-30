@@ -24,7 +24,7 @@ import {
   SidebarIcon,
   SubtaskIcon,
 } from "../shared/icons";
-import { hasNoFocus } from "../shared/keys";
+import { hasNoFocus, isForTab } from "../shared/keys";
 import { FilesContext, type ShownImage } from "../shared/Media";
 import { keepOpened, MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -201,6 +201,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
 
   const parent = issue?.parent;
+  const openParent = parent ? (inTab?: boolean) => shell.tell(openOther(parent, inTab)) : undefined;
   const coversView = back !== undefined || isAlone;
   useProvide("panel", {
     issue,
@@ -216,7 +217,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     switchActivity: details ? switchActivity : undefined,
     editField: details && isCurrent(details) ? edit : undefined,
     continueText: first === "comment" ? comment : first ? () => edit(first) : undefined,
-    openParent: parent ? (inTab) => shell.tell(openOther(parent, inTab)) : undefined,
+    openParent,
     attach,
     link,
   });
@@ -262,6 +263,20 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           <button type="button" onClick={shell.closeIssue}>
             ‹ {back}
           </button>
+        )}
+        {parent && (
+          // The list of fields has it too, but not always in sight.
+          <span className="parent muted">
+            <button
+              type="button"
+              aria-label={`Parent ${parent.key} ${parent.summary}`}
+              {...tip(`Open parent: ${parent.summary || parent.key}`, "openParent")}
+              onClick={(event) => openParent?.(isForTab(event))}
+            >
+              {parent.key}
+            </button>
+            ›
+          </span>
         )}
         <button
           type="button"

@@ -326,3 +326,160 @@ test("asks for the tabs of an open issue", async () => {
   await open({ fields: [], form: form(SEVERITY) });
   await waitFor(() => expect(backend.askedForTabs).toEqual(["2"]));
 });
+
+const line = () => within(screen.getByRole("group", { name: "Main fields" }));
+/** What the line contains, without the button behind the values. */
+const inLine = () =>
+  [...screen.getByRole("group", { name: "Main fields" }).children]
+    .slice(0, -1)
+    .map(({ textContent }) => textContent.trim());
+
+/** Lists show the reviewer and the severity of every issue. */
+function chooseFields(others: Record<string, FieldValue | null>) {
+  const chosen = { projectId: null, isChosen: true };
+  const DUE = field("duedate", "Due date", "date");
+  const PARENT = field("parent", "Parent", "other");
+  backend.listFields = [REVIEWER, SEVERITY, DUE, PARENT].map((field) => ({ ...field, ...chosen }));
+  const parent = { id: "4", key: "DEMO-4", summary: "Label the tea tins" };
+  backend.issues = ISSUES.map((issue) => ({ ...issue, due: "2027-01-31", parent, others }));
+}
+
+/** What the user has chosen before. */
+const chooseMainFields = (...ids: string[]) =>
+  localStorage.setItem("me example.atlassian.net mainFields", JSON.stringify(ids));
+
+test("shows the most important fields in one line, whatever the lists show", async () => {
+  chooseFields({ [REVIEWER.id]: { kind: "people", content: [SAM] } });
+  const user = await open({ fields: [], form: form(REVIEWER) });
+
+  expect(inLine().slice(1)).toEqual([
+    expect.stringMatching(/^Priority /),
+    expect.any(String),
+    "Due date Sun 31 Jan 2027",
+  ]);
+  line().getByRole("button", { name: /^Status: / });
+  // The list leaves out what the line has.
+  const isRepeated = (name: string) =>
+    screen.getByText(name, { selector: "dt" }).parentElement!.hasAttribute("data-in-line");
+  expect(["Status", "Due date"].map(isRepeated)).toEqual([true, true]);
+  expect(["Labels", "Parent", "Updated"].map(isRepeated)).toEqual([false, false, false]);
+
+  await user.click(line().getByRole("button", { name: /^Due date/ }));
+  await screen.findByRole("dialog", { name: /due date/i });
+});
+
+test("offers to fill in a main field that is empty, if the issue has it", async () => {
+  chooseMainFields("labels", "duedate", REVIEWER.id, SEVERITY.id);
+  chooseFields({});
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: [], due: null }));
+  const user = await open({ fields: [], form: form(REVIEWER) });
+  expect(inLine()).toEqual(["Labels None", "Due date None", "ReviewerNone"]);
+  await user.click(line().getByRole("button", { name: /^Reviewer/ }));
+  await screen.findByRole("dialog", { name: "Change Reviewer of DEMO-2" });
+});
+
+test("has all of a long value in a tooltip of the line", async () => {
+  const PLACE = field("customfield_11", "Place", "text");
+  const text = "The shelf behind the counter, next to the big kettle";
+  chooseMainFields(PLACE.id);
+  await open({ fields: [filled(PLACE, { kind: "text", content: text })], form: form(PLACE) });
+  expect(line().getByText(text).closest("[data-tip]")?.getAttribute("data-tip")).toBe(text);
+});
+
+test("only shows a value in the line when the user must not change it", async () => {
+  chooseMainFields(SEVERITY.id);
+  await open({
+    fields: [filled(SEVERITY, HARMLESS)],
+    form: { fields: [], canEdit: false, isGeneral: false },
+  });
+  expect(inLine()).toContain("SeverityHarmless");
+  expect(line().queryByRole("button", { name: /Severity/ })).toBeNull();
+});
+
+test("offers to fill in the priority and the assignee in the line", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, priority: null, assignee: null }));
+  const user = await open({});
+  line().getByRole("button", { name: "Unassigned" });
+  await user.click(line().getByRole("button", { name: "Priority None" }));
+  await screen.findByRole("dialog", { name: /priority/i });
+});
+
+test("keeps all fields open in the next issue", async () => {
+  const user = await open({ fields: [], form: form(SEVERITY) });
+  backend.contents["4"] = { ...EMPTY_CONTENT, form: form(NOTES) };
+  const button = line().getByRole("button", { name: "All fields" });
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByText("Severity")).toBeNull();
+
+  await user.click(button);
+  expect(valueOf("Severity")?.textContent).toBe("None");
+
+  await user.keyboard("j");
+  await waitFor(() => expect(valueOf("Test notes")?.textContent).toBe("None"));
+  await user.click(line().getByRole("button", { name: "Fewer fields" }));
+  expect(screen.queryByText("Test notes")).toBeNull();
+});
+
+const picker = () => screen.findByRole("dialog", { name: "Choose main fields" });
+const optionsIn = (dialog: HTMLElement) =>
+  within(dialog)
+    .getAllByRole("option")
+    .map(({ textContent }) => textContent);
+
+test("shows the main fields that the user chooses, in that order and apart from the lists", async () => {
+  chooseFields({});
+  const TESTER = field("customfield_10", "Tester", "person");
+  backend.listFields.push({ ...TESTER, projectId: null, isChosen: false });
+  const tester = filled(TESTER, { kind: "people", content: [ME] });
+  const user = await open({ fields: [tester], form: form(TESTER) });
+  await user.click(line().getByRole("button", { name: "All fields" }));
+  await user.click(line().getByRole("button", { name: "Choose main fields" }));
+
+  const dialog = await picker();
+  const before = optionsIn(dialog);
+  expect(before.slice(0, 5)).toEqual(["Status✓", "Priority✓", "Assignee✓", "Due date✓", "Labels"]);
+  // It is always in front of the key.
+  expect(before).not.toContain("Parent");
+
+  const choose = (name: RegExp) => user.click(within(dialog).getByRole("option", { name }));
+  await choose(/^Tester/);
+  await choose(/^Updated/);
+  await choose(/^Status/);
+  await choose(/^Due date/);
+  expect(line().queryByRole("button", { name: /^Status/ })).toBeNull();
+  const shown = [...screen.getByRole("group", { name: "Main fields" }).children].map(
+    ({ textContent }) => textContent,
+  );
+  expect(shown.slice(2, 4)).toEqual([`Tester${ME.name}`, expect.stringMatching(/^Updated /)]);
+  // Nothing moves away from the mouse.
+  expect(optionsIn(dialog).map((text) => text?.replace("✓", ""))).toEqual(
+    before.map((text) => text?.replace("✓", "")),
+  );
+  // The lists stay as they are.
+  expect(backend.listFields.find(({ id }) => id === TESTER.id)?.isChosen).toBe(false);
+
+  await user.click(within(dialog).getByRole("button", { name: "Back to the standard" }));
+  line().getByRole("button", { name: /^Status/ });
+  expect(line().queryByText("Tester")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Back to the standard" })).toBeNull();
+});
+
+test("remembers the main fields for every issue", async () => {
+  chooseMainFields("labels", "project");
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: ["kettle"] }));
+  const user = await open({});
+  const shown = () => inLine().map((text) => text.split(" ")[0]);
+  expect(shown()).toContain("Labels");
+  expect(shown()).not.toContain("Priority");
+  await user.keyboard("j");
+  await waitFor(() => expect(shown()).toContain("Labels"));
+});
+
+test("opens the choice of main fields from the settings", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>},{/Meta}");
+  await screen.findByText("Status, Priority, Assignee, Due date");
+  await user.click(screen.getByRole("button", { name: "Choose main fields" }));
+  await picker();
+  expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+});

@@ -108,7 +108,7 @@ import { FilterDialog, type FilterTask } from "./FilterDialogs";
 import { FirstProjects } from "./FirstProjects";
 import { Footer } from "./Footer";
 import { JiraFilterPicker } from "./JiraFilterPicker";
-import { ListFieldsPicker, withDistinctNames } from "./ListFieldsPicker";
+import { ListFieldsPicker, MainFieldsPicker, withDistinctNames } from "./ListFieldsPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import {
@@ -323,7 +323,7 @@ function Window({ savers, session, isNew }: Props) {
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
-  const [fieldDialog, setFieldDialog] = useState<{ anchor?: Anchor }>();
+  const [fieldDialog, setFieldDialog] = useState<{ isMain?: boolean; anchor?: Anchor }>();
   const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<Picked>();
@@ -436,6 +436,7 @@ function Window({ savers, session, isNew }: Props) {
       addToDashboard: (source, hasUnsaved) => setDashboardTask({ kind: "add", source, hasUnsaved }),
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
       chooseFields: (anchor) => setFieldDialog({ anchor }),
+      chooseMainFields: (anchor) => setFieldDialog({ isMain: true, anchor }),
       toggleSearch: () => toggle("search"),
       toggleProjects: () => toggle("projects"),
       toggleJiraFilters: () => toggle("jiraFilters"),
@@ -892,6 +893,7 @@ function Window({ savers, session, isNew }: Props) {
   const closeDialog = () => setDialog(undefined);
   const isNote = isWaiting(tabs, activeId, history.route.issue ? "issue" : "list");
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
+  const FieldsPicker = fieldDialog?.isMain ? MainFieldsPicker : ListFieldsPicker;
   return (
     <Contexts actions={actions} fields={fields}>
       <div
@@ -970,6 +972,7 @@ function Window({ savers, session, isNew }: Props) {
           sync={sync}
           projects={projects.length}
           jiraFilters={jiraFilters.length}
+          siteFields={siteFields.value}
           onLogin={() => setDialog("login")}
           onLogOut={() => setDialog("logOut")}
           onProjects={() => setDialog("projects")}
@@ -977,6 +980,10 @@ function Window({ savers, session, isNew }: Props) {
           onFields={() => {
             closeDialog();
             actions.shell.chooseFields();
+          }}
+          onMainFields={() => {
+            closeDialog();
+            actions.shell.chooseMainFields();
           }}
           onUpdate={() => setDialog(newVersion)}
           onClose={closeDialog}
@@ -1045,8 +1052,8 @@ function Window({ savers, session, isNew }: Props) {
         />
       )}
       {fieldDialog && (
-        <ListFieldsPicker
-          {...fieldDialog}
+        <FieldsPicker
+          anchor={fieldDialog.anchor}
           fields={siteFields.value}
           loadError={siteFields.error}
           projects={allProjects}

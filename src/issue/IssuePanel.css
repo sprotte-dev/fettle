@@ -1,4 +1,5 @@
 .issue-panel {
+  container: issue-panel / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10,6 +11,38 @@
 
 .issue-panel .toolbar .key {
   margin-left: 8px;
+}
+
+/* The space on the right keeps both keys together like a path. */
+.issue-panel .toolbar .parent {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0 -14px 0 8px;
+}
+
+.issue-panel .toolbar .parent button {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.issue-panel .toolbar :is(.key, .unsent) {
+  flex-shrink: 0;
+}
+
+/* The fields are in sight then, see below. */
+@container issue-panel (min-width: 940px) {
+  .issue-panel .toolbar .parent {
+    display: none;
+  }
+}
+
+/* There is no space for all of them. */
+@container issue-panel (width < 440px) {
+  .issue-panel .toolbar .parent:has(~ .unsent) {
+    display: none;
+  }
 }
 
 .issue-panel .toolbar .unsent {
@@ -78,6 +111,110 @@
   color: var(--patina);
 }
 
+.field-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: 10px -8px 18px;
+  line-height: 20px;
+}
+
+.field-line > div,
+.field-line :is(button, .with-edit) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field-line button {
+  color: var(--text);
+  text-align: left;
+}
+
+/* A value that is no button is in line with those that are. */
+.field-line > div:not(:has(> button[data-field])) {
+  padding: 3px 8px;
+}
+
+/* However long a value is, it takes one row at most. */
+.field-line :is(.title, .short, .short .plain-text) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.field-line .title {
+  flex-shrink: 0;
+  max-width: 200px;
+}
+
+/* As parts of the text, those without space make way for the dots. */
+.field-line .short .values {
+  display: inline;
+}
+
+.field-line .short .label {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.field-line .short :is(.label, .person):not(:last-child) {
+  margin-right: 6px;
+}
+
+.field-line .with-edit button {
+  margin: -3px -6px;
+}
+
+.field-line .quiet {
+  color: var(--muted);
+}
+
+.field-line .quiet svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.field-line .quiet[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+@container issue (width < 940px) {
+  .facts > :is(dl:not([data-open]), .more-fields),
+  .facts [data-in-line] {
+    display: none;
+  }
+
+  /* Long names have less space here, and one line of them is still as high as a value. */
+  .issue-content .facts dt {
+    padding: 3px 0;
+    line-height: 20px;
+  }
+}
+
+/* Two fields next to each other. The columns of both halves are the same in all rows. The order is the
+   one in the page, which the Tab key follows. */
+@container issue (510px <= width < 940px) {
+  .issue-content .facts dl {
+    grid-template-columns: repeat(2, fit-content(22%) minmax(0, 1fr));
+  }
+
+  .facts [data-wide] > dt {
+    grid-column: 1;
+  }
+
+  .facts [data-wide] > dd {
+    grid-column: 2 / -1;
+  }
+}
+
 /* With enough space, the fields stay in sight next to the texts. */
 @container issue (min-width: 940px) {
   .issue-content {
@@ -116,6 +253,10 @@
     min-height: calc(100cqh - 48px);
     padding-left: 24px;
     border-left: 1px solid var(--line);
+  }
+
+  .field-line {
+    display: none;
   }
 
   .issue-content .facts dl {
@@ -170,6 +311,10 @@
   display: none;
 }
 
+.fact {
+  display: contents;
+}
+
 .issue-content dt {
   color: var(--muted);
 }
@@ -200,8 +345,8 @@
   min-height: 26px;
 }
 
-/* The button around it has the height already, plus its padding. */
-.issue-content dd button .values {
+/* What is around it has the height already, plus its padding. */
+.issue-content :is(dd button, .field-line) .values {
   min-width: 0;
   min-height: 0;
 }
@@ -261,6 +406,10 @@
   padding: 0;
   color: var(--patina);
   background: none;
+}
+
+:is(.issue-body, .activity article) .rich-text > :first-child {
+  margin-top: 0;
 }
 
 .rich-text.editable {
@@ -390,10 +539,6 @@
 
 .activity article > .rich-text {
   margin-top: 6px;
-}
-
-.activity article > .rich-text > :first-child {
-  margin-top: 0;
 }
 
 .activity article > .rich-text > :last-child {

@@ -372,9 +372,14 @@ test("opens the parent with a click and with a key", async () => {
   backend.issues = ISSUES.map((issue) => (issue === kettle ? { ...issue, parent } : issue));
   const user = await openIssue();
 
-  await user.click(screen.getByRole("button", { name: "DEMO-4 Label the tea tins" }));
-  await screen.findByRole("article", { name: "DEMO-4" });
-  await user.keyboard("{Escape}{Home}{Enter}u");
+  // In the list of fields and in the toolbar.
+  for (const name of ["DEMO-4 Label the tea tins", "Parent DEMO-4 Label the tea tins"]) {
+    await user.click(screen.getByRole("button", { name }));
+    await screen.findByRole("article", { name: "DEMO-4" });
+    await user.keyboard("{Escape}{Home}{Enter}");
+    await screen.findByRole("article", { name: "DEMO-2" });
+  }
+  await user.keyboard("u");
   await screen.findByRole("article", { name: "DEMO-4" });
 });
 
