@@ -50,6 +50,8 @@ interface Props {
   savedFilter: SavedFilter | undefined;
   /** Can also be an issue that is not on the board. */
   openId: string | undefined;
+  /** Whether the keys belong to this half of the window. */
+  isActive: boolean;
   /** Whether the open issue lies on top of the page instead of next to it. */
   isCovered: boolean;
   /** The issue whose menu is open. */
@@ -75,7 +77,8 @@ const NO_ISSUES: Issue[] = [];
 const NO_COLUMNS: Column[] = [];
 
 export const BoardPage = memo(function BoardPage(props: Props) {
-  const { list, title, savedFilter, openId, isCovered, marked, sync, rank, arranging } = props;
+  const { list, title, savedFilter, openId, isActive, isCovered, marked, sync, rank, arranging } =
+    props;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const fields = useListFields();
@@ -397,7 +400,8 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     );
   }
 
-  const asked = drag ? undefined : moves.find(({ question }) => question);
+  // The user can be writing in the other half when Jira answers.
+  const asked = drag || !isActive ? undefined : moves.find(({ question }) => question);
   return (
     <Page
       title={savedFilter?.name ?? title}

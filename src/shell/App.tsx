@@ -769,12 +769,13 @@ function Window({ savers, session, isNew }: Props) {
   }
   if (!isListening || !rank || !fields) return null;
 
-  function page(route: Route & { place: Place }, isCovered: boolean, marked: Issue | undefined) {
+  function page(route: Route & { place: Place }, isCovered: boolean, isActive: boolean) {
     const { place, filterId, visit, issue: open } = route;
     const title = nameOf({ place }) ?? "";
     const filter = filterOf(route);
     const dashboard = dashboardOf(route);
-    const shared = { title, openId: open?.id, isCovered, marked, sync };
+    const marked = isActive ? menu?.issue : undefined;
+    const shared = { title, openId: open?.id, isActive, isCovered, marked, sync };
     if (place.kind === "dashboard") {
       if (dashboard && knownSources && rank) {
         return (
@@ -851,6 +852,8 @@ function Window({ savers, session, isNew }: Props) {
           data-active={isActive || undefined}
           data-covered={isCovered || undefined}
           onPointerDownCapture={(event) => !leavesFocus(event) && press(id)}
+          // With Cmd or Ctrl as well, because the menu belongs to the half with the keys.
+          onContextMenuCapture={() => press(id)}
           onFocusCapture={() => activate(id)}
         >
           {/* It stays mounted behind an open issue, so going back is instant. */}
@@ -859,13 +862,13 @@ function Window({ savers, session, isNew }: Props) {
               {isWaiting(tabs, id, "list") ? (
                 <ListElsewhere name={name} />
               ) : (
-                page({ ...route, place }, isCovered, isActive ? menu?.issue : undefined)
+                page({ ...route, place }, isCovered, isActive)
               )}
             </main>
           )}
           {open &&
             (isWaiting(tabs, id, "issue") ? (
-              <IssueElsewhere issue={open.known} back={isAlone ? undefined : name} />
+              <IssueElsewhere issue={open} back={isAlone ? undefined : name} />
             ) : (
               <IssuePanel
                 {...open}
@@ -882,6 +885,7 @@ function Window({ savers, session, isNew }: Props) {
   }
 
   const closeDialog = () => setDialog(undefined);
+  const isNote = isWaiting(tabs, activeId, history.route.issue ? "issue" : "list");
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
     <Contexts actions={actions} fields={fields}>
@@ -925,7 +929,9 @@ function Window({ savers, session, isNew }: Props) {
         </div>
         <Footer
           notice={notice?.text}
-          hints={hintsFor(history.route, { isSplit, alwaysCovers, hasGroups })}
+          hints={
+            isNote ? ["otherHalf"] : hintsFor(history.route, { isSplit, alwaysCovers, hasGroups })
+          }
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}

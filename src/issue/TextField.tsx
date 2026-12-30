@@ -13,7 +13,9 @@ export function TextField({ ref, ...props }: FieldProps) {
   const { isActive } = useActions().shell;
   useLayoutEffect(() => {
     const element = ref.current!;
-    if (isActive()) element.focus();
+    // In WebKit, setting the cursor takes the focus as well.
+    if (!isActive()) return;
+    element.focus();
     element.setSelectionRange(element.value.length, element.value.length);
   }, [ref, isActive]);
   return <textarea ref={ref} {...props} />;

@@ -164,7 +164,8 @@ body:has(.split-edge:active) {
 }
 
 .page > .message,
-.list-elsewhere > .message {
+.list-elsewhere > .message,
+.issue-panel > .message {
   margin: auto;
 }
 

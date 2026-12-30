@@ -1,9 +1,10 @@
 // What a half of the window shows while the other one has the same list or issue. Both would share the
 // text that is not sent yet and the place in the list.
 import { useRef } from "react";
-import type { Issue } from "../backend";
 import { useActions, useProvide } from "../shared/actions";
 import { Message, Page } from "../shared/Page";
+import { useIssueRow } from "../shared/saved";
+import type { OpenIssue } from "./history";
 
 const Elsewhere = ({ name }: { name: string }) => (
   <Message title={`${name} is open in the other half`} action="otherHalf" />
@@ -22,13 +23,14 @@ export function ListElsewhere({ name }: { name: string }) {
 }
 
 interface Props {
-  issue: Issue | undefined;
+  issue: OpenIssue;
   /** The title of the list that the issue covers. */
   back: string | undefined;
 }
 
 export function IssueElsewhere({ issue, back }: Props) {
   const { shell } = useActions();
+  const { key } = useIssueRow(issue.id) ?? issue.known ?? { key: "The issue" };
   const page = useRef<HTMLElement>(null);
   useProvide("panel", {
     focus: () => page.current?.focus(),
@@ -47,7 +49,7 @@ export function IssueElsewhere({ issue, back }: Props) {
           </button>
         )}
       </header>
-      <Elsewhere name={issue?.key ?? "The issue"} />
+      <Elsewhere name={key} />
     </section>
   );
 }

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { readIssueRow } from "../backend";
 import { ACTIONS, useActions, type Side } from "../shared/actions";
 import { CloseIcon, PlusIcon } from "../shared/icons";
 import { matchesKey } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
-import { useSaved } from "../shared/saved";
+import { useIssueRow } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { useDrag } from "../shared/useDrag";
 import type { Route } from "./history";
@@ -233,18 +232,14 @@ function TabName({ tab, name = "List" }: { tab: Tab; name: string | undefined })
 }
 
 function IssueName({ id, issue }: { id: string; issue: NonNullable<Route["issue"]> }) {
-  const { value } = useSaved({
-    key: issue.id,
-    read: () => readIssueRow(issue.id),
-    isAffected: ({ issues }) => issues.includes(issue.id),
-  });
+  const row = useIssueRow(issue.id);
   const { leaveGoneIssue } = useActions().shell;
-  const isGone = value === null;
+  const isGone = row === null;
   useEffect(() => {
     if (isGone) leaveGoneIssue(issue.id);
   }, [isGone, issue.id, leaveGoneIssue]);
 
-  const { key, summary } = value ?? issue.known ?? { key: "Issue", summary: "" };
+  const { key, summary } = row ?? issue.known ?? { key: "Issue", summary: "" };
   return (
     <span id={id} className="name" {...tip(`${key} ${summary}`)}>
       <span className="muted">{key}</span> {summary}

@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
+import { useCollapsed } from "../lists/useCollapsed";
 import { App } from "./App";
 import { openIssue, type History, type Route } from "./history";
 import {
@@ -172,6 +182,19 @@ test("a tab lands on the half where it is dropped", () => {
 
   expect(shown(closeTab(split, 2))).toEqual(["mine", "sprint"]);
   expect(closeTab(split, 2).activeId).toBe(0);
+});
+
+test("a list and its saved filter share the collapsed groups", () => {
+  const { result } = renderHook(() => [
+    useCollapsed({ kind: "mine" }, "status"),
+    useCollapsed({ kind: "mine" }, "status"),
+  ]);
+  act(() => result.current[0][1](["To Do"]));
+  act(() => result.current[1][1]([...result.current[1][0], "Done"]));
+  expect(result.current.map(([collapsed]) => collapsed)).toEqual([
+    ["To Do", "Done"],
+    ["To Do", "Done"],
+  ]);
 });
 
 test("an issue stays where it is while only the list behind it waits", () => {
