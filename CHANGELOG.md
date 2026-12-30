@@ -2,6 +2,18 @@
 
 What is new in each version, in words for users. Fettle shows these texts before an update, so they only use paragraphs and lists with `-`.
 
+## 0.5.0
+
+- See the history of an issue: who has changed what, with the value before and after. Press Shift+H to switch between comments, history and both.
+- Issues show the same tabs for their fields as in Jira.
+- On large screens, the comments are next to the description.
+- Go back and forward with the side buttons of your mouse.
+- The Dock icon shows the number of unread issues, even if nobody has mentioned you. For that, macOS asks whether Fettle may send you notifications. Choose "Allow".
+- A tab has the name of the issue that is open in it.
+- The full view of an issue has only one scrollbar, and long names no longer run past the edge.
+
+After the update, macOS asks for the password of your Mac, because Fettle has no certificate from Apple yet. Choose "Always Allow".
+
 ## 0.4.0
 
 - Tabs keep several issues and lists open. Cmd+click or Cmd+Enter opens one in a new tab.
