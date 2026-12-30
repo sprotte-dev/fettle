@@ -35,7 +35,9 @@ function describe(item, number) {
     return { x: left + width / 2, y: top + height / 2, r: width / 2 + 9 };
   };
   const { x, y, r } = middle(number.querySelector(".num"));
-  const dot = middle(number.closest("svg").querySelector(`.dot[data-lead="${number.dataset.num}"]`));
+  const dot = middle(
+    number.closest("svg").querySelector(`.dot[data-lead="${number.dataset.num}"]`),
+  );
   const { offsetWidth: w, offsetHeight: h } = flag;
 
   const within = (value, min, max) => Math.max(min, Math.min(value, max));

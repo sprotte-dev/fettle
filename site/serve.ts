@@ -15,7 +15,8 @@ Bun.serve({
     pathname = decodeURIComponent(pathname);
     if (pathname.endsWith("/")) pathname += "index.html";
     const file = Bun.file(root + (pathname.startsWith("/app/") ? pathname : `/public${pathname}`));
-    if (await file.exists()) return new Response(file, { headers: { "cache-control": "no-store" } });
+    if (await file.exists())
+      return new Response(file, { headers: { "cache-control": "no-store" } });
     return new Response("Not found", { status: 404 });
   },
 });

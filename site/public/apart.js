@@ -53,12 +53,16 @@ const round = (value) => Math.round(value * 100) / 100;
 /** Everything in a drawing that moves. */
 function read(svg) {
   const all = (selector) => [...svg.querySelectorAll(selector)];
-  const pathsOf = (selector) => all(selector).map((path) => ({ path, d: numbersIn(path.getAttribute("d")) }));
+  const pathsOf = (selector) =>
+    all(selector).map((path) => ({ path, d: numbersIn(path.getAttribute("d")) }));
   return {
     svg,
     camera: svg.querySelector("[data-camera]"),
     parts: Object.fromEntries(
-      all("[data-move]").map((group) => [group.dataset.move, { group, from: numbersIn(group.dataset.from) }]),
+      all("[data-move]").map((group) => [
+        group.dataset.move,
+        { group, from: numbersIn(group.dataset.from) },
+      ]),
     ),
     lines: pathsOf(".dash[data-follows]"),
     cords: pathsOf("[data-cord]"),
@@ -87,7 +91,8 @@ function draw({ parts, lines, cords, pins }, progressOf) {
   for (const { path, d } of lines) {
     const [x, y] = offsets[path.dataset.follows];
     let line = "";
-    for (let i = 0; i < d.length; i += 4) line += `M${d[i]} ${d[i + 1]}L${round(d[i + 2] + x)} ${round(d[i + 3] + y)}`;
+    for (let i = 0; i < d.length; i += 4)
+      line += `M${d[i]} ${d[i + 1]}L${round(d[i + 2] + x)} ${round(d[i + 3] + y)}`;
     path.setAttribute("d", line);
   }
 
@@ -101,7 +106,8 @@ function draw({ parts, lines, cords, pins }, progressOf) {
       return i < last ? value : value + (i % 2 ? plugY : plugX);
     });
     const pairs = [];
-    for (let i = 0; i < moved.length; i += 2) pairs.push(`${round(moved[i])} ${round(moved[i + 1])}`);
+    for (let i = 0; i < moved.length; i += 2)
+      pairs.push(`${round(moved[i])} ${round(moved[i + 1])}`);
     const [start, a, b, c, ...rest] = pairs;
     let line = `M${start}C${a} ${b} ${c}`;
     for (let i = 0; i < rest.length; i += 2) line += `S${rest[i]} ${rest[i + 1]}`;
@@ -177,7 +183,10 @@ function update() {
   }
   const { top, height } = track.getBoundingClientRect();
   const stage = track.firstElementChild;
-  const progress = within(parseFloat(getComputedStyle(stage).top) - top, [0, (height - stage.offsetHeight) * 0.92]);
+  const progress = within(parseFloat(getComputedStyle(stage).top) - top, [
+    0,
+    (height - stage.offsetHeight) * 0.92,
+  ]);
   shown ??= progress;
   // A mouse wheel jumps, the parts should not.
   shown = Math.abs(progress - shown) < 0.0005 ? progress : shown + (progress - shown) * 0.2;
@@ -199,7 +208,9 @@ function start() {
   for (const { label } of [...wide.labels, ...tall.labels]) fade(label, 1);
   for (const element of calendar) element.style.opacity = "";
   if (!isWide.matches) {
-    tall.tops = Object.fromEntries(Object.entries(tall.parts).map(([id, { group }]) => [id, group.getBBox().y]));
+    tall.tops = Object.fromEntries(
+      Object.entries(tall.parts).map(([id, { group }]) => [id, group.getBBox().y]),
+    );
   }
   request();
 }
