@@ -214,7 +214,10 @@ impl Syncer {
         }
         let issues = load_blocks(&self.jira, &missing, &self.lists.fields, false).await?;
         self.changed.extend(self.store.save_issues(&issues)?);
-        let gone = not_in(&missing, &issues);
+        // Those that only lack a field can be missing in the answer for other reasons.
+        let saved = self.store.complete_ids(&missing, &[], false)?;
+        let mut gone = not_in(&missing, &issues);
+        gone.retain(|id| !saved.contains(*id));
         if !gone.is_empty() {
             self.changed.extend(self.store.forget_events(&gone)?);
         }

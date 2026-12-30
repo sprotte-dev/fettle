@@ -247,7 +247,10 @@ async fn with_flags() -> (Setup, Syncer) {
                 fields: flagged(),
                 ..someone_elses(2)
             },
-            someone_elses(3),
+            FakeIssue {
+                fields: json!({ "customfield_11": [{ "id": "10020", "value": "Kitchen" }] }),
+                ..someone_elses(3)
+            },
         ],
         custom_fields: vec![
             (FLAG, "Markiert", "multicheckboxes"),
@@ -323,13 +326,23 @@ async fn flags_arrive_in_a_database_that_was_filled_without_them() {
     let sql = "DELETE FROM issue_details WHERE issue_id = '3'";
     setup.connection().execute(sql, []).unwrap();
 
-    setup.change(|jira| jira.flag = Some(FLAG));
+    setup.change(|jira| {
+        jira.flag = Some(FLAG);
+        jira.missing_details = Some(3);
+    });
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
     let changed = load_all(&mut syncer, None).await;
-    assert_eq!(is_flagged(&setup), [true; 3]);
+    assert_eq!(is_flagged(&setup), [true, true, false]);
     // Its page may be open, and had the value already.
     assert!(changed.issues.contains("1"));
+
+    // Jira had left out the last one by mistake, which must not remove its news.
+    setup.change(|jira| jira.missing_details = None);
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
+    assert_eq!(is_flagged(&setup), [true; 3]);
+    assert_eq!(setup.store().inbox().unwrap().len(), 1);
 
     // Nobody hears about a removed flag, but the inbox shows it.
     setup.change(|jira| {
