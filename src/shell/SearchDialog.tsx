@@ -71,6 +71,8 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
         return act ? [{ id, name, key: actionKey(action), choose }] : [];
       })
       .slice(0, MOST_ACTIONS);
+    // `run` does the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, context, query]);
   const choices = key
     ? [
@@ -154,7 +156,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       onSelect={(index) => setSelection({ index, id: idAt(index) })}
       onEnter={(inTab) => {
         if (choice) choice.choose(inTab);
-        else if (issue) openResult(issue, inTab);
+        else if (issue) void openResult(issue, inTab);
       }}
       onClose={onClose}
     >

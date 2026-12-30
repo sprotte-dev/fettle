@@ -141,13 +141,13 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   const loadAgain = useEffectEvent(load);
   useEffect(() => {
     if (loaded) spot.hasOlder = true;
-    else if (spot.hasOlder) loadAgain();
+    else if (spot.hasOlder) void loadAgain();
   }, [spot, loaded]);
 
   // The older ones are not part of the issue, so its new version does not bring them along.
   const reload = useEffectEvent(() => loaded && request());
   useEffect(() => {
-    reload();
+    void reload();
   }, [detailsFrom]);
 
   // Nothing may move away from under the eyes of the user.

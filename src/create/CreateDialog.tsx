@@ -108,9 +108,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   };
   const begin = useEffectEvent(() => newIssue.begin(fresh()));
   useEffect(() => {
-    begin();
+    void begin();
     return () => {
-      newIssue.flush();
+      void newIssue.flush();
     };
   }, [newIssue]);
 

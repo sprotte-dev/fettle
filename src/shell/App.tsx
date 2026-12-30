@@ -247,7 +247,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   });
   useDraftSaving(unfinished);
   useEdited((issueId, edit) => {
-    if (edit.field === "status") drafts.forget(issueId, statusForm(edit.value.id));
+    if (edit.field === "status") void drafts.forget(issueId, statusForm(edit.value.id));
   });
   useDropGuard();
   useEffect(() => {
@@ -480,6 +480,8 @@ function Window({ savers, session, isNew }: Props) {
       back: hasPast ? move(goBack) : undefined,
       forward: hasFuture ? move(goForward) : undefined,
     };
+    // The functions for tabs do the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, hasPast, hasFuture, hasTabs]);
   useLayoutEffect(() => actions.provide("ways", ways), [actions, ways]);
   useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
@@ -607,7 +609,7 @@ function Window({ savers, session, isNew }: Props) {
   }
   const visible = new Map(shownLists().map((list) => [listKey(list), list]));
   const showVisible = useEffectEvent(() => {
-    showLists([...visible.values()]);
+    void showLists([...visible.values()]);
   });
   // Another order is no reason to tell the sync.
   const visibleKeys = [...visible.keys()].sort().join(" ");
@@ -648,6 +650,8 @@ function Window({ savers, session, isNew }: Props) {
   useEffect(() => {
     if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
     if (hasNoFocus()) focusPage();
+    // `focusPage` does the same in every render.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
@@ -948,7 +952,7 @@ function useSettingsMenu(actions: Actions) {
       if (!isDialogOpen()) actions.run("settings");
     });
     return () => {
-      listening.then((stop) => stop());
+      void listening.then((stop) => stop());
     };
   }, [actions]);
 }

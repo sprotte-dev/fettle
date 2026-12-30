@@ -22,6 +22,7 @@ export function ArrangedPage({ statusOrder, ...page }: Props) {
   const isByStatus = saved.isBoard || saved.group === "status";
   const ownOrder = isByStatus ? statusOrder : undefined;
   // The same arrangement with the statuses in another order is a new one.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   const arrangement = useMemo(() => ({ ...saved }), [saved, ownOrder]);
 
   // After its groups have moved, a page shows the selected issue instead of its old place.

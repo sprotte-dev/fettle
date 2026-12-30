@@ -120,7 +120,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
       isBusy={isBusy}
       onChoose={(other) => {
         // The results may still belong to what was typed before.
-        if (shown?.query === query) run((isOpen) => link(other, isOpen));
+        if (shown?.query === query) void run((isOpen) => link(other, isOpen));
       }}
       onClose={onClose}
     />

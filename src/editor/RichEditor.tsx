@@ -177,7 +177,7 @@ export function RichEditor(props: EditorProps) {
             const link = (event.target as Element).closest("a");
             if (!link) return false;
             event.preventDefault();
-            if (event.metaKey || event.ctrlKey) openUrl(link.href);
+            if (event.metaKey || event.ctrlKey) void openUrl(link.href);
             return false;
           },
         },

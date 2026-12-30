@@ -100,6 +100,7 @@ const withEmptied = (emptied: Field[], { id, name, type }: Field, isEmptied: boo
 /** Older versions saved the description as plain text and knew neither other fields nor defaults. */
 function restore(saved: unknown): Draft | null {
   if (!saved) return null;
+  // oxlint-disable-next-line typescript/no-useless-default-assignment
   const { description, fields = [], emptied = [], ...draft } = saved as Draft;
   return {
     ...draft,
@@ -269,7 +270,7 @@ export class NewIssueStore {
       problem: undefined,
       problems: {},
     });
-    this.save();
+    void this.save();
   }
 
   /** Shows what became of the issue. After success, everything stays locked until `finish`. */

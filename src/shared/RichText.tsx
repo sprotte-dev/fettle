@@ -175,7 +175,7 @@ export function ExternalLink({ url, children }: { url: string; children: ReactNo
       title={url}
       onClick={(event) => {
         event.preventDefault();
-        openUrl(target);
+        void openUrl(target);
       }}
     >
       {children}

@@ -73,6 +73,7 @@ export function useHover(selector: string, delay: number) {
   }, [selector, delay]);
 
   // A sync can remove it, and then nothing could be placed next to it.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (hovered && !hovered.isConnected) setHovered(undefined);
   });

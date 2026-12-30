@@ -164,13 +164,17 @@ export function useSaved<T>({ key, read, isAffected, cache }: Options<T>) {
   });
 
   useEffect(() => {
-    if (cache?.get(key)?.isOutdated !== false) load();
+    if (cache?.get(key)?.isOutdated !== false) void load();
     return () => {
+      // A counter, not an element, so the latest value is the right one.
+      // oxlint-disable-next-line react-hooks/exhaustive-deps
       latestRequest.current++;
     };
   }, [key, cache]);
 
   useChanged((changed) => {
+    // `useChanged` calls this from an effect.
+    // oxlint-disable-next-line react-hooks/rules-of-hooks
     if (changed === "all" || isAffected(changed)) return load();
   });
 
@@ -183,5 +187,6 @@ export function useSaved<T>({ key, read, isAffected, cache }: Options<T>) {
  */
 export function useUnchanged<T>(value: T) {
   const text = JSON.stringify(value);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => value, [text]);
 }

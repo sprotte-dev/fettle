@@ -148,7 +148,9 @@ function TimeForm(props: ValueInputProps) {
       (before, index) => texts[index] || (before && !props.isNew ? NO_TIME : null),
     );
     const isEmpty = texts.every((text) => !text) && !times.spent;
-    save(isEmpty ? null : { kind: "timeTracking", content: { ...times, estimate, remaining } });
+    void save(
+      isEmpty ? null : { kind: "timeTracking", content: { ...times, estimate, remaining } },
+    );
   }
 
   return (
@@ -202,7 +204,7 @@ function DateTimeForm(props: ValueInputProps) {
         if (day === null) return save(null);
         // The user can have emptied a part of the time.
         const chosen = new Date(`${day}T${time || "00:00"}`);
-        save({ kind: "time", content: chosen.toISOString() });
+        void save({ kind: "time", content: chosen.toISOString() });
       }}
       onClose={onClose}
     />
@@ -291,7 +293,7 @@ function EntriesPicker(props: ValueInputProps) {
   function choose(entry: Entry) {
     const isLast = chosen.length === 1 && isIn(chosen, entry);
     if (isRequired && isLast) setError(mustNotBeEmpty(name));
-    else toggle(entry);
+    else void toggle(entry);
   }
 
   return (
@@ -401,7 +403,7 @@ function useOptions({ field: { type }, options: source }: ValueInputProps) {
     }
   });
   useEffect(() => {
-    start();
+    void start();
   }, []);
 
   return {

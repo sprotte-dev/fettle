@@ -1,0 +1,63 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "import", "vitest", "jsx-a11y"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+  "env": { "browser": true, "es2024": true },
+  "ignorePatterns": ["site"],
+  "rules": {
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/no-unused-vars": [
+      "error",
+      { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }
+    ],
+    "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "react/rules-of-hooks": "error",
+    "react/self-closing-comp": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+
+    // Factories return plain functions, and documents from Jira hold values of any type.
+    "typescript/unbound-method": "off",
+    "typescript/no-base-to-string": "off",
+
+    // Everything they find is deliberate. They matter most for the React Compiler, which Fettle
+    // does not use yet, so turn them on together with it.
+    "react/immutability": "off",
+    "react/incompatible-library": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+
+    // The keyboard works through the window (`useKeyboard.ts`), and the lists are not form fields.
+    "jsx-a11y/click-events-have-key-events": "off",
+    "jsx-a11y/interactive-supports-focus": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // A question puts the focus on the button that continues.
+    "jsx-a11y/no-autofocus": "off",
+
+    // The second one is a message.
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    // Fine in tests that run with several values, and types come from what is mocked.
+    "vitest/no-conditional-expect": "off",
+    "vitest/require-mock-type-parameters": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.*"],
+      "rules": {
+        // `useBackend` prepares a test and is no React hook.
+        "react/rules-of-hooks": "off",
+        // A query that finds nothing fails the test as well.
+        "vitest/expect-expect": [
+          "error",
+          { "assertFunctionNames": ["expect*", "*.findBy*", "*.getBy*", "waitFor*", "button"] }
+        ]
+      }
+    }
+  ]
+}

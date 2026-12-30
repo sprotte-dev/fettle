@@ -14,11 +14,11 @@ export async function measure() {
   const enabled = await invoke<boolean>("measure_mode").catch(() => false);
   if (enabled !== true) return;
 
-  const result = await run().then(
+  const { results, failed } = await run().then(
     (results) => ({ results, failed: false }),
     (error) => ({ results: String(error), failed: true }),
   );
-  await invoke("report", result);
+  await invoke("report", { results, failed });
 }
 
 async function run() {
@@ -206,7 +206,10 @@ async function shown(
   }
   // A hidden window can stop painting, and the worker can fail before the next frame.
   const deadline = new Promise<never>((_, reject) => {
-    timer = window.setTimeout(() => reject(new Error(`This never happened: ${isDone}`)), timeout);
+    timer = window.setTimeout(
+      () => reject(new Error(`This never happened: ${String(isDone)}`)),
+      timeout,
+    );
   });
   try {
     await Promise.race([Promise.all([watch(), work]), deadline]);

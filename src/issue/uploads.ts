@@ -135,7 +135,7 @@ export class Uploads {
     } catch (reason) {
       // Never send an unrecorded file. Already completed uploads must still leave the queue.
       if (starting !== undefined) {
-        const error = `Fettle could not save the upload: ${reason}`;
+        const error = `Fettle could not save the upload: ${String(reason)}`;
         all = all.map((item) => (item.id === starting ? { ...item, error } : item));
       }
     }

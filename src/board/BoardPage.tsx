@@ -163,7 +163,7 @@ export function BoardPage(props: Props) {
   const homeOf = (issue: Issue) => findCard(columns, issue.id)?.column;
   const move = (issue: Issue, column: number) => {
     setProblem(undefined);
-    start(issue, columns[column].column);
+    void start(issue, columns[column].column);
   };
 
   useDrag({

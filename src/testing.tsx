@@ -831,7 +831,7 @@ export function useBackend() {
     Element.prototype.scrollTo = function (this: Element, options) {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
       this.dispatchEvent(new Event("scroll"));
-    } as Element["scrollTo"];
+    };
     window.ResizeObserver = class {
       observe() {}
       unobserve() {}
