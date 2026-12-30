@@ -200,10 +200,6 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     if (isGone) leaveGone(id);
   }, [isGone, id]);
 
-  useLayoutEffect(() => {
-    // They scroll on their own next to the texts.
-    if (facts.current) facts.current.scrollTop = 0;
-  }, [id]);
   // Every visit has another one, also those to the same issue.
   useLayoutEffect(
     () => () => {

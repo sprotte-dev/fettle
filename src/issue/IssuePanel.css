@@ -85,7 +85,7 @@
     grid-template: "head facts" auto "body facts" 1fr / minmax(0, 1fr) 300px;
     column-gap: 32px;
     max-width: 1080px;
-    padding: 24px 32px 64px;
+    padding: 24px 32px;
   }
 
   .issue-head {
@@ -95,16 +95,18 @@
 
   .issue-body {
     grid-area: body;
+    padding-bottom: 40px;
   }
 
+  /* Fields that are higher than the page scroll with it until their end is in sight. The height keeps
+     fewer fields at the top. */
   .facts {
     grid-area: facts;
-    align-self: start;
+    align-self: end;
     position: sticky;
-    top: 24px;
-    max-height: calc(100cqh - 48px);
+    bottom: 24px;
+    min-height: calc(100cqh - 48px);
     padding-left: 24px;
-    overflow-y: auto;
     border-left: 1px solid var(--line);
   }
 
