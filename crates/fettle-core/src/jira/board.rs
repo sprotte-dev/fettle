@@ -13,7 +13,7 @@ use crate::{
 /// The cards of the board and all other lists wait for them.
 const SWIMLANES_TIMEOUT: Duration = Duration::from_secs(10);
 /// Most of these lists do not allow larger pages.
-const PAGE_SIZE: usize = 50;
+pub(super) const PAGE_SIZE: usize = 50;
 
 /// A board as Jira lists it.
 pub(crate) struct BoardEntry {

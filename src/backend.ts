@@ -391,7 +391,11 @@ export type ListId =
   | { kind: "project"; id: string }
   | { kind: "board"; id: string }
   /** What a filter that is saved in Jira finds, in its own order. */
-  | { kind: "filter"; id: string };
+  | { kind: "filter"; id: string }
+  /** The releases of a project. It has a state but no issues, see `ProjectChoice`. */
+  | { kind: "releases"; id: string }
+  /** Every issue with this fix version, however long ago it was done. */
+  | { kind: "release"; id: string };
 
 export interface ListState {
   /** The last time the whole list was compared with Jira. */
@@ -456,6 +460,42 @@ export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
   isChosen: boolean;
   boards: Board[];
+  /** In the order of Jira, usually the oldest first. */
+  releases: Release[];
+}
+
+/** What Jira calls a version of a project. */
+export interface Release {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Plain text, empty when there is none. */
+  description: string;
+  /** Like "2027-01-31". */
+  start: string | null;
+  /** The day of the release, or the one that is planned. */
+  date: string | null;
+  isReleased: boolean;
+  /** Archived releases keep whether they were released. */
+  isArchived: boolean;
+  /** How many it has in Jira. */
+  issues: ReleaseIssues;
+}
+
+export interface ReleaseIssues {
+  toDo: number;
+  inProgress: number;
+  done: number;
+}
+
+export type NewRelease = Pick<Release, "name" | "description" | "start" | "date">;
+
+/** What is missing stays as it is. */
+export interface ReleaseChange extends Partial<NewRelease> {
+  isReleased?: boolean;
+  isArchived?: boolean;
+  /** The ID of the release that gets the unresolved issues of a finished one. */
+  moveOpenTo?: string;
 }
 
 /** A filter that is saved in Jira. */
@@ -674,7 +714,7 @@ export interface SyncEvent {
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects, boards, filters or fields to choose from are different. */
+    /** Whether the projects, boards, releases, filters or fields to choose from are different. */
     projects: boolean;
   };
 }
@@ -711,11 +751,26 @@ export interface Click {
 /** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */
 export const onNotification = (handle: () => void) => listen("notification", handle);
 
-/** All projects of the site with their boards, by name. */
+/** All projects of the site with their boards and releases, by name. */
 export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
+
+/** Like everything that changes releases, this needs a connection. */
+export const createRelease = (account: string, projectId: string, release: NewRelease) =>
+  invoke<void>("create_release", { account, projectId, release });
+
+export const changeRelease = (account: string, id: string, change: ReleaseChange) =>
+  invoke<void>("change_release", { account, id, change });
+
+/** Its issues get the other release instead, or none. */
+export const deleteRelease = (account: string, id: string, moveTo?: string) =>
+  invoke<void>("delete_release", { account, id, moveTo });
+
+/** How many issues `moveOpenTo` would move. */
+export const countUnresolved = (account: string, id: string) =>
+  invoke<number>("count_unresolved", { account, id });
 
 /** All fields of the site that lists can show, by name. */
 export const listFields = () => invoke<ListField[]>("list_fields");

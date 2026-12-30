@@ -251,7 +251,7 @@ fn finish(
     }
     let creation = answer.into_creation();
     if matches!(creation, Creation::Created { .. }) {
-        background.issue_created();
+        background.compare_lists();
     }
     creation
 }

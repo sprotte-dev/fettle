@@ -33,6 +33,7 @@ pub mod content;
 mod fields;
 pub mod history;
 mod inbox;
+pub mod releases;
 
 const SUMMARIES: [&str; 12] = [
     "Kettle does not whistle",
@@ -171,6 +172,13 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
+    store.save_list_state(
+        &ListId::Releases("3".into()),
+        &ListState {
+            is_loading: true,
+            ..Default::default()
+        },
+    )?;
 
     let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
     let column = |name: &str, status_ids: &[&str]| Column {
@@ -291,6 +299,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
+    releases::fill(store, &issues)?;
     let mut known = HashSet::new();
     for IssueDetails { issue, .. } in &issues {
         let (project, kind) = (&issue.fields.project, &issue.fields.kind);
@@ -828,6 +837,12 @@ mod tests {
             (9, 6)
         );
         assert_eq!(store.filters().unwrap().len(), 3);
+        let mut projects = store.projects().unwrap().into_iter();
+        let kitchen = projects.find(|choice| choice.project.key == "KITCHEN");
+        let releases = kitchen.unwrap().releases;
+        assert_eq!(releases.len(), 5);
+        assert!(releases[..4].iter().all(|release| release.issues.done > 0));
+        assert_eq!(releases[4].issues, Default::default());
         assert_eq!(store.views().unwrap().len(), 1);
         assert!(store.dashboards().unwrap().is_some());
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);

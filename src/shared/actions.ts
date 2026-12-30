@@ -14,6 +14,7 @@ import {
   type SavedFilter,
   type Source,
 } from "../backend";
+import type { ReleaseTask } from "../releases/actions";
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
@@ -86,6 +87,8 @@ export interface Shell {
   showDashboardMenu: (dashboard: Dashboard, anchor: Anchor) => void;
   /** Asks for the dashboard. `hasUnsaved` says that the user sees something else than is added. */
   addToDashboard: (source: Source, hasUnsaved: boolean) => void;
+  /** Opens the dialog for it. */
+  manageRelease: (task: ReleaseTask) => void;
   /** Asks for the order of the statuses. */
   arrangeStatuses: (anchor?: Anchor) => void;
   /** Asks which fields to show in lists and on boards. */
@@ -126,6 +129,10 @@ export interface View {
   dashboard?: Dashboard;
   /** Whether Fettle starts with it. */
   isStart?: boolean;
+  /** Only on the page with the releases of a project. */
+  createRelease?: () => void;
+  /** Only on the page of a release that can be changed. */
+  editRelease?: () => void;
   chooseSprint?: () => void;
   /** Asks which columns of the board to show. */
   chooseColumns?: () => void;
@@ -452,6 +459,14 @@ const ALL = {
     name: "Options of the list",
     keys: ["m"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.tileMenu),
+  },
+  createRelease: {
+    name: "New release",
+    prepare: ({ view }) => view?.createRelease,
+  },
+  editRelease: {
+    name: "Edit release",
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.editRelease),
   },
   chooseSprint: {
     name: "Choose sprint",

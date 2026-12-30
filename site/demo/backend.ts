@@ -19,11 +19,14 @@ import type {
   ListId,
   ListState,
   NewIssue,
+  NewRelease,
   RejectedChange,
+  ReleaseChange,
   SavedFilter,
   Session,
   SyncStatus,
 } from "../../src/backend";
+import { countIssues } from "../../src/releases/release";
 import { listKey } from "../../src/shared/saved";
 import {
   BOARDS,
@@ -41,6 +44,7 @@ import {
   PEOPLE,
   PRIORITIES,
   PROJECTS,
+  RELEASES,
   STATUSES,
 } from "./data";
 
@@ -82,6 +86,7 @@ const savedFilters: SavedFilter[] = [
     },
   },
 ];
+let releases = RELEASES;
 let news = NEWS;
 let dashboards = DASHBOARDS;
 let statusOrder: KnownStatus[] | null = null;
@@ -259,6 +264,20 @@ function create({ project, kind, ...fields }: NewIssue) {
   return { result: "created", key, id };
 }
 
+const isOpen = (id: string) => byId(id)?.status.category !== "done";
+
+function moveIssues(from: string, to: string | undefined, isMoved: (id: string) => boolean) {
+  const all = lists[`release:${from}`] ?? [];
+  lists[`release:${from}`] = all.filter((id) => !isMoved(id));
+  if (to) lists[`release:${to}`] = [...(lists[`release:${to}`] ?? []), ...all.filter(isMoved)];
+}
+
+const tellAboutReleases = () =>
+  emit("sync", {
+    status,
+    changed: { issues: [], lists: Object.keys(lists).map(toList), projects: true },
+  });
+
 const NEW_FIELDS: CreateField[] = [
   "summary",
   "description",
@@ -293,6 +312,8 @@ type Payload = Record<string, string> & {
   dashboards: Dashboard[];
   order: KnownStatus[];
   onProgress: Channel<number>;
+  release: NewRelease;
+  change: ReleaseChange;
 };
 
 function answer(command: string, payload: Payload): unknown {
@@ -338,7 +359,38 @@ function answer(command: string, payload: Payload): unknown {
         ...project,
         isChosen: chosen.has(project.id),
         boards: BOARDS.filter(({ projectId }) => projectId === project.id),
+        releases: releases
+          .filter(({ projectId }) => projectId === project.id)
+          .map((release) => ({
+            ...release,
+            issues: countIssues(read({ kind: "release", id: release.id })),
+          })),
       }));
+    case "create_release": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const newId = `release ${Date.now()}`;
+      const { release, projectId } = payload;
+      const added = { ...RELEASES[0], isReleased: false, ...release, id: newId, projectId };
+      releases = [...releases, added];
+      lists[`release:${newId}`] = [];
+      return tellAboutReleases();
+    }
+    case "change_release": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const { moveOpenTo, ...changed } = payload.change;
+      if (moveOpenTo) moveIssues(id, moveOpenTo, isOpen);
+      releases = releases.map((release) =>
+        release.id === id ? { ...release, ...changed } : release,
+      );
+      return tellAboutReleases();
+    }
+    case "delete_release":
+      if (isOffline) throw NEEDS_CONNECTION;
+      moveIssues(id, payload.moveTo, () => true);
+      releases = releases.filter((release) => release.id !== id);
+      return tellAboutReleases();
+    case "count_unresolved":
+      return (lists[`release:${id}`] ?? []).filter(isOpen).length;
     case "choose_project":
       if (payload.isChosen) chosen.add(id);
       else chosen.delete(id);

@@ -18,6 +18,7 @@ mod inbox;
 mod lists;
 mod load;
 pub mod lookup;
+pub mod releases;
 mod send;
 
 pub const SYNC_INTERVAL: Duration = Duration::from_secs(60);

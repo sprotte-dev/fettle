@@ -2,7 +2,14 @@ import { expect, test } from "vitest";
 import type { ProjectChoice } from "../backend";
 import { findKey } from "./jira";
 
-const TEA: ProjectChoice = { id: "1", key: "TEA", name: "Tea shop", isChosen: false, boards: [] };
+const TEA: ProjectChoice = {
+  id: "1",
+  key: "TEA",
+  name: "Tea shop",
+  isChosen: false,
+  boards: [],
+  releases: [],
+};
 
 test("finds the key in what the user types or pastes", () => {
   const key = (query: string) => findKey(query, [TEA]);

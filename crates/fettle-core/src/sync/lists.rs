@@ -1,5 +1,5 @@
-//! Keeps projects, boards and filters up to date, in small steps so that the user's changes go out in
-//! between.
+//! Keeps projects, boards, releases and filters up to date, in small steps so that the user's
+//! changes go out in between.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -28,7 +28,7 @@ use crate::{
 
 /// How often lists are checked that the user is not looking at.
 const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// Of a project or filter.
+/// Of a project, filter or release.
 const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
 
@@ -89,6 +89,14 @@ impl Lists {
     }
 
     fn is_due(&self, list: &ListId, state: &ListState, is_visible: bool) -> bool {
+        // Like the boards of a project, these hardly change, and there can be hundreds of them.
+        if !is_visible
+            && matches!(list, ListId::Releases(_))
+            && let (Some(synced), Some(full)) = (state.synced, state.fully_synced)
+            && is_recent(synced, full, Timestamp::now())
+        {
+            return false;
+        }
         match self.checked.get(list) {
             Some(_) if is_new(state) => true,
             Some(checked) if is_visible => Some(*checked) < self.round_started,
@@ -128,6 +136,7 @@ impl Syncer {
             let is_known = match list {
                 // It is not one of the others until it has been opened once.
                 ListId::Board(id) => self.store.board(id)?.is_some(),
+                ListId::Release(id) => self.store.release(id)?.is_some(),
                 list => others.contains(list),
             };
             if is_known {
@@ -207,6 +216,7 @@ impl Syncer {
             // The window shows this before the first answer arrives.
             let state = ListState {
                 is_loading: true,
+                touched: Some(Timestamp::now()),
                 ..state
             };
             self.changed
@@ -250,6 +260,7 @@ impl Syncer {
         let mut statuses = None;
         let mut board = None;
         let mut filter = None;
+        let mut releases = None;
         let contents = match list {
             ListId::Project(id) => {
                 let needs_boards = since.is_none();
@@ -281,6 +292,13 @@ impl Syncer {
             ListId::Filter(id) => {
                 filter_contents(&self.jira, filter.insert(self.jira.filter(id).await?)).await?
             }
+            ListId::Releases(id) => {
+                releases = Some((id, self.jira.releases(id).await?));
+                Contents::default()
+            }
+            ListId::Release(id) => {
+                ordered_list(&self.jira, format!("fixVersion = {id}"), "updated DESC").await?
+            }
             _ => Contents {
                 ids: self.store.list_ids(list)?,
                 ..Default::default()
@@ -307,6 +325,10 @@ impl Syncer {
         }
         if let Some(board) = board.flatten() {
             self.changed.extend(self.store.save_board(&board)?);
+        }
+        if let Some((project_id, releases)) = releases {
+            self.changed
+                .extend(self.store.save_releases(project_id, &releases)?);
         }
         if let Some(filter) = filter {
             self.changed
@@ -341,6 +363,7 @@ impl Syncer {
                     Some(_) => previous.fully_synced,
                     None => Some(started),
                 },
+                touched: previous.touched,
             },
             waiting,
         });

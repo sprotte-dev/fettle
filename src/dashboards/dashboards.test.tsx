@@ -21,7 +21,9 @@ const dashboard = (...columns: Source[][]): Dashboard => ({
 beforeEach(() => {
   backend.issues = [...ISSUES, TEA, POT];
   backend.lists = { "project:1": ["11", "12"] };
-  backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
+  backend.projects = [
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [], releases: [] },
+  ];
   backend.savedFilters = [
     {
       id: 7,

@@ -5,6 +5,7 @@ mod create;
 pub mod files;
 mod filter;
 mod issue;
+mod release;
 mod search;
 
 use std::{
@@ -13,6 +14,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+pub use self::release::release;
 use fettle_core::{
     credentials::Credentials,
     issue::{Issue, IssueDetails, Person, Status, StatusCategory},
@@ -106,6 +108,8 @@ pub struct FakeJira {
     /// What the page of every board in Jira says about swimlanes.
     pub swimlanes: Value,
     pub filters: Vec<FakeFilter>,
+    /// The releases of `PROJECT`, as Jira sends them.
+    pub releases: Vec<Value>,
     /// The JQL of every search for the issues of a filter.
     pub filter_searches: Vec<String>,
     /// A board that the user may not see.
@@ -232,6 +236,9 @@ impl FakeJira {
         if let Some(path) = path.strip_prefix("filter/") {
             return self.answer_filter(path, request);
         }
+        if let Some(path) = path.strip_prefix("version") {
+            return self.answer_release(path, request);
+        }
         if path == "issue" {
             assert_eq!(method, "POST");
             return self.create(request);
@@ -257,6 +264,8 @@ impl FakeJira {
                 { "id": "11", "key": "TEA", "name": "Tea shop" },
             ])),
             // Jira names every type of issue with its statuses, in no order.
+            "project/10/version" => self.list_releases(),
+            "project/11/version" => page(json!([])),
             "project/11/statuses" => refused("No project could be found."),
             "project/10/statuses" => ok(json!([
                 { "name": "Task", "statuses": [status_json("3"), status_json("1")] },

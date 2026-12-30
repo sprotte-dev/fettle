@@ -16,6 +16,7 @@ import type {
   Person,
   Priority,
   Project,
+  Release,
   Status,
   Transition,
 } from "../../src/backend";
@@ -429,6 +430,29 @@ export const BOARDS: Board[] = [
   },
 ];
 
+const release = (name: string, description: string, days: number | null): Release => ({
+  id: name,
+  projectId: "2",
+  name,
+  description,
+  start: null,
+  date: days === null ? null : inDays(days),
+  isReleased: false,
+  isArchived: false,
+  // The backend counts them.
+  issues: { toDo: 0, inProgress: 0, done: 0 },
+});
+
+/** The IDs are the names. */
+export const RELEASES: Release[] = [
+  { ...release("Firmware 2.3", "Quieter, and it whistles in tune.", -24), isReleased: true },
+  release("Firmware 2.4", "The kettle finds its way back into the network.", 12),
+  release("Firmware 3.0", "", null),
+];
+const isDone = ({ status }: Issue) => status.category === "done";
+const doneKettles = idsOf((issue) => isIn(KTL)(issue) && isDone(issue));
+const openKettles = idsOf((issue) => isIn(KTL)(issue) && !isDone(issue));
+
 /** The issues of every list except "My issues", by `listKey`. */
 export const LISTS: Record<string, string[]> = {
   sprint: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic"),
@@ -438,6 +462,12 @@ export const LISTS: Record<string, string[]> = {
   "project:3": idsOf(isIn(ROOM)),
   "board:1": BOARDS[0].sprints[0].issueIds,
   "board:2": idsOf(isIn(KTL)),
+  "releases:1": [],
+  "releases:2": [],
+  "releases:3": [],
+  "release:Firmware 2.3": doneKettles.slice(1),
+  "release:Firmware 2.4": [...doneKettles.slice(0, 1), ...openKettles.slice(0, -2)],
+  "release:Firmware 3.0": openKettles.slice(-2),
   "filter:1": idsOf(({ priority, status }) => priority?.id === "1" && status.category !== "done"),
 };
 

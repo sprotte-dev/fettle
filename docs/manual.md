@@ -131,9 +131,17 @@ If a board in Jira has swimlanes, Fettle shows the same ones as rows across the 
 
 A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed since. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
+## Releases
+
+"Releases" below a project in the sidebar shows all of its releases, which Jira also calls versions: first those that are planned, the next one at the top, then the released and the archived ones. Each has its dates and how many of its issues are done. ↑ and ↓ or J and K go through them, and Enter opens one.
+
+The page of a release shows its issues, that is all issues that have it as a fix version, however long ago they were done. It works like every other list: search, filter, group and sort it, or put it on a dashboard. To add an issue to a release or take it out, change its fix versions, for example with Shift+F.
+
+"New release" creates one. The page of a release and a right-click in the overview have everything else: change its name, description and dates, release it, archive it or delete it. Before Fettle releases it, it asks for the day and says how many issues are not resolved yet. They can stay, or move to another release that is still planned. "Unrelease" and "Unarchive" undo these steps. All of this happens in Jira at once, for everyone, so it needs a connection and the right to administer the project.
+
 ## Dashboards
 
-A dashboard shows several lists at once: My issues, the current sprint, projects, boards and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, in the order of your statuses and then of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
+A dashboard shows several lists at once: My issues, the current sprint, projects, boards, releases that are still planned and all kinds of filters. Create one with the plus next to "Dashboards" in the sidebar, then add lists there or from the page of any list. Drag a list by its header to move it, click its name to open the whole list, and choose in its menu how many issues it shows. The issues have the same order as on the page of the list, without its groups. A board shows the issues of all its running sprints, in the order of your statuses and then of the board. The menu of a dashboard makes it the page that Fettle starts with. Dashboards from Jira do not appear, and neither do charts.
 
 ## Issues
 

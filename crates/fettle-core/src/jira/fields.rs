@@ -244,13 +244,18 @@ pub(super) fn write(kind: FieldType, value: Option<&FieldValue>) -> Value {
     }
 }
 
+/// Jira sends and expects some IDs as numbers. It refuses anything else on its own.
+pub(super) fn number(id: &str) -> Value {
+    id.parse::<u64>().map_or_else(|_| json!(id), Value::from)
+}
+
 pub(super) fn write_entry(kind: FieldType, entry: &Choice) -> Value {
     let id = &entry.id;
     match kind {
         FieldType::Person | FieldType::People => json!({ "accountId": id }),
         FieldType::Group | FieldType::Groups => json!({ "groupId": id }),
         FieldType::Labels | FieldType::Team => json!(id),
-        FieldType::Sprint => id.parse::<u64>().map_or_else(|_| json!(id), Value::from),
+        FieldType::Sprint => number(id),
         _ => json!({ "id": id }),
     }
 }

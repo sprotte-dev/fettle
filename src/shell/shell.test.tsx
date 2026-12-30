@@ -44,6 +44,7 @@ const project = (id: string, name: string, isChosen: boolean): ProjectChoice => 
       swimlanes: null,
     },
   ],
+  releases: [],
 });
 
 test("shows the chosen projects with their boards and opens them", async () => {

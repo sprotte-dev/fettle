@@ -30,6 +30,9 @@ pub(crate) const DUE: &str = "duedate";
 /// form says whether the user may do so.
 pub(crate) const REPORTER: &str = "reporter";
 
+/// The field that puts an issue into releases.
+pub(crate) const FIX_VERSIONS: &str = "fixVersions";
+
 impl Field {
     pub(crate) fn due(name: String) -> Self {
         Self {

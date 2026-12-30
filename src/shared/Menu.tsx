@@ -13,7 +13,7 @@ interface Props {
   onClose: () => void;
 }
 
-interface Item {
+export interface Item {
   name: string;
   key?: string;
   run: () => void;

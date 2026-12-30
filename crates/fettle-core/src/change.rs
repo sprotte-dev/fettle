@@ -346,7 +346,7 @@ impl Edit {
 }
 
 impl EntriesEdit {
-    fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
+    pub(crate) fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
         let mut entries = value.map_or_else(Vec::new, FieldValue::entries);
         entries.retain(|entry| !contains(&self.removed, entry) && !contains(&self.added, entry));
         entries.extend(self.added.iter().cloned());

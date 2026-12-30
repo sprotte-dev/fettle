@@ -88,7 +88,7 @@ pub struct Background {
     status: watch::Sender<SyncStatus>,
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
-    creations: watch::Sender<()>,
+    comparisons: watch::Sender<()>,
     /// The lists on screen. A dashboard has several.
     visible: watch::Sender<Vec<ListId>>,
     login: watch::Sender<Option<Login>>,
@@ -107,10 +107,10 @@ impl Background {
         self.edits.send_replace(());
     }
 
-    /// Compares the visible lists with Jira right away, because only Jira knows whether the new
-    /// issue is on the board.
-    pub fn issue_created(&self) {
-        self.creations.send_replace(());
+    /// Compares the visible lists with Jira right away, because only Jira knows which of them a new
+    /// issue or a changed release has an effect on.
+    pub fn compare_lists(&self) {
+        self.comparisons.send_replace(());
     }
 
     /// Loads these lists before all others.
@@ -201,7 +201,7 @@ pub fn start(app: AppHandle) {
         let mut signals = Signals {
             focus: background.focus.subscribe(),
             edits: background.edits.subscribe(),
-            creations: background.creations.subscribe(),
+            comparisons: background.comparisons.subscribe(),
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
@@ -369,7 +369,7 @@ fn can_connect(
 struct Signals {
     focus: watch::Receiver<()>,
     edits: watch::Receiver<()>,
-    creations: watch::Receiver<()>,
+    comparisons: watch::Receiver<()>,
     visible: watch::Receiver<Vec<ListId>>,
 }
 
@@ -387,7 +387,7 @@ async fn sync_until_login_ends(
         if Instant::now() >= next_round {
             // The round that starts now covers everything that happened before.
             signals.focus.mark_unchanged();
-            signals.creations.mark_unchanged();
+            signals.comparisons.mark_unchanged();
             syncer.begin_round();
             next_round = Instant::now() + SYNC_INTERVAL;
             needs_sync = true;
@@ -434,7 +434,7 @@ async fn sync_until_login_ends(
             () = sleep_until(next_round.into()) => {}
             _ = next_focus => next_round = Instant::now(),
             _ = signals.edits.changed() => {}
-            _ = signals.creations.changed() => next_round = Instant::now(),
+            _ = signals.comparisons.changed() => next_round = Instant::now(),
             _ = signals.visible.changed() => needs_sync = failures > 0,
         }
     }

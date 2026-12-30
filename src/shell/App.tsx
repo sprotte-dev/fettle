@@ -51,10 +51,14 @@ import { loadEditor } from "../editor/Editor";
 import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ArrangedPage } from "../lists/ArrangedPage";
-import { titleOf } from "../lists/names";
+import { projectOf, titleOf } from "../lists/names";
 import { StatusOrderDialog } from "../lists/StatusOrderDialog";
 import { useRank } from "../lists/useArrangement";
 import { useStatusOrder } from "../lists/useStatusOrder";
+import type { ReleaseTask } from "../releases/actions";
+import { findRelease } from "../releases/release";
+import { ReleaseDialog } from "../releases/ReleaseDialog";
+import { ReleasesPage } from "../releases/ReleasesPage";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
 import { UpdateDialog } from "../setup/UpdateDialog";
@@ -192,6 +196,7 @@ const EDITOR_DELAY = 500;
 const LIST_HINTS: ActionId[] = ["open", "status", "assignee", "filter"];
 const PROJECT_HINTS: ActionId[] = ["open", "status", "filter", "switchLayout"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
+const RELEASES_HINTS: ActionId[] = ["create"];
 const INBOX_HINTS: ActionId[] = ["open", "preview", "read", "readAll"];
 const DASHBOARD_HINTS: ActionId[] = ["open", "status", "columnRight", "tileMenu", "addToDashboard"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "fullView", "close"];
@@ -219,6 +224,7 @@ function hintsIn({ place, issue }: Route, { alwaysCovers, hasGroups }: Layout) {
   if (kind === "dashboard") return DASHBOARD_HINTS;
   if (kind === "board") return BOARD_HINTS;
   if (kind === "inbox") return INBOX_HINTS;
+  if (kind === "releases") return RELEASES_HINTS;
   return kind === "project" ? PROJECT_HINTS : LIST_HINTS;
 }
 
@@ -322,6 +328,7 @@ function Window({ savers, session, isNew }: Props) {
   const [dialog, setDialog] = useState<Dialog>();
   const [filterTask, setFilterTask] = useState<FilterTask>();
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
+  const [releaseTask, setReleaseTask] = useState<ReleaseTask>();
   const [dashboardMenu, setDashboardMenu] = useState<{ dashboard: Dashboard; anchor: Anchor }>();
   const [statusDialog, setStatusDialog] = useState<{ anchor?: Anchor }>();
   const [fieldDialog, setFieldDialog] = useState<{ isMain?: boolean; anchor?: Anchor }>();
@@ -435,6 +442,7 @@ function Window({ savers, session, isNew }: Props) {
       },
       showDashboardMenu: (dashboard, anchor) => setDashboardMenu({ dashboard, anchor }),
       addToDashboard: (source, hasUnsaved) => setDashboardTask({ kind: "add", source, hasUnsaved }),
+      manageRelease: setReleaseTask,
       arrangeStatuses: (anchor) => setStatusDialog({ anchor }),
       chooseFields: (anchor) => setFieldDialog({ anchor }),
       chooseMainFields: (anchor) => setFieldDialog({ isMain: true, anchor }),
@@ -653,9 +661,13 @@ function Window({ savers, session, isNew }: Props) {
   const searchable = useMemo(
     () => [
       ...ACTION_IDS.map((id) => ACTIONS[id]),
-      ...projects.flatMap(({ id, name, boards }) => [
+      ...projects.flatMap(({ id, name, boards, releases }) => [
         goTo(name, { kind: "project", id }),
         ...boards.map((board) => goTo(board.name, { kind: "board", id: board.id })),
+        goTo(`${name} releases`, { kind: "releases", id }),
+        ...releases
+          .filter((release) => !release.isArchived)
+          .map((release) => goTo(release.name, { kind: "release", id: release.id })),
       ]),
       ...jiraFilters.map(({ id, name }) => goTo(name, { kind: "filter", id })),
       ...filters.map(goToFilter),
@@ -669,6 +681,12 @@ function Window({ savers, session, isNew }: Props) {
     allJiraFilters &&
     allFilters && { projects: allProjects, jiraFilters: allJiraFilters, filters: allFilters };
 
+  /** The project of every release so far, to show the others when one is gone. */
+  const homes = useRef(new Map<string, string>());
+  for (const { releases } of projects) {
+    for (const { id, projectId } of releases) homes.current.set(id, projectId);
+  }
+
   /** The user or Jira can remove what is on the screen or on the way back. */
   function settle(route: Route): Route {
     const { place, filterId } = route;
@@ -678,7 +696,9 @@ function Window({ savers, session, isNew }: Props) {
       return isGone ? { ...route, place: MINE } : route;
     }
     if (allProjects && allJiraFilters && titleOf(place, projects, jiraFilters) === undefined) {
-      return { place: MINE };
+      const projectId = place.kind === "release" && homes.current.get(place.id);
+      const isKnown = projects.some(({ id }) => id === projectId);
+      return { place: projectId && isKnown ? { kind: "releases", id: projectId } : MINE };
     }
     const isGone =
       knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
@@ -702,9 +722,16 @@ function Window({ savers, session, isNew }: Props) {
   function listsIn(route: Route): ListId[] {
     const { place } = route;
     if (!place) return [];
-    if (place.kind !== "dashboard") return [place];
     const tiles = dashboardOf(route)?.columns.flat() ?? [];
-    return tiles.flatMap(({ source }) => findSource(source, sources)?.list ?? []);
+    const lists =
+      place.kind === "dashboard"
+        ? tiles.flatMap(({ source }) => findSource(source, sources)?.list ?? [])
+        : [place];
+    return lists.flatMap((list) => {
+      // The name, the dates and the status of a release come from there.
+      const release = list.kind === "release" && findRelease(projects, list.id);
+      return release ? [{ kind: "releases", id: release.projectId }, list] : [list];
+    });
   }
   const { place, filterId } = history.route;
   /** What is on the screen: one tab, or two side by side. */
@@ -752,11 +779,11 @@ function Window({ savers, session, isNew }: Props) {
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
-    if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
+    if (dialog || filterTask || dashboardTask || releaseTask || statusDialog || fieldDialog) return;
     if (hasNoFocus()) focusPage();
     // `focusPage` does the same in every render.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
+  }, [dialog, filterTask, dashboardTask, releaseTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
     return (
@@ -817,6 +844,21 @@ function Window({ savers, session, isNew }: Props) {
         />
       );
     }
+    if (place.kind === "releases") {
+      const project = projects.find(({ id }) => id === place.id);
+      const state = states?.find(([list]) => listKey(list) === listKey(place))?.[1];
+      return (
+        project && (
+          <ReleasesPage
+            key={project.id}
+            title={title}
+            project={project}
+            state={state}
+            sync={sync}
+          />
+        )
+      );
+    }
     // Without it, the page would start with all issues and remember that.
     if (filterId !== undefined && !filter) {
       const error = databaseError ?? jiraFiltersError ?? filtersError;
@@ -829,12 +871,15 @@ function Window({ savers, session, isNew }: Props) {
     // Another list or filter needs another page.
     const key = `${pageKey(place, filterId)} ${visit}`;
     const list = { ...shared, list: place, savedFilter: filter, rank: rank! };
+    const release = place.kind === "release" ? findRelease(projects, place.id) : undefined;
     return place.kind === "board" ? (
       <BoardPage {...list} key={key} />
     ) : (
       <ArrangedPage
         {...list}
         key={key}
+        release={release}
+        projectName={release && projectOf(place, projects)?.name}
         statusOrder={statusOrder.own}
         isWithoutProjects={allProjects !== undefined && projects.length === 0}
       />
@@ -1056,6 +1101,20 @@ function Window({ savers, session, isNew }: Props) {
           onClose={() => setDashboardTask(undefined)}
         />
       )}
+      {releaseTask && (
+        <ReleaseDialog
+          task={releaseTask}
+          releases={
+            projects.find(({ id }) =>
+              releaseTask.kind === "create"
+                ? id === releaseTask.projectId
+                : id === releaseTask.release.projectId,
+            )?.releases ?? []
+          }
+          onDone={(text) => setNotice({ text })}
+          onClose={() => setReleaseTask(undefined)}
+        />
+      )}
       {fieldDialog && (
         <FieldsPicker
           anchor={fieldDialog.anchor}
@@ -1079,11 +1138,7 @@ function Window({ savers, session, isNew }: Props) {
       <Create
         start={creating}
         projects={projects}
-        current={projects.find(({ id, boards }) =>
-          place?.kind === "project"
-            ? id === place.id
-            : place?.kind === "board" && boards.some((board) => board.id === place.id),
-        )}
+        current={place && projectOf(place, projects)}
         onClose={() => setCreating(undefined)}
       />
       <Tooltip />

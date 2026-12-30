@@ -16,7 +16,9 @@ mod notifications;
 mod sync;
 mod window;
 
-use commands::{board, create, files, filters, inbox, issue, links, lists, setup, updates};
+use commands::{
+    board, create, files, filters, inbox, issue, links, lists, releases, setup, updates,
+};
 
 /// The database, opened on first use so that the window can show why opening it failed.
 #[derive(Default)]
@@ -209,6 +211,10 @@ pub fn run() {
             links::link_types,
             links::add_link,
             links::remove_link,
+            releases::create_release,
+            releases::change_release,
+            releases::delete_release,
+            releases::count_unresolved,
             filters::list_filters,
             filters::find_filters,
             filters::choose_filter,

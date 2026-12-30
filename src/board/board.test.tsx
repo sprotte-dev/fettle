@@ -74,7 +74,7 @@ beforeEach(() => {
 function show(board: Board, ids: string[]) {
   backend.boards = [board];
   backend.projects = [
-    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [board] },
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [board], releases: [] },
   ];
   backend.lists = { "board:1": ids };
 }
@@ -617,7 +617,9 @@ const KITCHEN: Board = {
 
 /** A project that has no board in Jira. */
 async function openProject(ids = ["11", "12", "13"]) {
-  backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
+  backend.projects = [
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [], releases: [] },
+  ];
   backend.projectBoards = { "1": KITCHEN };
   backend.lists = { "project:1": ids };
   const user = await renderApp();

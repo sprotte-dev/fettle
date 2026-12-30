@@ -8,7 +8,7 @@ import type {
   SavedFilter,
   SyncStatus,
 } from "../backend";
-import { OWN_LISTS } from "../lists/names";
+import { OWN_LISTS, projectOf } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
 import {
@@ -67,6 +67,8 @@ interface Props {
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
   const { unread, sync, newVersion, onUpdate, onRenewLogin, ways, isOverlay } = props;
+  const releasesOf =
+    !currentFilter && current?.kind === "release" ? projectOf(current, projects) : undefined;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -89,7 +91,11 @@ export function Sidebar(props: Props) {
       type="button"
       className={list.kind}
       aria-current={
-        !currentFilter && current && listKey(list) === listKey(current) ? "page" : undefined
+        !currentFilter && current && listKey(list) === listKey(current)
+          ? "page"
+          : list.kind === "releases" && list.id === releasesOf?.id
+            ? "true"
+            : undefined
       }
       {...(action && tip(ACTIONS[action].name, action))}
       onClick={(event) => shell.showList(list, isForTab(event))}
@@ -179,6 +185,7 @@ export function Sidebar(props: Props) {
                   {item({ kind: "board", id: board.id }, board.name)}
                 </Fragment>
               ))}
+              {item({ kind: "releases", id: project.id }, "Releases")}
             </section>
           ))}
         </div>
