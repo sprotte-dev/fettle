@@ -2,7 +2,6 @@ import type { MouseEvent, RefObject } from "react";
 import type {
   Content,
   Draft,
-  DraftField,
   Field,
   FieldValue,
   FilledField,
@@ -22,7 +21,7 @@ import { Fact } from "./Fact";
 
 interface RowsProps {
   issue: Issue;
-  fields: (Field & { value?: FieldValue })[];
+  fields: ShownField[];
   form: Form | null | undefined;
 }
 
@@ -70,43 +69,39 @@ export function FieldRows({ issue, fields, form }: RowsProps) {
   });
 }
 
-interface LongFieldsProps {
-  fields: LongTextOfIssue[];
+interface LongFieldProps {
+  field: LongTextOfIssue;
   details: IssueDetails;
   people: People;
-  /** The field whose editor is open. */
-  editing: DraftField | undefined;
-  unsent: DraftField[];
-  onEdit: (id: string) => void;
+  isEditing: boolean;
+  onEdit: () => void;
   onLeave: () => void;
-  field: RefObject<EditorHandle | null>;
+  editor: RefObject<EditorHandle | null>;
 }
 
-/** Fields that need the whole width, each with a title of its own. */
-export function LongFields({ fields, editing, unsent, onEdit, ...props }: LongFieldsProps) {
-  return fields
-    .filter(({ id, text }) => text || editing === id || unsent.includes(id))
-    .map(({ id, name, type, text, canEdit }) => (
-      <section key={id} className="content-section" aria-label={name}>
-        <h2>{name}</h2>
-        <LongText
-          {...props}
-          label={name}
-          draft={id}
-          text={text}
-          toEdit={(text) => ({
-            field: "field",
-            value: { id, name, type, value: text && { kind: "longText", content: text } },
-          })}
-          canEdit={canEdit && isCurrent(props.details)}
-          isEditing={editing === id}
-          onEdit={() => onEdit(id)}
-        />
-      </section>
-    ));
+/** A field that needs the whole width, with a title of its own. */
+export function LongField({ field, editor, ...props }: LongFieldProps) {
+  const { id, name, type, text, canEdit } = field;
+  return (
+    <section className="content-section" aria-label={name}>
+      <h2>{name}</h2>
+      <LongText
+        {...props}
+        label={name}
+        draft={id}
+        text={text}
+        toEdit={(text) => ({
+          field: "field",
+          value: { id, name, type, value: text && { kind: "longText", content: text } },
+        })}
+        canEdit={canEdit && isCurrent(props.details)}
+        field={editor}
+      />
+    </section>
+  );
 }
 
-interface LongTextOfIssue extends Field {
+export interface LongTextOfIssue extends Field {
   text: AdfNode | null;
   canEdit: boolean;
 }
@@ -163,6 +158,29 @@ export function sortFields(content: Content | null | undefined) {
     others: [...fields.filter((field) => !isUsed(field)), ...(form?.fields.filter(isEmpty) ?? [])],
   };
 }
+
+type ShownField = Field & { value?: FieldValue };
+
+export interface ShownTab {
+  name: string;
+  fields: ShownField[];
+}
+
+/**
+ * The tabs behind the first one, with their fields. A field that has a row of its own stays there,
+ * and a tab without any other field is left out.
+ */
+export function tabsOf(details: IssueDetails | null | undefined): ShownTab[] {
+  const { used, others } = sortFields(details?.content);
+  const known = new Map<string, ShownField>([...used, ...others].map((field) => [field.id, field]));
+  return (details?.tabs?.slice(1) ?? [])
+    .map(({ name, fields }) => ({ name, fields: fields.flatMap((id) => known.get(id) ?? []) }))
+    .filter(({ fields }) => fields.length > 0);
+}
+
+/** The one of these tabs that has the field. `undefined` for the first tab, which is not among them. */
+export const tabOf = (tabs: ShownTab[], fieldId: string) =>
+  tabs.find(({ fields }) => fields.some(({ id }) => id === fieldId));
 
 function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
   const actions = useActions();

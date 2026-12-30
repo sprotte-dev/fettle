@@ -1,6 +1,6 @@
 import { useActions } from "./actions";
 import { tip } from "./Tooltip";
-import "./LayoutSwitch.css";
+import "./Switch.css";
 
 /** Shows a project as rows or as columns. */
 export function LayoutSwitch({ isBoard }: { isBoard: boolean }) {
@@ -16,7 +16,7 @@ export function LayoutSwitch({ isBoard }: { isBoard: boolean }) {
     </button>
   );
   return (
-    <div className="layout-switch" role="group" aria-label="Layout">
+    <div className="switch layout-switch" role="group" aria-label="Layout">
       {layout("List", !isBoard)}
       {layout("Board", isBoard)}
     </div>

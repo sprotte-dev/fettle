@@ -111,6 +111,18 @@ export interface IssueDetails extends Issue {
   commentCount: number;
   /** `null` when it is not loaded, which is not the same as empty. `loadIssue` loads it. */
   content: Content | null;
+  /**
+   * The first one also has all fields that are in none of them. `null` when they are not loaded.
+   * `loadTabs` loads them.
+   */
+  tabs: FieldTab[] | null;
+}
+
+/** One of the tabs over which Jira's own page of an issue spreads the fields. */
+export interface FieldTab {
+  name: string;
+  /** The IDs of its fields, in the order of Jira. */
+  fields: string[];
 }
 
 /** Everything on the page of an issue that is not text. */
@@ -712,6 +724,9 @@ export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row
 
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
+
+/** Asks Jira once for every project and type which tabs its own page has for the fields. */
+export const loadTabs = (id: string) => invoke<void>("load_tabs", { id });
 
 /** All comments, oldest first. Needs a connection. */
 export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });

@@ -150,12 +150,23 @@
   }
 }
 
+.tab-switch {
+  flex-wrap: wrap;
+  width: fit-content;
+  margin-bottom: 16px;
+}
+
 .issue-content dl {
   display: grid;
   /* A team can give its fields long names. */
   grid-template-columns: fit-content(40%) 1fr;
   gap: 2px 12px;
   margin: 16px 0 24px;
+}
+
+/* A tab can have nothing but long texts. */
+.issue-content dl:empty {
+  display: none;
 }
 
 .issue-content dt {

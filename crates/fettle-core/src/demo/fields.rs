@@ -11,8 +11,8 @@ use serde_json::json;
 use super::{me, paragraph, people, project_of};
 use crate::{
     fields::{
-        Choice, DUE, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField,
-        Options, REPORTER, SiteField, sort,
+        Choice, DUE, Field, FieldOption, FieldTab, FieldType, FieldValue, FilledField, Form,
+        FormField, Options, REPORTER, SiteField, sort,
     },
     issue::{Person, Project},
 };
@@ -110,6 +110,21 @@ pub(super) fn form(project: &Project) -> Form {
         is_general: false,
         options: Some(options.collect()),
     }
+}
+
+/// Only the kitchen has more than one.
+pub(super) fn tabs(project: &Project) -> Vec<FieldTab> {
+    let tab = |name: &str, fields: &[&str]| FieldTab {
+        name: name.into(),
+        fields: fields.iter().map(|&id| id.into()).collect(),
+    };
+    let mut tabs = vec![tab("General", &["description"])];
+    if project.key != "TEA" {
+        let in_qa = ["customfield_101", "customfield_107", "customfield_106"];
+        tabs.push(tab("QA", &in_qa));
+        tabs.push(tab("Release", &["fixVersions", "versions"]));
+    }
+    tabs
 }
 
 /// What a new issue of this type can have. Only bugs need a severity.

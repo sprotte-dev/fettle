@@ -41,8 +41,9 @@ import { IssueLinks } from "./IssueLinks";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
-import { LongFields, longTextsOf } from "./MoreFields";
+import { FieldRows, LongField, longTextsOf, tabOf, tabsOf } from "./MoreFields";
 import { Summary } from "./Summary";
+import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
 import { saveSpot, useSpot } from "./useSpot";
@@ -120,6 +121,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     saveSpot(page, spot);
   }
   function leaveText() {
+    if (openText) setChosenTab(tab?.name);
     setEditing(undefined);
     // The comment stays open alongside either editor. Saving takes a while, and the user can have gone
     // to the other half.
@@ -130,6 +132,21 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   const drafts = useUnsent(id);
   const unsent = [...drafts.keys()];
   const longTexts = longTextsOf(content, [...drafts.values()]);
+  const tabs = tabsOf(details);
+  /** By name, so that it stays when the user moves on to an issue of another type. */
+  const [chosenTab, setChosenTab] = useState<string>();
+  const openText = editing?.field === "summary" ? undefined : editing?.field;
+  /** `undefined` for the first one. A text that is open decides, even if its tab is new. */
+  const tab = openText ? tabOf(tabs, openText) : tabs.find(({ name }) => name === chosenTab);
+  function showTab(name: string | undefined) {
+    // What the user has written stays unsent.
+    if (openText) setEditing(undefined);
+    setChosenTab(name);
+  }
+  const shownTexts = longTexts.filter(
+    ({ id, text }) =>
+      tabOf(tabs, id) === tab && (text !== null || openText === id || unsent.includes(id)),
+  );
   const unsentNames = unsent.map((id) => longTexts.find((field) => field.id === id)?.name ?? id);
   const [first] = unsent;
   const comment = details ? () => commentField.current?.focus() : undefined;
@@ -301,7 +318,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                 }}
               >
                 <div ref={facts} className="facts">
-                  <Fields issue={issue} content={content} />
+                  <Fields issue={issue} content={content} tabs={tabs} />
                 </div>
                 <div className="issue-body">
                   {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
@@ -315,27 +332,48 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                   )}
                   {details && (
                     <>
-                      <Description
-                        key={`description ${id}`}
-                        details={details}
-                        people={people}
-                        isLoading={isLoading}
-                        isEditing={editing?.field === "description"}
-                        onEdit={() => edit("description")}
-                        onLeave={leaveText}
-                        field={longTextField}
-                      />
-                      <LongFields
-                        key={`fields ${id}`}
-                        fields={longTexts}
-                        details={details}
-                        people={people}
-                        editing={editing?.field}
-                        unsent={unsent}
-                        onEdit={edit}
-                        onLeave={leaveText}
-                        field={longTextField}
-                      />
+                      {tabs.length > 0 && (
+                        <TabSwitch
+                          first={details.tabs![0].name}
+                          others={tabs}
+                          shown={tab?.name}
+                          onShow={showTab}
+                        />
+                      )}
+                      {tab ? (
+                        <dl>
+                          <FieldRows
+                            issue={details}
+                            fields={tab.fields.filter(
+                              (field) => !shownTexts.some(({ id }) => id === field.id),
+                            )}
+                            form={content?.form}
+                          />
+                        </dl>
+                      ) : (
+                        <Description
+                          key={`description ${id}`}
+                          details={details}
+                          people={people}
+                          isLoading={isLoading}
+                          isEditing={editing?.field === "description"}
+                          onEdit={() => edit("description")}
+                          onLeave={leaveText}
+                          field={longTextField}
+                        />
+                      )}
+                      {shownTexts.map((field) => (
+                        <LongField
+                          key={`${field.id} ${id}`}
+                          field={field}
+                          details={details}
+                          people={people}
+                          isEditing={editing?.field === field.id}
+                          onEdit={() => edit(field.id)}
+                          onLeave={leaveText}
+                          editor={longTextField}
+                        />
+                      ))}
                       <Attachments
                         key={`attachments ${id}`}
                         issueId={id}

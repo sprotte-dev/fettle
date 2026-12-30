@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Content, Field, FieldValue, FilledField } from "../backend";
+import { announce } from "../shared/saved";
 import {
   attachment,
   backend,
@@ -216,4 +217,112 @@ test("offers the reporter that Jira still has, whom nobody can assign", async ()
   await user.click(within(valueOf("Reporter") as HTMLElement).getByRole("button"));
   await user.click(await screen.findByRole("option", { name: "Alex Kim" }));
   await waitFor(() => expect(valueOf("Reporter")?.textContent).toBe("Alex Kim"));
+});
+
+const QA_TABS = [
+  { name: "Field Tab", fields: ["description", REVIEWER.id] },
+  { name: "QA", fields: [NOTES.id, SEVERITY.id, "customfield_404"] },
+  { name: "Release", fields: ["customfield_404"] },
+];
+const STEAM = filled(NOTES, { kind: "longText", content: plain("Mind the steam") });
+const tabs = () => within(screen.getByRole("group", { name: "Tabs of fields" }));
+const tabNamed = (name: string) => tabs().getByRole("button", { name });
+
+test("shows the fields of another tab instead of the description like Jira does", async () => {
+  backend.tabs = QA_TABS;
+  const user = await open({
+    fields: [filled(REVIEWER, { kind: "people", content: [SAM] }), STEAM],
+    form: form(REVIEWER, SEVERITY, NOTES),
+  });
+  // Nobody can see anything in the tab "Release".
+  expect(
+    tabs()
+      .getAllByRole("button")
+      .map((tab) => tab.textContent),
+  ).toEqual(["Field Tab", "QA"]);
+  screen.getByText("Description 2");
+  expect(screen.queryByText("Severity")).toBeNull();
+  expect(screen.queryByText("Mind the steam")).toBeNull();
+  expect(screen.queryByRole("button", { name: /more field/ })).toBeNull();
+
+  await user.click(tabNamed("QA"));
+
+  expect(tabNamed("QA").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByText("Description 2")).toBeNull();
+  expect(valueOf("Severity")?.textContent).toBe("None");
+  within(screen.getByRole("region", { name: "Test notes" })).getByText("Mind the steam");
+  // The rest of the page stays.
+  screen.getByText("Reviewer");
+  expect(valueOf("Status")?.textContent).toContain("In Progress");
+  screen.getByRole("region", { name: "Comments" });
+});
+
+test("writes an empty text in its tab", async () => {
+  backend.tabs = QA_TABS;
+  const user = await open({ fields: [], form: form(NOTES) });
+  await user.click(tabNamed("QA"));
+
+  await user.click(within(valueOf("Test notes") as HTMLElement).getByRole("button"));
+
+  await screen.findByRole("textbox", { name: "Test notes" });
+  expect(tabNamed("QA").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("stays on the tab in the next issue that has it", async () => {
+  backend.tabs = QA_TABS;
+  backend.contents["4"] = { ...EMPTY_CONTENT, form: form(SEVERITY) };
+  const user = await open({ fields: [], form: form(SEVERITY) });
+  await user.click(tabNamed("QA"));
+  const page = screen.getByRole("article");
+
+  await user.keyboard("j");
+
+  await waitFor(() => expect(page.getAttribute("aria-label")).toBe("DEMO-4"));
+  await waitFor(() => expect(valueOf("Severity")?.textContent).toBe("None"));
+  expect(screen.queryByText("Description 4")).toBeNull();
+});
+
+test("goes to the tab of a text to edit it", async () => {
+  backend.tabs = QA_TABS;
+  const user = await open({ fields: [STEAM], form: form(NOTES) });
+  await user.click(tabNamed("QA"));
+
+  await user.keyboard("{Shift>}e{/Shift}");
+
+  await screen.findByRole("textbox", { name: "Description" });
+  expect(tabNamed("Field Tab").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("keeps an unsent text when the user looks at another tab", async () => {
+  backend.tabs = QA_TABS;
+  const user = await open({ fields: [STEAM], form: form(NOTES) });
+  await user.click(tabNamed("QA"));
+  await user.click(screen.getByText("Mind the steam"));
+  await user.type(await screen.findByRole("textbox", { name: "Test notes" }), "Hot! ");
+
+  await user.click(tabNamed("Field Tab"));
+  expect(screen.queryByRole("textbox", { name: "Test notes" })).toBeNull();
+  screen.getByText("Description 2");
+
+  await user.click(await screen.findByRole("button", { name: /Unsent text/ }));
+  const editor = await screen.findByRole("textbox", { name: "Test notes" });
+  expect(editor.textContent).toContain("Hot!");
+  expect(tabNamed("QA").getAttribute("aria-pressed")).toBe("true");
+});
+
+test.each(["Test notes", "Description"])("keeps the open %s when the tabs arrive", async (name) => {
+  const user = await open({ fields: [STEAM], form: form(NOTES) });
+  await user.click(screen.getByText(name === "Description" ? "Description 2" : "Mind the steam"));
+  const editor = await screen.findByRole("textbox", { name });
+
+  backend.tabs = QA_TABS;
+  await act(() => announce("all"));
+
+  await screen.findByRole("group", { name: "Tabs of fields" });
+  expect(screen.getByRole("textbox", { name })).toBe(editor);
+});
+
+test("asks for the tabs of an open issue", async () => {
+  await open({ fields: [], form: form(SEVERITY) });
+  await waitFor(() => expect(backend.askedForTabs).toEqual(["2"]));
 });

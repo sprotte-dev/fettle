@@ -30,6 +30,7 @@ pub(crate) mod history;
 mod links;
 mod raw;
 pub(crate) mod search;
+mod tabs;
 #[cfg(test)]
 mod tests;
 
@@ -126,6 +127,8 @@ pub struct JiraClient {
     token: String,
     /// The issues Fettle has changed lately, latest last. Every clone knows the same ones.
     changed: Arc<Mutex<Vec<(String, Instant)>>>,
+    /// The projects and types whose tabs Jira has told since the login.
+    known_tabs: Arc<Mutex<HashSet<(String, String)>>>,
 }
 
 impl JiraClient {
@@ -142,6 +145,7 @@ impl JiraClient {
             email: credentials.email.clone(),
             token: credentials.token.clone(),
             changed: Arc::default(),
+            known_tabs: Arc::default(),
         })
     }
 

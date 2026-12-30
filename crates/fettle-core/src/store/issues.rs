@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
-    fields::{share_form, share_status_options, shared_form},
+    fields::{share_form, share_status_options, shared_form, shared_tabs},
     json,
     list_fields::{fields_to_load, path_of},
     lists::{account, keep},
@@ -276,6 +276,7 @@ impl Store {
                 content.form = shared_form(&snapshot, &details.issue)?;
             }
         }
+        details.tabs = shared_tabs(&snapshot, &details.issue)?;
         details.ask_only_for_missing();
         Ok(Some(details))
     }
@@ -712,6 +713,7 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
                     comments: read_json(row, "comments")?,
                     comment_count: row.get("comment_count")?,
                     content: read_json(row, "content")?,
+                    tabs: None,
                 })
             },
         )

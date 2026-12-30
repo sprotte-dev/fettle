@@ -232,6 +232,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       comments: [],
       commentCount: 0,
       content: { attachments: [], links: [], subtasks: [], fields: [], form: FORM_OF_ISSUE },
+      tabs: null,
     },
     ...issues,
   ];

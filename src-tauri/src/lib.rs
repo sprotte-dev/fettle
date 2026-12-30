@@ -179,6 +179,7 @@ pub fn run() {
             issue::read_issue,
             issue::read_issue_row,
             issue::load_issue,
+            issue::load_tabs,
             issue::all_comments,
             issue::keep_issue,
             issue::save_issues_in_tabs,

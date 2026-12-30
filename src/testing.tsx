@@ -19,6 +19,7 @@ import type {
   Draft,
   Edit,
   FieldOption,
+  FieldTab,
   FieldValue,
   FilterChoice,
   FilterView,
@@ -178,6 +179,8 @@ const freshBackend = () => ({
   olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
   /** By issue ID. All others have nothing. */
   contents: {} as Record<string, Content>,
+  /** Of every issue that is loaded. */
+  tabs: null as FieldTab[] | null,
   linkTypes: [
     { id: "1", outward: "blocks", inward: "is blocked by" },
     { id: "2", outward: "relates to", inward: "relates to" },
@@ -239,6 +242,8 @@ const freshBackend = () => ({
   /** The lists the app has read. */
   read: [] as string[],
   loaded: [] as string[],
+  /** Issues that `load_tabs` was called for. */
+  askedForTabs: [] as string[],
   kept: [] as string[],
   inTabs: [] as string[],
   /** Pages opened in the browser. */
@@ -285,6 +290,7 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
     comments: [...comments],
     commentCount: comments.length + (Array.isArray(older) ? older.length : 1),
     content: isLoaded ? contentOf(id) : null,
+    tabs: isLoaded ? backend.tabs : null,
   };
 }
 
@@ -687,6 +693,9 @@ async function answer(command: string, payload: Payload) {
       backend.loaded.push(id);
       backend.notLoaded.delete(id);
       return backend.onLoad();
+    case "load_tabs":
+      backend.askedForTabs.push(id);
+      return;
     case "keep_issue":
       backend.kept.push(id);
       return;

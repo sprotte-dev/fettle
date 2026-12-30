@@ -4,6 +4,7 @@ use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
     fields::{Field, FieldOption},
     issue::{Comment, Issue, IssueDetails, Person, Priority},
+    store::Store,
     sync::lookup::Login,
 };
 use tauri::{AppHandle, State};
@@ -44,6 +45,29 @@ pub async fn load(
     let loaded = loaded.map_err(|error| error.to_string())?;
     let changed = store.with(|store| loaded.save(store))?;
     sync::notify(app, changed);
+    Ok(())
+}
+
+/// Asks Jira once for every project and type which tabs its own page has for the fields.
+#[tauri::command]
+pub async fn load_tabs(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+) -> Result<(), String> {
+    if is_demo() {
+        return Ok(());
+    }
+    let login = background.login_for(&store)?;
+    let Some(details) = store.with(|store| store.issue(&id))? else {
+        return Ok(());
+    };
+    let tabs = login.tabs(&details.issue).await;
+    if let Some(tabs) = tabs.map_err(|error| error.to_string())? {
+        let save = |store: &mut Store| store.save_tabs(login.account(), &details.issue, &tabs);
+        sync::notify(&app, store.with(save)?);
+    }
     Ok(())
 }
 
