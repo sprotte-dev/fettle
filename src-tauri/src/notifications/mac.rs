@@ -89,6 +89,11 @@ fn request(account: &str, notification: &Notification) -> Retained<UNNotificatio
 
 /// The user has read these events in Fettle.
 pub fn remove(account: &str, event_ids: &[String]) {
+    QUESTION
+        .lock()
+        .expect("nothing panics with it")
+        .waiting
+        .retain(|(owner, notification)| owner != account || !event_ids.contains(&notification.id));
     if let Some(center) = center() {
         let ids: Vec<_> = event_ids
             .iter()
@@ -100,6 +105,11 @@ pub fn remove(account: &str, event_ids: &[String]) {
 
 /// They belong to an account that the user has left.
 pub fn remove_all() {
+    QUESTION
+        .lock()
+        .expect("nothing panics with it")
+        .waiting
+        .clear();
     if let Some(center) = center() {
         center.removeAllDeliveredNotifications();
     }
