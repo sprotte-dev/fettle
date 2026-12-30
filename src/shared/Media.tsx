@@ -49,9 +49,7 @@ export function Media({ node }: { node: AdfNode }) {
   const image = { url, name: known?.name ?? name, attachment: known };
 
   if (isImage && node.type === "media") {
-    return (
-      <Picture key={url} files={files} image={image} size={[Number(width), Number(height)]} />
-    );
+    return <Picture key={url} files={files} image={image} size={[Number(width), Number(height)]} />;
   }
   const [open, hint] = isImage
     ? [() => files.showImage(image), "Show the image"]

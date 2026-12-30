@@ -278,7 +278,9 @@ test("shows and sends only what is on the form", async () => {
   // In WebKit, a click on a button leaves the focus where it was.
   fireEvent.click(button("Task"));
   await user.click(screen.getByRole("option", { name: "Bug" }));
-  await screen.findByText("Bug has no description and no labels in Jira, so yours will not be sent.");
+  await screen.findByText(
+    "Bug has no description and no labels in Jira, so yours will not be sent.",
+  );
   expect(document.activeElement).toBe(summary());
   expect(within(dialog()).queryByRole("button", { name: /^Labels/ })).toBeNull();
   await press(user);
@@ -359,7 +361,10 @@ test("fills in other fields on request", async () => {
   expect(JSON.stringify(fields[2].value)).toContain("Wear gloves");
 });
 
-const chosen = (id: string, name: string): FieldValue => ({ kind: "choices", content: [{ id, name }] });
+const chosen = (id: string, name: string): FieldValue => ({
+  kind: "choices",
+  content: [{ id, name }],
+});
 const text = (text: string): AdfNode => ({
   type: "doc",
   version: 1,
@@ -412,7 +417,11 @@ test("default values are not part of the unfinished issue", async () => {
   expect(within(dialog()).queryByRole("button", { name: "Discard" })).toBeNull();
   await user.keyboard("Kettle");
   await waitFor(() =>
-    expect(backend.unfinished.draft).toMatchObject({ summary: "Kettle", priority: null, fields: [] }),
+    expect(backend.unfinished.draft).toMatchObject({
+      summary: "Kettle",
+      priority: null,
+      fields: [],
+    }),
   );
 });
 
@@ -436,7 +445,9 @@ test("an emptied default value stays empty, also after a restart", async () => {
   await user.click(await screen.findByRole("option", { name: "None" }));
   expect(within(dialog()).queryByRole("button", { name: /^Level/ })).toBeNull();
   escape(dialog());
-  await waitFor(() => expect(backend.unfinished.draft).toMatchObject({ emptied: [{ id: LEVEL.id }] }));
+  await waitFor(() =>
+    expect(backend.unfinished.draft).toMatchObject({ emptied: [{ id: LEVEL.id }] }),
+  );
 
   cleanup();
   user = await openWithDefaults();
@@ -575,7 +586,9 @@ test("says when a type needs more than Fettle can fill in", async () => {
   await press(user);
   expect(backend.requests).toEqual([]);
   await user.click(button("Open Kitchen in Jira"));
-  await waitFor(() => expect(backend.opened).toEqual(["https://example.atlassian.net/browse/KITCHEN"]));
+  await waitFor(() =>
+    expect(backend.opened).toEqual(["https://example.atlassian.net/browse/KITCHEN"]),
+  );
   expect(summary().value).toBe("Kettle leaks");
 });
 

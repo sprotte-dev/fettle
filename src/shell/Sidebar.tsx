@@ -11,7 +11,14 @@ import type {
 import { OWN_LISTS } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
-import { BackIcon, ChevronIcon, PlusIcon, SettingsIcon, StateIcon, UpdateIcon } from "../shared/icons";
+import {
+  BackIcon,
+  ChevronIcon,
+  PlusIcon,
+  SettingsIcon,
+  StateIcon,
+  UpdateIcon,
+} from "../shared/icons";
 import { isForTab } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
 import { listKey } from "../shared/saved";
@@ -78,7 +85,9 @@ export function Sidebar(props: Props) {
     <button
       type="button"
       className={list.kind}
-      aria-current={!currentFilter && current && listKey(list) === listKey(current) ? "page" : undefined}
+      aria-current={
+        !currentFilter && current && listKey(list) === listKey(current) ? "page" : undefined
+      }
       {...(action && tip(ACTIONS[action].name, action))}
       onClick={(event) => shell.showList(list, isForTab(event))}
     >

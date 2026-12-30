@@ -198,7 +198,12 @@ test("keeps the brackets of an address, but not those around it", () => {
   start();
   type("https://en.wikipedia.org/wiki/Tea_(drink) (https://example.com/tea). ");
   expect(content()).toEqual([
-    p(link("https://en.wikipedia.org/wiki/Tea_(drink)"), " (", link("https://example.com/tea"), "). "),
+    p(
+      link("https://en.wikipedia.org/wiki/Tea_(drink)"),
+      " (",
+      link("https://example.com/tea"),
+      "). ",
+    ),
   ]);
 });
 
@@ -527,7 +532,10 @@ test.each(["paste", "command"])("%s links only text around inline atoms", (actio
 
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 5)));
   apply();
-  const linked = (value: string) => ({ ...text(value), marks: [{ type: "link", attrs: { href } }] });
+  const linked = (value: string) => ({
+    ...text(value),
+    marks: [{ type: "link", attrs: { href } }],
+  });
   expect(content()).toEqual([p(linked("a"), mention, emoji, linked("b"))]);
   expect([...view.dom.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["a", "b"]);
 });

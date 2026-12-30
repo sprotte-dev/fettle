@@ -1,6 +1,15 @@
 // Several histories side by side, of which one is on the screen.
 import type { Issue } from "../backend";
-import { clean, freshly, isSamePlace, replace, startAt, withoutIssue, type History, type Route } from "./history";
+import {
+  clean,
+  freshly,
+  isSamePlace,
+  replace,
+  startAt,
+  withoutIssue,
+  type History,
+  type Route,
+} from "./history";
 
 export interface Tab {
   id: number;
@@ -39,7 +48,11 @@ export function cleanTabs(tabs: Tabs, settle: (route: Route) => Route): Tabs {
 }
 
 /** Opens another tab. The current one stays on the screen unless `isActive`. */
-export const addTab = ({ all, activeId, nextId: id }: Tabs, route: Route, isActive: boolean): Tabs => ({
+export const addTab = (
+  { all, activeId, nextId: id }: Tabs,
+  route: Route,
+  isActive: boolean,
+): Tabs => ({
   all: [...all, { id, history: startAt(route) }],
   activeId: isActive ? id : activeId,
   nextId: id + 1,

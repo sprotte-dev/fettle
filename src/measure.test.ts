@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// The assertions start before the timers advance and are awaited afterwards.
+// oxlint-disable vitest/valid-expect
 import { invoke } from "@tauri-apps/api/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { measure, scrollDuringSync } from "./measure";

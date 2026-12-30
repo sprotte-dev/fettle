@@ -36,7 +36,7 @@ export function useOffer<T>(
   useEffect(() => {
     if (key === undefined) return;
     let isLatest = true;
-    run(key, () => isLatest);
+    void run(key, () => isLatest);
     return () => {
       isLatest = false;
     };

@@ -142,7 +142,8 @@ export function StatusOrderDialog({ anchor, order, isOwn, error, onChange, onClo
       )}
       <footer className="muted">
         <span>
-          Drag, or press <kbd>{actionKey(ACTIONS.tileUp)}</kbd> <kbd>{actionKey(ACTIONS.tileDown)}</kbd>
+          Drag, or press <kbd>{actionKey(ACTIONS.tileUp)}</kbd>{" "}
+          <kbd>{actionKey(ACTIONS.tileDown)}</kbd>
         </span>
         {isOwn && (
           <button

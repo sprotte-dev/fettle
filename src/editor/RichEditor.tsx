@@ -223,7 +223,8 @@ export function RichEditor(props: EditorProps) {
 
   // Without this, it would have the focus from before, but no cursor.
   useLayoutEffect(() => {
-    if (view && !view.isDestroyed && !isReadOnly && document.activeElement === view.dom) view.focus();
+    if (view && !view.isDestroyed && !isReadOnly && document.activeElement === view.dom)
+      view.focus();
   }, [view, isReadOnly]);
 
   useImperativeHandle(

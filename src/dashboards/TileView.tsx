@@ -219,11 +219,7 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
   );
 }
 
-function noteFor(
-  { info, content }: FilledTile,
-  sync: SyncStatus | undefined,
-  fields: ListField[],
-) {
+function noteFor({ info, content }: FilledTile, sync: SyncStatus | undefined, fields: ListField[]) {
   if (!info) return "Not in your sidebar any more. Its issues return together with it.";
   if (content?.error) return content.error;
   if (!content?.issues) return "Loading issues";

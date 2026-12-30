@@ -1,7 +1,14 @@
 import { expect, test } from "vitest";
 import type { Rank } from "../lists/arrange";
 import type { Issue, ListField } from "../backend";
-import { filterIssues, filterOptions, isSameFilter, NO_FILTER, withChosen, type Filter } from "./filter";
+import {
+  filterIssues,
+  filterOptions,
+  isSameFilter,
+  NO_FILTER,
+  withChosen,
+  type Filter,
+} from "./filter";
 
 const BASE: Issue = {
   id: "1",

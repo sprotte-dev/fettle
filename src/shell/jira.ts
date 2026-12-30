@@ -19,7 +19,10 @@ export function useInitiallyChosen(entries?: { id: string; isChosen: boolean }[]
  */
 export function findKey(query: string, projects: ProjectChoice[]) {
   const keyIn = (text: string) =>
-    text.split(/[^\w-]+/).find((word) => /^[a-z]\w+-\d+$/i.test(word))?.toUpperCase();
+    text
+      .split(/[^\w-]+/)
+      .find((word) => /^[a-z]\w+-\d+$/i.test(word))
+      ?.toUpperCase();
   // Prefer a linked issue, skipping site names that can look like keys.
   let key: string | undefined;
   for (const token of query.split(/\s+/)) {

@@ -42,7 +42,7 @@ export function Summary({ issue, isEditing, onEdit, onClose, onLeave, field }: P
     if (isComposing(event.nativeEvent)) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      save();
+      void save();
     } else if (isActionKey(event, "close")) {
       // Otherwise the window would close the issue.
       event.stopPropagation();
@@ -74,7 +74,7 @@ export function Summary({ issue, isEditing, onEdit, onClose, onLeave, field }: P
         onChange={({ target }) => summary.change({ text: target.value.replace(/\s*\n\s*/g, " ") })}
         onKeyDown={onKeyDown}
         onBlur={({ target }) => {
-          summary.flush();
+          void summary.flush();
           // The field also loses the focus together with the window, but gets it back.
           if (!summary.isChanged && document.activeElement !== target) onClose();
         }}

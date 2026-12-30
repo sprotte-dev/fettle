@@ -30,7 +30,9 @@ test("worktree IDs distinguish identical and punctuation-equivalent folder names
     mkdirSync(join(cwd, "scripts"), { recursive: true });
     if (linked) writeFileSync(join(cwd, ".git"), "");
     copyFileSync("scripts/run-app.sh", join(cwd, "scripts/run-app.sh"));
-    return run(cwd, "bash", ["scripts/run-app.sh", ...args], { HOME: root }).split("\n").at(-1);
+    return run(cwd, "bash", ["scripts/run-app.sh", ...args], { HOME: root })
+      .split("\n")
+      .at(-1);
   }
   expect(id("main", false)).toBe("dev.sprotte.fettle.dev");
   expect(id("a/bar")).toBe(id("a/bar"));
@@ -53,14 +55,18 @@ test("measure runs the executable in Tauri's custom Cargo target directory", () 
   mkdirSync(release, { recursive: true });
   executable(join(root, "tauri"), 'test "$VITE_MEASURE" = 1');
   executable(join(release, "fettle"), "echo measured");
-  expect(run(root, "bun", ["run", "measure"], { CARGO_TARGET_DIR: "custom target" }))
-    .toBe("measured");
+  expect(run(root, "bun", ["run", "measure"], { CARGO_TARGET_DIR: "custom target" })).toBe(
+    "measured",
+  );
 });
 
 test("the notes of a release are those of its version", () => {
   mkdirSync(join(root, "scripts"));
   copyFileSync("scripts/release-notes.sh", join(root, "scripts/release-notes.sh"));
-  writeFileSync(join(root, "CHANGELOG.md"), "# News\n\n## 0.2.10\n\nTen\n\n## 0.2.1\n\nOne\n\n- More\n");
+  writeFileSync(
+    join(root, "CHANGELOG.md"),
+    "# News\n\n## 0.2.10\n\nTen\n\n## 0.2.1\n\nOne\n\n- More\n",
+  );
   const notes = (version) => run(root, "bash", ["scripts/release-notes.sh", version]);
   expect(notes("0.2.1")).toBe("One\n\n- More");
   expect(notes("0.2.10")).toBe("Ten");

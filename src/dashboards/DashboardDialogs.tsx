@@ -88,12 +88,11 @@ function AddToDashboard(props: Props & { task: Extract<DashboardTask, { kind: "a
     <Picker
       label="Add to dashboard"
       placeholder={`Add "${props.title}" to a dashboard`}
-      choices={[
-        ...choices,
-        { id: "new", label: "New dashboard", value: undefined },
-      ]}
+      choices={[...choices, { id: "new", label: "New dashboard", value: undefined }]}
       note={
-        hasUnsaved ? "Without your unsaved changes. To add them as well, save the filter first." : undefined
+        hasUnsaved
+          ? "Without your unsaved changes. To add them as well, save the filter first."
+          : undefined
       }
       empty=""
       onChoose={(chosen) => {

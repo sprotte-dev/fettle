@@ -108,9 +108,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   };
   const begin = useEffectEvent(() => newIssue.begin(fresh()));
   useEffect(() => {
-    begin();
+    void begin();
     return () => {
-      newIssue.flush();
+      void newIssue.flush();
     };
   }, [newIssue]);
 
@@ -389,7 +389,10 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
               </div>
             )}
             {CHOOSABLE.map((field) => (
-              <Problem key={field} text={problems[field] && `${NAMES[field]}: ${problems[field]}`} />
+              <Problem
+                key={field}
+                text={problems[field] && `${NAMES[field]}: ${problems[field]}`}
+              />
             ))}
             {others
               .filter(({ id }) => problems[id] && !longTexts.some((field) => field.id === id))
@@ -404,15 +407,15 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
             )}
             {refilled.length > 0 && (
               <p className="muted">
-                Jira has a default value for {refilled.map(({ name }) => name).join(" and ")} and may
-                fill it in again.
+                Jira has a default value for {refilled.map(({ name }) => name).join(" and ")} and
+                may fill it in again.
               </p>
             )}
             {project && type && unsupported.length > 0 && (
               <p className="note">
                 <span>
-                  {type.name} also needs {unsupported.join(" and ")}, which Fettle cannot fill in. Create
-                  it in Jira or choose another type.
+                  {type.name} also needs {unsupported.join(" and ")}, which Fettle cannot fill in.
+                  Create it in Jira or choose another type.
                 </span>
                 <button type="button" onClick={() => shell.tell(openProjectInJira(project.id))}>
                   Open {project.name} in Jira

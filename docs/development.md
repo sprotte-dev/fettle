@@ -5,9 +5,13 @@ bun install
 bun run app                # desktop app
 bun run demo               # the same with made-up data, without login and network
 cargo run -p fettle-cli    # command-line program, see the manual
-bun run test               # interface tests
+bun run test               # TypeScript tests
+bun run lint               # oxlint, `bun run lint --fix` corrects what it can
+bun run format             # oxfmt
 cargo test                 # Rust tests
 ```
+
+Most TypeScript tests use the whole window with a made-up backend (`src/testing.tsx`). `src/commands.test.ts` compares the calls in `src/backend.ts` with the commands in `src-tauri/src`, because nothing else notices when their names or arguments differ. `.oxlintrc.json` says why some rules are off. `site` is kept apart and left out.
 
 Versions in development never touch the data of the installed app. They have their own database and login, and every Git worktree has its own again. `bun run app` also picks a free port, so several versions can run at once.
 

@@ -109,9 +109,7 @@ export function Attachments({ issueId, attachments, loading, onOpen, onSave }: P
 function Thumbnail({ url }: { url: string }) {
   const [hasFailed, setFailed] = useState(false);
   if (hasFailed) return <FileIcon />;
-  return (
-    <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
-  );
+  return <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />;
 }
 
 function UploadRow({ upload, uploads }: { upload: Upload; uploads: Uploads }) {

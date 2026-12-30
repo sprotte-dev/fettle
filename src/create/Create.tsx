@@ -33,7 +33,7 @@ export function Create({ start, projects, current, onClose }: Props) {
     isOpen.current = start !== undefined;
   }, [start]);
   useEffect(() => {
-    newIssue.load();
+    void newIssue.load();
   }, [newIssue]);
 
   const tell = (text: string) => shell.tell(Promise.resolve(), text);

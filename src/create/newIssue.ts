@@ -66,13 +66,13 @@ interface State {
 export const hasContent = (draft: Draft | null | undefined) =>
   Boolean(
     draft &&
-      (draft.summary.trim() ||
-        !isBlank(draft.description) ||
-        draft.labels.length ||
-        draft.assignee ||
-        draft.priority ||
-        draft.fields.length ||
-        draft.emptied.length),
+    (draft.summary.trim() ||
+      !isBlank(draft.description) ||
+      draft.labels.length ||
+      draft.assignee ||
+      draft.priority ||
+      draft.fields.length ||
+      draft.emptied.length),
   );
 
 export const blank = (project: Project | null, parent: Draft["parent"] = null): Draft => ({
@@ -92,11 +92,7 @@ const DESCRIPTION: Field = { id: "description", name: "Description", type: "long
 
 export const isIn = (fields: Field[], id: string) => fields.some((field) => field.id === id);
 
-const withEmptied = (
-  emptied: Field[],
-  { id, name, type }: Field,
-  isEmptied: boolean,
-): Field[] => [
+const withEmptied = (emptied: Field[], { id, name, type }: Field, isEmptied: boolean): Field[] => [
   ...emptied.filter((other) => other.id !== id),
   ...(isEmptied ? [{ id, name, type }] : []),
 ];
@@ -104,6 +100,7 @@ const withEmptied = (
 /** Older versions saved the description as plain text and knew neither other fields nor defaults. */
 function restore(saved: unknown): Draft | null {
   if (!saved) return null;
+  // oxlint-disable-next-line typescript/no-useless-default-assignment
   const { description, fields = [], emptied = [], ...draft } = saved as Draft;
   return {
     ...draft,
@@ -266,8 +263,14 @@ export class NewIssueStore {
 
   private empty() {
     this.isSaved = false;
-    this.show({ draft: null, phase: "editing", isMissing: false, problem: undefined, problems: {} });
-    this.save();
+    this.show({
+      draft: null,
+      phase: "editing",
+      isMissing: false,
+      problem: undefined,
+      problems: {},
+    });
+    void this.save();
   }
 
   /** Shows what became of the issue. After success, everything stays locked until `finish`. */

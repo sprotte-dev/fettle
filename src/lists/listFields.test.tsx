@@ -79,7 +79,9 @@ test("says in the settings when no field is chosen", async () => {
   backend.listFields = [REVIEWER];
   const user = await renderApp();
   await user.keyboard("{Meta>},{/Meta}");
-  within(await screen.findByRole("region", { name: "Lists and boards" })).getByText("No extra fields");
+  within(await screen.findByRole("region", { name: "Lists and boards" })).getByText(
+    "No extra fields",
+  );
 });
 
 test("finds and saves the issues that someone reviews", async () => {
@@ -193,5 +195,7 @@ test("changes the reporter with a click in the row, if Jira allows it", async ()
   await user.click(screen.getByRole("img", { name: "Sam Potter" }));
   await user.click(await screen.findByRole("option", { name: "None" }));
   await waitFor(() => expect(screen.queryByRole("img", { name: "Sam Potter" })).toBeNull());
-  expect(backend.requests).toMatchObject([["1", { field: "field", value: { id: "reporter", value: null } }]]);
+  expect(backend.requests).toMatchObject([
+    ["1", { field: "field", value: { id: "reporter", value: null } }],
+  ]);
 });

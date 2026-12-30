@@ -1,11 +1,13 @@
-import { use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
-  openIssue,
-  readIssue,
-  type DraftField,
-  type InboxItem,
-  type Issue,
-} from "../backend";
+  use,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { openIssue, readIssue, type DraftField, type InboxItem, type Issue } from "../backend";
 import type { EditorHandle } from "../editor/Editor";
 import { useNews } from "../inbox/useNews";
 import { WhatIsNew } from "../inbox/WhatIsNew";
@@ -81,7 +83,9 @@ export function IssuePanel(props: Props) {
   const commentField = useRef<EditorHandle>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id, { withForm: true });
   const news = useNews(id, inboxItem);
-  const freshComments = new Set(news.flatMap((event) => (event.kind === "comment" ? event.commentId : [])));
+  const freshComments = new Set(
+    news.flatMap((event) => (event.kind === "comment" ? event.commentId : [])),
+  );
   const issue = details ?? (known?.id === id ? known : undefined);
 
   /** The text field that is open. Comments always have theirs. */
@@ -99,7 +103,8 @@ export function IssuePanel(props: Props) {
     const { top } = page.getBoundingClientRect();
     const visible = [...page.querySelectorAll(LANDMARKS)].filter(
       // The fields can stay in sight while the texts scroll.
-      (element) => !facts.current?.contains(element) && element.getBoundingClientRect().bottom > top,
+      (element) =>
+        !facts.current?.contains(element) && element.getBoundingClientRect().bottom > top,
     );
     // Of a list and its items, it is the item at the top of the page.
     const landmark =
@@ -284,10 +289,7 @@ export function IssuePanel(props: Props) {
                 field={summaryField}
               />
             </div>
-            <IssueLinks
-              site={site}
-              onOpen={(link, inTab) => shell.tell(openOther(link, inTab))}
-            >
+            <IssueLinks site={site} onOpen={(link, inTab) => shell.tell(openOther(link, inTab))}>
               <FilesContext
                 value={{
                   issueId: id,

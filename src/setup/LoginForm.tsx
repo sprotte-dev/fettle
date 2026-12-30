@@ -57,7 +57,7 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
     fields.find(({ value }) => !value)?.focus();
     return () => {
       isOpen.current = false;
-      forgetLogin();
+      void forgetLogin();
     };
   }, []);
 
@@ -90,7 +90,7 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
     const typed = { site, email, token };
     const missing = (Object.keys(typed) as Name[]).find((name) => !typed[name]);
     if (missing) return show({ field: missing, message: MISSING[missing] });
-    run(async () => {
+    void run(async () => {
       const count = await checkLogin(site, email, token);
       if (!isOpen.current) return;
       if (count > 0) setLeftBehind(count);
@@ -176,7 +176,7 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
               disabled={isBusy}
               onClick={() => {
                 setLeftBehind(0);
-                forgetLogin();
+                void forgetLogin();
               }}
             >
               Back

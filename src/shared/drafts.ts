@@ -74,7 +74,8 @@ export class Drafts {
 
   /** Reads every text of the issue. */
   async readAll(issueId: string) {
-    for (const field of await unfinishedFields(this.account, issueId)) this.read(issueId, field);
+    for (const field of await unfinishedFields(this.account, issueId))
+      void this.read(issueId, field);
   }
 
   /** The texts of the issue. The form of a status only returns when the user chooses it again. */
@@ -106,7 +107,7 @@ export class Drafts {
     this.show(entry, { ...entry.state, draft });
     clearTimeout(entry.timer);
     if (draft) entry.timer = window.setTimeout(() => this.save(entry), PAUSE);
-    else this.save(entry);
+    else void this.save(entry);
   }
 
   /**
@@ -120,7 +121,7 @@ export class Drafts {
     const isDone = await entry.sending;
     entry.sending = undefined;
     // A `flush` already waiting for the send must also wait for any remaining text.
-    this.save(entry);
+    void this.save(entry);
     return isDone;
   }
 
@@ -191,7 +192,7 @@ export const UnfinishedContext = createContext<Unfinished>({
 export function useDraftSaving(drafts: Unfinished) {
   useEffect(() => {
     const flush = () => {
-      drafts.flush();
+      void drafts.flush();
     };
     // Cmd+Q ends the app without a word, but Cmd comes first.
     const onKeyDown = ({ key }: KeyboardEvent) => key === "Meta" && flush();
@@ -209,9 +210,9 @@ export function useDraft(issueId: string, field: DraftField) {
   const drafts = use(DraftsContext);
   const state = useSyncExternalStore(drafts.subscribe, () => drafts.state(issueId, field));
   useEffect(() => {
-    drafts.read(issueId, field);
+    void drafts.read(issueId, field);
     return () => {
-      drafts.flush();
+      void drafts.flush();
     };
   }, [drafts, issueId, field]);
   return state;

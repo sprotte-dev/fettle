@@ -29,7 +29,9 @@ export function orderStatuses(own: KnownStatus[], known: KnownStatus[]): StatusO
   const all = own.map((saved) => {
     const same = byKey.get(statusKey(saved));
     if (same) return same;
-    const renamed = [...missing.values()].find(({ ids }) => ids.some((id) => saved.ids.includes(id)));
+    const renamed = [...missing.values()].find(({ ids }) =>
+      ids.some((id) => saved.ids.includes(id)),
+    );
     if (renamed) missing.delete(statusKey(renamed));
     return renamed ?? saved;
   });

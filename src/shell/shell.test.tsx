@@ -14,6 +14,7 @@ import {
   makeNarrow,
   plain,
   renderApp,
+  SAM,
   STATUSES,
   SYNCED,
   useBackend,
@@ -352,6 +353,69 @@ test("explains rejected changes one after another", async () => {
   ]);
 });
 
+test("names every kind of rejected change", async () => {
+  const field = { id: "7", name: "Severity" };
+  const chosen = { id: "1", name: "High" };
+  const expected: [Edit, string][] = [
+    [{ field: "assignee", value: SAM }, "Not assigned to Sam Potter."],
+    [{ field: "assignee", value: null }, "Assignee not removed."],
+    [{ field: "summary", value: "Tea" }, 'Summary not changed to "Tea".'],
+    [{ field: "description", value: plain("Tea") }, "Description not changed."],
+    [{ field: "priority", value: chosen }, "Priority not changed to High."],
+    [{ field: "priority", value: null }, "Priority not removed."],
+    [{ field: "labels", value: { added: ["tea"], removed: [] } }, "Labels not changed."],
+    [{ field: "due", value: "2027-01-31" }, "Due date not changed to 2027-01-31."],
+    [{ field: "due", value: null }, "Due date not removed."],
+    [{ field: "parent", value: { id: "9", key: "DEMO-9", summary: "" } }, "Not moved to DEMO-9."],
+    [{ field: "parent", value: null }, "Parent not removed."],
+    [
+      { field: "entries", value: { ...field, type: "choices", added: [chosen], removed: [] } },
+      "Severity not changed.",
+    ],
+    [{ field: "field", value: { ...field, type: "choice", value: null } }, "Severity not emptied."],
+    [
+      {
+        field: "field",
+        value: { ...field, type: "choice", value: { kind: "choices", content: [chosen] } },
+      },
+      "Severity not changed to High.",
+    ],
+  ];
+  backend.changes = {
+    waiting: 0,
+    rejected: expected.map(([edit], id) => ({ ...rejection(edit, "No"), id })),
+  };
+  const user = await renderApp();
+
+  for (const [, text] of expected) {
+    await screen.findByText(`DEMO-2: ${text}`);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+  }
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull());
+});
+
+test("keeps a rejected change when its issue or the draft of it cannot be saved", async () => {
+  const value = { id: "7", name: "Notes", type: "longText" as const };
+  const notes = { kind: "longText" as const, content: plain("Mind the steam") };
+  const edit: Edit = { field: "field", value: { ...value, value: notes } };
+  backend.changes = {
+    waiting: 0,
+    rejected: [{ ...rejection(edit, "No"), issueId: "404", issueKey: "DEMO-404" }],
+  };
+  const user = await renderApp();
+  await screen.findByText("DEMO-404: Notes not changed.");
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await screen.findByText("The issue is not saved any more.");
+
+  backend.changes = { waiting: 0, rejected: [rejection(edit, "No")] };
+  await finishSync({});
+  await screen.findByText("DEMO-2: Notes not changed.");
+  backend.onSaveDraft = () => Promise.reject("The disk is full");
+  await user.click(screen.getByRole("button", { name: "Edit" }));
+  await screen.findByText("The disk is full");
+  expect(backend.requests).toEqual([]);
+});
+
 const rejection = (edit: Edit, reason: string, isIncomplete = false): RejectedChange => ({
   id: 7,
   issueId: "2",
@@ -396,10 +460,7 @@ test("asks for a resolution when Jira has refused a status without one", async (
 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.requests).toEqual([
-    [
-      "2",
-      { field: "status", value: { ...STATUSES[2], resolution: { id: "10", name: "Fixed" } } },
-    ],
+    ["2", { field: "status", value: { ...STATUSES[2], resolution: { id: "10", name: "Fixed" } } }],
     ["discard_change", 7],
   ]);
 });
@@ -597,7 +658,10 @@ test("turns a rejected text into a draft again instead of losing it", async () =
 
 test("keeps a rejected text while there is another unsent one", async () => {
   backend.drafts["comment 2"] = { text: "Newer", before: null };
-  backend.changes = { waiting: 0, rejected: [rejection({ field: "comment", value: { body: plain("Older") } }, "No")] };
+  backend.changes = {
+    waiting: 0,
+    rejected: [rejection({ field: "comment", value: { body: plain("Older") } }, "No")],
+  };
   const user = await renderApp();
 
   await user.click(await screen.findByRole("button", { name: "Edit" }));
@@ -742,7 +806,8 @@ test("keeps the chosen result when a sync puts another one above it", async () =
 test("selects the first result of Jira, also when a sync comes before it", async () => {
   let answer = () => {};
   backend.jira = new Promise<Issue[]>((resolve) => {
-    answer = () => resolve([issue(70, "Return the mug", "toDo"), issue(71, "Wash the mug", "toDo")]);
+    answer = () =>
+      resolve([issue(70, "Return the mug", "toDo"), issue(71, "Wash the mug", "toDo")]);
   });
   const user = await renderApp();
   const dialog = await search(user, "mug");
@@ -809,7 +874,9 @@ test("leads from an empty list to the projects or the search", async () => {
   );
   await user.keyboard("kitch{Enter}{Meta>}p{/Meta}");
   await screen.findByText("New issues appear here by themselves.");
-  expect(within(screen.getByRole("main")).queryByRole("button", { name: /Choose projects/ })).toBeNull();
+  expect(
+    within(screen.getByRole("main")).queryByRole("button", { name: /Choose projects/ }),
+  ).toBeNull();
 
   await user.keyboard("{Meta>}3{/Meta}");
   await screen.findByText("Every issue you open appears here.");

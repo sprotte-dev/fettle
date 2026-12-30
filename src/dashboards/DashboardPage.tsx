@@ -1,11 +1,4 @@
-import {
-  use,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Dashboard, Issue, Source, SyncStatus } from "../backend";
 import type { Rank } from "../lists/arrange";
@@ -159,7 +152,8 @@ export function DashboardPage(props: Props) {
     // A dashboard that comes back stays where the user has left it.
     const { current: before } = shown;
     shown.current = { reveal, isOpen, isCovered };
-    if (before.reveal === reveal && before.isOpen === isOpen && before.isCovered === isCovered) return;
+    if (before.reveal === reveal && before.isOpen === isOpen && before.isCovered === isCovered)
+      return;
     // An open issue takes so much space that the columns can go on top of each other.
     showCurrent();
   }, [reveal, isOpen, isCovered]);
@@ -203,7 +197,8 @@ export function DashboardPage(props: Props) {
   function remove(source: Source) {
     if (slot && tileKey({ source }) === current?.key) {
       const next =
-        tileBeside(columns, slot, "down", isStacked()) ?? tileBeside(columns, slot, "up", isStacked());
+        tileBeside(columns, slot, "down", isStacked()) ??
+        tileBeside(columns, slot, "up", isStacked());
       if (next) select(tileOf(tileKey(next))!);
       setReveal((reveal) => reveal + 1);
     }
@@ -250,16 +245,15 @@ export function DashboardPage(props: Props) {
       if (!current) return;
       const last = current.issues.length - 1;
       // The open issue can come from elsewhere. The next one is the selected one then.
-      if (to === "next" && isOpen && selected && openId !== selected.id) return goTo(current, index);
+      if (to === "next" && isOpen && selected && openId !== selected.id)
+        return goTo(current, index);
       if (to === "next") return index < last ? goTo(current, index + 1) : goBeside("down");
       if (to === "previous") return index > 0 ? goTo(current, index - 1) : goBeside("up");
       goTo(current, to === "first" ? 0 : Math.max(last, 0));
     },
     moveAcross: goAcross,
     moveTile: mover,
-    tileMenu:
-      current &&
-      (() => openMenu(current, elementOf(current)!.querySelector(".options")!)),
+    tileMenu: current && (() => openMenu(current, elementOf(current)!.querySelector(".options")!)),
     addToDashboard: () => setAdding(true),
     dashboard,
     isStart,
@@ -368,9 +362,7 @@ export function DashboardPage(props: Props) {
       {dragged ? null : isPreviewing && !isOpen && selected ? (
         <IssuePreview
           issue={selected}
-          findAnchor={() =>
-            document.getElementById(rowId(elementId(current!.key), selected.id))
-          }
+          findAnchor={() => document.getElementById(rowId(elementId(current!.key), selected.id))}
         />
       ) : (
         <HoverPreview issues={tiles.flatMap(({ issues }) => issues)} openId={openId} />
@@ -379,7 +371,9 @@ export function DashboardPage(props: Props) {
         <MenuItems
           name={menuTile.title}
           items={[
-            ...(menuTile.info ? [{ name: "Open the whole list", run: () => openTile(menuTile) }] : []),
+            ...(menuTile.info
+              ? [{ name: "Open the whole list", run: () => openTile(menuTile) }]
+              : []),
             { name: "Rename", run: () => setRenaming(menuTile.key) },
             ...ROWS.filter((rows) => rows !== menuTile.tile.rows).map((rows) => ({
               name: `Show ${rows} issues`,

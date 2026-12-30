@@ -124,9 +124,11 @@ test("a saved filter and the issue next to it are there again after a restart", 
 
   // The filters arrive last.
   let finish = () => {};
-  const read = vi.spyOn(commands, "listSavedFilters").mockImplementationOnce(
-    () => new Promise((resolve) => (finish = () => resolve(backend.savedFilters))),
-  );
+  const read = vi
+    .spyOn(commands, "listSavedFilters")
+    .mockImplementationOnce(
+      () => new Promise((resolve) => (finish = () => resolve(backend.savedFilters))),
+    );
   onTestFinished(() => read.mockRestore());
   render(<App />);
   await screen.findByRole("article", { name: "DEMO-3" });
@@ -139,7 +141,12 @@ test("a saved filter and the issue next to it are there again after a restart", 
 
 test("a saved filter in a tab keeps the order that is not saved yet", async () => {
   const arrangement = { sort: "updated", group: "none" } as const;
-  const view = { list: { kind: "mine" }, filter: { ...NO_FILTER, text: "e" }, names: {}, arrangement } as const;
+  const view = {
+    list: { kind: "mine" },
+    filter: { ...NO_FILTER, text: "e" },
+    names: {},
+    arrangement,
+  } as const;
   backend.savedFilters = [{ id: 1, name: "Kettles", view }];
   const user = await renderApp();
   await user.click(await screen.findByRole("button", { name: "Kettles" }));

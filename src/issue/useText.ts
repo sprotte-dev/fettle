@@ -64,7 +64,7 @@ export function useText(
         setSaveError(undefined);
         if (field === "comment") {
           // The field is free for the next one at once.
-          announce("all");
+          void announce("all");
           return settle(edit);
         }
         // Before the page shows the new text, the old one would flash up.

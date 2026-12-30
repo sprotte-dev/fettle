@@ -14,8 +14,7 @@ export function useBoard(list: ListId, rank: Rank) {
   const { value, error } = useSaved({
     key,
     read: () => readBoard(list),
-    isAffected: ({ lists, projects }) =>
-      projects || lists.some((list) => listKey(list) === id),
+    isAffected: ({ lists, projects }) => projects || lists.some((list) => listKey(list) === id),
   });
   useEffect(() => {
     if (value !== undefined) places.set(key, value);

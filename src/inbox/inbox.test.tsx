@@ -3,7 +3,16 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Comment, InboxItem, NewsEvent } from "../backend";
-import { backend, finishSync, ISSUES, plain, renderApp, SAM, selected, useBackend } from "../testing";
+import {
+  backend,
+  finishSync,
+  ISSUES,
+  plain,
+  renderApp,
+  SAM,
+  selected,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -102,8 +111,22 @@ test("search withdraws Mark all as read when a refresh hides the inbox", async (
 
 test("an issue that stays open is read, but keeps its place", async () => {
   backend.comments["2"] = [
-    { id: "4", author: SAM, created: "2026-11-01T10:00:00Z", body: plain("Old"), isWaiting: false, isInternal: false },
-    { id: "5", author: SAM, created: "2026-12-01T10:00:00Z", body: plain("Which kettle?"), isWaiting: false, isInternal: false },
+    {
+      id: "4",
+      author: SAM,
+      created: "2026-11-01T10:00:00Z",
+      body: plain("Old"),
+      isWaiting: false,
+      isInternal: false,
+    },
+    {
+      id: "5",
+      author: SAM,
+      created: "2026-12-01T10:00:00Z",
+      body: plain("Which kettle?"),
+      isWaiting: false,
+      isInternal: false,
+    },
   ];
   const user = await openInbox();
   await user.keyboard("{Enter}");
@@ -115,8 +138,10 @@ test("an issue that stays open is read, but keeps its place", async () => {
   expect(section("For you")).toEqual(["2", "3"]);
   // What was new stays visible for as long as the issue is open.
   expect(screen.getByRole("region", { name: "New" })).toBeTruthy();
-  const comments = within(await screen.findByRole("region", { name: "Comments" })).getAllByRole("article");
-  expect(comments.map((comment) => comment.textContent!.includes("New"))).toEqual([false, true]);
+  const comments = within(await screen.findByRole("region", { name: "Comments" })).getAllByRole(
+    "article",
+  );
+  expect(comments.map((comment) => comment.textContent.includes("New"))).toEqual([false, true]);
 
   await user.keyboard("{Escape}{Enter}");
   await screen.findByRole("article", { name: "DEMO-2" });
@@ -228,7 +253,9 @@ describe("the comment that a row is about", () => {
       },
     );
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
       if (!this.matches("[data-comment]")) return new DOMRect(0, 0, 100, 40);
       return new DOMRect(0, top - this.closest(".issue")!.scrollTop, 100, 100);
     });
@@ -357,7 +384,9 @@ describe("the comment that a row is about", () => {
     within(preview).getByText("Which kettle?");
 
     await user.keyboard("j");
-    within(await screen.findByRole("complementary", { name: "Preview of DEMO-3" })).getByText("It leaks");
+    within(await screen.findByRole("complementary", { name: "Preview of DEMO-3" })).getByText(
+      "It leaks",
+    );
   });
 
   test("opens from a notification, also when the issue is open already", async () => {
@@ -375,7 +404,9 @@ describe("the comment that a row is about", () => {
   test("is not where a search opens the issue", async () => {
     const user = await openInbox();
     await user.keyboard("{Meta>}k{/Meta}DEMO-2");
-    await within(screen.getByRole("dialog", { name: "Search" })).findByText("Kettle does not whistle");
+    await within(screen.getByRole("dialog", { name: "Search" })).findByText(
+      "Kettle does not whistle",
+    );
     await user.keyboard("{Enter}");
     await screen.findByText("Description 2");
     expect((await page(2)).scrollTop).toBe(0);

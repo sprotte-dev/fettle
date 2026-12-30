@@ -31,7 +31,7 @@ export function useTileSelection<T extends SelectableTile>(
   let tile =
     tiles.find(({ key }) => key === selection.key) ??
     tiles.find(({ issues }) => issues.length > 0) ??
-    (tiles[0] as T | undefined);
+    tiles.at(0);
   if (isLoaded && openId !== followedId) {
     setFollowedId(openId);
     const isHere = tile && indexIn(tile, openId) >= 0;

@@ -13,7 +13,7 @@ import {
 
 const project = (id: string): Source => ({ kind: "project", id });
 const columnsOf = (...columns: string[]): Columns =>
-  columns.map((ids) => [...ids].map((id) => ({ source: project(id), rows: 10 })));
+  columns.map((ids) => ids.split("").map((id) => ({ source: project(id), rows: 10 })));
 /** One word per column. */
 const shown = (columns: Columns) =>
   columns.map((tiles) => tiles.map((tile) => tileKey(tile).at(-1)).join(""));

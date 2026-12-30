@@ -34,10 +34,7 @@ export function ProjectPicker({ projects, sync, mine, label, ...others }: Props)
           value: project,
         };
       })
-      .sort(
-        (a, b) =>
-          Number(first.has(b.id)) - Number(first.has(a.id)) || countOf(b) - countOf(a),
-      );
+      .sort((a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || countOf(b) - countOf(a));
   }, [projects, first, mine]);
   return (
     <Picker

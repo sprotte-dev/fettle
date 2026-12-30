@@ -76,9 +76,7 @@ function ArrangementPicker({ list, anchor, arrangement, onChange, onClose }: Pro
   ];
   const groupings: [Grouping, string][] = [
     ...GROUPINGS,
-    ...fields
-      .filter(isGroupable)
-      .map((field): [Grouping, string] => [byField(field), field.name]),
+    ...fields.filter(isGroupable).map((field): [Grouping, string] => [byField(field), field.name]),
     ["none", "None"],
   ];
   const choices: Choice<Partial<Arrangement> | "statuses" | "fields">[] = [

@@ -66,7 +66,8 @@ interface Props {
 }
 
 export function ListPage(props: Props) {
-  const { list, title, savedFilter, openId, marked, sync, arranging, rank, isWithoutProjects } = props;
+  const { list, title, savedFilter, openId, marked, sync, arranging, rank, isWithoutProjects } =
+    props;
   const { arrangement, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
@@ -232,7 +233,9 @@ export function ListPage(props: Props) {
       )}
       {saved?.state.isShortened && (
         <p className="shortened muted">
-          {list.kind === "filter" ? `Only the first ${count} issues` : `Only the ${count} newest issues`}
+          {list.kind === "filter"
+            ? `Only the first ${count} issues`
+            : `Only the ${count} newest issues`}
         </p>
       )}
       {isPreviewing && !isOpen && selected ? (

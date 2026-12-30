@@ -23,11 +23,17 @@ export function TabBar({ tabs: { all, activeId }, nameOf, onChange }: Props) {
   const close = (id: number) => onChange((tabs) => closeTab(tabs, id));
 
   useEffect(() => {
-    bar.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    bar.current
+      ?.querySelector("[aria-selected=true]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeId, all.length]);
 
   function onKeyDown(event: KeyboardEvent) {
-    const step = matchesKey(event, "ArrowRight") ? 1 : matchesKey(event, "ArrowLeft") ? -1 : undefined;
+    const step = matchesKey(event, "ArrowRight")
+      ? 1
+      : matchesKey(event, "ArrowLeft")
+        ? -1
+        : undefined;
     if (!step) return;
     event.preventDefault();
     // Otherwise, the list would move as well.
@@ -38,11 +44,7 @@ export function TabBar({ tabs: { all, activeId }, nameOf, onChange }: Props) {
 
   return (
     // A click leaves the focus where the user is working.
-    <div
-      className="tab-bar"
-      onMouseDown={(event) => event.preventDefault()}
-      data-tauri-drag-region
-    >
+    <div className="tab-bar" onMouseDown={(event) => event.preventDefault()} data-tauri-drag-region>
       <div
         ref={bar}
         className="tabs"
@@ -93,7 +95,10 @@ interface TabProps {
   onMenu: (point: { x: number; y: number }) => void;
 }
 
-function IssueTab({ issue: { id, known }, ...props }: TabProps & { issue: NonNullable<Route["issue"]> }) {
+function IssueTab({
+  issue: { id, known },
+  ...props
+}: TabProps & { issue: NonNullable<Route["issue"]> }) {
   const { value } = useSaved({
     key: id,
     read: () => readIssueRow(id),

@@ -16,13 +16,13 @@ test("shows the initials while there is no picture, and tries again after a sync
   const pictures = () => container.querySelectorAll("img");
   expect(pictures()).toHaveLength(2);
 
-  fireEvent.error(pictures()[0]!);
+  fireEvent.error(pictures()[0]);
   expect(pictures()).toHaveLength(0);
   expect(container.querySelector(".avatar")!.getAttribute("data-initials")).toBe("SP");
 
   act(retryPictures);
   expect(pictures()).toHaveLength(2);
-  fireEvent.load(pictures()[0]!);
+  fireEvent.load(pictures()[0]);
   expect(container.querySelectorAll(".loaded")).toHaveLength(1);
 });
 

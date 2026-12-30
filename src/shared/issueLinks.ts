@@ -20,7 +20,7 @@ export function useLinks() {
     open(url: string, inTab: boolean) {
       const link = find(url);
       if (link) links!.open(link, inTab);
-      else openUrl(url);
+      else void openUrl(url);
     },
     /** Missing when the system has a menu for the link. */
     menuFor(url: string) {
