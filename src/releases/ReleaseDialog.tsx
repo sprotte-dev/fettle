@@ -5,6 +5,7 @@ import {
   createRelease,
   deleteRelease,
   type NewRelease,
+  type ProjectChoice,
   type Release,
 } from "../backend";
 import { DayPicker } from "../shared/DayPicker";
@@ -24,18 +25,18 @@ import "./releases.css";
 
 interface Props {
   task: ReleaseTask;
-  /** All of the project. */
-  releases: Release[];
+  project: ProjectChoice | undefined;
   onDone: (text: string) => void;
   onClose: () => void;
 }
 
-export function ReleaseDialog({ task, ...props }: Props) {
+export function ReleaseDialog({ task, project, ...rest }: Props) {
+  const props = { ...rest, releases: project?.releases ?? [] };
   switch (task.kind) {
     case "create":
       return <EditDialog projectId={task.projectId} {...props} />;
     case "addIssues":
-      return <AddIssues {...task} onFail={props.onDone} onClose={props.onClose} />;
+      return <AddIssues {...task} project={project} onFail={rest.onDone} onClose={rest.onClose} />;
     case "edit":
       return <EditDialog projectId={task.release.projectId} release={task.release} {...props} />;
     case "finish":
@@ -45,7 +46,10 @@ export function ReleaseDialog({ task, ...props }: Props) {
   }
 }
 
-type Part = Omit<Props, "task">;
+interface Part extends Omit<Props, "task" | "project"> {
+  /** All of the project. */
+  releases: Release[];
+}
 
 interface SheetProps {
   title: string;

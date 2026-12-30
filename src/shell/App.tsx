@@ -1105,13 +1105,11 @@ function Window({ savers, session, isNew }: Props) {
       {releaseTask && (
         <ReleaseDialog
           task={releaseTask}
-          releases={
-            projects.find(({ id }) =>
-              releaseTask.kind === "create"
-                ? id === releaseTask.projectId
-                : id === releaseTask.release.projectId,
-            )?.releases ?? []
-          }
+          project={projects.find(({ id }) =>
+            releaseTask.kind === "create"
+              ? id === releaseTask.projectId
+              : id === releaseTask.release.projectId,
+          )}
           onDone={(text) => setNotice({ text })}
           onClose={() => setReleaseTask(undefined)}
         />

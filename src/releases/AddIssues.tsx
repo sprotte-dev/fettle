@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { listFields, openIssue, type Issue, type Release } from "../backend";
+import { listFields, openIssue, type Issue, type ProjectChoice, type Release } from "../backend";
 import { useIssueSearch } from "../issue/useIssueSearch";
 import { useList } from "../lists/useList";
 import { MOST_ROWS, Picker } from "../shared/Picker";
@@ -11,6 +11,8 @@ const FIX_VERSIONS = "fixVersions";
 
 interface Props {
   release: Release;
+  /** As it is now. Missing when Fettle does not have it any more. */
+  project: ProjectChoice | undefined;
   anchor?: Anchor;
   /** Also runs when the picker is closed already. */
   onFail: (text: string) => void;
@@ -18,12 +20,14 @@ interface Props {
 }
 
 /** Stays open, so that several issues can be added. Every choice counts at once. */
-export function AddIssues({ release, anchor, onFail, onClose }: Props) {
-  const { id, name, projectId } = release;
+export function AddIssues({ release, project, anchor, onFail, onClose }: Props) {
+  const { id, name } = release;
+  // Someone else can archive or delete it meanwhile.
+  const isOpen = project?.releases.some((other) => other.id === id && !other.isArchived);
   const account = useAccount();
   const { value: list } = useList({ kind: "release", id });
   const [query, setQuery] = useState("");
-  const search = useIssueSearch(query, projectId);
+  const search = useIssueSearch(query, project);
   const [error, setError] = useState<string>();
   /** All that were chosen here stay in sight. */
   const [chosen, setChosen] = useState<string[]>([]);
@@ -71,19 +75,25 @@ export function AddIssues({ release, anchor, onFail, onClose }: Props) {
   // The issue with the typed key can be one that only Jira has.
   const isFound = search.key ? choices[0]?.value.key === search.key : choices.length > 0;
   const isLoaded = !search.isLoading && (isFound || !search.isAskingJira);
+  // Without it, one with a longer number would be a wrong guess.
+  const shown = isLoaded ? (isFound ? choices : []) : undefined;
 
   return (
     <Picker
       label={`Add issues to ${name}`}
       anchor={anchor}
       width={400}
-      choices={isLoaded ? choices : undefined}
-      find={() => (isLoaded ? choices : undefined)}
+      choices={shown}
+      find={() => shown}
       onQuery={(query) => {
         setError(undefined);
         setQuery(query);
       }}
-      error={search.error ?? error ?? (isFound ? undefined : search.jiraError)}
+      error={
+        isOpen
+          ? (search.error ?? error ?? (isFound ? undefined : search.jiraError))
+          : `${name} cannot get issues any more.`
+      }
       empty={
         query.trim()
           ? "Nothing matches"

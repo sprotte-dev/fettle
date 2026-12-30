@@ -449,7 +449,9 @@ test("adds several issues with the keyboard, but none twice", async () => {
 
 test("waits for the issue whose key was typed, and offers a refused one again", async () => {
   const [longer, exact] = ["41", "4"].map((id) => inProject("1", issue(id, `Issue ${id}`, "toDo")));
-  backend.issues = [...ISSUES.slice(0, 3), longer];
+  const encoding = inProject("1", issue(5, "Fix utf-8 encoding", "toDo"));
+  backend.projects = backend.projects.map((project) => ({ ...project, key: "DEMO" }));
+  backend.issues = [...ISSUES.slice(0, 3), longer, encoding];
   backend.jira = new Error("Could not reach Jira.");
   const user = await openRelease("Winter");
   await user.click(main().getByRole("button", { name: "Add issues" }));
@@ -459,6 +461,17 @@ test("waits for the issue whose key was typed, and offers a refused one again", 
   await dialog.findByText("Could not reach Jira.");
   await user.keyboard("{Enter}");
   expect(dialog.queryByRole("option")).toBeNull();
+  // This only looks like a key, so what is saved is enough.
+  await user.clear(dialog.getByRole("combobox"));
+  await user.keyboard("utf-8");
+  await dialog.findByRole("option", { name: "DEMO-5 Fix utf-8 encoding" });
+
+  backend.jira = [];
+  await user.clear(dialog.getByRole("combobox"));
+  await user.keyboard("demo-4");
+  await dialog.findByText("Nothing matches");
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
 
   let answer!: (found: Issue[]) => void;
   backend.jira = new Promise<Issue[]>((resolve) => (answer = resolve));
@@ -479,6 +492,25 @@ test("waits for the issue whose key was typed, and offers a refused one again", 
   );
   await user.keyboard("{Enter}");
   await waitFor(() => expect(backend.lists["release:Winter"]).toContain("4"));
+});
+
+test("adds nothing once someone else has archived the release", async () => {
+  backend.issues = [...ISSUES, issue(5, "Buy a teapot", "toDo")].map((issue) =>
+    inProject("1", issue),
+  );
+  const user = await openRelease("Winter");
+  await user.click(main().getByRole("button", { name: "Add issues" }));
+  const dialog = await sheet("Add issues to Winter");
+  await dialog.findByRole("option", { name: /DEMO-5/ });
+
+  backend.projects = backend.projects.map((project) => ({
+    ...project,
+    releases: [{ ...WINTER, isArchived: true }],
+  }));
+  await finishSync({ changed: { projects: true } });
+  await dialog.findByText("Winter cannot get issues any more.");
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
 });
 
 test("only an archived release does not offer to add issues", async () => {
