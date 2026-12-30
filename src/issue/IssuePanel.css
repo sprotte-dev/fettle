@@ -157,6 +157,7 @@
 
 /* The button around it has the height already, plus its padding. */
 .issue-content dd button .values {
+  min-width: 0;
   min-height: 0;
 }
 
