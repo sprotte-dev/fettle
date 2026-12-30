@@ -4,3 +4,7 @@ inheritance: true
 reviews:
   # No "Summary by CodeRabbit" in the description of a pull request.
   high_level_summary: false
+  auto_review:
+    # Also review pull requests that target another branch than main, such as stacked ones.
+    base_branches:
+      - ".*"
