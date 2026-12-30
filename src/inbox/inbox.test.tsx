@@ -141,7 +141,7 @@ test("an issue that stays open is read, but keeps its place", async () => {
   const comments = within(await screen.findByRole("region", { name: "Comments" })).getAllByRole(
     "article",
   );
-  expect(comments.map((comment) => comment.textContent!.includes("New"))).toEqual([false, true]);
+  expect(comments.map((comment) => comment.textContent.includes("New"))).toEqual([false, true]);
 
   await user.keyboard("{Escape}{Enter}");
   await screen.findByRole("article", { name: "DEMO-2" });

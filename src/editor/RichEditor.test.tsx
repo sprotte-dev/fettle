@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import type { Person } from "../backend";
-import { plain, useBackend } from "../testing";
+import { backend, plain, useBackend } from "../testing";
 import type { People } from "./Editor";
 import { RichEditor } from "./RichEditor";
 import { doc, text } from "./testing";
@@ -90,4 +90,55 @@ test("repeats a Jira search in the new scope without showing the previous answer
   rerender(editor("second", "Sue"));
   expect(screen.queryByRole("option", { name: "Sam" })).toBeNull();
   await screen.findByRole("option", { name: "Sue" });
+});
+
+test("checks off a task with a click, but not in a text that is read-only", () => {
+  const onChange = vi.fn();
+  const task = {
+    type: "taskItem",
+    attrs: { localId: "a", state: "TODO" },
+    content: [text("Boil")],
+  };
+  const value = doc({ type: "taskList", attrs: { localId: "b" }, content: [task] });
+  const { rerender } = render(<RichEditor {...props} value={value} onChange={onChange} />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Done" }));
+
+  const checked = { ...task, attrs: { ...task.attrs, state: "DONE" } };
+  const changed = doc({ type: "taskList", attrs: { localId: "b" }, content: [checked] });
+  expect(onChange).toHaveBeenLastCalledWith(changed);
+
+  onChange.mockClear();
+  rerender(<RichEditor {...props} value={changed} onChange={onChange} isReadOnly />);
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Done" });
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test("changes and removes the language of code", () => {
+  const onChange = vi.fn();
+  const code = { type: "codeBlock", content: [text("a")] };
+  render(<RichEditor {...props} value={doc(code)} onChange={onChange} />);
+  const language = screen.getByRole("textbox", { name: "Language of the code" });
+
+  fireEvent.change(language, { target: { value: "rust" } });
+  expect(onChange).toHaveBeenLastCalledWith(doc({ ...code, attrs: { language: "rust" } }));
+  fireEvent.change(language, { target: { value: "" } });
+  expect(onChange).toHaveBeenLastCalledWith(doc(code));
+});
+
+test("opens a link only with Cmd, because a click puts the cursor there", () => {
+  const link = { type: "link", attrs: { href: "https://example.com/tea" } };
+  render(
+    <RichEditor
+      {...props}
+      value={doc({ type: "paragraph", content: [{ ...text("tea"), marks: [link] }] })}
+    />,
+  );
+  const shown = field().querySelector("a")!;
+
+  expect(fireEvent.click(shown)).toBe(false);
+  expect(backend.opened).toEqual([]);
+  fireEvent.click(shown, { metaKey: true });
+  expect(backend.opened).toEqual(["https://example.com/tea"]);
 });

@@ -608,7 +608,7 @@ async function openProject(ids = ["11", "12", "13"]) {
 test("shows a project as a board and keeps the filter and the selected issue", async () => {
   const user = await openProject();
   await user.keyboard("{End}");
-  const chosen = selected()!.match(/DEMO-\d+/)![0];
+  const chosen = selected().match(/DEMO-\d+/)![0];
 
   await user.click(screen.getByRole("button", { name: "Board" }));
 
@@ -691,7 +691,7 @@ test("keeps a selected card in sight after its priority moves it down the column
   // Reading the same priority again leaves the user where they scrolled.
   const cards = () => column("To Do, 80").querySelector(".cards")!;
   fireEvent.scroll(cards(), { target: { scrollTop: 1600 } });
-  backend.issues = (backend.issues as Issue[]).map((issue) => ({ ...issue }));
+  backend.issues = backend.issues.map((issue) => ({ ...issue }));
   await finishSync({ changed: { lists: [{ kind: "project", id: "1" }] } });
   expect(cards().scrollTop).toBe(1600);
   await user.keyboard("{Meta>}1{/Meta}");

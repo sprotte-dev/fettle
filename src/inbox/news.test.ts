@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Issue, NewsEvent } from "../backend";
+import type { ChangedField, Issue, NewsEvent } from "../backend";
 import { describe, latestNews, quoteOf, sectionOf, sentence } from "./news";
 
 const PEOPLE = ["Sam Potter", "Alex Mug", "Kim Kettle", "Robin Spoon"];
@@ -79,11 +79,15 @@ test("says who has the issue now", () => {
 });
 
 test("names the other fields", () => {
-  const change = (field: string, from: string | null, to: string | null) =>
-    by(0, { kind: "changed", field, from, to } as News);
+  const change = (field: ChangedField, from: string | null, to: string | null) =>
+    by(0, { kind: "changed", field, from, to });
   expect(say(change("priority", "Low", "High"))).toBe("Sam Potter changed the priority to High");
   expect(say(change("due", "2026-12-01", null))).toBe("Sam Potter removed the due date");
   expect(say(change("attachment", null, "tea.png"))).toBe("Sam Potter attached tea.png");
+  expect(say(change("attachment", "tea.png", null))).toBe("Sam Potter removed tea.png");
+  expect(say(change("priority", "High", null))).toBe("Sam Potter removed the priority");
+  expect(say(change("summary", "Tea", "Green tea"))).toBe("Sam Potter changed the summary");
+  expect(say(change("description", null, null))).toBe("Sam Potter changed the description");
   expect(
     say(
       change("priority", null, "Low"),

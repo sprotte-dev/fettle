@@ -23,6 +23,8 @@ function field(id: string, name: string, type: Field["type"], isRequired = false
   return { id, name, type, isRequired };
 }
 
+const day = (content: string): FieldValue => ({ kind: "date", content });
+
 /** Opens an issue with these fields, of which some have a value. */
 async function open(...fields: [FormField, FieldValue?][]) {
   const filled = fields.flatMap(([{ id, name, type }, value]) =>
@@ -241,7 +243,7 @@ test("knows what a field contained before a sync brought in the change of someon
   await change(user, "Order number");
   await user.keyboard("mine");
   const theirs = { ...order, value: { kind: "text" as const, content: "theirs" } };
-  backend.contents["2"] = { ...backend.contents["2"]!, fields: [theirs] };
+  backend.contents["2"] = { ...backend.contents["2"], fields: [theirs] };
   await finishSync({ changed: { issues: ["2"] } });
   await screen.findByText("theirs");
   await user.keyboard("{Enter}");
@@ -267,7 +269,7 @@ test("keeps an unfinished text in sight when the issue loses its field", async (
   await user.keyboard("Mind the steam");
 
   const form = { fields: [], canEdit: true, isGeneral: false };
-  backend.contents["2"] = { ...backend.contents["2"]!, form };
+  backend.contents["2"] = { ...backend.contents["2"], form };
   await finishSync({ changed: { issues: ["2"] } });
 
   await user.keyboard(" again");
@@ -343,4 +345,23 @@ test("offers unreleased versions first and learns when one was released", async 
   await waitFor(() => expect(namesIn("Released")).toEqual(["Autumn✓", "Winter"]));
   await user.keyboard("{Enter}");
   expect(sent()).toEqual([{ added: [spring], removed: [] }]);
+});
+
+test("changes and empties a day", async () => {
+  const user = await open([field("customfield_6", "Delivery", "date"), day("2027-01-31")]);
+  await change(user, "Delivery");
+  await user.keyboard("1 feb 2027{Enter}");
+  await waitFor(() => expect(sent()).toEqual([{ value: day("2027-02-01") }]));
+
+  await change(user, "Delivery");
+  await user.keyboard("none{Enter}");
+  await waitFor(() => expect(sent().at(-1)).toEqual({ value: null }));
+});
+
+test("keeps a day that must not be empty", async () => {
+  const user = await open([field("customfield_6", "Delivery", "date", true), day("2027-01-31")]);
+  await change(user, "Delivery");
+  await user.keyboard("none{Enter}");
+  expect(screen.getByRole("dialog")).toBeDefined();
+  expect(sent()).toEqual([]);
 });

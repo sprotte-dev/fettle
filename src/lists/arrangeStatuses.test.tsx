@@ -40,7 +40,7 @@ beforeEach(() => {
 });
 
 const groups = () =>
-  [...document.querySelectorAll("main .group")].map((row) => row.textContent!.replace(/ \d+$/, ""));
+  [...document.querySelectorAll("main .group")].map((row) => row.textContent.replace(/ \d+$/, ""));
 const dialog = () => screen.getByRole("dialog", { name: "Arrange statuses" });
 const offered = () =>
   within(dialog())

@@ -126,10 +126,7 @@ test("moves, renames and removes a list with the keyboard", async () => {
 
   await user.keyboard("m");
   const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
-  expect(items.filter((name) => name!.startsWith("Move"))).toEqual([
-    "Move down ⇧↓",
-    "Move left ⇧←",
-  ]);
+  expect(items.filter((name) => name.startsWith("Move"))).toEqual(["Move down ⇧↓", "Move left ⇧←"]);
   await user.click(screen.getByRole("menuitem", { name: "Rename" }));
   await user.keyboard("Mine{Enter}");
   await waitFor(() => expect(names()[1]).toEqual(["Mine", "Kitchen"]));
