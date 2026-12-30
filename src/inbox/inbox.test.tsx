@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Comment, InboxItem, NewsEvent } from "../backend";
@@ -187,6 +187,32 @@ test("all can be read at once", async () => {
   await waitFor(() => expect(section("Earlier")).toHaveLength(4));
   expect(screen.queryByRole("group", { name: "For you" })).toBeNull();
   expect(unread()).toBeUndefined();
+});
+
+test("shows only unread issues when asked to, also after a restart", async () => {
+  const user = await openInbox();
+  await user.keyboard("r");
+  await waitFor(() => expect(unread()).toBe("2"));
+  await user.click(screen.getByRole("button", { name: "Unread" }));
+  expect(section("For you")).toEqual(["3"]);
+  expect(section("Also changed")).toEqual(["4"]);
+  expect(screen.queryByRole("group", { name: "Earlier" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("listbox", { name: "Inbox" }));
+
+  // One that is read now keeps its place here as well.
+  await user.keyboard("r");
+  await waitFor(() => expect(unread()).toBe("1"));
+  expect(section("For you")).toEqual(["3"]);
+
+  cleanup();
+  await openInbox();
+  expect(section("Also changed")).toEqual(["4"]);
+  expect(screen.queryByRole("group", { name: "For you" })).toBeNull();
+
+  await user.keyboard("{Shift>}r{/Shift}");
+  await screen.findByText("Nothing unread");
+  await user.keyboard("{Shift>}u{/Shift}");
+  expect(section("Earlier")).toHaveLength(4);
 });
 
 test("news arrive with a sync", async () => {

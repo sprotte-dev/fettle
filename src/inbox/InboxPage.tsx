@@ -18,7 +18,8 @@ import { IssuePreview } from "../shared/IssuePreview";
 import { isFocusFree, isForTab } from "../shared/keys";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
-import { MemoryContext } from "../shared/saved";
+import { MemoryContext, useStored } from "../shared/saved";
+import { ToolbarSwitch } from "../shared/ToolbarSwitch";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { describe, isUnread, latestNews, quoteOf, sectionOf, sentence, type Section } from "./news";
 import "./InboxPage.css";
@@ -62,7 +63,9 @@ export const InboxPage = memo(function InboxPage({
   const { account, places } = use(MemoryContext);
   const scroller = useRef<HTMLDivElement>(null);
   const [isPreviewing, setPreviewing] = useState(false);
-  const { sections, tidyUp } = useSections(items);
+  const [shown, setShown] = useStored("inbox");
+  const onlyUnread = shown === "unread";
+  const { sections, tidyUp, forgetRead } = useSections(items, onlyUnread);
   const ordered = useMemo(
     () => sections.flatMap(({ items }) => items.map(({ issue }) => issue)),
     [sections],
@@ -76,7 +79,7 @@ export const InboxPage = memo(function InboxPage({
   useEffect(() => {
     if (!actions.shell.isActive()) return;
     if (hasRows && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [actions.shell, isOpen, hasRows]);
+  }, [actions.shell, isOpen, hasRows, onlyUnread]);
 
   useEffect(() => {
     if (hasRows) scroller.current!.scrollTop = (places.get(SCROLL) as number | undefined) ?? 0;
@@ -86,7 +89,7 @@ export const InboxPage = memo(function InboxPage({
   useEffect(() => {
     if (selectedId === undefined) return;
     document.getElementById(rowId(ID, selectedId))?.scrollIntoView({ block: "nearest" });
-  }, [selectedId]);
+  }, [selectedId, onlyUnread]);
 
   const find = (id: string | null) => items?.find(({ issue }) => issue.id === id);
 
@@ -119,6 +122,11 @@ export const InboxPage = memo(function InboxPage({
     tidyUp();
   }
 
+  function switchUnread() {
+    forgetRead();
+    setShown(onlyUnread ? "all" : "unread");
+  }
+
   useProvide("view", {
     selected,
     move: (to) => {
@@ -131,6 +139,7 @@ export const InboxPage = memo(function InboxPage({
     preview: selected && (() => setPreviewing(!isPreviewing)),
     toggleRead,
     readAll: unread.length > 0 ? () => actions.shell.tell(readAll()) : undefined,
+    switchUnread,
     leave: isPreviewing ? () => setPreviewing(false) : undefined,
     focus: () => scroller.current?.focus(),
   });
@@ -141,7 +150,12 @@ export const InboxPage = memo(function InboxPage({
   function content() {
     if (error !== undefined) return <Message title="Your inbox could not be read" text={error} />;
     if (!items) return null;
-    if (!hasRows) return <EmptyList list={{ kind: "inbox" }} state={state} sync={sync} />;
+    if (items.length === 0) {
+      return <EmptyList list={{ kind: "inbox" }} state={state} sync={sync} />;
+    }
+    if (!hasRows) {
+      return <Message title="Nothing unread" text="New changes appear here by themselves." />;
+    }
     return (
       <div
         ref={scroller}
@@ -189,9 +203,19 @@ export const InboxPage = memo(function InboxPage({
       title={title}
       state={state}
       buttons={
-        <ActionButton action="readAll">
-          <ReadIcon />
-        </ActionButton>
+        <>
+          <ToolbarSwitch
+            label="Show"
+            action="switchUnread"
+            options={[
+              { name: "All", tip: "Show all", isShown: !onlyUnread },
+              { name: "Unread", tip: "Show only unread", isShown: onlyUnread },
+            ]}
+          />
+          <ActionButton action="readAll">
+            <ReadIcon />
+          </ActionButton>
+        </>
       }
     >
       {content()}
@@ -210,9 +234,10 @@ export const InboxPage = memo(function InboxPage({
 
 /**
  * The issues below their headings. One that the user reads stays where it is until they leave the
- * inbox or tidy up, so that nothing moves away while they go through the news.
+ * inbox or tidy up, so that nothing moves away while they go through the news. That is also why
+ * `onlyUnread` leaves out just the section of those that were read before.
  */
-function useSections(items: InboxItem[] | undefined) {
+function useSections(items: InboxItem[] | undefined, onlyUnread: boolean) {
   const [kept, setKept] = useState<ReadonlyMap<string, Section>>(new Map());
   /** Until everything is read, which takes the database a moment. */
   const [isTidying, setTidying] = useState(false);
@@ -244,14 +269,15 @@ function useSections(items: InboxItem[] | undefined) {
         section,
         name,
         items: placed.filter((other) => other.section === section).map(({ item }) => item),
-      })).filter(({ items }) => items.length > 0),
-    [placed],
+      })).filter(({ section, items }) => items.length > 0 && !(onlyUnread && section === "read")),
+    [placed, onlyUnread],
   );
+  const forgetRead = () => setKept(new Map());
   function tidyUp() {
-    setKept(new Map());
+    forgetRead();
     setTidying(true);
   }
-  return { sections, tidyUp };
+  return { sections, tidyUp, forgetRead };
 }
 
 interface RowProps {

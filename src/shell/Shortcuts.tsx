@@ -51,7 +51,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "addToDashboard",
     ],
   ],
-  ["Inbox", ["read", "readAll"]],
+  ["Inbox", ["read", "readAll", "switchUnread"]],
   [
     "Boards and dashboards",
     ["columnLeft", "columnRight", "cardLeft", "cardRight", "tileUp", "tileDown", "tileMenu"],
