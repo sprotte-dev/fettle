@@ -6,7 +6,7 @@ import "./Tooltip.css";
 
 const DELAY = 500;
 const WIDTH = 280;
-/** Enough for most texts. The value of a field can be longer. */
+/** About how much space it needs. The value of a field can be long. */
 const heightOf = (text = "") => Math.max(60, Math.ceil(text.length / 30) * 20);
 
 /** Gives an element a tooltip, with the key of the action that a click on it runs. */
@@ -29,7 +29,11 @@ export function Tooltip() {
       popover="manual"
       className="tooltip"
       role="tooltip"
-      style={nextTo(element, { width: WIDTH, height: heightOf(tip) })}
+      style={{
+        ...nextTo(element, { width: WIDTH, height: heightOf(tip) }),
+        // Nobody can scroll in it.
+        maxHeight: "none",
+      }}
     >
       {tip} {tipKey && <kbd>{tipKey}</kbd>}
     </div>
