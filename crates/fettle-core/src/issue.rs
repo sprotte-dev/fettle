@@ -242,6 +242,32 @@ pub struct Comment {
     pub is_internal: bool,
 }
 
+/// Everything that someone has changed at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryEntry {
+    pub id: String,
+    /// `None` when Jira does not tell.
+    pub author: Option<Person>,
+    pub created: Timestamp,
+    pub items: Vec<HistoryItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryItem {
+    /// The name in Jira's history, which can differ from the one of the field, such as "duedate".
+    pub field: String,
+    /// `None` when the field had no value.
+    pub from: Option<HistoryValue>,
+    pub to: Option<HistoryValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryValue {
+    /// `None` for texts and numbers. A day or a time is only here in a format of its own.
+    pub id: Option<String>,
+    pub text: String,
+}
+
 /// Older versions saved only the name.
 fn read_author<'de, D: Deserializer<'de>>(author: D) -> Result<Option<Person>, D::Error> {
     #[derive(Deserialize)]

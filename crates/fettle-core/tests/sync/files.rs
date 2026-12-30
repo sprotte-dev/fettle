@@ -1,4 +1,4 @@
-//! Files, links and comments of an issue from a simulated Jira.
+//! Files, links, comments and the history of an issue from a simulated Jira.
 
 use std::{
     fs,
@@ -8,7 +8,7 @@ use std::{
 
 use fettle_core::{
     files::Size,
-    issue::{Attachment, Content},
+    issue::{Attachment, Content, HistoryValue},
     jira::files::TransferError,
     sync::{Syncer, lookup::Login},
 };
@@ -401,6 +401,85 @@ async fn misses_no_comment_when_someone_deletes_one_meanwhile() {
 
     let order: Vec<_> = comments.iter().map(|c| c.body.as_u64().unwrap()).collect();
     assert_eq!(order, (0..130).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn loads_the_whole_history_without_what_jira_only_notes_for_itself() {
+    let rank = json!({ "field": "Rank", "from": "", "to": "", "toString": "Ranked higher" });
+    let change = |id: &str, items: Value| {
+        json!({
+            "id": id, "author": { "accountId": "sam", "displayName": "Sam Potter" },
+            "created": 1_767_000_000_000_i64, "items": items,
+        })
+    };
+    let history = vec![
+        change("1", json!([rank])),
+        change(
+            "2",
+            json!([rank, {
+                "field": "duedate", "fieldId": "duedate", "from": null, "fromString": null,
+                "to": "2027-01-14", "toString": "2027-01-14 00:00:00.0",
+            }]),
+        ),
+        change(
+            "3",
+            json!([
+                { "field": "labels", "from": null, "fromString": "tea", "to": null, "toString": "" },
+                {
+                    "field": "Reviewer", "from": "[]", "fromString": "[]",
+                    "to": "[sam, kim]", "toString": "[Sam Potter, Kim Kettle]",
+                },
+                {
+                    "field": "softArchived", "from": "false", "fromString": null,
+                    "to": "true", "toString": null,
+                },
+            ]),
+        ),
+    ];
+    let (_setup, _, login) = logged_in(FakeJira {
+        issues: vec![FakeIssue { history, ..mine(1) }, mine(2)],
+        ..Default::default()
+    })
+    .await;
+
+    let history = login.history("1").await.unwrap();
+
+    let value = |id: Option<&str>, text: &str| {
+        Some(HistoryValue {
+            id: id.map(str::to_owned),
+            text: text.into(),
+        })
+    };
+    let ids: Vec<_> = history.iter().map(|entry| entry.id.as_str()).collect();
+    assert_eq!(ids, ["2", "3"]);
+    assert_eq!(history[0].author.as_ref().unwrap().name, "Sam Potter");
+    let items: Vec<_> = history
+        .into_iter()
+        .flat_map(|entry| entry.items)
+        .map(|item| (item.field, item.from, item.to))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (
+                "duedate".into(),
+                None,
+                value(Some("2027-01-14"), "2027-01-14 00:00:00.0")
+            ),
+            ("labels".into(), value(None, "tea"), None),
+            (
+                "Reviewer".into(),
+                None,
+                value(Some("[sam, kim]"), "Sam Potter, Kim Kettle")
+            ),
+            (
+                "softArchived".into(),
+                value(Some("false"), "false"),
+                value(Some("true"), "true")
+            ),
+        ]
+    );
+    assert!(login.history("2").await.unwrap().is_empty());
 }
 
 #[tokio::test]

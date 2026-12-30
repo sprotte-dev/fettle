@@ -33,7 +33,7 @@ async function open(content: Partial<Content>) {
   backend.contents["2"] = { ...EMPTY_CONTENT, ...content };
   const user = await renderApp();
   await user.keyboard("{Enter}");
-  await screen.findByRole("region", { name: "Comments" });
+  await screen.findByRole("region", { name: "Activity" });
   return user;
 }
 
@@ -254,7 +254,7 @@ test("shows the fields of another tab instead of the description like Jira does"
   // The rest of the page stays.
   screen.getByText("Reviewer");
   expect(valueOf("Status")?.textContent).toContain("In Progress");
-  screen.getByRole("region", { name: "Comments" });
+  screen.getByRole("region", { name: "Activity" });
 });
 
 test("writes an empty text in its tab", async () => {

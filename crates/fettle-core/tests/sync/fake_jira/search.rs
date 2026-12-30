@@ -146,8 +146,8 @@ impl FakeJira {
     /// One change on every page.
     pub(super) fn history(&mut self, request: &Request) -> Value {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
-        let fields = body["fieldIds"].as_array().unwrap();
-        assert!((1..=10).contains(&fields.len()));
+        let fields = body["fieldIds"].as_array();
+        assert!(fields.is_none_or(|fields| (1..=10).contains(&fields.len())));
         let ids = body["issueIdsOrKeys"].as_array().unwrap();
         let changes: Vec<_> = self
             .issues
@@ -161,7 +161,7 @@ impl FakeJira {
             })
             .filter_map(|(id, mut change)| {
                 let items = change["items"].as_array_mut().unwrap();
-                items.retain(|item| fields.contains(&item["fieldId"]));
+                items.retain(|item| fields.is_none_or(|fields| fields.contains(&item["fieldId"])));
                 (!items.is_empty()).then_some((id, change))
             })
             .collect();

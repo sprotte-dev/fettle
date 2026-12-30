@@ -31,6 +31,7 @@ use crate::{
 
 pub mod content;
 mod fields;
+pub mod history;
 mod inbox;
 
 const SUMMARIES: [&str; 12] = [

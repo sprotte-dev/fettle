@@ -9,7 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { Comment, Content, LinkedIssue } from "../backend";
+import type { Comment, Content, HistoryEntry, HistoryItem, LinkedIssue } from "../backend";
+import { fullDate } from "../shared/dates";
 import type { AdfNode } from "../shared/RichText";
 import {
   attachment,
@@ -18,9 +19,11 @@ import {
   finishSync,
   issue,
   ISSUES,
+  ME,
   plain,
   renderApp,
   SAM,
+  SESSION,
   STATUSES,
   useBackend,
 } from "../testing";
@@ -46,7 +49,7 @@ async function open(content: Partial<Content> = {}) {
   backend.contents["2"] = { ...EMPTY_CONTENT, ...content };
   const user = await renderApp();
   await user.keyboard("{Enter}");
-  await screen.findByRole("region", { name: "Comments" });
+  await screen.findByRole("region", { name: "Activity" });
   return user;
 }
 
@@ -695,7 +698,7 @@ const comment = (day: number, content: string): Comment => ({
 });
 
 const shownComments = () =>
-  within(screen.getByRole("region", { name: "Comments" }))
+  within(screen.getByRole("region", { name: "Activity" }))
     .getAllByRole("article")
     .map((article) => article.querySelector(".rich-text")!.textContent);
 
@@ -706,7 +709,7 @@ test("adds the older comments above without moving what the user reads", async (
   const page = screen.getByRole("article", { name: "DEMO-2" });
   // Every comment is 100 pixels high, and jsdom has no layout.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const comments = [...document.querySelectorAll(".comments article")];
+    const comments = [...document.querySelectorAll(".activity article")];
     return { top: comments.indexOf(this) * 100 } as DOMRect;
   });
   page.scrollTop = 50;
@@ -733,7 +736,7 @@ test("does not move the description when older comments appear next to it", asyn
   const page = screen.getByRole("article", { name: "DEMO-2" });
   // The description and the comments start at the same height, and jsdom has no layout.
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-    const comments = [...document.querySelectorAll(".comments article")];
+    const comments = [...document.querySelectorAll(".activity article")];
     return new DOMRect(0, Math.max(comments.indexOf(this), 0) * 100, 100, 100);
   });
   page.scrollTop = 50;
@@ -783,4 +786,182 @@ test("does not show the older comments of an issue that the user has left", asyn
   expect(screen.queryByRole("button", { name: /older comment/ })).toBeNull();
   await resume();
   expect(screen.queryByText("First")).toBeNull();
+});
+
+const value = (text: string, id: string | null = null) => ({ id, text });
+
+const change = (day: number, ...items: HistoryItem[]): HistoryEntry => ({
+  id: String(day),
+  author: SAM,
+  created: `2026-11-${String(day).padStart(2, "0")}T12:00:00Z`,
+  items,
+});
+
+const NEW_STATUS = { field: "status", from: value("To Do", "1"), to: value("Done", "3") };
+
+const activity = () => within(screen.getByRole("region", { name: "Activity" }));
+const show = (name: string) => activity().getByRole("button", { name });
+
+/** Without the names and the times. */
+const shownChanges = () =>
+  [...document.querySelectorAll(".change")].map((change) =>
+    [...change.querySelectorAll("li")].map(({ textContent }) => textContent).join(", "),
+  );
+
+test("shows who has changed what in words for people", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, creator: ME, created: "2026-10-31T10:00Z" }));
+  const day = { field: "duedate", from: null, to: value("2027-01-14 00:00:00.0", "2027-01-14") };
+  const kitchen = "Parent values: Kitchen(10)";
+  const time = value("14/Jan/27 9:30 AM", "2027-01-14T09:30:00.000+0000");
+  backend.history["2"] = [
+    change(1, NEW_STATUS, { field: "assignee", from: value("Demo Person", "me"), to: null }),
+    change(2, day, { field: "Tasting", from: time, to: null }),
+    change(3, { field: "timespent", from: value("0"), to: value("5400") }),
+    change(
+      4,
+      { field: "IssueParentAssociation", from: null, to: null },
+      { field: "Place", from: null, to: value(`${kitchen}Level 1 values: Shelf (left)(11)`) },
+      { field: "Place", from: value(kitchen), to: null },
+    ),
+    change(5, { field: "description", from: value("Tea"), to: value("Tea\nand cake") }),
+  ];
+  const user = await open();
+  expect(backend.requests).toEqual([]);
+
+  await user.click(show("History"));
+
+  await waitFor(() => expect(shownChanges()).toHaveLength(6));
+  expect(document.querySelector(".change")!.textContent).toBe(
+    `Demo Person created the issue ${fullDate("2026-10-31T10:00Z")}`,
+  );
+  expect(shownChanges().slice(1)).toEqual([
+    "Status: To Do → Done, Assignee: Demo Person → None",
+    `Due date: None → Thu 14 Jan 2027, Tasting: ${fullDate("2027-01-14T09:30:00Z")} → None`,
+    "Time spent: 0m → 1h 30m",
+    "Parent changed, Place: None → Kitchen › Shelf (left), Place: Kitchen → None",
+    "Description changedBeforeTeaAfterTea\nand cake",
+  ]);
+  expect(activity().queryByRole("textbox")).toBeNull();
+});
+
+test("mixes comments and changes, and remembers the choice for other issues", async () => {
+  backend.comments["2"] = [comment(1, "First"), comment(3, "Third")];
+  backend.history["2"] = [change(2, NEW_STATUS)];
+  backend.history["4"] = [change(5, NEW_STATUS)];
+  const user = await open();
+
+  await user.click(show("All"));
+
+  await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  const order = [...document.querySelectorAll(".activity article, .change")];
+  expect(order.map(({ className }) => className)).toEqual(["", "change", ""]);
+
+  await user.keyboard("j");
+  await screen.findByText("Description 4");
+  await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  expect(show("All").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("hides changes from before the oldest comment until that comment is there", async () => {
+  backend.comments["2"] = [comment(5, "Fifth")];
+  backend.olderComments["2"] = [comment(3, "Third"), comment(4, "Fourth")];
+  backend.history["2"] = [change(2, NEW_STATUS), change(6, NEW_STATUS)];
+  const user = await open();
+  await user.click(show("All"));
+  await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  // Someone deletes one, and the issue here still counts it.
+  backend.olderComments["2"] = [comment(3, "Third")];
+
+  await user.click(show("Show older activity"));
+
+  await waitFor(() => expect(shownComments()).toEqual(["Third", "Fifth"]));
+  expect(shownChanges()).toHaveLength(2);
+  expect(activity().queryByRole("button", { name: /older/ })).toBeNull();
+});
+
+test("begins with the latest changes of a long history", async () => {
+  const points = (day: number) => ({ field: "Points", from: null, to: value(String(day)) });
+  backend.history["2"] = Array.from({ length: 22 }, (_, day) => change(day + 1, points(day + 1)));
+  const user = await open();
+  await user.click(show("History"));
+
+  await waitFor(() => expect(shownChanges()).toHaveLength(20));
+  expect(shownChanges()[0]).toBe("Points: None → 3");
+  await user.click(show("Show 2 older changes"));
+  expect(shownChanges()).toHaveLength(22);
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
+test("loads the history again after a change and says why it is missing", async () => {
+  backend.history["2"] = new Error("Could not reach Jira.");
+  const user = await open();
+  await user.click(show("History"));
+  await activity().findByText(/Could not reach Jira/);
+
+  backend.history["2"] = [change(1, NEW_STATUS)];
+  await user.click(show("Try again"));
+  await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  expect(activity().queryByRole("alert")).toBeNull();
+
+  backend.history["2"] = [change(1, NEW_STATUS), change(2, NEW_STATUS)];
+  backend.issues = ISSUES.map((issue) => ({ ...issue, updated: "2026-12-02T10:00:00Z" }));
+  await finishSync({ changed: { issues: ["2"] } });
+  await waitFor(() => expect(shownChanges()).toHaveLength(2));
+
+  // Nothing is new, so nobody has to ask Jira.
+  const requests = backend.requests.length;
+  await user.click(show("Comments"));
+  await user.click(show("History"));
+  expect(shownChanges()).toHaveLength(2);
+  expect(backend.requests).toHaveLength(requests);
+});
+
+test("shows everything that is here even if Jira does not send the older comments", async () => {
+  backend.comments["2"] = Array.from({ length: 9 }, (_, day) => comment(day + 1, `${day + 1}`));
+  backend.olderComments["2"] = new Error("Could not reach Jira.");
+  const beforeTheComments = { ...change(1, NEW_STATUS), id: "0", created: "2026-01-01T09:00:00Z" };
+  const later = Array.from({ length: 15 }, (_, day) => change(day + 10, NEW_STATUS));
+  backend.history["2"] = [beforeTheComments, ...later];
+  const user = await open();
+  await user.click(show("All"));
+  await waitFor(() => expect(shownChanges()).toHaveLength(15));
+  expect(shownComments()).toHaveLength(5);
+
+  await user.click(show("Show older activity"));
+
+  await activity().findByText(/Could not reach Jira/);
+  expect(shownComments()).toHaveLength(9);
+  expect(shownChanges()).toHaveLength(16);
+});
+
+test("leaves the comment field in its place when the history arrives", async () => {
+  localStorage.setItem(`${SESSION.account} activity`, "all");
+  backend.comments["2"] = [comment(1, "First")];
+  const { promise, resume } = pause();
+  backend.history["2"] = promise.then(() => [change(2, NEW_STATUS), change(3, NEW_STATUS)]);
+  const user = await open();
+  const page = screen.getByRole("article", { name: "DEMO-2" });
+  await user.keyboard("c");
+  // Every entry is 100 pixels high, the form is below them, and jsdom has no layout.
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const entries = [...document.querySelectorAll(".activity article, .change")];
+    const index = this.matches("form") ? entries.length : Math.max(entries.indexOf(this), 0);
+    return new DOMRect(0, index * 100, 100, 100);
+  });
+  page.scrollTop = 50;
+
+  await resume();
+  await waitFor(() => expect(shownChanges()).toHaveLength(2));
+  expect(page.scrollTop).toBe(250);
+  vi.restoreAllMocks();
+});
+
+test("switches with the keyboard, and writing a comment leaves the history", async () => {
+  const user = await open();
+  await user.keyboard("{Shift>}H{/Shift}");
+  expect(show("History").getAttribute("aria-pressed")).toBe("true");
+
+  await user.keyboard("c");
+  expect(show("Comments").getAttribute("aria-pressed")).toBe("true");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Add a comment" }));
 });

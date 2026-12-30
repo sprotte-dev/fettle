@@ -32,6 +32,8 @@ export interface Spot {
   top?: number;
   /** Whether the user has seen the older comments, which the issue does not come with. */
   hasOlder?: boolean;
+  /** Whether the user has seen more than the latest changes. */
+  hasOlderChanges?: boolean;
 }
 
 export interface History {

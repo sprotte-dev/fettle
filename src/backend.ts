@@ -79,6 +79,8 @@ export interface Issue {
   /** A day like "2027-01-31". */
   due: string | null;
   reporter: Person | null;
+  /** Who has written it, which can be someone else. `null` when Fettle does not know. */
+  creator: Person | null;
   created: string | null;
   project: Project | null;
   /**
@@ -289,6 +291,28 @@ export interface Comment {
   isWaiting: boolean;
   /** Only the team can read it, and not the customers of the service project. */
   isInternal: boolean;
+}
+
+/** Everything that someone has changed at once. */
+export interface HistoryEntry {
+  id: string;
+  author: Person | null;
+  created: string;
+  items: HistoryItem[];
+}
+
+export interface HistoryItem {
+  /** The name in Jira's history, which can differ from the one of the field, such as "duedate". */
+  field: string;
+  /** `null` when the field had no value. */
+  from: HistoryValue | null;
+  to: HistoryValue | null;
+}
+
+export interface HistoryValue {
+  /** `null` for texts and numbers. A day or a time is only here in a format of its own. */
+  id: string | null;
+  text: string;
 }
 
 /** Who can read a comment in a service project. */
@@ -730,6 +754,9 @@ export const loadTabs = (id: string) => invoke<void>("load_tabs", { id });
 
 /** All comments, oldest first. Needs a connection. */
 export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });
+
+/** What was changed since someone has created the issue, oldest first. Needs a connection. */
+export const issueHistory = (id: string) => invoke<HistoryEntry[]>("issue_history", { id });
 
 /** An image of the issue: an attachment, or a file in a text. */
 export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };

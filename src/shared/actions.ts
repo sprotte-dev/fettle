@@ -172,6 +172,8 @@ export interface Panel {
   /** Asks for files. */
   attach?: () => void;
   link?: () => void;
+  /** Goes on to the next one of comments, history and both. */
+  switchActivity?: () => void;
 }
 
 /** Where the user can go from here. Each is missing when there is nothing. */
@@ -408,6 +410,7 @@ const ALL = {
   comment: onPage("Comment", "comment", "c"),
   attach: onPage("Attach files", "attach", "shift+a"),
   link: onPage("Link an issue", "link", "shift+l"),
+  switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },
   copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),

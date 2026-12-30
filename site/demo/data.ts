@@ -7,6 +7,7 @@ import type {
   Dashboard,
   FieldType,
   Form,
+  HistoryEntry,
   Issue,
   IssueDetails,
   Kind,
@@ -332,6 +333,7 @@ export const ISSUES: Issue[] = ROWS.map(
       parent: parent ? { id: idOf(parent[0]), key: parent[0], summary: parent[1] } : null,
       due: more.due === undefined ? null : inDays(more.due),
       reporter: [SAM, KIM, IDA, ALEX][index % 4],
+      creator: [SAM, KIM, IDA, ALEX][index % 4],
       created: hoursAgo(hours + 70 + index * 5),
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
@@ -340,6 +342,34 @@ export const ISSUES: Issue[] = ROWS.map(
     };
   },
 );
+
+/** What Jira would answer when it is asked for the history of an issue. */
+export function historyOf(issue: Issue) {
+  const { id, status, priority, assignee, reporter, created, updated } = issue;
+  const value = (text: string, id: string | null = null) => ({ id, text });
+  const after = (hours: number) => new Date(Date.parse(created!) + hours * HOUR).toISOString();
+  const history: HistoryEntry[] = [
+    {
+      id: `${id} priority`,
+      author: reporter,
+      created: after(1),
+      items: [
+        { field: "priority", from: null, to: priority && value(priority.name, priority.id) },
+        ...(assignee
+          ? [{ field: "assignee", from: null, to: value(assignee.name, assignee.id) }]
+          : []),
+      ],
+    },
+  ];
+  if (status !== STATUSES.todo) {
+    const items = [
+      { field: "status", from: value(STATUSES.todo.name), to: value(status.name, status.id) },
+    ];
+    history.push({ id: `${id} status`, author: assignee, created: after(20), items });
+  }
+  // An issue that the user has just created has not been through all of this.
+  return history.filter((entry) => Date.parse(entry.created) <= Date.parse(updated));
+}
 
 export const LABELS = [...new Set(ISSUES.flatMap(({ labels }) => labels))].sort();
 

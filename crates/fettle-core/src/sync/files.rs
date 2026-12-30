@@ -1,12 +1,12 @@
-//! Everything about the files, links and comments of an issue that the user waits for.
+//! Everything about the files, links, comments and history of an issue that the user waits for.
 
 use std::{collections::HashMap, path::Path};
 
 use super::lookup::Login;
 use crate::{
     files::Size,
-    issue::{Attachment, Comment, LinkType},
-    jira::{JiraError, files::TransferError},
+    issue::{Attachment, Comment, HistoryEntry, LinkType},
+    jira::{JiraError, files::TransferError, history::Entry},
 };
 
 /// What Fettle knows about a file in a text.
@@ -107,6 +107,13 @@ impl Login {
     /// Oldest first.
     pub async fn comments(&self, issue_id: &str) -> Result<Vec<Comment>, JiraError> {
         self.jira.comments(issue_id).await
+    }
+
+    /// Everything that was changed since someone has created the issue, oldest first.
+    pub async fn history(&self, issue_id: &str) -> Result<Vec<HistoryEntry>, JiraError> {
+        let found = self.jira.history(&[issue_id.to_owned()], &[]).await?;
+        let entries = found.into_values().flatten();
+        Ok(entries.filter_map(Entry::readable).collect())
     }
 
     pub async fn link_types(&self) -> Result<Vec<LinkType>, JiraError> {

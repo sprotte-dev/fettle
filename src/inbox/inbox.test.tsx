@@ -138,7 +138,7 @@ test("an issue that stays open is read, but keeps its place", async () => {
   expect(section("For you")).toEqual(["2", "3"]);
   // What was new stays visible for as long as the issue is open.
   expect(screen.getByRole("region", { name: "New" })).toBeTruthy();
-  const comments = within(await screen.findByRole("region", { name: "Comments" })).getAllByRole(
+  const comments = within(await screen.findByRole("region", { name: "Activity" })).getAllByRole(
     "article",
   );
   expect(comments.map((comment) => comment.textContent.includes("New"))).toEqual([false, true]);

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { openIssue, readIssue, type DraftField, type InboxItem, type Issue } from "../backend";
 import type { EditorHandle } from "../editor/Editor";
 import { useNews } from "../inbox/useNews";
@@ -31,9 +32,9 @@ import type { IssueLink } from "../shared/urls";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
 import type { Spot } from "../shell/history";
+import { Activity } from "./Activity";
 import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
-import { Comments } from "./Comments";
 import { Description, isCurrent } from "./Description";
 import { Fields } from "./Fields";
 import { ImageViewer } from "./ImageViewer";
@@ -45,6 +46,7 @@ import { FieldRows, LongField, longTextsOf, tabOf, tabsOf } from "./MoreFields";
 import { Summary } from "./Summary";
 import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
+import { useActivityView } from "./useActivityView";
 import { useFiles } from "./useFiles";
 import { saveSpot, useSpot } from "./useSpot";
 import "./IssuePanel.css";
@@ -109,7 +111,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         !facts.current?.contains(element) && element.getBoundingClientRect().bottom > top,
     );
     // The comments can be next to the other texts, which count first.
-    const texts = visible.filter((element) => !element.closest(".comments"));
+    const texts = visible.filter((element) => !element.closest(".activity"));
     const candidates = texts.length > 0 ? texts : visible;
     // Of a list and its items, it is the item at the top of the page.
     const landmark =
@@ -125,7 +127,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     setEditing(undefined);
     // The comment stays open alongside either editor. Saving takes a while, and the user can have gone
     // to the other half.
-    if (shell.isActive() && !document.activeElement?.closest(".comments")) focusPage();
+    if (shell.isActive() && !document.activeElement?.closest(".activity")) focusPage();
   }
 
   const content = details?.content;
@@ -149,7 +151,19 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   );
   const unsentNames = unsent.map((id) => longTexts.find((field) => field.id === id)?.name ?? id);
   const [first] = unsent;
-  const comment = details ? () => commentField.current?.focus() : undefined;
+  const activity = useActivityView(wanted);
+  const comment = details
+    ? () => {
+        // The history hides the field.
+        if (activity.view === "history") flushSync(() => activity.show("comments"));
+        commentField.current?.focus();
+      }
+    : undefined;
+  function switchActivity() {
+    leaveSpot();
+    flushSync(activity.showNext);
+    scroller.current?.querySelector(".activity")?.scrollIntoView({ block: "start" });
+  }
 
   function editDescription() {
     if (!details) return;
@@ -199,6 +213,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
+    switchActivity: details ? switchActivity : undefined,
     editField: details && isCurrent(details) ? edit : undefined,
     continueText: first === "comment" ? comment : first ? () => edit(first) : undefined,
     openParent: parent ? (inTab) => shell.tell(openOther(parent, inTab)) : undefined,
@@ -227,7 +242,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     },
     [spot],
   );
-  useSpot(scroller, spot, wanted, issue !== undefined);
+  const leaveSpot = useSpot(scroller, spot, wanted, issue !== undefined);
 
   // Issues the user only passes on the way to another one do not count as opened.
   useEffect(() => {
@@ -403,8 +418,10 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                   )}
                 </div>
                 {details && (
-                  <Comments
-                    key={`comments ${id}`}
+                  <Activity
+                    key={`activity ${id}`}
+                    view={activity.view}
+                    onShow={activity.show}
                     details={details}
                     isCurrent={!isLoading && loadError === undefined}
                     fresh={freshComments}
@@ -418,7 +435,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                       field={commentField}
                       onLeave={focusPage}
                     />
-                  </Comments>
+                  </Activity>
                 )}
               </FilesContext>
             </IssueLinks>
