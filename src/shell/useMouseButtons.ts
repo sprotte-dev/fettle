@@ -5,7 +5,9 @@ import { isDialogOpen } from "../shared/Popover";
 /** The buttons at the side of a mouse. */
 const SIDE_BUTTONS: Partial<Record<number, ActionId>> = { 3: "back", 4: "forward" };
 
-export const isSideButton = ({ button }: Pick<MouseEvent, "button">) => button in SIDE_BUTTONS;
+/** They do nothing while the left button holds or selects something. */
+export const isSideClick = ({ button, buttons }: Pick<MouseEvent, "button" | "buttons">) =>
+  button in SIDE_BUTTONS && !(buttons & 1);
 
 /** Goes back and forward with the buttons at the side of the mouse. */
 export function useMouseButtons(actions: Actions) {
@@ -14,8 +16,7 @@ export function useMouseButtons(actions: Actions) {
     if (!id) return;
     // The web view would go through its own history.
     event.preventDefault();
-    const isDragging = (event.buttons & 1) !== 0;
-    if (isDragging || isDialogOpen()) return;
+    if (!isSideClick(event) || isDialogOpen()) return;
     ACTIONS[id].prepare?.(actions.context())?.();
   });
 

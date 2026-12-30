@@ -157,7 +157,7 @@ import {
   type Tabs,
 } from "./tabs";
 import { useKeyboard } from "./useKeyboard";
-import { isSideButton, useMouseButtons } from "./useMouseButtons";
+import { isSideClick, useMouseButtons } from "./useMouseButtons";
 import { useSync } from "./useSync";
 import "./App.css";
 
@@ -856,7 +856,7 @@ function Window({ savers, session, isNew }: Props) {
           data-covered={isCovered || undefined}
           onPointerDownCapture={(event) => !leavesFocus(event) && press(id)}
           // On the Mac, the buttons at the side of the mouse cause no pointer events.
-          onMouseDownCapture={(event) => isSideButton(event) && press(id)}
+          onMouseDownCapture={(event) => isSideClick(event) && press(id)}
           // With Cmd or Ctrl as well, because the menu belongs to the half with the keys.
           onContextMenuCapture={() => press(id)}
           onFocusCapture={() => activate(id)}
