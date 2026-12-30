@@ -84,9 +84,14 @@ async fn a_working_login_is_saved_without_spaces_and_with_the_address_of_the_sit
     assert_eq!(state.user.id, ME);
     assert_eq!(setup.store().last_sync().unwrap(), None);
 
-    sync(&mut setup.syncer()).await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
     assert_eq!(setup.saved_ids(), ["1"]);
     assert!(setup.store().last_sync().unwrap().is_some());
+    // The one of `Setup::syncer`, which a renewal has to replace.
+    let login = syncer.login().unwrap();
+    assert!(login.uses_token(" demo-token\n"));
+    assert!(!login.uses_token("secret-token"));
 }
 
 #[tokio::test]

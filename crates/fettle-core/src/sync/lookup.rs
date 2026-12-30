@@ -34,6 +34,10 @@ pub struct Loaded {
 }
 
 impl Login {
+    pub fn uses_token(&self, token: &str) -> bool {
+        self.jira.uses_token(token)
+    }
+
     /// Loads everything about an issue, by its ID or key.
     pub async fn issue(&self, id_or_key: &str) -> Result<Loaded, LookupError> {
         let issue = self.jira.find_issue(id_or_key).await?;

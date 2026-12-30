@@ -147,6 +147,8 @@ const freshBackend = () => ({
   /** All fields that lists can show. */
   listFields: [] as ListField[],
   session: SESSION,
+  /** The one that is in use. */
+  token: "",
   /** Why there is no such site, if so. */
   onCheckSite: async (): Promise<LoginProblem | void> => undefined,
   /** What Jira says about a login, which can take a while. */
@@ -651,6 +653,8 @@ async function answer(command: string, payload: Payload) {
       if (problem) throw problem;
       return `https://${payload.site}.atlassian.net`;
     }
+    case "uses_token":
+      return payload.token === backend.token;
     case "check_login": {
       const { site, email, token, tokenExpires } = payload;
       backend.logins.push({ site, email, token, tokenExpires });

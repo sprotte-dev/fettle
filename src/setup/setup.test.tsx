@@ -245,6 +245,7 @@ test("remembers the day on which the token expires", async () => {
   await user.type(day, "1.1.2020{Enter}");
   within(picker).getByText("A token lasts from 1 to 365 days.");
   await user.clear(day);
+  expect(within(picker).queryByRole("alert")).toBeNull();
   await user.type(day, "in 30 days{Enter}");
   screen.getByRole("button", { name: `Expiration date: ${shortDay(dayIn(30))}` });
 
@@ -260,12 +261,19 @@ test("asks for the next token before the current one expires", async () => {
 
   await changeSession({ tokenExpires: dayIn(14) });
   await user.click(await screen.findByRole("button", { name: "Renew your login" }));
-  const dialog = await screen.findByRole("dialog", { name: "Log in" });
+  const dialog = await screen.findByRole("dialog", { name: "Renew your login" });
   within(dialog).getByRole("heading", { name: "Renew your login" });
   within(dialog).getByText(new RegExp(`expires on ${shortDay(dayIn(14))}`));
   within(dialog).getByText("demo@example.com, example.atlassian.net");
   expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull();
   expect(document.activeElement).toBe(within(dialog).getByLabelText("API token"));
+
+  // The current one would expire just as soon.
+  backend.token = TOKEN;
+  await user.paste(TOKEN);
+  await within(dialog).findByText("Fettle already uses this token. Create a new one.");
+  expect(backend.logins).toEqual([]);
+  backend.token = "";
 
   // Another site would be another account.
   backend.onCheckLogin = async () => ({ field: "site", message: "There is no such site." });
@@ -275,7 +283,7 @@ test("asks for the next token before the current one expires", async () => {
 
   backend.onCheckLogin = async () => undefined;
   backend.nextSession = { ...SESSION, tokenExpires: dayIn(365) };
-  await user.click(within(dialog).getByLabelText("API token"));
+  expect(document.activeElement).toBe(within(dialog).getByLabelText("API token"));
   await user.paste(TOKEN);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();

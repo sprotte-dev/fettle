@@ -219,6 +219,7 @@ pub fn run() {
             filters::save_dashboards,
             setup::read_session,
             setup::check_site,
+            setup::uses_token,
             setup::check_login,
             setup::forget_login,
             setup::log_in,

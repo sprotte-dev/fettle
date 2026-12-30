@@ -1036,6 +1036,9 @@ export const onSession = (handle: () => void) => listen("session", handle);
  */
 export const checkSite = (site: string) => invoke<string>("check_site", { site });
 
+/** Whether Fettle already uses this token. */
+export const usesToken = (token: string) => invoke<boolean>("uses_token", { token });
+
 /**
  * Asks Jira whether the login works and keeps it ready for `logIn`. Returns how many unsent changes
  * would stay behind with the current account. Rejects with a `LoginProblem`.

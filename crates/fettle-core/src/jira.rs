@@ -301,6 +301,10 @@ impl JiraClient {
         }
     }
 
+    pub(crate) fn uses_token(&self, token: &str) -> bool {
+        self.token == token.trim()
+    }
+
     /// The address of the site, for links to its pages. The login can have just its name.
     pub fn site(&self) -> String {
         self.site.origin().ascii_serialization()

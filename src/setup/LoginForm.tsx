@@ -5,6 +5,7 @@ import {
   createToken,
   forgetLogin,
   logIn,
+  usesToken,
   type LoginProblem,
   type Session,
 } from "../backend";
@@ -26,6 +27,7 @@ const MISSING: Record<Name, string> = {
   token: "Enter an API token.",
 };
 
+const RENEW = "Renew your login";
 /** How many days a token can last. Atlassian suggests it as well. */
 const LIFETIME = 365;
 const dayIn = (days: number) => moveDay(toDay(new Date()), { days });
@@ -52,7 +54,12 @@ interface DialogProps {
 /** Logs in again or switches the account, on top of the saved issues. */
 export function LoginDialog(props: DialogProps) {
   return (
-    <Popover label="Log in" className="sheet" isForm onClose={props.onClose}>
+    <Popover
+      label={props.isRenewal ? RENEW : "Log in"}
+      className="sheet"
+      isForm
+      onClose={props.onClose}
+    >
       <LoginForm {...props} />
     </Popover>
   );
@@ -83,6 +90,9 @@ function LoginForm({
   const [account, setAccount] = useState<Account | undefined>(
     known?.site && known.email ? { site: known.site, email: known.email } : undefined,
   );
+  /** Another account can be fine. */
+  const isRejected =
+    known !== undefined && account?.site === known.site && account?.email === known.email;
   const [expires, setExpires] = useState(() => dayIn(LIFETIME));
   const [dayPicker, setDayPicker] = useState<{ anchor: Anchor; error?: string }>();
 
@@ -145,7 +155,12 @@ function LoginForm({
         // A token from before waits there for the user, who could not see it here.
         return setAccount({ site, email: read("email") });
       }
-      const count = await checkLogin(account.site, account.email, read("token"), expires);
+      const token = read("token");
+      if (isRenewal && (await usesToken(token))) {
+        const message = "Fettle already uses this token. Create a new one.";
+        return show({ field: "token", message });
+      }
+      const count = await checkLogin(account.site, account.email, token, expires);
       if (!isOpen.current) return;
       if (count > 0) setLeftBehind(count);
       else await finish();
@@ -188,7 +203,7 @@ function LoginForm({
     <>
       {/* It stays, so that nothing typed is lost when the user decides against it. */}
       <form ref={form} className="login" noValidate hidden={leftBehind > 0} onSubmit={submit}>
-        <h1>{isRenewal ? "Renew your login" : known ? "Log in again" : "Log in to Jira"}</h1>
+        <h1>{isRenewal ? RENEW : known ? "Log in again" : "Log in to Jira"}</h1>
         <div className="step" hidden={account !== undefined}>
           <p className="muted">
             Fettle works with Jira Cloud and keeps your login in {LOGIN_STORE} of {COMPUTER}.
@@ -203,7 +218,7 @@ function LoginForm({
           <p className="muted">
             {isRenewal && session.tokenExpires
               ? `Your API token expires on ${shortDay(session.tokenExpires)}. Replace it with a new one, and everything stays as it is.`
-              : known
+              : isRejected
                 ? "Jira does not accept your login any more. The API token may have expired."
                 : "Jira lets Fettle in with an API token. It is like a password that only Fettle uses."}
           </p>
@@ -276,6 +291,7 @@ function LoginForm({
           value={expires}
           isRequired
           {...dayPicker}
+          onEdit={() => setDayPicker({ anchor: dayPicker.anchor })}
           onChoose={(day) => {
             // At Atlassian, it can already be tomorrow.
             if (!day || day <= dayIn(0) || day > dayIn(LIFETIME + 1))
