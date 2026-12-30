@@ -351,7 +351,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 3. Tony tries the draft and publishes it with one click. Only then do the tag and the public download exist, and Fettle offers the update. Before that, everyone with a GitHub account can already get the files from the page of the run, because the repository is public.
 
 - **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half has been started with Rosetta, not on a real Intel Mac. Fettle needs macOS 26, the last version for Intel Macs. It has only been used on macOS 27 so far.
-- **One installer for Windows:** `Fettle-Setup.exe` for x64, which Windows on ARM can run as well. It installs for one user and needs no administrator.
+- **Windows comes from the Microsoft Store:** the workflow also builds `Fettle.msix` for x64, which Windows on ARM can run as well. It is not part of the draft: Tony uploads it to the Store by hand. If its build fails, the Mac release still goes ahead.
 - **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.
 - **Secrets** belong to a GitHub environment "release" that only works on `main` and that Tony has to approve for each run. The workflow has no other trigger than the button, so pull requests and forks never get near it. The job with the secrets runs none of the code that the app is made of and cannot write to the repository. No job uses a cache that others could have filled.
 - **`fettle-cli` is not part of the download.** It would be a second program with its own Keychain question. Whoever needs it can still build it.
@@ -414,26 +414,35 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 **It ships**
 
 - [x] Installer, updates and the release workflow, tried from one version to the next on GitHub's Windows with made-up data
-- [ ] First release for Windows, after Tony has tried its draft on a real PC. Then README and website.
-- [ ] Tony decides on code signing
+- [x] Tony decides on code signing: the Microsoft Store
+- [x] The package for the Store, tried on GitHub's Windows with made-up data
+- [x] Account in Partner Center and the name "Fettle"
+- [ ] Page in the Store: description, screenshots, a demo account on the test site for Microsoft's check
+- [ ] First release in the Store, only for a private audience, so that Tony can try it on a real PC
+- [ ] Public in the Store. Then README and website.
 
 ### The signature on Windows
 
-Checked on 2026-12-30:
+**Decision:** Fettle for Windows comes from the Microsoft Store. Microsoft signs it, which costs nothing, and it is the only way without a [warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) before the first start.
 
-| Way | Cost | What it means |
+What it means:
+
+- Fettle is packed as MSIX, and the Store updates it. Microsoft checks every version first.
+- The first submission is for a private audience, so that Tony can try it. A private app [can become public later](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/visibility-options), but not the other way round.
+- The Store [accepts no version that starts with 0](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements), so the package counts one higher: 0.6.0 becomes 1.6.0.
+- A [workflow could upload updates](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions), but only after the first version is public and with another account at Microsoft (Entra). Until then, Tony uploads the package.
+- A few PCs with Windows 10 lack WebView2, which Fettle needs. A package cannot install it.
+
+The other ways, checked on 2026-12-30:
+
+| Way | Cost | Why not |
 |---|---|---|
-| None | Free | Windows [warns](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) with "Windows protected your PC", and "Run anyway" is behind "More info". Every version starts again without a reputation. Where [Smart App Control](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Fettle does not start at all. |
-| [SignPath Foundation](https://signpath.org/terms) | Free for open source | Windows shows "SignPath Foundation" as the publisher. The project needs a release first, a page about signing, and an approval by hand for every release. |
-| [Certum Open Source](https://shop.certum.eu/open-source-code-signing-on-simplysign.html) | About 49 EUR | Windows shows Tony's name after "Open Source Developer". It is not clear whether GitHub Actions can use it. |
-| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | About 10 USD a month | Individuals only in the USA and Canada |
-| [Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) | Free | Microsoft signs the app, but it has to be packed as MSIX, and the Store updates it instead of Fettle. |
+| None | Free | Windows says "Windows protected your PC", and "Run anyway" is behind "More info". Every version starts again without a reputation. Where [Smart App Control](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Fettle may not start at all. |
+| [SignPath Foundation](https://signpath.org/terms) | Free for open source | Only for projects that have already released what it signs, and it has [turned down](https://github.com/wslkit/skrog/issues/358) others that few people know |
+| [Certum Open Source](https://shop.certum.eu/open-source-code-signing-on-simplysign.html) | About 49 EUR | The warning stays until enough people have installed Fettle, which can take weeks and hundreds of installs |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | About 10 USD a month | The same warning. Individuals only in the USA and Canada |
 
-No certificate removes the warning at once any more, not even an expensive one. It disappears when enough people have installed Fettle, and with a certificate this carries over to the next version.
-
-**Suggestion:** the first release without a certificate, as on the Mac, then apply at SignPath, which only accepts projects with a release.
-
-Updates do not depend on any of this, because Fettle checks its own signature, and files that it loads itself cause no warning. Smart App Control is the exception.
+The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. They stay for trying changes from CI, and in case the Store does not work out.
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 
@@ -547,5 +556,6 @@ Updates do not depend on any of this, because Fettle checks its own signature, a
 | 2026-12-30 | A split is a tab with two halves, not a feature of its own | There is one way to open something elsewhere, and combining or separating tabs loses nothing |
 | 2026-12-30 | No second window | Every window would have its own copy of unfinished texts, and they could overwrite each other |
 | 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |
+| 2026-12-30 | Fettle for Windows comes from the Microsoft Store instead of a download with a certificate | It is free, and the only way without a security warning at the first start |
 | 2026-12-30 | Swimlanes come from an endpoint of Jira that is not documented | There is no other way, and boards work without it |
 | 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |

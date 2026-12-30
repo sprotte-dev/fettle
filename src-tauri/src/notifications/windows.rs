@@ -23,6 +23,12 @@ const LONGEST_TEXT: usize = 200;
 /// Windows only removes a single notification by its tag and its group.
 const GROUP: &HSTRING = h!("events");
 
+/// Whom Windows shows as the sender. A package has its own ID, which ends with the one of the
+/// application in `src-tauri/msix/AppxManifest.xml`.
+static APP_ID: LazyLock<HSTRING> = LazyLock::new(|| {
+    app::package_family().map_or(app::ID.into(), |family| format!("{family}!Fettle").into())
+});
+
 /// The numbers 1 to 9 and "9+".
 const BADGES: [Image; 10] = [
     include_image!("icons/badges/1.png"),
@@ -70,7 +76,7 @@ fn show_one(
         open(&app, click.clone());
         Ok(())
     }))?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app::ID))?.Show(&toast)?;
+    ToastNotificationManager::CreateToastNotifierWithId(&APP_ID)?.Show(&toast)?;
     let mut shown = SHOWN.lock().expect("nothing panics with it");
     shown.insert(tag, toast);
     Ok(())
@@ -112,8 +118,7 @@ pub fn remove(account: &str, event_ids: &[String]) {
         if shown.remove(&tag).is_some()
             && let Ok(history) = ToastNotificationManager::History()
         {
-            let _ =
-                history.RemoveGroupedTagWithId(&HSTRING::from(tag), GROUP, &HSTRING::from(app::ID));
+            let _ = history.RemoveGroupedTagWithId(&HSTRING::from(tag), GROUP, &APP_ID);
         }
     }
 }
@@ -122,7 +127,7 @@ pub fn remove(account: &str, event_ids: &[String]) {
 pub fn remove_all() {
     SHOWN.lock().expect("nothing panics with it").clear();
     if let Ok(history) = ToastNotificationManager::History() {
-        let _ = history.ClearWithId(&HSTRING::from(app::ID));
+        let _ = history.ClearWithId(&APP_ID);
     }
 }
 
@@ -154,6 +159,10 @@ pub fn listen(app: &AppHandle) {
 
 /// Tells Windows the name and the picture for the notifications of this app.
 fn register(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    // It takes them from the package.
+    if app::package_family().is_some() {
+        return Ok(());
+    }
     let icon = app::database().with_file_name("icon.png");
     fs::create_dir_all(app::database().parent().expect("it is in a folder"))?;
     fs::write(&icon, include_bytes!("../../icons/128x128.png"))?;

@@ -178,13 +178,13 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 
 ## Updates
 
-A downloaded Fettle asks GitHub once a day whether there is a new version, and shows it at the bottom of the sidebar. A click on it shows what is new. "Update and restart" installs it, and nothing is installed without that. In the settings, you can look for a new version at any time or turn the daily check off.
+On the Mac, a downloaded Fettle asks GitHub once a day whether there is a new version, and shows it at the bottom of the sidebar. A click on it shows what is new. "Update and restart" installs it, and nothing is installed without that. In the settings, you can look for a new version at any time or turn the daily check off.
 
 The login is in the macOS Keychain, which only lets known programs read it. Fettle has no certificate from Apple yet, so every update is a new program for macOS. It asks for the password of your Mac before Fettle may use the login: choose "Always Allow".
 
-On Windows, the login is in the Credential Manager, which does not ask. During an update, Fettle closes, a small window shows the progress, and the new version starts.
+On Windows, the Microsoft Store installs new versions, so Fettle has no settings for that. The Store shows a higher number than Fettle: 1.6.0 there is 0.6.0. The login is in the Credential Manager, which does not ask.
 
-To remove Fettle from Windows, open Settings, Apps, Installed apps. Your issues and the login stay, unless you choose "Delete the application data" there. This also deletes changes that are not in Jira yet.
+To remove Fettle from Windows, log out in the settings first, because Windows keeps the login otherwise. Then open the Start menu, right-click Fettle and choose "Uninstall". This deletes your issues from the PC, also changes that are not in Jira yet.
 
 ### If you build Fettle yourself
 
@@ -207,7 +207,7 @@ An older version cannot open the database of a newer one. Before a new version c
 
 To go back, quit Fettle and install the older version. All versions are on the [page of the releases](https://github.com/sprotte-dev/fettle/releases). If it opens your data, you are done. Only if it says that the database was created by a newer version, quit it again and use the copy:
 
-1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist. On Windows, the folder is `%LOCALAPPDATA%\dev.sprotte.fettle`.
+1. In `~/Library/Application Support/dev.sprotte.fettle`, move `fettle.db`, `fettle.db-wal` and `fettle.db-shm` to another folder, as far as they exist. On Windows, the settings of Fettle show the folder.
 2. Rename `fettle.before-update.db` to `fettle.db`.
 
 The copy is from the last update that tried to change the database, which can be several versions ago. Only versions that know its format can open it. What you have written since then and what is not in Jira yet is only in the files you have moved. Changes that were waiting at that time are waiting again, so a comment can arrive in Jira twice. The moved files contain issues, and logging out does not delete them: do that yourself when you no longer need them.

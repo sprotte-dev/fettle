@@ -30,7 +30,18 @@ $env:FETTLE_DEMO = "1"
 
 The scripts for `bun run app` and `bun run demo` are for the Mac. To build on Windows, install Rust with the Visual Studio C++ build tools and Bun, then run `bun install` and `bunx tauri dev`.
 
-The installer comes from Tauri's template for NSIS. It needs no administrator and puts Fettle into `%LOCALAPPDATA%\Fettle`, next to the folder with the data. `src-tauri/installer.nsh` adds what the uninstaller has to clean up.
+The installer comes from Tauri's template for NSIS. It needs no administrator and puts Fettle into `%LOCALAPPDATA%\Fettle`, next to the folder with the data. `src-tauri/installer.nsh` adds what the uninstaller has to clean up. Only this artifact uses it, because users get Fettle from the Microsoft Store.
+
+### The package for the Microsoft Store
+
+`bun scripts/pack-msix.js target/release/fettle.exe target/Fettle.msix` packs a built Fettle on Windows, with `src-tauri/msix/AppxManifest.xml`. The Store signs it, so it needs no certificate. In a package, a few things are different:
+
+- Windows moves the data to `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\dev.sprotte.fettle` and deletes it with the app. Fettle uses this path itself, because other programs cannot find files under the normal one.
+- Notifications belong to the ID of the package. Name and icon come from the manifest.
+- The Store does the updates. Fettle does not look for any, because the build has no key for them.
+- The Store accepts no version that starts with 0, so the package counts one higher: 0.6.0 becomes 1.6.0.
+
+Windows only installs a package with a signature. To try one without the Store, sign it with a certificate of your own for the `publisher` in `scripts/pack-msix.js` that this PC trusts, and use `--dev`, which keeps it apart from an installed Fettle.
 
 ## Updates
 
@@ -49,10 +60,11 @@ Fettle asks once a day, and after a failure again within an hour. To make it ask
 
 ## Releases
 
-1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update, on both systems: say "On the Mac" or "On Windows" where it matters.
-2. After the merge, start the workflow "Release" (`.github/workflows/release.yml`) on `main`. When the app is built, GitHub asks for an approval, because the next job gets the key for updates.
-3. The result is a draft. Download `Fettle.dmg` and `Fettle-Setup.exe` from it with a browser and try them. If something is wrong, fix it and start the workflow again: it replaces the draft.
+1. In a pull request, raise the version in `Cargo.toml`, run `cargo update --workspace` and describe the news in `CHANGELOG.md`. Fettle shows this text before the update on the Mac, and it is also the text for the Store: say "On the Mac" or "On Windows" where it matters.
+2. After the merge, start the workflow "Release" (`.github/workflows/release.yml`) on `main`. When the Mac app is built, GitHub asks for an approval, because the next job gets the key for updates.
+3. The result is a draft. Download `Fettle.dmg` from it with a browser and try it. If something is wrong, fix it and start the workflow again: it replaces the draft.
 4. Publish the draft. Only this creates the tag, and Fettle offers the update from then on. GitHub can name the previous release for about two minutes longer, and until then "Check now" says "This is the latest version".
+5. For Windows, download the artifact `microsoft-store` from the run of the workflow and upload `Fettle.msix` in [Partner Center](https://partner.microsoft.com/dashboard). Microsoft checks it before users get it.
 
 Never withdraw a published release: installed versions do not go back. Publish a better one instead.
 

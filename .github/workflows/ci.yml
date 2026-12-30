@@ -81,6 +81,11 @@ jobs:
                 frontend=true
                 site=true
                 ;;
+              # The Windows job packs the app with it.
+              scripts/pack-msix.js)
+                frontend=true
+                rust=true
+                ;;
               src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
                 frontend=true
                 ;;
@@ -222,6 +227,8 @@ jobs:
           bunx tauri build --debug --bundles nsis
           --config '{"productName":"Fettle Dev","identifier":"dev.sprotte.fettle.dev"}'
         shell: bash
+      # Only shows whether it can be packed. Windows installs no package without a signature.
+      - run: bun scripts/pack-msix.js target/debug/fettle.exe Fettle.msix --dev
       # For trying a change on a Windows PC without building it there.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
