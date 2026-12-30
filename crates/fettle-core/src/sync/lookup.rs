@@ -80,15 +80,19 @@ impl Login {
     }
 
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words
-    /// in their summary.
-    pub async fn find(&self, query: &str) -> Result<Vec<Issue>, JiraError> {
+    /// in their summary. `project_id` limits the words to one project, but not the key.
+    pub async fn find(
+        &self,
+        query: &str,
+        project_id: Option<&str>,
+    ) -> Result<Vec<Issue>, JiraError> {
         let with_key = async {
             match find_key(query) {
                 Some(key) => self.jira.find_issue(&key).await,
                 None => Ok(None),
             }
         };
-        let (with_key, found) = tokio::try_join!(with_key, self.jira.find(query))?;
+        let (with_key, found) = tokio::try_join!(with_key, self.jira.find(query, project_id))?;
         let search = Search::new(query);
         let (in_summary, elsewhere): (Vec<_>, Vec<_>) = found
             .into_iter()

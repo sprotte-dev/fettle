@@ -17,6 +17,7 @@ import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
 import { useAccount, useSaved } from "../shared/saved";
 import type { ReleaseTask } from "./actions";
+import { AddIssues } from "./AddIssues";
 import { targetsFor } from "./release";
 import "../shared/Sheet.css";
 import "./releases.css";
@@ -33,6 +34,8 @@ export function ReleaseDialog({ task, ...props }: Props) {
   switch (task.kind) {
     case "create":
       return <EditDialog projectId={task.projectId} {...props} />;
+    case "addIssues":
+      return <AddIssues {...task} onFail={props.onDone} onClose={props.onClose} />;
     case "edit":
       return <EditDialog projectId={task.release.projectId} release={task.release} {...props} />;
     case "finish":

@@ -810,8 +810,9 @@ export const saveDashboards = (account: string, dashboards: Dashboard[]) =>
  */
 export const readBoard = (list: ListId) => invoke<Board | null>("read_board", { list });
 
-/** Searches all of Jira. Needs a connection. */
-export const findInJira = (query: string) => invoke<Issue[]>("find_in_jira", { query });
+/** Searches all of Jira, or the texts of one project. Needs a connection. */
+export const findInJira = (query: string, projectId?: string) =>
+  invoke<Issue[]>("find_in_jira", { query, projectId });
 
 /** Finds an issue by its key or a link to it, saves it and returns its ID. */
 export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { keyOrLink });

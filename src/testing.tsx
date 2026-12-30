@@ -476,6 +476,10 @@ async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   await backend.onSave();
   const reporter = reporterIn(edit);
+  if (edit.field === "entries" && edit.value.id === "fixVersions") {
+    for (const release of edit.value.added)
+      (backend.lists[`release:${release.id}`] ??= []).push(id);
+  }
   backend.issues = (backend.issues as Issue[]).map((issue) => {
     if (issue.id !== id || ["comment", "description"].includes(edit.field)) return { ...issue };
     if (reporter) return { ...issue, ...reporter };

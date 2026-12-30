@@ -2,9 +2,19 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import type { Choice, CreateForm, FieldType, NewIssue, Release } from "../backend";
+import type { Choice, CreateForm, FieldType, Issue, NewIssue, Release } from "../backend";
 import { toDay } from "../shared/dates";
-import { backend, EMPTY_CONTENT, makeRelease, renderApp, SYNCED, useBackend } from "../testing";
+import {
+  backend,
+  EMPTY_CONTENT,
+  finishSync,
+  issue,
+  ISSUES,
+  makeRelease,
+  renderApp,
+  SYNCED,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -389,4 +399,93 @@ test("changes fix versions with a click when Fettle has none of their releases",
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const pencil = valueOf("Fix versions").getByRole("button", { name: "Change Fix versions" });
   expect(document.activeElement).toBe(pencil);
+});
+
+/** What `change_issue` gets. */
+const adding = (id: string, release: string) => {
+  const field = { id: "fixVersions", name: "Fix versions", type: "versions" };
+  const value = { ...field, added: [{ id: release, name: release }], removed: [] };
+  return [id, { field: "entries", value }];
+};
+const inProject = (id: string, other: Issue) => ({ ...other, project: { id, key: id, name: id } });
+
+test("adds several issues with the keyboard, but none twice", async () => {
+  const lamp = inProject("1", issue(9, "A lamp for the tea corner", "toDo"));
+  const elsewhere = inProject("2", issue(8, "Sell tea", "toDo"));
+  backend.issues = [...ISSUES, issue(5, "Buy a teapot", "toDo")].map((issue) =>
+    inProject("1", issue),
+  );
+  backend.issues.push(elsewhere);
+  backend.jira = [lamp, elsewhere];
+  const user = await openRelease("Winter");
+  main().getByRole("button", { name: "Add issues" }).focus();
+  await user.keyboard("{Enter}");
+  const dialog = await sheet("Add issues to Winter");
+  const found = () => dialog.getAllByRole("option").map(({ textContent }) => textContent);
+
+  // Without a text, only those that can be added.
+  await waitFor(() =>
+    expect(found()).toEqual(["DEMO-4 Label the tea tins", "DEMO-5 Buy a teapot"]),
+  );
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(main().getAllByRole("option", { hidden: true })).toHaveLength(4));
+
+  await user.keyboard("tea");
+  await waitFor(() =>
+    expect(found()).toEqual([
+      "DEMO-1 Order more tea✓",
+      "DEMO-4 Label the tea tins✓",
+      "DEMO-5 Buy a teapot",
+      "DEMO-9 A lamp for the tea corner",
+    ]),
+  );
+  // The first two are in the release already.
+  await user.keyboard("{Enter}{ArrowDown}{Enter}{ArrowDown}{ArrowDown}{Enter}");
+  await waitFor(() =>
+    expect(backend.requests).toEqual([adding("4", "Winter"), adding("9", "Winter")]),
+  );
+  await waitFor(() => expect(backend.lists["release:Winter"]).toEqual(["1", "2", "3", "4", "9"]));
+});
+
+test("waits for the issue whose key was typed, and offers a refused one again", async () => {
+  const [longer, exact] = ["41", "4"].map((id) => inProject("1", issue(id, `Issue ${id}`, "toDo")));
+  backend.issues = [...ISSUES.slice(0, 3), longer];
+  backend.jira = new Error("Could not reach Jira.");
+  const user = await openRelease("Winter");
+  await user.click(main().getByRole("button", { name: "Add issues" }));
+  const dialog = await sheet("Add issues to Winter");
+  await dialog.findByRole("option", { name: /DEMO-41/ });
+  await user.keyboard("demo-4");
+  await dialog.findByText("Could not reach Jira.");
+  await user.keyboard("{Enter}");
+  expect(dialog.queryByRole("option")).toBeNull();
+
+  let answer!: (found: Issue[]) => void;
+  backend.jira = new Promise<Issue[]>((resolve) => (answer = resolve));
+  await user.clear(dialog.getByRole("combobox"));
+  await user.keyboard("demo-4");
+  await waitFor(() => expect(dialog.queryByRole("option")).toBeNull());
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
+  answer([exact]);
+  await dialog.findByRole("option", { name: "DEMO-4 Issue 4" });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(backend.lists["release:Winter"]).toContain("4"));
+
+  backend.lists["release:Winter"] = ["1", "2", "3"];
+  await finishSync({ changed: { lists: [{ kind: "release", id: "Winter" }] } });
+  await waitFor(() =>
+    expect(dialog.getByRole("option", { name: "DEMO-4 Issue 4" }).ariaChecked).toBe("false"),
+  );
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(backend.lists["release:Winter"]).toContain("4"));
+});
+
+test("only an archived release does not offer to add issues", async () => {
+  const user = await openRelease("Autumn");
+  main().getByRole("button", { name: "Add issues" });
+  await user.click(main().getByRole("button", { name: "Options of Autumn" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Archive" }));
+  await main().findByRole("button", { name: "Unarchive" });
+  expect(main().queryByRole("button", { name: "Add issues" })).toBeNull();
 });
