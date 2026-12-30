@@ -94,7 +94,7 @@ export const hasQuestions = ({ needsInput, resolutions, fields }: Transition) =>
 
 /** Whether there can be fields that the user only sees on request. */
 const mayHaveMore = ({ needsInput, fields, optional, hasUnknownForm }: Transition) =>
-  !needsInput && fields.length === 0 && (hasUnknownForm || optional?.length !== 0);
+  !needsInput && (!optional || (fields.length === 0 && (hasUnknownForm || optional.length > 0)));
 
 /**
  * Whether the user has to see the questions before the status changes. An unfinished form counts as
@@ -106,9 +106,9 @@ export async function needsAnswers(drafts: Drafts, issueId: string, transition: 
   return hasQuestions(transition) || isUnfinished(drafts, issueId, transition);
 }
 
-/** Only knows it once the draft is read. */
+/** Only knows it once the draft is read. One that cannot be read counts, and the form says so. */
 const isUnfinished = (drafts: Drafts, issueId: string, { to, optional }: Transition) =>
-  !!optional?.length && !!drafts.state(issueId, statusForm(to.id)).draft;
+  !!optional?.length && drafts.state(issueId, statusForm(to.id)).draft !== null;
 
 /** Changes the status, or opens Jira when it needs to know more. */
 export const applyTransition = (account: string, { id }: Issue, { to, needsInput }: Transition) =>

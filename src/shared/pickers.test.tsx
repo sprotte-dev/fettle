@@ -193,9 +193,9 @@ test("asks for optional fields on request", async () => {
 });
 
 test("looks for optional fields that an older version has not saved", async () => {
-  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: null }];
+  backend.transitions = [{ ...FORM, optional: null }];
   backend.onLoad = () => {
-    backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+    backend.transitions = [{ ...FORM, optional: [REASON] }];
   };
   const user = await renderApp();
   await user.keyboard("s");
@@ -240,6 +240,17 @@ test("opens an unfinished form although nothing in it is required", async () => 
   await screen.findByRole("option", { name: /^DoneMore fields/ });
   await user.keyboard("{Enter}");
   await screen.findByRole("button", { name: "Reason: Rain" });
+  expect(backend.requests).toEqual([]);
+});
+
+test("does not lose an unfinished form with optional fields that cannot be read", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+  const user = await renderApp();
+  backend.draftError = "The disk is busy";
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Enter}");
+  await screen.findByText(/cannot save this form until you change the status/);
   expect(backend.requests).toEqual([]);
 });
 
