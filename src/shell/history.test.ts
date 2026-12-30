@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
 import { expect, test } from "vitest";
 import { issue } from "../testing";
-import { go, goBack, goForward, openIssue, startAt, withoutIssue } from "./history";
+import {
+  clean,
+  go,
+  goBack,
+  goForward,
+  openIssue,
+  startAt,
+  withoutIssue,
+  type Route,
+} from "./history";
 
 const [tea, kettle, tins] = [1, 2, 3].map((id) => issue(id, `Issue ${id}`, "toDo"));
 const START = startAt({ place: { kind: "mine" } });
@@ -32,9 +41,29 @@ test("does not come back to issues that the user only passes in a list", () => {
   expect(ids).toEqual(["3", "2", undefined]);
 });
 
-test("finds the place in an issue again instead of its comment", () => {
-  const opened = openIssue(START, tea, { isPassing: true, commentId: "7" });
+test("a request for a comment does not start where the user was before", () => {
+  const opened = openIssue(START, tea, { isPassing: true });
   opened.route.issue!.spot.top = 300;
-  const back = goBack(openIssue(opened, kettle, { isPassing: false }));
-  expect(back.route.issue).toMatchObject({ comment: undefined, spot: { top: 300 } });
+  const asked = openIssue(opened, tea, { isPassing: false, commentId: "7" });
+  const back = goBack(openIssue(asked, kettle, { isPassing: false }));
+  expect(back.route.issue).toMatchObject({ comment: { id: "7" }, spot: {} });
+  expect(back.route.issue!.spot.top).toBeUndefined();
+});
+
+test("no step leads to what is on the screen already", () => {
+  const linked = openIssue(openIssue(START, tea, { isPassing: true }), kettle, { isPassing: false });
+  const passedBack = openIssue(linked, tea, { isPassing: true });
+  expect(goBack(passedBack).route.issue).toBeUndefined();
+
+  const passedOn = openIssue(goBack(linked), kettle, { isPassing: true });
+  expect(passedOn.future).toEqual([]);
+});
+
+test("leaves out what is gone", () => {
+  const sprint: Route = { place: { kind: "sprint" } };
+  const visited = go(go(START, { place: { kind: "project", id: "1" } }), sprint);
+  const settle = (route: Route) => (route.place.kind === "project" ? START.route : route);
+  expect(clean(visited, settle).past).toEqual([START.route]);
+  expect(clean(goBack(visited), settle)).toEqual({ ...START, future: [sprint] });
+  expect(clean(START, settle)).toBe(START);
 });

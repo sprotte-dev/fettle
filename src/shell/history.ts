@@ -23,7 +23,7 @@ interface OpenIssue {
   spot: Spot;
 }
 
-/** Where the user has scrolled to. It changes without rendering anything. */
+/** Where the user has scrolled to, from where the texts begin. It changes without rendering. */
 export interface Spot {
   top?: number;
 }
@@ -47,18 +47,40 @@ export function go(history: History, route: Route): History {
 }
 
 /** Changes what is on the screen without a way back. */
-export const replace = (history: History, route: Route): History => ({ ...history, route });
+export const replace = (history: History, route: Route): History =>
+  withoutRepeats({ ...history, route });
+
+/**
+ * Leaves out what is gone. `settle` returns the same route when it is still there, and else what to
+ * show instead if it is on the screen.
+ */
+export function clean(history: History, settle: (route: Route) => Route): History {
+  const isThere = (route: Route) => settle(route) === route;
+  const { route, past, future } = history;
+  if ([route, ...past, ...future].every(isThere)) return history;
+  return withoutRepeats({
+    route: settle(route),
+    past: past.filter(isThere),
+    future: future.filter(isThere),
+  });
+}
+
+/** Otherwise, a step back or forward would seem to do nothing. */
+function withoutRepeats({ route, past, future }: History): History {
+  const differs = (other: Route, index: number, all: Route[]) => !isSame(other, all[index + 1] ?? route);
+  return { route, past: past.filter(differs), future: future.filter(differs) };
+}
 
 export function goBack({ route, past, future }: History): History {
   const last = past.at(-1);
   if (!last) return { route, past, future };
-  return { route: revisit(last), past: past.slice(0, -1), future: [...future, route] };
+  return { route: last, past: past.slice(0, -1), future: [...future, route] };
 }
 
 export function goForward({ route, past, future }: History): History {
   const next = future.at(-1);
   if (!next) return { route, past, future };
-  return { route: revisit(next), past: [...past, route], future: future.slice(0, -1) };
+  return { route: next, past: [...past, route], future: future.slice(0, -1) };
 }
 
 /** Opens the issue next to the list or board, or instead of the one that is open there. */
@@ -69,19 +91,22 @@ export function openIssue(
 ): History {
   const { route } = history;
   const open = route.issue;
-  const isSame = open?.id === issue.id;
+  const isOpen = open?.id === issue.id;
   const next: Route = {
     ...route,
     issue: {
       id: issue.id,
       known: issue,
       isFull: isFull ?? open?.isFull,
-      comment: commentId === undefined ? (isSame ? open.comment : undefined) : { id: commentId },
-      spot: isSame ? open.spot : {},
+      ...(commentId !== undefined
+        ? { comment: { id: commentId }, spot: {} }
+        : isOpen
+          ? { comment: open.comment, spot: open.spot }
+          : { spot: {} }),
     },
   };
   // Otherwise, moving through a list would fill the way back with everything on the way.
-  return isPassing && open ? replace(history, next) : go(history, next);
+  return isPassing && open ? replace({ ...history, future: [] }, next) : go(history, next);
 }
 
 /** The issue no longer covers the list. */
@@ -89,13 +114,6 @@ export const besideList = (route: Route): Route =>
   route.issue ? { ...route, issue: { ...route.issue, isFull: false } } : route;
 
 export const withoutIssue = (route: Route): Route => ({ ...route, issue: undefined });
-
-/** The user has seen the comment and may have scrolled on since then. */
-function revisit(route: Route): Route {
-  const { issue } = route;
-  if (issue?.spot.top === undefined) return route;
-  return { ...route, issue: { ...issue, comment: undefined } };
-}
 
 const isSame = (a: Route, b: Route) =>
   listKey(a.place) === listKey(b.place) && a.filterId === b.filterId && a.issue?.id === b.issue?.id;

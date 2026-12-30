@@ -39,7 +39,7 @@ import { LongFields, longTextsOf } from "./MoreFields";
 import { Summary } from "./Summary";
 import { UploadsContext } from "./uploads";
 import { useFiles } from "./useFiles";
-import { useSpot } from "./useSpot";
+import { saveSpot, useSpot } from "./useSpot";
 import "./IssuePanel.css";
 
 /** The page keeps the first visible one of these in its place when its width changes. */
@@ -101,7 +101,7 @@ export function IssuePanel(props: Props) {
     const before = landmark.getBoundingClientRect().top;
     change();
     page.scrollTop += landmark.getBoundingClientRect().top - before;
-    spot.top = page.scrollTop;
+    saveSpot(page, spot);
   }
   function leaveText() {
     setEditing(undefined);
@@ -180,11 +180,15 @@ export function IssuePanel(props: Props) {
   useLayoutEffect(() => {
     // They scroll on their own next to the texts.
     if (facts.current) facts.current.scrollTop = 0;
-    return () => {
-      awaited.current = undefined;
-    };
   }, [id]);
-  useSpot(scroller, spot, wanted);
+  // Every visit has another one, also those to the same issue.
+  useLayoutEffect(
+    () => () => {
+      awaited.current = undefined;
+    },
+    [spot],
+  );
+  useSpot(scroller, spot, wanted, issue !== undefined);
 
   // Issues the user only passes on the way to another one do not count as opened.
   useEffect(() => {

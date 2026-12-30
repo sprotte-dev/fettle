@@ -106,6 +106,7 @@ import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import {
   besideList,
+  clean,
   go,
   goBack,
   goForward,
@@ -322,7 +323,11 @@ function Window({ savers, session, isNew }: Props) {
       },
       isNarrow: () => narrow().matches,
       closeIssue: () => setHistory((history) => go(history, withoutIssue(history.route))),
-      leaveGoneIssue: () => change(withoutIssue),
+      leaveGoneIssue: () =>
+        setHistory((history) => {
+          const id = history.route.issue?.id;
+          return clean(history, (route) => (route.issue?.id === id ? withoutIssue(route) : route));
+        }),
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);
@@ -374,17 +379,22 @@ function Window({ savers, session, isNew }: Props) {
     });
     return actions;
   });
+  const hasPast = history.past.length > 0;
+  const hasFuture = history.future.length > 0;
   const ways = useMemo((): Ways => {
     /** The focus follows, as after a click on a link. */
     const move = (step: (history: History) => History) => () => {
-      flushSync(() => setHistory(step));
+      flushSync(() => {
+        setHistory(step);
+        setSidebar((current) => ({ ...current, isShownNarrow: false }));
+      });
       actions.parts.panel?.focus();
     };
     return {
-      back: history.past.length > 0 ? move(goBack) : undefined,
-      forward: history.future.length > 0 ? move(goForward) : undefined,
+      back: hasPast ? move(goBack) : undefined,
+      forward: hasFuture ? move(goForward) : undefined,
     };
-  }, [actions, history]);
+  }, [actions, hasPast, hasFuture]);
   useLayoutEffect(() => actions.provide("ways", ways), [actions, ways]);
   useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
   useSettingsMenu(actions);
@@ -469,22 +479,29 @@ function Window({ savers, session, isNew }: Props) {
     allJiraFilters &&
     allFilters && { projects: allProjects, jiraFilters: allJiraFilters, filters: allFilters };
 
+  /** The user or Jira can remove what is on the screen or on the way back. */
+  function settle(route: Route): Route {
+    const { place, filterId } = route;
+    if (place.kind === "dashboard") {
+      const isGone = dashboards && !dashboards.some(({ id }) => id === place.id);
+      return isGone ? { ...route, place: MINE } : route;
+    }
+    if (allProjects && allJiraFilters && titleOf(place, projects, jiraFilters) === undefined) {
+      return { place: MINE };
+    }
+    const isGone = allFilters && filterId !== undefined && !filters.some(({ id }) => id === filterId);
+    return isGone ? { ...route, filterId: undefined } : route;
+  }
+  const settled = clean(history, settle);
+  if (settled !== history) setHistory(settled);
+
   const { route } = history;
   const { place, issue: open, filterId } = route;
-  const setRoute = (route: Route) => setHistory((history) => replace(history, route));
   const filter = filters.find(({ id }) => id === filterId);
   const dashboard =
     place.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
   const placeName =
     place.kind === "dashboard" ? dashboard?.name : titleOf(place, projects, jiraFilters);
-  // The user or Jira can remove what is on the screen.
-  if (place.kind === "dashboard") {
-    if (dashboards && !dashboard) setRoute({ ...route, place: MINE });
-  } else if (allProjects && allJiraFilters && placeName === undefined) {
-    setRoute({ place: MINE });
-  } else if (allFilters && filterId !== undefined && !filter) {
-    setRoute({ ...route, filterId: undefined });
-  }
 
   const shown =
     place.kind === "dashboard"
