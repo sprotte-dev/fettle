@@ -7,7 +7,7 @@ import Insert from "../layouts/Insert.astro";
   title="Privacy policy"
   description="Which personal data the website and the app of Fettle process, and why."
 >
-  <p>For the website and the app of Fettle. Last updated: 29&nbsp;December&nbsp;2026</p>
+  <p>For the website and the app of Fettle. Last updated: 30&nbsp;December&nbsp;2026</p>
   <p>
     This website has no advertising, no user accounts and no analytics. It sets no cookies and
     stores nothing else in your browser.
@@ -41,12 +41,42 @@ import Insert from "../layouts/Insert.astro";
     Fettle talks directly to your Jira site. I receive nothing from the app: no login, no issues and
     no usage data.
   </p>
+  <p>Fettle saves this data on your computer, so that it works quickly and without a connection:</p>
+  <ul>
+    <li>your login: the address of your Jira site, your email address and your API token</li>
+    <li>
+      what it loads from Jira, for example issues, comments, attachments and the names and pictures
+      of people
+    </li>
+    <li>what you write and set in Fettle</li>
+  </ul>
   <p>
-    Downloads and updates come from GitHub. A downloaded Fettle asks GitHub once a day whether there
-    is a new version. If that fails, it tries again about every hour until it works. It only loads
-    that version when you choose to update. GitHub receives your IP address, the time and the name
-    "Fettle", but nothing about you, your Jira or your version of Fettle. You can turn the daily
-    check off in the settings. GitHub's own{" "}
+    The login is in the Keychain of macOS or in the Credential Manager of Windows. Fettle sends it
+    and your changes only to Jira. Jira is a service of Atlassian, and the privacy policy that
+    applies there is the one of Atlassian or of the organization that runs your Jira site.
+  </p>
+  <p>
+    When you log out, Fettle deletes the login and what it has loaded from Jira. Your settings,
+    drafts and changes that are not in Jira yet stay on your computer for your next login. On
+    Windows, uninstalling Fettle deletes them. On a Mac, quit Fettle and delete the folders{" "}
+    <code>~/Library/Application Support/dev.sprotte.fettle</code> and{" "}
+    <code>~/Library/WebKit/dev.sprotte.fettle</code>.
+  </p>
+  <h2>When you download or update the app</h2>
+  <p>
+    On Windows, Fettle comes from the Microsoft Store, which also installs the updates. Fettle
+    itself does not look for new versions there. Microsoft processes data about you and your device
+    for this, and its{" "}
+    <a href="https://privacy.microsoft.com/en-us/privacystatement">privacy statement</a> applies.
+    Microsoft shows me statistics, for example the number of installations and crashes. They do not
+    name you.
+  </p>
+  <p>
+    On a Mac, downloads and updates come from GitHub. A downloaded Fettle asks GitHub once a day
+    whether there is a new version. If that fails, it tries again about every hour until it works.
+    It only loads that version when you choose to update. GitHub receives your IP address, the time
+    and the name "Fettle", but nothing about you, your Jira or your version of Fettle. You can turn
+    the daily check off in the settings. GitHub's own{" "}
     <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">
       privacy statement
     </a>{" "}

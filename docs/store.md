@@ -6,8 +6,8 @@ What Partner Center asks for, to copy. The package comes from the workflow "Rele
 
 | Page | What to choose |
 |---|---|
-| Pricing and availability | All markets, free. **Audience: private**, with a group of the people who try it. Once an app has been public, it cannot become private. |
-| Properties | Category "Productivity". Privacy policy `https://fettle.sprotte.dev/privacy.html`, website `https://fettle.sprotte.dev`, support `https://github.com/sprotte-dev/fettle/issues`. |
+| Pricing and availability | All markets, free, public audience. Once an app has been public, it cannot become private. |
+| Properties | Category "Productivity". Privacy policy `https://fettle.sprotte.dev/privacy.html`, website `https://fettle.sprotte.dev`, support `https://github.com/sprotte-dev/fettle/issues`. It uses personal information: the login and what Jira contains. No backups to OneDrive. |
 | Age ratings | A questionnaire. Fettle is a tool for work. It shows what the user's own team writes in Jira. |
 | Packages | `Fettle.msix`, only for desktop PCs |
 | Submission options | The two texts below. Publish only by hand. |
