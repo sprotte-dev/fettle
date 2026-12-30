@@ -2,9 +2,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import type { CreateForm, FieldType, NewIssue, Release } from "../backend";
+import type { Choice, CreateForm, FieldType, NewIssue, Release } from "../backend";
 import { toDay } from "../shared/dates";
-import { backend, makeRelease, renderApp, SYNCED, useBackend } from "../testing";
+import { backend, EMPTY_CONTENT, makeRelease, renderApp, SYNCED, useBackend } from "../testing";
 
 useBackend();
 
@@ -326,4 +326,67 @@ test("an archived release is not proposed", async () => {
   const { dialog } = await createIn("Summer");
   dialog.getByRole("button", { name: "Kitchen" });
   expect(fixVersions(dialog)).toBeUndefined();
+});
+
+/** Opens the second issue of "My issues", with the versions as a field that can be changed. */
+async function openIssueIn(...versions: Choice[]) {
+  const fixVersions = field("fixVersions", "Fix versions", "versions");
+  const value = { kind: "choices" as const, content: versions };
+  backend.contents["2"] = {
+    ...EMPTY_CONTENT,
+    fields: [
+      { ...fixVersions, value },
+      { ...field("versions", "Affects versions", "versions"), value },
+    ],
+    form: { fields: [fixVersions], canEdit: true, isGeneral: false },
+  };
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("region", { name: "Activity" });
+  const valueOf = (name: string) =>
+    within(screen.getByText(name, { selector: "dt" }).nextSibling as HTMLElement);
+  return { user, valueOf };
+}
+
+test("opens a release from the fix versions of an issue and goes back to it", async () => {
+  const { user, valueOf } = await openIssueIn(
+    { id: "Winter", name: "Winter" },
+    { id: "Spring", name: "Spring" },
+    { id: "elsewhere", name: "Of another project" },
+  );
+  // The page of a release does not have the issues that it affects.
+  expect(valueOf("Affects versions").queryByRole("button")).toBeNull();
+  valueOf("Fix versions").getByText("Of another project");
+  expect(
+    valueOf("Fix versions")
+      .getAllByRole("button")
+      .map((button) => button.textContent || button.getAttribute("aria-label")),
+  ).toEqual(["Winter", "Spring", "Change Fix versions"]);
+
+  valueOf("Fix versions").getByRole("button", { name: "Winter" }).focus();
+  await user.keyboard("{Enter}");
+  await main().findByRole("region", { name: "About Winter" });
+  expect(screen.queryByRole("region", { name: "Open issue" })).toBeNull();
+  await user.keyboard("{Meta>}{ArrowLeft}{/Meta}");
+  await screen.findByRole("article", { name: "DEMO-2" });
+
+  await user.click(valueOf("Fix versions").getByRole("button", { name: "Change Fix versions" }));
+  await screen.findByRole("dialog", { name: "Change Fix versions of DEMO-2" });
+});
+
+test("changes fix versions with a click when Fettle has none of their releases", async () => {
+  const { user, valueOf } = await openIssueIn({ id: "elsewhere", name: "Elsewhere" });
+  backend.options.fixVersions = [{ id: "Winter", name: "Winter" }];
+  valueOf("Fix versions").getByRole("button", { name: "Elsewhere" }).focus();
+  await user.keyboard("{Enter}");
+  await screen.findByRole("dialog", { name: "Change Fix versions of DEMO-2" });
+
+  // Now that one of them opens, the button that has the focus is only for changing them.
+  await user.click(await screen.findByRole("option", { name: "Winter" }));
+  await waitFor(() => valueOf("Fix versions").getByRole("button", { name: "Winter" }));
+  // jsdom does not close a dialog with Esc.
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const pencil = valueOf("Fix versions").getByRole("button", { name: "Change Fix versions" });
+  expect(document.activeElement).toBe(pencil);
 });
