@@ -1,5 +1,6 @@
-import type { MouseEvent, ReactNode, RefObject } from "react";
+import { use, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type {
+  Choice,
   Content,
   Draft,
   Field,
@@ -10,10 +11,12 @@ import type {
   IssueDetails,
 } from "../backend";
 import type { EditorHandle, People } from "../editor/Editor";
+import { ReleasesContext } from "../releases/release";
 import { useActions } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
 import { isEditable, valueText } from "../shared/fieldText";
 import { EditIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { ExternalLink, RichText, type AdfNode } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
 import { isCurrent, LongText } from "./Description";
@@ -86,10 +89,21 @@ interface OtherValueProps {
 /** The value of a field that Fettle only knows by its type. A click changes it. */
 export function OtherValue({ issue, field, form, title }: OtherValueProps) {
   const actions = useActions();
+  const releases = use(ReleasesContext);
   const { id, name, value } = field;
   const known = form?.fields.find((known) => known.id === id);
+  const opensReleases =
+    id === "fixVersions" &&
+    value?.kind === "choices" &&
+    value.content.some(({ id }) => releases.has(id));
   const content = value ? <Value value={value} type={field.type} /> : <None />;
-  const shown = title ? (
+  const shown = opensReleases ? (
+    // All of them have to be in reach, so they take more rows instead of being cut off.
+    <>
+      {title}
+      <FixVersions versions={value.content} releases={releases} />
+    </>
+  ) : title ? (
     <>
       {title}
       <Short text={value ? valueText(value, field.type) : ""}>{content}</Short>
@@ -101,8 +115,8 @@ export function OtherValue({ issue, field, form, title }: OtherValueProps) {
   const label = `Change ${name}`;
   const change = (event: MouseEvent) =>
     actions.shell.pick({ ...known, name, value }, issue, event.currentTarget);
-  // A click opens the link, so changing it has a button of its own.
-  return value?.kind === "url" ? (
+  // A click opens the link or the release, so changing it has a button of its own.
+  return value?.kind === "url" || opensReleases ? (
     <div className="with-edit" data-field={id}>
       {shown}
       <button type="button" aria-label={label} {...tip(label)} onClick={change}>
@@ -113,6 +127,38 @@ export function OtherValue({ issue, field, form, title }: OtherValueProps) {
     <button type="button" data-field={id} {...tip(label)} onClick={change}>
       {shown}
     </button>
+  );
+}
+
+interface FixVersionsProps {
+  versions: Choice[];
+  /** The IDs of those that a click can open. */
+  releases: ReadonlySet<string>;
+}
+
+function FixVersions({ versions, releases }: FixVersionsProps) {
+  const { shell } = useActions();
+  const look = versions.length > 1 ? "label" : undefined;
+  return (
+    <span className="values">
+      {versions.map(({ id, name }) =>
+        releases.has(id) ? (
+          <button
+            key={id}
+            type="button"
+            className={look}
+            {...tip("Open release")}
+            onClick={(event) => shell.showList({ kind: "release", id }, isForTab(event))}
+          >
+            <Short text={name} />
+          </button>
+        ) : (
+          <span key={id} className={look}>
+            {name}
+          </span>
+        ),
+      )}
+    </span>
   );
 }
 

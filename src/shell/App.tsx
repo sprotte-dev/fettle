@@ -34,6 +34,7 @@ import {
   type ListField,
   type ListId,
   type NewVersion,
+  type ProjectChoice,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
@@ -56,7 +57,7 @@ import { StatusOrderDialog } from "../lists/StatusOrderDialog";
 import { useRank } from "../lists/useArrangement";
 import { useStatusOrder } from "../lists/useStatusOrder";
 import type { ReleaseTask } from "../releases/actions";
-import { findRelease } from "../releases/release";
+import { findRelease, ReleasesContext } from "../releases/release";
 import { ReleaseDialog } from "../releases/ReleaseDialog";
 import { ReleasesPage } from "../releases/ReleasesPage";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
@@ -941,7 +942,7 @@ function Window({ savers, session, isNew }: Props) {
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   const FieldsPicker = fieldDialog?.isMain ? MainFieldsPicker : ListFieldsPicker;
   return (
-    <Contexts actions={actions} fields={fields}>
+    <Contexts actions={actions} fields={fields} projects={projects}>
       <div
         className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}
         data-tabs={hasTabs || undefined}
@@ -1150,14 +1151,24 @@ function Window({ savers, session, isNew }: Props) {
 interface ContextProps {
   actions: Actions;
   fields: ListField[];
+  /** The chosen ones. */
+  projects: ProjectChoice[];
   children: ReactNode;
 }
 
-const Contexts = ({ actions, fields, children }: ContextProps) => (
-  <ActionsContext value={actions}>
-    <ListFieldsContext value={fields}>{children}</ListFieldsContext>
-  </ActionsContext>
-);
+function Contexts({ actions, fields, projects, children }: ContextProps) {
+  const releases = useMemo(
+    () => new Set(projects.flatMap(({ releases }) => releases.map(({ id }) => id))),
+    [projects],
+  );
+  return (
+    <ActionsContext value={actions}>
+      <ListFieldsContext value={fields}>
+        <ReleasesContext value={releases}>{children}</ReleasesContext>
+      </ListFieldsContext>
+    </ActionsContext>
+  );
+}
 
 /** What a click opens in a new tab leaves the focus where the user is working. */
 const leavesFocus = (event: MouseEvent) =>

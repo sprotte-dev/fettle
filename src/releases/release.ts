@@ -1,5 +1,9 @@
+import { createContext } from "react";
 import type { Issue, ProjectChoice, Release, ReleaseIssues } from "../backend";
 import { shortDay, toDay } from "../shared/dates";
+
+/** The IDs of those that have a page: Fettle knows none of a project that is not chosen. */
+export const ReleasesContext = createContext<ReadonlySet<string>>(new Set());
 
 export type ReleaseStatus = "unreleased" | "released" | "archived";
 

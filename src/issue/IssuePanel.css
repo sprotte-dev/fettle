@@ -179,7 +179,7 @@
   margin-right: 6px;
 }
 
-.field-line .with-edit button {
+.field-line .with-edit > button {
   margin: -3px -6px;
 }
 
@@ -388,18 +388,34 @@
   display: flex;
 }
 
-.issue-content .with-edit button {
+.with-edit .values {
+  min-width: 0;
+}
+
+/* A value among others that opens something. Its text stays where it would be without a button. */
+.issue-content .values > button {
+  max-width: calc(100% + 8px);
+  margin: -3px 0 -3px -8px;
+}
+
+.issue-content .values > .label {
+  min-height: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.issue-content .with-edit > button {
   flex-wrap: nowrap;
   min-width: 0;
   white-space: nowrap;
 }
 
-.issue-content .with-edit button:first-child > :last-child {
+.issue-content .with-edit > button:first-child > :last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.issue-content .with-edit button:last-child {
+.issue-content .with-edit > button:last-child {
   flex-shrink: 0;
   margin-left: 0;
 }
