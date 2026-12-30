@@ -71,6 +71,8 @@ pub fn of(store: &Store, issue_id: &str) -> Result<Vec<HistoryEntry>, StoreError
             created: created + SignedDuration::from_mins(minutes),
             items,
         })
+        // An issue that the user has just created has not been through all of this.
+        .filter(|entry| entry.created <= issue.updated)
         .collect())
 }
 

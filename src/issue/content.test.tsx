@@ -831,8 +831,8 @@ test("shows who has changed what in words for people", async () => {
   await user.click(show("History"));
 
   await waitFor(() => expect(shownChanges()).toHaveLength(6));
-  expect(document.querySelector(".change")!.textContent).toMatch(
-    /^Demo Person created the issue 31/,
+  expect(document.querySelector(".change")!.textContent).toBe(
+    `Demo Person created the issue ${fullDate("2026-10-31T10:00Z")}`,
   );
   expect(shownChanges().slice(1)).toEqual([
     "Status: To Do → Done, Assignee: Demo Person → None",
@@ -864,16 +864,19 @@ test("mixes comments and changes, and remembers the choice for other issues", as
 
 test("hides changes from before the oldest comment until that comment is there", async () => {
   backend.comments["2"] = [comment(5, "Fifth")];
-  backend.olderComments["2"] = [comment(1, "First")];
+  backend.olderComments["2"] = [comment(3, "Third"), comment(4, "Fourth")];
   backend.history["2"] = [change(2, NEW_STATUS), change(6, NEW_STATUS)];
   const user = await open();
   await user.click(show("All"));
   await waitFor(() => expect(shownChanges()).toHaveLength(1));
+  // Someone deletes one, and the issue here still counts it.
+  backend.olderComments["2"] = [comment(3, "Third")];
 
   await user.click(show("Show older activity"));
 
-  await waitFor(() => expect(shownChanges()).toHaveLength(2));
-  expect(shownComments()).toEqual(["First", "Fifth"]);
+  await waitFor(() => expect(shownComments()).toEqual(["Third", "Fifth"]));
+  expect(shownChanges()).toHaveLength(2);
+  expect(activity().queryByRole("button", { name: /older/ })).toBeNull();
 });
 
 test("begins with the latest changes of a long history", async () => {
@@ -934,7 +937,8 @@ test("shows everything that is here even if Jira does not send the older comment
 test("leaves the comment field in its place when the history arrives", async () => {
   localStorage.setItem(`${SESSION.account} activity`, "all");
   backend.comments["2"] = [comment(1, "First")];
-  backend.history["2"] = [change(2, NEW_STATUS), change(3, NEW_STATUS)];
+  const { promise, resume } = pause();
+  backend.history["2"] = promise.then(() => [change(2, NEW_STATUS), change(3, NEW_STATUS)]);
   const user = await open();
   const page = screen.getByRole("article", { name: "DEMO-2" });
   await user.keyboard("c");
@@ -946,6 +950,7 @@ test("leaves the comment field in its place when the history arrives", async () 
   });
   page.scrollTop = 50;
 
+  await resume();
   await waitFor(() => expect(shownChanges()).toHaveLength(2));
   expect(page.scrollTop).toBe(250);
   vi.restoreAllMocks();

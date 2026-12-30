@@ -344,7 +344,8 @@ export const ISSUES: Issue[] = ROWS.map(
 );
 
 /** What Jira would answer when it is asked for the history of an issue. */
-export function historyOf({ id, status, priority, assignee, reporter, created }: Issue) {
+export function historyOf(issue: Issue) {
+  const { id, status, priority, assignee, reporter, created, updated } = issue;
   const value = (text: string, id: string | null = null) => ({ id, text });
   const after = (hours: number) => new Date(Date.parse(created!) + hours * HOUR).toISOString();
   const history: HistoryEntry[] = [
@@ -366,7 +367,8 @@ export function historyOf({ id, status, priority, assignee, reporter, created }:
     ];
     history.push({ id: `${id} status`, author: assignee, created: after(20), items });
   }
-  return history;
+  // An issue that the user has just created has not been through all of this.
+  return history.filter((entry) => Date.parse(entry.created) <= Date.parse(updated));
 }
 
 export const LABELS = [...new Set(ISSUES.flatMap(({ labels }) => labels))].sort();

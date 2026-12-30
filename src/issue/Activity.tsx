@@ -54,14 +54,12 @@ export function Activity(props: Props) {
   const { commentCount, comments: latest } = details;
   const hasComments = view !== "history";
   const hasChanges = view !== "comments";
-  const { older, error, isLoading, load, isExpanded, expand, keepPlace, section } = useOlder(
-    details,
-    spot,
-    onLeave,
-  );
+  const { older, isComplete, error, isLoading, load, isExpanded, expand, keepPlace, section } =
+    useOlder(details, spot, onLeave);
   const history = useHistory(details, hasChanges, keepPlace);
   const comments = [...older, ...latest];
-  const missing = commentCount - comments.length;
+  // Someone can have deleted one since then, and the issue still counts it.
+  const missing = isComplete ? 0 : commentCount - comments.length;
   /** The last one that has stood out long enough, or that is missing. Coming back is no new request. */
   const [done, setDone] = useState(spot.top === undefined ? undefined : wanted);
   const sought = wanted === done ? undefined : wanted;
@@ -208,6 +206,8 @@ function inOrder(comments: Comment[], changes: HistoryEntry[]): Item[] {
 function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLeave: () => void) {
   const section = useRef<HTMLElement>(null);
   const [loaded, setLoaded] = useState<Comment[]>();
+  /** The version of the issue that `loaded` belongs to. */
+  const [loadedFrom, setLoadedFrom] = useState<string | null>();
   const [error, setError] = useState<string>();
   const [isLoading, setLoading] = useState(false);
   /** Whether the user wants to see more than the latest changes. */
@@ -237,7 +237,6 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
 
   function expand() {
     keepPlace();
-    spot.hasOlderChanges = true;
     setExpanded(true);
   }
 
@@ -250,6 +249,7 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
       if (!isLatest()) return {};
       keepPlace();
       setLoaded(all);
+      setLoadedFrom(detailsFrom);
       return { all };
     } catch (error) {
       return isLatest() ? { error: String(error) } : {};
@@ -265,6 +265,11 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
     setLoading(false);
     return outcome;
   }
+
+  // A notification about the same issue begins with a new spot.
+  useEffect(() => {
+    if (isExpanded) spot.hasOlderChanges = true;
+  }, [spot, isExpanded]);
 
   const loadAgain = useEffectEvent(load);
   useEffect(() => {
@@ -294,5 +299,6 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   const older = (loaded ?? []).filter(
     ({ id, created }) => !known.has(id) && Date.parse(created) <= first,
   );
-  return { section, older, error, isLoading, load, isExpanded, expand, keepPlace };
+  const isComplete = loadedFrom === detailsFrom;
+  return { section, older, isComplete, error, isLoading, load, isExpanded, expand, keepPlace };
 }

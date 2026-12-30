@@ -180,7 +180,7 @@ const freshBackend = () => ({
   /** Those that only `all_comments` returns, or why it fails, by issue ID. */
   olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
   /** What `issue_history` returns, or why it fails, by issue ID. */
-  history: {} as Record<string, HistoryEntry[] | Error>,
+  history: {} as Record<string, HistoryEntry[] | Promise<HistoryEntry[]> | Error>,
   /** By issue ID. All others have nothing. */
   contents: {} as Record<string, Content>,
   /** Of every issue that is loaded. */
