@@ -513,6 +513,32 @@ test("adds nothing once someone else has archived the release", async () => {
   expect(backend.requests).toEqual([]);
 });
 
+test("adds nothing while the issues of the release cannot be read", async () => {
+  backend.issues = [...ISSUES, issue(5, "Buy a teapot", "toDo")].map((issue) =>
+    inProject("1", issue),
+  );
+  const user = await openRelease("Winter");
+  await user.click(main().getByRole("button", { name: "Add issues" }));
+  const dialog = await sheet("Add issues to Winter");
+  await dialog.findByRole("option", { name: /DEMO-5/ });
+
+  const changed = { lists: [{ kind: "release" as const, id: "Winter" }] };
+  Object.defineProperty(backend.lists, "release:Winter", {
+    configurable: true,
+    get() {
+      throw "The disk is full";
+    },
+  });
+  await finishSync({ changed });
+  await dialog.findByText("The disk is full");
+  await user.keyboard("{Enter}");
+  expect(backend.requests).toEqual([]);
+
+  backend.lists = { "release:Winter": ["1", "2", "3"] };
+  await finishSync({ changed });
+  await dialog.findByRole("option", { name: /DEMO-5/ });
+});
+
 test("only an archived release does not offer to add issues", async () => {
   const user = await openRelease("Autumn");
   main().getByRole("button", { name: "Add issues" });

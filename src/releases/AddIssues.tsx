@@ -25,7 +25,7 @@ export function AddIssues({ release, project, anchor, onFail, onClose }: Props) 
   // Someone else can archive or delete it meanwhile.
   const isOpen = project?.releases.some((other) => other.id === id && !other.isArchived);
   const account = useAccount();
-  const { value: list } = useList({ kind: "release", id });
+  const { value: list, error: listError } = useList({ kind: "release", id });
   const [query, setQuery] = useState("");
   const search = useIssueSearch(query, project);
   const [error, setError] = useState<string>();
@@ -91,7 +91,8 @@ export function AddIssues({ release, project, anchor, onFail, onClose }: Props) 
       }}
       error={
         isOpen
-          ? (search.error ?? error ?? (isFound ? undefined : search.jiraError))
+          ? // Without the list, nobody can see what is in the release already.
+            (listError ?? search.error ?? error ?? (isFound ? undefined : search.jiraError))
           : `${name} cannot get issues any more.`
       }
       empty={
