@@ -6,6 +6,13 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
+/// Where the program looks for the folder with its data.
+const HOME: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "HOME"
+};
+
 async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(path("/rest/api/3/myself"))
@@ -49,7 +56,7 @@ fn two_issues() -> Value {
 fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .args(arguments)
-        .env("HOME", home.path())
+        .env(HOME, home.path())
         .env("FETTLE_SITE", jira)
         .env("FETTLE_EMAIL", "demo@example.com")
         .env("FETTLE_TOKEN", "demo-token")
@@ -121,7 +128,7 @@ fn refuses_an_incomplete_login_from_the_environment() {
 
     let fetch = Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .arg("fetch")
-        .env("HOME", home.path())
+        .env(HOME, home.path())
         .env("FETTLE_SITE", "example.atlassian.net")
         .env_remove("FETTLE_EMAIL")
         .env_remove("FETTLE_TOKEN")
