@@ -52,10 +52,50 @@ test("covers the list in a small window", async () => {
 
   await user.keyboard("{Enter}");
   expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
+  // There is no other view than the full one.
+  expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
+  await user.keyboard("{Enter}z");
   await user.click(screen.getByRole("button", { name: "‹ My issues" }));
 
   expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
   expect(screen.queryByRole("article")).toBeNull();
+});
+
+test("covers the list in the full view and still moves through it", async () => {
+  const user = await renderApp();
+
+  await user.keyboard("{Enter}{Enter}");
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
+  await user.keyboard("j");
+  const article = screen.getByRole("article", { name: "DEMO-4" });
+  expect(document.activeElement).toBe(article);
+  await user.keyboard("f");
+  expect(screen.queryByRole("search")).toBeNull();
+
+  await user.keyboard("{Escape}");
+  screen.getByRole("article", { name: "DEMO-4" });
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(selected()).toContain("DEMO-4");
+});
+
+test("opens the full view straight from the list and leads back to it", async () => {
+  const user = await renderApp();
+
+  await user.keyboard("z");
+  screen.getByRole("article", { name: "DEMO-2" });
+  await user.click(screen.getByRole("button", { name: "‹ My issues" }));
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("listbox"));
+
+  // The next issue starts next to the list again.
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Full view" }));
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Full view" }));
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
 });
 
 test("closes an open issue that is no longer saved", async () => {

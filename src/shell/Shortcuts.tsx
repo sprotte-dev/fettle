@@ -17,6 +17,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "first",
       "last",
       "open",
+      "fullView",
       "preview",
       "close",
       "filter",

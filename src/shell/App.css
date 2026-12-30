@@ -21,8 +21,23 @@
 }
 
 /* Leaves room for the window buttons. */
-.app:not(.with-sidebar) .page .toolbar {
+.app:not(.with-sidebar) .page .toolbar,
+.app[data-covered]:not(.with-sidebar) .issue-panel .toolbar {
   padding-left: 84px;
+}
+
+.app[data-covered] > :is(.page, .issue-panel) {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+.app.with-sidebar[data-covered] > :is(.page, .issue-panel) {
+  grid-column-start: 2;
+}
+
+.app[data-covered] > .issue-panel {
+  z-index: 1;
+  width: auto;
+  border-left: 0;
 }
 
 .page > .list {
@@ -35,19 +50,8 @@
 
 /* The same width as in App.tsx */
 @media (max-width: 760px) {
-  .page,
-  .app > .issue-panel {
+  .page {
     grid-area: 1 / 1 / 2 / -1;
-  }
-
-  .app > .issue-panel {
-    z-index: 1;
-    width: auto;
-    border-left: 0;
-  }
-
-  .issue-panel .toolbar {
-    padding-left: 84px;
   }
 }
 

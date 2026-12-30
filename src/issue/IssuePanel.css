@@ -17,6 +17,7 @@
 }
 
 .issue {
+  container: issue / size;
   flex: 1;
   /* `Comments` keeps the place itself. */
   overflow-anchor: none;
@@ -33,7 +34,7 @@
 }
 
 /* The field takes exactly the place of the title. */
-.issue-content > :is(h1, .summary-field) {
+.issue-head > :is(h1, .summary-field) {
   display: block;
   width: calc(100% + 16px);
   margin: -4px -8px;
@@ -49,12 +50,12 @@
   overflow-wrap: anywhere;
 }
 
-.issue-content > h1:hover,
+.issue-head > h1:hover,
 .rich-text.editable:hover {
   background: var(--chrome);
 }
 
-.issue-content > .summary-field + p {
+.issue-head > .summary-field + p {
   margin-top: 8px;
 }
 
@@ -75,6 +76,41 @@
 .unsaved button {
   flex-shrink: 0;
   color: var(--patina);
+}
+
+/* With enough space, the fields stay in sight next to the texts. */
+@container issue (min-width: 880px) {
+  .issue-content {
+    display: grid;
+    grid-template: "head facts" auto "body facts" 1fr / minmax(0, 1fr) 300px;
+    column-gap: 32px;
+    max-width: 1080px;
+    padding: 24px 32px 64px;
+  }
+
+  .issue-head {
+    grid-area: head;
+    margin-bottom: 20px;
+  }
+
+  .issue-body {
+    grid-area: body;
+  }
+
+  .facts {
+    grid-area: facts;
+    align-self: start;
+    position: sticky;
+    top: 24px;
+    max-height: calc(100cqh - 48px);
+    padding-left: 24px;
+    overflow-y: auto;
+    border-left: 1px solid var(--line);
+  }
+
+  .issue-content .facts dl {
+    margin-top: 0;
+  }
 }
 
 .issue-content dl {

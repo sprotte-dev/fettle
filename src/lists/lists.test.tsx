@@ -194,6 +194,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     .map((item) => item.textContent);
   expect(names).toEqual([
     "Open ↵",
+    "Full view Z",
     "Change status S",
     "Assign A",
     "Change priority P",

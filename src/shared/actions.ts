@@ -44,6 +44,10 @@ export interface Shell {
    * at the comment, or else at the top, unless the issue is open already.
    */
   open: (issue: Issue, takesFocus: boolean, commentId?: string) => void;
+  /** Lets the issue cover the list. Otherwise like `open`. */
+  openFull: (issue: Issue, commentId?: string) => void;
+  /** Shows the list next to the open issue again. */
+  leaveFull: () => void;
   closeIssue: () => void;
   /**
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
@@ -134,8 +138,11 @@ export interface View {
 export interface Panel {
   issue?: Issue;
   focus: () => void;
-  /** Whether the view behind it is out of reach, because the window is small. */
+  hasFocus: () => boolean;
+  /** Whether the view behind it is out of reach. */
   coversView: boolean;
+  /** Whether the user has chosen that. A small window leaves no choice. */
+  isFull: boolean;
   editSummary?: () => void;
   editDescription?: () => void;
   comment?: () => void;
@@ -241,7 +248,10 @@ const pick = (name: string, field: Field, key: string): Action => ({
 /** Only for the open issue. */
 const onPage = (
   name: string,
-  act: Exclude<keyof Panel, "issue" | "focus" | "coversView" | "editField">,
+  act: Exclude<
+    keyof Panel,
+    "issue" | "focus" | "hasFocus" | "coversView" | "isFull" | "editField"
+  >,
   key?: string,
 ): Action => ({
   name,
@@ -279,18 +289,34 @@ const share = (
   prepare: ({ shell, issue }) => issue && (() => run(issue, shell.tell)),
 });
 
+/** Where the page of the issue starts. An open one stays where the user has scrolled to. */
+const startOf = (issue: Issue, { view, panel }: Context) =>
+  panel?.issue?.id === issue.id ? undefined : view?.commentOf?.(issue);
+
 const ALL = {
   open: {
     name: "Open",
     keys: ["Enter"],
     isInMenu: true,
-    prepare: ({ shell, issue, view, panel }) =>
-      issue &&
-      (() => {
-        // The user may have scrolled on since then.
-        const isOpen = panel?.issue?.id === issue.id;
-        shell.open(issue, true, isOpen ? undefined : view?.commentOf?.(issue));
-      }),
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      if (!issue) return;
+      // The second Enter goes further than the first one.
+      const isDone = panel?.issue?.id === issue.id && panel.hasFocus();
+      if (isDone) return panel.coversView ? undefined : () => shell.openFull(issue);
+      return () => shell.open(issue, true, startOf(issue, context));
+    },
+  },
+  fullView: {
+    name: "Full view",
+    keys: ["z"],
+    isInMenu: true,
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      if (panel?.isFull) return shell.leaveFull;
+      if (!issue || panel?.coversView) return;
+      return () => shell.openFull(issue, startOf(issue, context));
+    },
   },
   status: pick("Change status", "status", "s"),
   assignee: pick("Assign", "assignee", "a"),
@@ -428,8 +454,11 @@ const ALL = {
     name: "Close",
     keys: ["Escape"],
     isKeyOnly: true,
-    prepare: ({ shell, view, panel, overlay }) =>
-      overlay?.close ?? (panel ? shell.closeIssue : view?.leave),
+    prepare: ({ shell, view, panel, overlay }) => {
+      if (overlay) return overlay.close;
+      if (!panel) return view?.leave;
+      return panel.isFull ? shell.leaveFull : shell.closeIssue;
+    },
   },
   search: {
     name: "Search",

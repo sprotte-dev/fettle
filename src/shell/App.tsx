@@ -114,6 +114,8 @@ interface Route {
   filterId?: number;
   /** The open issue next to it. */
   issueId?: string;
+  /** Whether the issue covers the list. It always does in a small window. */
+  isFull?: boolean;
   /** Where the page of the issue starts. Every request is another object. */
   comment?: { id: string };
 }
@@ -130,7 +132,7 @@ type Dialog =
   /** The one that the user decides about, even when Fettle finds another one meanwhile. */
   | NewVersion;
 
-/** Below this width, the open issue covers everything. `App.css` has the same number. */
+/** Below this width, an open issue always covers the list. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
 
 const MINE: Place = { kind: "mine" };
@@ -146,7 +148,8 @@ const PROJECT_HINTS: ActionId[] = ["open", "status", "filter", "switchLayout"];
 const BOARD_HINTS: ActionId[] = ["open", "cardRight", "status", "filter"];
 const INBOX_HINTS: ActionId[] = ["open", "preview", "read", "readAll"];
 const DASHBOARD_HINTS: ActionId[] = ["open", "status", "columnRight", "tileMenu", "addToDashboard"];
-const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "close"];
+const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "fullView", "close"];
+const NARROW_HINTS = ISSUE_HINTS.filter((id) => id !== "fullView");
 
 function hintsFor({ kind }: Place) {
   if (kind === "dashboard") return DASHBOARD_HINTS;
@@ -282,6 +285,19 @@ function Window({ savers, session, isNew }: Props) {
     const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
     const toggle = (dialog: Dialog) =>
       setDialog((open) => (open === dialog ? undefined : dialog));
+    function show(issue: Issue, takesFocus: boolean, commentId?: string, isFull?: boolean) {
+      flushSync(() => {
+        setKnown(issue);
+        setRoute((route) => {
+          const current = route.issueId === issue.id ? route.comment : undefined;
+          const comment = commentId === undefined ? current : { id: commentId };
+          return { ...route, issueId: issue.id, comment, isFull: isFull ?? route.isFull };
+        });
+        hideOverlay();
+      });
+      const { panel } = actions.parts;
+      if (takesFocus || panel?.coversView) panel?.focus();
+    }
     const actions: Actions = new Actions({
       showList(list) {
         setRoute({ place: list });
@@ -293,19 +309,11 @@ function Window({ savers, session, isNew }: Props) {
         setRoute({ place: view.list, filterId: id });
         hideOverlay();
       },
-      open(issue, takesFocus, commentId) {
-        flushSync(() => {
-          setKnown(issue);
-          setRoute((route) => {
-            const current = route.issueId === issue.id ? route.comment : undefined;
-            const comment = commentId === undefined ? current : { id: commentId };
-            return { ...route, issueId: issue.id, comment };
-          });
-          hideOverlay();
-        });
-        if (takesFocus || narrow().matches) actions.parts.panel?.focus();
-      },
-      closeIssue: () => setRoute((route) => ({ ...route, issueId: undefined })),
+      open: show,
+      openFull: (issue, commentId) => show(issue, true, commentId, true),
+      leaveFull: () => setRoute((route) => ({ ...route, isFull: false })),
+      closeIssue: () =>
+        setRoute((route) => ({ ...route, issueId: undefined, isFull: undefined })),
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);
@@ -574,11 +582,14 @@ function Window({ savers, session, isNew }: Props) {
   }
 
   const closeDialog = () => setDialog(undefined);
-  const isCovered = isNarrow && issueId !== undefined;
+  const isCovered = issueId !== undefined && (isNarrow || route.isFull === true);
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
     <Contexts actions={actions} fields={fields}>
-      <div className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}>
+      <div
+        className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}
+        data-covered={isCovered || undefined}
+      >
         {isSidebarShown && (
           <Sidebar
             current={place}
@@ -605,12 +616,13 @@ function Window({ savers, session, isNew }: Props) {
             known={known}
             comment={route.comment}
             inboxItem={inbox.value?.find(({ issue }) => issue.id === issueId)}
-            back={isNarrow ? (filter?.name ?? title) : undefined}
+            back={isCovered ? (filter?.name ?? title) : undefined}
+            isFull={isCovered && !isNarrow}
           />
         )}
         <Footer
           notice={notice?.text}
-          hints={issueId !== undefined ? ISSUE_HINTS : hintsFor(place)}
+          hints={issueId === undefined ? hintsFor(place) : isNarrow ? NARROW_HINTS : ISSUE_HINTS}
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}
