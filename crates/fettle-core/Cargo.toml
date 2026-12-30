@@ -10,12 +10,18 @@ futures-util = { version = "0.3", default-features = false, features = ["alloc"]
 jiff = { workspace = true }
 reqwest = { version = "0.13", features = ["gzip", "json", "multipart", "query", "stream"] }
 rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }
-rustix = { version = "1", features = ["process"] }
-security-framework = "3"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = "2"
 tokio = { workspace = true, features = ["fs", "io-util"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 flate2 = "1"

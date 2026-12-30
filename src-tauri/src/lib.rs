@@ -5,17 +5,17 @@ use std::sync::Mutex;
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::store::{Store, StoreError};
-use tauri::{
-    AppHandle, Emitter, Manager, Url, WindowEvent, Wry,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    plugin::TauriPlugin,
-};
+use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 mod commands;
+#[cfg(target_os = "macos")]
+mod mac_menu;
 #[cfg(feature = "measure")]
 mod measure;
 mod notifications;
 mod sync;
+// Only the menu, the Dock and notifications bring the window back.
+#[cfg(target_os = "macos")]
 mod window;
 
 use commands::{board, create, files, filters, inbox, issue, links, lists, setup, updates};
@@ -80,40 +80,29 @@ fn stay_in_app() -> TauriPlugin<Wry> {
 }
 
 fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
-    url.scheme() == "tauri" || dev_url.is_some_and(|dev_url| dev_url.origin() == url.origin())
-}
-
-const SETTINGS: &str = "settings";
-
-/// The usual menu of a Mac app, with the settings where every app has them.
-fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
-    let menu = Menu::default(app)?;
-    if let Some(app_menu) = menu.items()?.first().and_then(|item| item.as_submenu()) {
-        let settings = MenuItem::with_id(app, SETTINGS, "Settings…", true, Some("CmdOrCtrl+,"))?;
-        app_menu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
-    }
-    Ok(menu)
+    let is_app = if cfg!(windows) {
+        // Apps cannot have a scheme of their own there.
+        url.as_str().starts_with("http://tauri.localhost/")
+    } else {
+        url.scheme() == "tauri"
+    };
+    is_app || dev_url.is_some_and(|dev_url| dev_url.origin() == url.origin())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = mac_menu::add(builder);
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(stay_in_app())
-        .menu(menu)
-        .on_menu_event(|app, event| {
-            if event.id() == SETTINGS {
-                window::show(app);
-                app.emit(SETTINGS, ()).expect("the event is valid JSON");
-            }
-        })
         .manage(LocalStore::default())
         .manage(setup::LoginCheck::default())
         .manage(updates::Updates::default())
         .manage(sync::Background::default())
         .manage(notifications::Clicks::default())
-        .manage(window::Closing::default())
         .manage(files::Files::default())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
@@ -125,6 +114,7 @@ pub fn run() {
             let cache = app.state::<files::Files>().cache();
             cache.remove_unfinished();
             notifications::listen(app.handle());
+            #[cfg(target_os = "macos")]
             window::listen(app.handle());
             #[cfg(debug_assertions)]
             if demo::is_active() {
@@ -143,7 +133,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(true) => window.state::<sync::Background>().window_focused(),
-            // A measurement cannot go on without its window.
+            // A measurement cannot go on without its window. On Windows, nothing could bring it back.
+            #[cfg(target_os = "macos")]
             WindowEvent::CloseRequested { api, .. } if cfg!(not(feature = "measure")) => {
                 api.prevent_close();
                 window::close(window);
@@ -242,7 +233,9 @@ pub fn run() {
         .expect("error while building tauri application");
     #[cfg(feature = "measure")]
     measure::run(app);
-    #[cfg(not(feature = "measure"))]
+    #[cfg(all(not(feature = "measure"), not(target_os = "macos")))]
+    app.run(|_, _| {});
+    #[cfg(all(not(feature = "measure"), target_os = "macos"))]
     app.run(|app, event| {
         // A click on the Dock icon, or opening Fettle again.
         if let tauri::RunEvent::Reopen { .. } = event {
@@ -260,7 +253,16 @@ mod tests {
         let allowed = |url: &str, dev_url: Option<&Url>| is_app_url(&url.parse().unwrap(), dev_url);
         let dev_url = "http://localhost:1420".parse().unwrap();
 
-        assert!(allowed("tauri://localhost", None));
+        let (app, elsewhere) = if cfg!(windows) {
+            (
+                "http://tauri.localhost",
+                "http://tauri.localhost.example.com",
+            )
+        } else {
+            ("tauri://localhost", "http://tauri.localhost")
+        };
+        assert!(allowed(app, None));
+        assert!(!allowed(elsewhere, None));
         assert!(!allowed("https://example.com", None));
         assert!(!allowed("file:///etc/passwd", None));
         assert!(!allowed("http://localhost:1420", None));
