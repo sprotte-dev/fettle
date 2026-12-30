@@ -66,10 +66,16 @@ const status = (kind: Status, cx: number, cy: number) =>
     : `<circle class="s" cx="${cx}" cy="${cy}" r="5.75"/>` +
       (kind === "progress" ? `<path class="k" d="M${cx} ${n(cy - 3.5)}a3.5 3.5 0 0 1 0 7Z"/>` : "");
 
-const PROJECTS = [["Online shop", "Shop sprint"], ["Smart kettle", "Kettle repairs"], ["Tea room"]];
+const PROJECTS = [
+  ["Online shop", "Shop sprint", "Releases"],
+  ["Smart kettle", "Kettle repairs", "Releases"],
+  ["Tea room", "Releases"],
+];
 /** `isNew` is how it looks before anyone has made a dashboard or saved a filter. */
 export function sidebar({ w = 200, h = 732, isNew = false } = {}) {
   let o = [22, 42, 62].map((x) => `<circle class="s" cx="${x}" cy="20" r="6"/>`).join("");
+  // Back and forward.
+  o += L(`m${w - 45.5} 15-5 5 5 5m21-10 5 5-5 5`, "i");
   o +=
     rect(8, 70, w - 17, 26, 4, "mark") +
     T(16, 57, "Inbox") +
@@ -88,10 +94,11 @@ export function sidebar({ w = 200, h = 732, isNew = false } = {}) {
   }
   const setup = h - 73.5;
   let y = isNew ? 209 : 352;
-  for (const [project, board] of PROJECTS) {
-    if (y + 26 > (isNew ? h : setup - 16)) break;
-    o += T(16, y, project, "b") + (board ? T(26, y + 26, board) : "");
-    y += 64;
+  for (const [project, ...pages] of PROJECTS) {
+    if (y + pages.length * 26 > (isNew ? h : setup - 16)) break;
+    o += T(16, y, project, "b");
+    pages.forEach((page, i) => (o += T(26, y + (i + 1) * 26, page)));
+    y += 38 + pages.length * 26;
   }
   if (isNew) return o;
   return (
