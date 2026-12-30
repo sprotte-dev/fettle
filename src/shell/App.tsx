@@ -363,12 +363,19 @@ function Window({ savers, session, isNew }: Props) {
       toggleShortcuts: () => toggle("shortcuts"),
       // The menu of the app and the window can both react to the same key.
       openSettings: () => setDialog("settings"),
-      toggleSidebar: () =>
-        setSidebar(({ isShown, isShownNarrow }) =>
-          narrow().matches
-            ? { isShown, isShownNarrow: !isShownNarrow }
-            : { isShown: !isShown, isShownNarrow },
-        ),
+      toggleSidebar() {
+        const { panel } = actions.parts;
+        const toggle = () =>
+          flushSync(() =>
+            setSidebar(({ isShown, isShownNarrow }) =>
+              narrow().matches
+                ? { isShown, isShownNarrow: !isShownNarrow }
+                : { isShown: !isShown, isShownNarrow },
+            ),
+          );
+        if (panel) panel.keepPlace(toggle);
+        else toggle();
+      },
     });
     return actions;
   });

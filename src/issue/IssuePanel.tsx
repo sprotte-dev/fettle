@@ -41,8 +41,8 @@ import { useFiles } from "./useFiles";
 import { useScrollToComment } from "./useScrollToComment";
 import "./IssuePanel.css";
 
-/** The page keeps the first one of these in its place when its width changes. */
-const LANDMARKS = "h1, h2, li, form, .rich-text > *";
+/** The page keeps the first visible one of these in its place when its width changes. */
+const LANDMARKS = "h1, h2, li, tr, form, .rich-text > *, .rich-text p";
 
 interface Props {
   id: string;
@@ -87,9 +87,13 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
   function keepPlace(change: () => void) {
     const page = scroller.current!;
     const { top } = page.getBoundingClientRect();
-    const landmark = [...page.querySelectorAll(LANDMARKS)].find(
-      (element) => element.getBoundingClientRect().bottom > top,
+    const visible = [...page.querySelectorAll(LANDMARKS)].filter(
+      // The fields can stay in sight while the texts scroll.
+      (element) => !facts.current?.contains(element) && element.getBoundingClientRect().bottom > top,
     );
+    // Of a list and its items, it is the item at the top of the page.
+    const landmark =
+      visible.findLast((element) => element.getBoundingClientRect().top <= top) ?? visible[0];
     if (!landmark || page.scrollTop === 0) return change();
     const before = landmark.getBoundingClientRect().top;
     change();

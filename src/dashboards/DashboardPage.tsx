@@ -153,15 +153,15 @@ export function DashboardPage(props: Props) {
     const row = document.getElementById(rowId(elementId(current!.key), selected.id));
     row?.scrollIntoView({ block: "nearest" });
   });
-  const isBeside = isOpen && !isCovered;
-  const shown = useRef({ reveal, isBeside });
+  const shown = useRef({ reveal, isOpen, isCovered });
   useEffect(() => {
     // A dashboard that comes back stays where the user has left it.
-    if (shown.current.reveal === reveal && shown.current.isBeside === isBeside) return;
-    shown.current = { reveal, isBeside };
+    const { current: before } = shown;
+    shown.current = { reveal, isOpen, isCovered };
+    if (before.reveal === reveal && before.isOpen === isOpen && before.isCovered === isCovered) return;
     // An open issue takes so much space that the columns can go on top of each other.
     showCurrent();
-  }, [reveal, isBeside]);
+  }, [reveal, isOpen, isCovered]);
 
   /** Goes to an issue with the keyboard. An open one follows. */
   function goTo(tile: FilledTile, index: number) {
