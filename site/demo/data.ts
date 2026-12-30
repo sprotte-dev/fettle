@@ -697,6 +697,7 @@ const TRANSITIONS: Transition[] = Object.values(STATUSES).map((to) => ({
       ? ["Done", "Won't do", "Duplicate"].map((name) => ({ id: name, name }))
       : [],
   fields: [],
+  optional: [],
   hasUnknownForm: false,
 }));
 

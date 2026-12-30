@@ -50,5 +50,6 @@ for theme in light dark; do
   shot "$readme/inbox-$theme" "&framed&theme=$theme&list=Inbox" & running+=($!)
   shot "$readme/dashboard-$theme" "&framed&theme=$theme&list=Morning%20round" & running+=($!)
   shot "$readme/board-$theme" "&framed&theme=$theme&list=Shop%20sprint" & running+=($!)
+  shot "$readme/release-$theme" "&framed&theme=$theme" Meta+k "type:kettle releases" Enter Enter & running+=($!)
   for one in "${running[@]}"; do wait "$one"; done
 done

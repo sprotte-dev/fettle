@@ -90,7 +90,7 @@ export function wide() {
       [14, [232, 873], [300, 916]],
       [12, P.pt(oH, 1140, -10), [952, 116]],
       [8, P.pt(oP, 905, 366), [872, 70]],
-      [1, P.pt(oS, 60, 590), [246, 649]],
+      [1, P.pt(oS, 8, 590), [246, 649]],
       [2, P.pt(oL, 640, 280), [874, 478]],
       [3, P.pt(oL, 211, 408), [462, 640]],
       [4, P.pt(oL, 615, 14), [866, 262]],
@@ -167,7 +167,7 @@ export function tall() {
   g += moving(
     "sidebar",
     between(oS, oH),
-    plate(P, 1, oS, [0, 0, 200, 500], [10, 3, 3, 3], 8, A.sidebar({ h: 500 })),
+    plate(P, 1, oS, [0, 0, 200, 500], [10, 3, 3, 3], 8, A.sidebar({ h: 507 })),
   );
   // Below the first one, each part starts on the one above it.
   const down = (id: Part, a: Place, h: number, b: Place) =>

@@ -42,6 +42,15 @@ Your boards from Jira, and one for every project that has none.
   <img src="docs/screenshots/board-light.png" alt="A board with the columns To do, In progress, In review and Done">
 </picture>
 
+### Releases
+
+What is planned, how far it is, and all of its issues.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/release-dark.png">
+  <img src="docs/screenshots/release-light.png" alt="A release with its planned date, a bar that shows how many issues are done, and its issues grouped by status">
+</picture>
+
 ## Install
 
 Fettle is in early development. It needs macOS 26 or later and runs on Macs with Apple Silicon and with Intel.
