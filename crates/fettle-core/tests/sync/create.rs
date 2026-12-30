@@ -11,7 +11,7 @@ use fettle_core::{
 use serde_json::json;
 
 use crate::{
-    fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam},
+    fake_jira::{FakeJira, PROJECT, Setup, me, mine, release, sam},
     lists::{self, project as project_list},
 };
 
@@ -304,6 +304,45 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
     for list in [ListId::Mine, project_list()] {
         assert_eq!(ids(&setup, &list), ["1", "2"]);
     }
+}
+
+#[tokio::test]
+async fn a_new_issue_appears_in_its_release_at_once() {
+    let (setup, mut syncer, login) = connected(FakeJira {
+        releases: vec![release(1, "Winter"), release(2, "Spring")],
+        custom_fields: vec![("fixVersions", "Fix versions", "multiversion")],
+        ..Default::default()
+    })
+    .await;
+    let list = |id: &str| ListId::Release(id.into());
+    for id in ["1", "2"] {
+        lists::load_all(&mut syncer, Some(&list(id))).await;
+    }
+    let winter = Choice {
+        id: "1".into(),
+        name: "Winter".into(),
+    };
+    let new = NewIssue {
+        fields: vec![FilledField {
+            field: Field {
+                id: "fixVersions".into(),
+                name: "Fix versions".into(),
+                kind: FieldType::Versions,
+            },
+            value: FieldValue::Choices(vec![winter]),
+        }],
+        ..new_issue()
+    };
+
+    create(&setup, &login, &new).await;
+
+    assert_eq!(ids(&setup, &list("1")), ["1"]);
+    assert!(ids(&setup, &list("2")).is_empty());
+
+    // The search does not know the new issue yet.
+    setup.change(|jira| jira.outdated = Some(Vec::new()));
+    round(&mut syncer, Some(&list("1"))).await;
+    assert_eq!(ids(&setup, &list("1")), ["1"]);
 }
 
 #[tokio::test]

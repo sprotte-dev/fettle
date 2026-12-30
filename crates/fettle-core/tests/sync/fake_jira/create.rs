@@ -74,6 +74,9 @@ impl FakeJira {
         if let Some(priority) = fields.get_mut("priority") {
             priority["name"] = "High".into();
         }
+        for version in fields["fixVersions"].as_array_mut().into_iter().flatten() {
+            version["name"] = "Winter".into();
+        }
         self.marks.push((id, body["properties"].clone()));
         self.created.push(body);
         self.issues.push(FakeIssue {

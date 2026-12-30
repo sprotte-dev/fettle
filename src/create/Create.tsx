@@ -1,6 +1,6 @@
 import { use, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { readIssue, type Creation, type Issue, type ProjectChoice } from "../backend";
+import { readIssue, type Creation, type Issue, type ProjectChoice, type Release } from "../backend";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
 import { CreateDialog } from "./CreateDialog";
 import { NewIssueContext } from "./newIssue";
@@ -18,6 +18,8 @@ interface Props {
   projects: ProjectChoice[];
   /** The project on the screen. */
   current: ProjectChoice | undefined;
+  /** The release on the screen. */
+  release: Release | undefined;
   onClose: () => void;
 }
 
@@ -25,7 +27,7 @@ interface Props {
  * The dialog for a new issue. This part is always on the screen, because the answer of Jira can
  * arrive after the user has closed the dialog.
  */
-export function Create({ start, projects, current, onClose }: Props) {
+export function Create({ start, projects, current, release, onClose }: Props) {
   const newIssue = use(NewIssueContext);
   const { shell } = useActions();
   const isOpen = useRef(false);
@@ -64,6 +66,7 @@ export function Create({ start, projects, current, onClose }: Props) {
         start={start}
         projects={projects}
         current={current}
+        release={release}
         onSent={follow}
         onClose={onClose}
       />

@@ -25,6 +25,7 @@ import {
   type FormField,
   type Issue,
   type ProjectChoice,
+  type Release,
 } from "../backend";
 import { isBlank } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
@@ -47,7 +48,7 @@ import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
-import { check, emptiedIn, hasField, withDefaults } from "./check";
+import { check, defaultsOf, emptiedIn, hasField, withDefaults } from "./check";
 import type { Start } from "./Create";
 import { lastUsed, remember } from "./lastUsed";
 import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
@@ -75,12 +76,14 @@ interface Props {
   start: Start;
   projects: ProjectChoice[];
   current: ProjectChoice | undefined;
+  /** The release on the screen. */
+  release: Release | undefined;
   /** Follows what becomes of the issue, also after the dialog is closed. */
   onSent: (work: Promise<Creation | undefined>) => void;
   onClose: () => void;
 }
 
-export function CreateDialog({ start, projects, current, onSent, onClose }: Props) {
+export function CreateDialog({ start, projects, current, release, onSent, onClose }: Props) {
   const newIssue = use(NewIssueContext);
   const { shell } = useActions();
   const state = useSyncExternalStore(newIssue.subscribe, newIssue.read);
@@ -100,11 +103,15 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
 
   const { parent: startParent } = start;
   const fresh = () => {
-    if (startParent) {
-      return blank(startParent.project, toParent(startParent));
-    }
     const [first] = ordered;
-    return blank(first ? { id: first.id, key: first.key, name: first.name } : null);
+    const project = startParent ? startParent.project : first && toProject(first);
+    // The parent can belong to another project than the page behind it.
+    const isOffered = release && !release.isArchived && release.projectId === project?.id;
+    return blank(
+      project ?? null,
+      startParent && toParent(startParent),
+      isOffered ? { id: release.id, name: release.name } : null,
+    );
   };
   const begin = useEffectEvent(() => newIssue.begin(fresh()));
   useEffect(() => {
@@ -141,9 +148,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
       ? hasField(form.value, type!, field)
       : field === "summary" || field === "description";
 
-  /** With the default values of Jira, which are not part of the draft. */
+  /** With the default values, which are not part of the draft. */
   const filled = draft && form.value ? withDefaults(draft, form.value) : draft;
-  const defaults = form.value?.defaults ?? {};
+  const defaults = draft && form.value ? defaultsOf(draft, form.value) : {};
   const fields = filled?.fields ?? [];
   const others = form.value?.others ?? [];
   const isShown = ({ id, isRequired }: FormField) =>
@@ -514,6 +521,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 : {
                     project,
                     parent: null,
+                    release: null,
                     priority: null,
                     assignee: null,
                     // Another project can have other defaults.
@@ -592,6 +600,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
     </>
   );
 }
+
+const toProject = ({ id, key, name }: ProjectChoice) => ({ id, key, name });
 
 const toParent = ({ id, key, summary, kind }: Issue) => ({ id, key, summary, kind });
 

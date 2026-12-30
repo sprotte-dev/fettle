@@ -1139,6 +1139,7 @@ function Window({ savers, session, isNew }: Props) {
         start={creating}
         projects={projects}
         current={place && projectOf(place, projects)}
+        release={place?.kind === "release" ? findRelease(projects, place.id) : undefined}
         onClose={() => setCreating(undefined)}
       />
       <Tooltip />
