@@ -79,11 +79,14 @@ pub fn keep_issue(app: AppHandle, store: State<LocalStore>, id: &str) -> Result<
 
 #[tauri::command(async)]
 pub fn save_issues_in_tabs(
+    app: AppHandle,
     store: State<LocalStore>,
     account: &str,
     ids: Vec<String>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_issues_in_tabs(account, &ids))
+    let changed = store.with(|store| store.save_issues_in_tabs(account, &ids))?;
+    sync::notify(&app, changed);
+    Ok(())
 }
 
 #[tauri::command(async)]

@@ -693,15 +693,23 @@ fn an_opened_issue_stays_until_fifty_others_were_opened() {
     store.apply(&update(&[])).unwrap();
     assert_eq!(ids(&store, ListId::Recent), ["1"]);
     assert!(store.issue("2").unwrap().is_none());
+}
 
-    store.save_issues_in_tabs("demo", &["1".into()]).unwrap();
+#[test]
+fn an_issue_in_a_tab_stays_until_the_tab_closes() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let changed = store.save_issues_in_tabs("demo", &["1".into()]).unwrap();
+    assert!(changed.lists.contains(&ListId::Recent));
     for id in 200..260 {
         store.keep_issue(&id.to_string()).unwrap();
     }
     store.apply(&update(&[])).unwrap();
-    assert!(store.issue("1").unwrap().is_some());
+    assert_eq!(ids(&store, ListId::Recent), ["1"]);
 
     store.save_issues_in_tabs("demo", &[]).unwrap();
+    store.keep_issue("300").unwrap();
     store.apply(&update(&[])).unwrap();
     assert!(store.issue("1").unwrap().is_none());
 }

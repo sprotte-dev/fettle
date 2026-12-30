@@ -158,9 +158,32 @@ impl Store {
         Ok(changed)
     }
 
-    /// Notes which issues are open in tabs. They stay saved, even when they leave every list.
-    pub fn save_issues_in_tabs(&self, account: &str, ids: &[String]) -> Result<(), StoreError> {
-        save_setting(&self.db, account, IN_TABS, &ids)
+    /// Notes which issues are open in tabs. They stay among the opened ones, however many others
+    /// follow.
+    pub fn save_issues_in_tabs(
+        &mut self,
+        account: &str,
+        ids: &[String],
+    ) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        save_setting(&transaction, account, IN_TABS, &ids)?;
+        let mut changed = Changed::default();
+        if sync_state(&transaction)?.is_some_and(|state| state.account == account) {
+            let mut opened = list_ids(&transaction, &ListId::Recent)?;
+            // The user can leave a tab before its issue counts as opened.
+            let new: Vec<_> = ids
+                .iter()
+                .filter(|id| !opened.contains(id))
+                .cloned()
+                .collect();
+            if !new.is_empty() {
+                opened.extend(new);
+                set_list(&transaction, &ListId::Recent, &opened)?;
+                changed = Changed::list(&ListId::Recent);
+            }
+        }
+        transaction.commit()?;
+        Ok(changed)
     }
 
     /// Removes issues from the opened ones, because Jira does not have them any more.
@@ -600,7 +623,16 @@ pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreErro
     let is_new = !ids.iter().any(|id| id == issue_id);
     ids.retain(|id| id != issue_id);
     ids.insert(0, issue_id.to_owned());
-    ids.truncate(MOST_RECENT);
+    if ids.len() > MOST_RECENT {
+        let in_tabs: BTreeSet<String> = read_ids(
+            db,
+            "SELECT id.value FROM settings JOIN sync USING (account), json_each(settings.value) id
+             WHERE name = ?1",
+            [IN_TABS],
+        )?;
+        let older = ids.split_off(MOST_RECENT);
+        ids.extend(older.into_iter().filter(|id| in_tabs.contains(id)));
+    }
     set_list(db, &ListId::Recent, &ids)?;
     Ok(if is_new {
         Changed::list(&ListId::Recent)
@@ -609,8 +641,7 @@ pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreErro
     })
 }
 
-/// Removes the issues that no list, tab, change or draft of the user needs any more. Returns their
-/// IDs.
+/// Removes the issues that no list, change or draft of the user needs any more. Returns their IDs.
 pub(super) fn remove_unused_issues(
     db: &Connection,
     account: &str,
@@ -621,12 +652,8 @@ pub(super) fn remove_unused_issues(
          WHERE id NOT IN (SELECT issue_id FROM list_issues)
            AND id NOT IN (SELECT issue_id FROM changes WHERE account = ?1)
            AND id NOT IN (SELECT issue_id FROM drafts WHERE account = ?1)
-           AND id NOT IN (
-                SELECT tab.value FROM settings, json_each(settings.value) tab
-                WHERE account = ?1 AND name = ?2
-            )
          RETURNING id",
-        [account, IN_TABS],
+        [account],
     )
 }
 
