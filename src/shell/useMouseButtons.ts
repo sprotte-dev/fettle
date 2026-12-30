@@ -1,0 +1,27 @@
+import { useEffect, useEffectEvent } from "react";
+import { ACTIONS, type ActionId, type Actions } from "../shared/actions";
+import { isDialogOpen } from "../shared/Popover";
+
+/** The buttons at the side of a mouse. */
+const SIDE_BUTTONS: Partial<Record<number, ActionId>> = { 3: "back", 4: "forward" };
+
+export const isSideButton = ({ button }: Pick<MouseEvent, "button">) => button in SIDE_BUTTONS;
+
+/** Goes back and forward with the buttons at the side of the mouse. */
+export function useMouseButtons(actions: Actions) {
+  const onMouseUp = useEffectEvent((event: MouseEvent) => {
+    const id = SIDE_BUTTONS[event.button];
+    if (!id) return;
+    // The web view would go through its own history.
+    event.preventDefault();
+    const isDragging = (event.buttons & 1) !== 0;
+    if (isDragging || isDialogOpen()) return;
+    ACTIONS[id].prepare?.(actions.context())?.();
+  });
+
+  useEffect(() => {
+    const listen = (event: MouseEvent) => onMouseUp(event);
+    window.addEventListener("mouseup", listen);
+    return () => window.removeEventListener("mouseup", listen);
+  }, []);
+}

@@ -37,7 +37,7 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | B | In a project: switch between list and board |
 | H | On a board: show or hide columns |
 | G | In a list with groups: collapse or expand groups |
-| Cmd+← Cmd+→ | Go back and forward, also with Cmd+[ and Cmd+]. In a text, Cmd with an arrow moves the cursor. |
+| Cmd+← Cmd+→ | Go back and forward, also with Cmd+[ and Cmd+] or the buttons at the side of the mouse. In a text, Cmd with an arrow moves the cursor. |
 | Cmd+Enter or Cmd+click | Open an issue or a list in a new tab, also from the search and the sidebar |
 | Cmd+T | New tab with the page that Fettle starts with |
 | Ctrl+Tab Shift+Ctrl+Tab | Next and previous tab |

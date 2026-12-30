@@ -184,6 +184,23 @@ test("every tab has its own way back", async () => {
   expect(tabs()).toEqual(["My issues", "My issues"]);
 });
 
+test("the buttons at the side of the mouse go back and forward", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}2{/Meta}");
+  // Otherwise, the web view would go through its own history.
+  const press = (button: number) =>
+    expect(fireEvent.mouseUp(document.body, { button })).toBe(false);
+  press(3);
+  screen.getByRole("heading", { name: "My issues" });
+  press(3);
+  press(4);
+  screen.getByRole("heading", { name: "Current sprint" });
+
+  await user.keyboard("{Meta>}k{/Meta}");
+  press(3);
+  screen.getByRole("heading", { name: "Current sprint" });
+});
+
 test("brings the tabs back after a restart, except for a single one", async () => {
   const user = await renderApp();
   await user.keyboard("{Meta>}2{/Meta}{Meta>}1{/Meta}");

@@ -69,6 +69,18 @@ test("the keys belong to one half, and W goes to the other one", async () => {
   expect(pages()).toEqual([]);
 });
 
+test("the buttons at the side of the mouse belong to the half under it", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}2{/Meta}{Meta>}1{/Meta}j{Shift>}{Enter}{/Shift}w");
+  expect(document.activeElement).toBe(page("DEMO-4"));
+  const list = screen.getByRole("listbox");
+  // On the Mac, there are no pointer events.
+  fireEvent.mouseDown(list, { button: 3 });
+  fireEvent.mouseUp(list, { button: 3 });
+  await screen.findByRole("heading", { name: "Current sprint" });
+  expect(pages()).toEqual(["DEMO-4"]);
+});
+
 test("only one half shows an issue", async () => {
   const user = await renderApp();
   await user.keyboard("j{Shift>}{Enter}{/Shift}");
