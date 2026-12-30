@@ -73,6 +73,11 @@ export function clean(history: History, settle: (route: Route) => Route): Histor
 /** Otherwise, a step back or forward would seem to do nothing. */
 function withoutRepeats({ route, past, future }: History): History {
   const differs = (other: Route, index: number, all: Route[]) => !isSame(other, all[index + 1] ?? route);
+  const last = past.at(-1);
+  // Passing an opened issue again does not take it off the way back.
+  if (route.issue && last?.issue && isSame(last, route) && !last.issue.isPassed) {
+    route = { ...route, issue: { ...route.issue, isPassed: false } };
+  }
   return { route, past: past.filter(differs), future: future.filter(differs) };
 }
 

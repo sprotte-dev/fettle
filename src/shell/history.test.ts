@@ -55,6 +55,8 @@ test("no step leads to what is on the screen already", () => {
   const passed = openIssue(openIssue(START, tea, { isPassing: false }), kettle, { isPassing: true });
   const passedBack = openIssue(passed, tea, { isPassing: true });
   expect(goBack(passedBack).route.issue).toBeUndefined();
+  const passedOn = openIssue(passedBack, tins, { isPassing: true });
+  expect(goBack(passedOn).route.issue?.id).toBe("1");
 
   const back = goBack(passed);
   expect(openIssue(back, tins, { isPassing: true }).future).toEqual([]);
