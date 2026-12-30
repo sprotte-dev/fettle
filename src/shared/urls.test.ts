@@ -30,6 +30,8 @@ test("finds the attachment that a link leads to", () => {
     "/secure/thumbnail/12/pot.png?default=false",
     "/rest/api/3/attachment/content/12",
     "/rest/api/latest/attachment/thumbnail/12",
+    "/jira/rest/api/3/attachment/content/12",
+    "/servicedesk/customershim/secure/attachment/12/menu.pdf",
   ];
   expect(paths.map((path) => attachmentLink(SITE + path, SITE))).toEqual(paths.map(() => "12"));
 

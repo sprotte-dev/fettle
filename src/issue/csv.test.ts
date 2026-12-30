@@ -8,13 +8,18 @@ test("reads quoted cells with separators, line breaks and quotes", () => {
   ]);
 });
 
-test("finds the separator in the first line", () => {
+test("finds the separator in the first rows", () => {
   expect(csvRows('"Tea, green";Price\nSencha;8,90')).toEqual([
     ["Tea, green", "Price"],
     ["Sencha", "8,90"],
   ]);
   expect(csvRows("Tea\tPrice\nSencha\t8,90")[1]).toEqual(["Sencha", "8,90"]);
   expect(csvRows("Tea|Price")).toEqual([["Tea", "Price"]]);
+  expect(csvRows("\nPrice, net, EUR;Tea\n8,90;Sencha")).toEqual([
+    ["Price, net, EUR", "Tea"],
+    ["8,90", "Sencha"],
+  ]);
+  expect(csvRows("Tea;Price;Note\nTotal")[0]).toEqual(["Tea", "Price", "Note"]);
 });
 
 test("takes a separator that is known", () => {

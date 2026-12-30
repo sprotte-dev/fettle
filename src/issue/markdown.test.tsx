@@ -59,11 +59,12 @@ test("decodes the address of a link", () => {
   expect(container.querySelector("a")!.href).toBe("https://example.com/?a=1&b=2");
 });
 
-test("shows a file with too many levels as it is", () => {
+test("shows a file with too many levels or cells as it is", () => {
   const files = [
     `${">".repeat(200)}a`,
     `${">".repeat(16_000)}a`,
     `${"*".repeat(500)}a${"*".repeat(500)}`,
+    `${"|a".repeat(5000)}|\n${"|-".repeat(5000)}|\n${"|x|\n".repeat(5000)}`,
   ];
   for (const text of files) {
     const { container } = render(<MarkdownText text={text} />);

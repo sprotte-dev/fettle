@@ -1,13 +1,15 @@
 const SEPARATORS = [",", ";", "\t", "|"];
+/** Enough of a file to find its separator. */
+const LETTERS = 100_000;
 
 /**
  * The first rows of a CSV file, at most `most` and without empty ones. Quoted cells can contain
- * separators and line breaks. Without a `separator`, the first line decides.
+ * separators and line breaks. Without a `separator`, the first rows decide.
  */
 export function csvRows(text: string, most = Infinity, separator?: string) {
   // Some programs tell Excel the separator like this.
   const hint = /^sep=([^\w\s]|\t)(?:\r?\n|$)/i.exec(text);
-  const between = separator ?? hint?.[1] ?? mostFrequentSeparator(text);
+  const between = separator ?? hint?.[1] ?? likelySeparator(text);
   const endOfCell = new RegExp(`[\\r\\n${between === "\t" ? "\\t" : `\\${between}`}]|$`, "g");
   const rows: string[][] = [];
   let row: string[] = [];
@@ -44,10 +46,18 @@ function quotedCell(text: string, start: number) {
   };
 }
 
-/** Excel uses the one of the country. */
-function mostFrequentSeparator(text: string) {
-  const start = text.slice(0, 10_000).replace(/"[^"]*"/g, "");
-  const [line] = start.split(/[\r\n]/, 1);
-  const count = (separator: string) => line.split(separator).length;
-  return SEPARATORS.reduce((best, other) => (count(other) > count(best) ? other : best));
+/** Excel uses the one of the country. With the right one, the rows have equally many cells. */
+function likelySeparator(text: string) {
+  const start = text.slice(0, LETTERS);
+  const [best] = SEPARATORS.map((separator) => {
+    const widths = csvRows(start, 5, separator).map((row) => row.length);
+    const least = Math.min(...widths);
+    return {
+      separator,
+      least,
+      first: widths[0],
+      isEven: least > 1 && least === Math.max(...widths),
+    };
+  }).sort((a, b) => Number(b.isEven) - Number(a.isEven) || b.least - a.least || b.first - a.first);
+  return best.separator;
 }

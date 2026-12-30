@@ -1,14 +1,16 @@
-import { lexer, type MarkedToken, type Token, type Tokens } from "marked";
+import { Marked, type MarkedToken, type Token, type Tokens } from "marked";
 import type { AdfNode } from "../shared/RichText";
 
 type Marks = NonNullable<AdfNode["marks"]>;
 
 /** Nobody writes more levels, and too many crash the window. */
 const DEEPEST = 100;
+/** The parser fills short rows up, so a small file can have millions. */
+const MOST_CELLS = 50_000;
 
 /**
  * Turns Markdown into the format of Jira's texts, so that it looks the same and nothing in it can
- * run or load. Of HTML, only the text stays. `undefined` when it has too many levels.
+ * run or load. Of HTML, only the text stays. `undefined` when it has too many levels or cells.
  */
 export function fromMarkdown(markdown: string): AdfNode | undefined {
   try {
@@ -23,8 +25,27 @@ export function fromMarkdown(markdown: string): AdfNode | undefined {
 function convert(markdown: string): AdfNode {
   // Other programs keep facts about the file there. Markdown would see a heading.
   const facts = /^---\r?\n([^]*?)\r?\n---(?:\r?\n|$)/.exec(markdown);
-  const content = blocks(lexer(markdown.slice(facts?.[0].length)));
+  const content = blocks(parse(markdown.slice(facts?.[0].length)));
   return { type: "doc", content: facts ? [codeBlock(facts[1]), ...content] : content };
+}
+
+function parse(markdown: string) {
+  let cells = 0;
+  const parser = new Marked({
+    tokenizer: {
+      table(text) {
+        const [names, line = ""] = text.split("\n", 2);
+        if (/^[\s|:-]+$/.test(line) && /[|:]/.test(line)) {
+          const [table] = text.split(/\n[ \t]*\n/, 1);
+          cells += names.split("|").length * table.split("\n").length;
+          if (cells > MOST_CELLS) throw new RangeError("Too many cells");
+        }
+        // The parser itself does the rest.
+        return false;
+      },
+    },
+  });
+  return parser.lexer(markdown);
 }
 
 function blocks(tokens: Token[], depth = 0) {

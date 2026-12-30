@@ -20,7 +20,7 @@ export function attachmentLink(url: string, site: string) {
   const target = URL.parse(url);
   if (target?.origin !== site) return;
   const path =
-    /^\/(?:secure\/(?:attachment|thumbnail)|rest\/api\/\w+\/attachment\/(?:content|thumbnail))\/(\d+)(?:\/|$)/;
+    /^\/(?:jira\/|servicedesk\/customershim\/)?(?:secure\/(?:attachment|thumbnail)|rest\/api\/\w+\/attachment\/(?:content|thumbnail))\/(\d+)(?:\/|$)/;
   return path.exec(target.pathname)?.[1];
 }
 
