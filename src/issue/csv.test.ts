@@ -33,7 +33,7 @@ test("survives files that are not quite right", () => {
   expect(csvRows("Tea\n\n;\nMilk")).toEqual([["Tea"], [";"], ["Milk"]]);
   expect(csvRows('a,"b"c,d\n5" pot,,')).toEqual([
     ["a", "bc", "d"],
-    ['5" pot', ""],
+    ['5" pot', "", ""],
   ]);
   expect(csvRows('a,"never closed\nb')).toEqual([["a", "never closed\nb"]]);
   // As a regular expression, this is too much for WebKit.

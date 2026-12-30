@@ -19,7 +19,10 @@ export function csvRows(text: string, most = Infinity, separator?: string) {
     // What follows the quotes belongs to the cell, although it should not be there.
     row.push(quoted ? quoted.content + text.slice(quoted.end, end) : text.slice(position, end));
     position = end + 1;
-    if (text[end] === between && position < text.length) continue;
+    if (text[end] === between) {
+      if (position < text.length) continue;
+      row.push("");
+    }
     if (row.some((cell) => cell !== "")) rows.push(row);
     row = [];
   }
