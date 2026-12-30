@@ -38,7 +38,7 @@ Create a new API token for the demo account before each submission and enter it 
 
 > Fettle shows your Jira issues in a fast window of its own instead of a browser tab.
 >
-> Everything is saved on your PC, so lists and issues open right away, also without a connection. What you change shows immediately and reaches Jira in the background.
+> Fettle saves your lists and issues on your PC, so they open right away. What it has loaded once is also there without a connection. What you change shows immediately and reaches Jira in the background.
 >
 > Most actions take a single key: change the status, assign, comment, search. The mouse works as well.
 >
@@ -66,4 +66,9 @@ Create a new API token for the demo account before each submission and enter it 
 
 **What's new:** the text of the version in `CHANGELOG.md`, without what is only about the Mac. Leave it empty for the first version.
 
-**Screenshots:** at least one PNG file with 1366 x 768 px or more, with made-up data from `FETTLE_DEMO`.
+**Screenshots:** in this order, with made-up data from `FETTLE_DEMO`. The Store wants PNG files with 1366 x 768 px or more.
+
+1. [issue.png](store/issue.png): Your issues, with their details next to the list
+2. [board.png](store/board.png): The boards of your team
+3. [inbox.png](store/inbox.png): What others have done
+4. [dashboard.png](store/dashboard.png): Several lists on one page

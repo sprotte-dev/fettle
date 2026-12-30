@@ -41,7 +41,7 @@ The installer comes from Tauri's template for NSIS. It needs no administrator an
 - The Store does the updates. Fettle does not look for any, because the build has no key for them.
 - The Store accepts no version that starts with 0, so the package counts one higher: 0.6.0 becomes 1.6.0.
 
-Windows only installs a package with a signature. To try one without the Store, sign it with a certificate of your own for the `publisher` in `scripts/pack-msix.js` that this PC trusts, and use `--dev`, which keeps it apart from an installed Fettle.
+Windows only installs a package with a signature. To try one without the Store, sign it with a certificate of your own for the `publisher` in `scripts/pack-msix.js` that this PC trusts, and use `--dev`, which gives the package a name of its own. Build Fettle without `FETTLE_APP_ID` for that, because this ID decides which login it uses.
 
 ## Updates
 
