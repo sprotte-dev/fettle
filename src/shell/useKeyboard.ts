@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent } from "react";
-import { ACTION_IDS, ACTIONS, isActionKey, type Actions } from "../shared/actions";
+import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
 import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
+/** Holding the key down must not go on to the next step. */
+const ONCE: ActionId[] = ["open", "fullView", "close"];
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
@@ -24,6 +26,7 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
     const run = ACTIONS[id].prepare?.(actions.context());
     if (!run) return;
     event.preventDefault();
+    if (event.repeat && ONCE.includes(id)) return;
     run();
   });
 

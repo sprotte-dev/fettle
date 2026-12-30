@@ -11,9 +11,10 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | Key | Action |
 |---|---|
 | ↑ ↓ or J K | Move through the list. An open issue follows. |
-| Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. |
+| Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. Another Enter opens it in the full view. |
+| Z | Full view: the issue covers the list. Again, or Esc, shows both next to each other. |
 | Space | Preview the issue |
-| Esc | Close the issue, the preview or the filter. On a board, it also cancels a move. |
+| Esc | Leave the full view, then close the issue, the preview or the filter. On a board, it also cancels a move. |
 | ← → | On a board or dashboard: move between the columns |
 | Shift+← Shift+→ | On a board: move the card to the next column that is not hidden. On a dashboard: move the list. |
 | Shift+↑ Shift+↓ | On a dashboard: move the list up or down |
@@ -111,6 +112,8 @@ A dashboard shows several lists at once: My issues, the current sprint, projects
 ## Issues
 
 People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
+
+In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
 
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 

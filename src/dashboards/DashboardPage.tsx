@@ -72,6 +72,8 @@ interface Props {
   knownSources: Sources;
   rank: Rank;
   openId: string | undefined;
+  /** Whether the open issue lies on top of the page instead of next to it. */
+  isCovered: boolean;
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
@@ -79,7 +81,7 @@ interface Props {
 }
 
 export function DashboardPage(props: Props) {
-  const { dashboard, isStart, sources, rank, openId, marked, sync, onChange } = props;
+  const { dashboard, isStart, sources, rank, openId, isCovered, marked, sync, onChange } = props;
   const { columns } = dashboard;
   const id = `dashboard:${dashboard.id}`;
   const actions = useActions();
@@ -151,14 +153,15 @@ export function DashboardPage(props: Props) {
     const row = document.getElementById(rowId(elementId(current!.key), selected.id));
     row?.scrollIntoView({ block: "nearest" });
   });
-  const shown = useRef({ reveal, isOpen });
+  const shown = useRef({ reveal, isOpen, isCovered });
   useEffect(() => {
     // A dashboard that comes back stays where the user has left it.
-    if (shown.current.reveal === reveal && shown.current.isOpen === isOpen) return;
-    shown.current = { reveal, isOpen };
+    const { current: before } = shown;
+    shown.current = { reveal, isOpen, isCovered };
+    if (before.reveal === reveal && before.isOpen === isOpen && before.isCovered === isCovered) return;
     // An open issue takes so much space that the columns can go on top of each other.
     showCurrent();
-  }, [reveal, isOpen]);
+  }, [reveal, isOpen, isCovered]);
 
   /** Goes to an issue with the keyboard. An open one follows. */
   function goTo(tile: FilledTile, index: number) {

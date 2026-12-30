@@ -301,6 +301,17 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 
 **Done when:** Tony can find everything they review, change the reviewer and the QA engineer, and create an issue in every project of the test site without opening the browser.
 
+### Step 11: Several things at once
+
+Work on several issues and lists at the same time, without losing the place in any of them. One pull request each, in this order.
+
+- [x] **11A Full view:** an issue can cover its list, with the fields next to the texts. The layout follows the width of the page, not of the window, so that it also fits into half of a split.
+- [ ] **11B Back and forward:** following a link to another issue no longer loses the first one, and going back finds the place in it
+- [ ] **11C Tabs:** issues and lists in tabs, which come back after a restart. The bar only appears with a second tab.
+- [ ] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
+
+**Done when:** two issues can be compared, and a third one stays open meanwhile, without the browser.
+
 ### Rules for parallel work
 
 - Every track works in its own worktree with demo data and changes only its own files. The coordinating agent owns everything shared, including database migrations. Additions to shared files stay small and are named in the pull request.
@@ -496,3 +507,5 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | Values and forms of fields are saved in the existing JSON columns, without a new version of the database | Older versions of Fettle can still open it, and unsent changes stay as they are |
 | 2026-12-29 | One order of the statuses for the whole account instead of one per list | "My issues" mixes projects, and the same statuses return in most lists |
 | 2026-12-29 | The board of a project uses that order only within open, begun and done | Work moves to the right on a board, but begun work belongs to the top of a list |
+| 2026-12-30 | A split is a tab with two halves, not a feature of its own | There is one way to open something elsewhere, and combining or separating tabs loses nothing |
+| 2026-12-30 | No second window | Every window would have its own copy of unfinished texts, and they could overwrite each other |

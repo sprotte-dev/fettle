@@ -44,6 +44,12 @@ export interface Shell {
    * at the comment, or else at the top, unless the issue is open already.
    */
   open: (issue: Issue, takesFocus: boolean, commentId?: string) => void;
+  /** Lets the issue cover the list. Otherwise like `open`. */
+  openFull: (issue: Issue, commentId?: string) => void;
+  /** Shows the list next to the open issue again. */
+  leaveFull: () => void;
+  /** Whether the window is so small that an issue always covers the list. */
+  isNarrow: () => boolean;
   closeIssue: () => void;
   /**
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
@@ -134,8 +140,13 @@ export interface View {
 export interface Panel {
   issue?: Issue;
   focus: () => void;
-  /** Whether the view behind it is out of reach, because the window is small. */
+  hasFocus: () => boolean;
+  /** Runs what gives the page another width. The text on the screen stays where it is. */
+  keepPlace: (change: () => void) => void;
+  /** Whether the view behind it is out of reach. */
   coversView: boolean;
+  /** Whether the user has chosen that. A small window leaves no choice. */
+  isFull: boolean;
   editSummary?: () => void;
   editDescription?: () => void;
   comment?: () => void;
@@ -160,6 +171,8 @@ export interface Context extends Parts {
   shell: Shell;
   /** The issue the action is about: the one that was clicked, the open one or the selected one. */
   issue?: Issue;
+  /** Whether the user has chosen it with the mouse. */
+  isClicked: boolean;
   /** What was clicked. */
   anchor?: Anchor;
 }
@@ -212,7 +225,8 @@ const moveAcross = (name: string, to: Side, key: string): Action => ({
   name,
   keys: [key],
   isKeyOnly: true,
-  prepare: ({ view }) => view?.moveAcross && (() => view.moveAcross?.(to)),
+  prepare: ({ view, panel }) =>
+    panel?.coversView ? undefined : view?.moveAcross && (() => view.moveAcross?.(to)),
 });
 
 const moveCard = (name: string, to: Side, key: string): Action => ({
@@ -241,7 +255,10 @@ const pick = (name: string, field: Field, key: string): Action => ({
 /** Only for the open issue. */
 const onPage = (
   name: string,
-  act: Exclude<keyof Panel, "issue" | "focus" | "coversView" | "editField">,
+  act: Exclude<
+    keyof Panel,
+    "issue" | "focus" | "hasFocus" | "keepPlace" | "coversView" | "isFull" | "editField"
+  >,
   key?: string,
 ): Action => ({
   name,
@@ -279,18 +296,34 @@ const share = (
   prepare: ({ shell, issue }) => issue && (() => run(issue, shell.tell)),
 });
 
+/** Where the page of the issue starts. An open one stays where the user has scrolled to. */
+const startOf = (issue: Issue, { view, panel }: Context) =>
+  panel?.issue?.id === issue.id ? undefined : view?.commentOf?.(issue);
+
 const ALL = {
   open: {
     name: "Open",
     keys: ["Enter"],
     isInMenu: true,
-    prepare: ({ shell, issue, view, panel }) =>
-      issue &&
-      (() => {
-        // The user may have scrolled on since then.
-        const isOpen = panel?.issue?.id === issue.id;
-        shell.open(issue, true, isOpen ? undefined : view?.commentOf?.(issue));
-      }),
+    prepare: (context) => {
+      const { shell, issue, isClicked, panel } = context;
+      if (!issue) return;
+      // The second Enter goes further than the first one.
+      const isSecond = !isClicked && panel?.issue?.id === issue.id && panel.hasFocus();
+      if (isSecond) return panel.coversView ? undefined : () => shell.openFull(issue);
+      return () => shell.open(issue, true, startOf(issue, context));
+    },
+  },
+  fullView: {
+    name: "Full view",
+    keys: ["z"],
+    isInMenu: true,
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      if (panel?.isFull) return shell.leaveFull;
+      if (!issue || shell.isNarrow()) return;
+      return () => shell.openFull(issue, startOf(issue, context));
+    },
   },
   status: pick("Change status", "status", "s"),
   assignee: pick("Assign", "assignee", "a"),
@@ -352,7 +385,7 @@ const ALL = {
   },
   chooseSprint: {
     name: "Choose sprint",
-    prepare: ({ view }) => view?.chooseSprint,
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.chooseSprint),
   },
   chooseColumns: {
     name: "Show or hide columns",
@@ -428,8 +461,11 @@ const ALL = {
     name: "Close",
     keys: ["Escape"],
     isKeyOnly: true,
-    prepare: ({ shell, view, panel, overlay }) =>
-      overlay?.close ?? (panel ? shell.closeIssue : view?.leave),
+    prepare: ({ shell, view, panel, overlay }) => {
+      if (overlay) return overlay.close;
+      if (!panel) return view?.leave;
+      return panel.isFull ? shell.leaveFull : shell.closeIssue;
+    },
   },
   search: {
     name: "Search",
@@ -519,6 +555,7 @@ export class Actions {
       shell: this.shell,
       ...this.parts,
       issue: issue ?? (panel ? panel.issue : view?.selected),
+      isClicked: issue !== undefined,
       anchor,
     };
   }

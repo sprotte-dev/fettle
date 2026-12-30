@@ -127,9 +127,12 @@
 
 .mentions {
   position: fixed;
-  z-index: 2;
+  inset: auto;
+  margin: 0;
+  padding: 4px 0;
   border: 1px solid var(--line);
   border-radius: 8px;
+  color: inherit;
   background: var(--surface);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   user-select: none;

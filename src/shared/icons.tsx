@@ -100,6 +100,18 @@ export const CloseIcon = () => (
   </svg>
 );
 
+export const ExpandIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M9.5 3H13v3.5M13 3 9.2 6.8M6.5 13H3V9.5M3 13l3.8-3.8" />
+  </svg>
+);
+
+export const ShrinkIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M13 6.8H9.2V3M9.2 6.8 13 3M3 9.2h3.8V13M6.8 9.2 3 13" />
+  </svg>
+);
+
 export const LinkIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M7 9a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9" />
