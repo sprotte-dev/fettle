@@ -63,6 +63,8 @@ test("puts the issues of nobody first if Jira does", () => {
     cardsIn(issues, "jira", { by: "assignee", unassignedFirst });
   expect(by(false)).toEqual(["Sam Potter: 1", "Unassigned: 4"]);
   expect(by(true)).toEqual(["Unassigned: 4", "Sam Potter: 1"]);
+  issues.shift();
+  expect(by(true)).toEqual(["Unassigned: 4"]);
 });
 
 test("goes to the card in the same lane, or else to the closest one", () => {

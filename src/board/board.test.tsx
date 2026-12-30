@@ -999,7 +999,10 @@ test("changes the status of a card that is dropped on a column with lanes", asyn
   grab("DEMO-12");
   drop("Finished, 0");
 
-  await screen.findByRole("group", { name: "Finished, 1" });
+  await waitFor(() =>
+    expect(backend.requests).toEqual([["12", expect.objectContaining({ field: "status" })]]),
+  );
+  expect(keysIn("Urgent, Finished")).toEqual(["DEMO-12"]);
   expect(laneNames()).toEqual(["Urgent 1", "Everything else 2"]);
 });
 

@@ -46,8 +46,9 @@ export function fillLanes(columns: FilledColumn[], by: LaneGrouping, board: Laid
   );
   // The hidden cards count here, so that hiding one never moves the others.
   const groups = groupCards(by, board).filter(({ issues }) => issues.length > 0);
-  // Jira has lanes for other cards than these.
-  if (by === "jira" && groups.every(({ key }) => !key)) return [];
+  // Jira has lanes for other cards than these. Those of nobody are a lane like that of a person.
+  const isRest = by === "jira" && board.swimlanes?.by !== "assignee";
+  if (isRest && groups.every(({ key }) => !key)) return [];
   return groups.flatMap(({ title = "", ...group }) => {
     const issues = group.issues.filter(({ id }) => places.has(id));
     if (issues.length === 0) return [];
