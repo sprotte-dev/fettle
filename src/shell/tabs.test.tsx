@@ -187,9 +187,11 @@ test("every tab has its own way back", async () => {
 test("the buttons at the side of the mouse go back and forward", async () => {
   const user = await renderApp();
   await user.keyboard("{Meta>}2{/Meta}");
-  // Otherwise, the web view would go through its own history.
-  const press = (button: number) =>
+  const press = (button: number) => {
+    fireEvent.mouseDown(document.body, { button });
+    // Otherwise, the web view would go through its own history.
     expect(fireEvent.mouseUp(document.body, { button })).toBe(false);
+  };
   press(3);
   screen.getByRole("heading", { name: "My issues" });
   press(3);

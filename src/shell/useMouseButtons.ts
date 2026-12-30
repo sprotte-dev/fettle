@@ -11,18 +11,26 @@ export const isSideClick = ({ button, buttons }: Pick<MouseEvent, "button" | "bu
 
 /** Goes back and forward with the buttons at the side of the mouse. */
 export function useMouseButtons(actions: Actions) {
-  const onMouseUp = useEffectEvent((event: MouseEvent) => {
+  const onMouseDown = useEffectEvent((event: MouseEvent) => {
     const id = SIDE_BUTTONS[event.button];
     if (!id) return;
-    // The web view would go through its own history.
+    // The focus belongs to the page that opens, not to what is under the mouse.
     event.preventDefault();
-    if (!isSideClick(event) || isDialogOpen()) return;
-    ACTIONS[id].prepare?.(actions.context())?.();
+    if (isSideClick(event) && !isDialogOpen()) ACTIONS[id].prepare?.(actions.context())?.();
   });
 
   useEffect(() => {
-    const listen = (event: MouseEvent) => onMouseUp(event);
-    window.addEventListener("mouseup", listen);
-    return () => window.removeEventListener("mouseup", listen);
+    const listen = (event: MouseEvent) => onMouseDown(event);
+    window.addEventListener("mousedown", listen);
+    window.addEventListener("mouseup", keepPage);
+    return () => {
+      window.removeEventListener("mousedown", listen);
+      window.removeEventListener("mouseup", keepPage);
+    };
   }, []);
+}
+
+/** The web view would go through its own history when the button is released. */
+function keepPage(event: MouseEvent) {
+  if (event.button in SIDE_BUTTONS) event.preventDefault();
 }
