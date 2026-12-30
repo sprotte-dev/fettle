@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError, choice, issues::read_issues, json, queue, read_ids, read_json,
-    save_choices, statuses::by_name, sync_state,
+    save_choices, save_setting, statuses::by_name, sync_state,
 };
 use crate::{
     change::{Draft, DraftField},
@@ -16,6 +16,8 @@ use crate::{
 
 /// How many opened issues Fettle keeps.
 const MOST_RECENT: usize = 50;
+/// The issues in open tabs, among the settings.
+const IN_TABS: &str = "issuesInTabs";
 
 impl Store {
     /// The issues of a list with the user's changes. Boards and filters keep the order of Jira, and
@@ -154,6 +156,12 @@ impl Store {
         let changed = keep(&transaction, issue_id)?;
         transaction.commit()?;
         Ok(changed)
+    }
+
+    /// Notes which issues are open in tabs. They stay among the opened ones, however many others
+    /// follow.
+    pub fn save_issues_in_tabs(&self, account: &str, ids: &[String]) -> Result<(), StoreError> {
+        save_setting(&self.db, account, IN_TABS, &ids)
     }
 
     /// Removes issues from the opened ones, because Jira does not have them any more.
@@ -593,7 +601,16 @@ pub(super) fn keep(db: &Connection, issue_id: &str) -> Result<Changed, StoreErro
     let is_new = !ids.iter().any(|id| id == issue_id);
     ids.retain(|id| id != issue_id);
     ids.insert(0, issue_id.to_owned());
-    ids.truncate(MOST_RECENT);
+    if ids.len() > MOST_RECENT {
+        let in_tabs: BTreeSet<String> = read_ids(
+            db,
+            "SELECT id.value FROM settings JOIN sync USING (account), json_each(settings.value) id
+             WHERE name = ?1",
+            [IN_TABS],
+        )?;
+        let older = ids.split_off(MOST_RECENT);
+        ids.extend(older.into_iter().filter(|id| in_tabs.contains(id)));
+    }
     set_list(db, &ListId::Recent, &ids)?;
     Ok(if is_new {
         Changed::list(&ListId::Recent)

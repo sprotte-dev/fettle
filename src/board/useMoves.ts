@@ -79,9 +79,7 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
     };
     /** Without the board, nothing else notices that something newer has happened. */
     const isOutdated = async () =>
-      hasLeft.current &&
-      // Without any page, the window belongs to another account by now.
-      (!actions.parts.view || (await readIssue(issue.id))?.status.id !== issue.status.id);
+      hasLeft.current && (await readIssue(issue.id))?.status.id !== issue.status.id;
 
     try {
       if (earlier) {

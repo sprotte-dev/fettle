@@ -1,6 +1,6 @@
 // Several histories side by side, of which one is on the screen.
 import type { Issue } from "../backend";
-import { clean, freshly, isSamePlace, startAt, withoutIssue, type History, type Route } from "./history";
+import { clean, freshly, isSamePlace, replace, startAt, withoutIssue, type History, type Route } from "./history";
 
 export interface Tab {
   id: number;
@@ -45,12 +45,19 @@ export const addTab = ({ all, activeId, nextId: id }: Tabs, route: Route, isActi
   nextId: id + 1,
 });
 
-/** Goes to the other tab that shows the same already, or else opens one without leaving the current one. */
+/**
+ * Goes to the tab that shows the same already, or else opens one without leaving the current one. A
+ * list can also be in both.
+ */
 export function openInTab(tabs: Tabs, route: Route): Tabs {
-  const other = tabs.all.find(
-    ({ id, history }) => id !== tabs.activeId && isSamePlace(history.route, route),
+  const shown = tabs.all.find(
+    ({ id, history }) =>
+      (id !== tabs.activeId || !route.place) && isSamePlace(history.route, route),
   );
-  return other ? { ...tabs, activeId: other.id } : addTab(tabs, route, false);
+  if (!shown) return addTab(tabs, route, false);
+  const there = { ...tabs, activeId: shown.id };
+  // Otherwise, it stays where the user has left it.
+  return route.issue?.comment ? inActive(there, (history) => replace(history, route)) : there;
 }
 
 /** An issue without a list. */
@@ -99,11 +106,15 @@ export function saveTabs({ all, activeId }: Tabs) {
   return JSON.stringify({ routes, active: all.findIndex(({ id }) => id === activeId) });
 }
 
+const isRoute = ({ place, issue }: Route) =>
+  place ? typeof place.kind === "string" : typeof issue?.id === "string";
+
 /** Nothing when another version has saved them in its own way. */
 export function savedTabs(saved: string | null): Tabs | undefined {
   if (!saved) return;
   try {
     const { routes, active } = JSON.parse(saved) as { routes: Route[]; active: number };
+    if (!routes.every(isRoute)) return;
     return tabsWith(
       routes.map((route) => ({ ...route, issue: route.issue && { ...route.issue, spot: {} } })),
       active,

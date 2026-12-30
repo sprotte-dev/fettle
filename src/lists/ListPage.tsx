@@ -7,7 +7,7 @@ import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
-import { hasNoFocus } from "../shared/keys";
+import { isFocusFree } from "../shared/keys";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
@@ -104,7 +104,7 @@ export function ListPage(props: Props) {
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
-    if (isLoaded && (!isOpen || hasNoFocus())) scroller.current?.focus();
+    if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
   const hasNoMatch = isLoaded && matching.length === 0;

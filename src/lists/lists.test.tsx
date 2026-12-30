@@ -189,7 +189,25 @@ test("changes the clicked issue from its right-click menu, not the selected one"
 
   await user.pointer({ target: screen.getByText("Descale the kettle"), keys: "[MouseRight]" });
   const menu = screen.getByRole("menu", { name: "DEMO-3" });
-  await user.click(within(menu).getByRole("menuitem", { name: "Change status S" }));
+  const names = within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+  expect(names).toEqual([
+    "Open ↵",
+    "Full view Z",
+    "Open in new tab ⌘↵",
+    "Change status S",
+    "Assign A",
+    "Change priority P",
+    "Change labels L",
+    "Change due date D",
+    "Change parent ⇧P",
+    "Change another field ⇧F",
+    "Copy key Y",
+    "Copy link ⇧Y",
+    "Open in Jira O",
+  ]);
+  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
 
   await screen.findByRole("dialog", { name: "Change status of DEMO-3" });
   await user.click(await screen.findByRole("option", { name: "In Progress" }));

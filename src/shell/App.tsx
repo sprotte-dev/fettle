@@ -22,6 +22,7 @@ import {
   readInbox,
   readIssue,
   saveDashboards,
+  saveIssuesInTabs,
   saveStatusOrder,
   showLists,
   takeClick,
@@ -81,7 +82,7 @@ import {
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
 import { ListFieldsContext } from "../shared/listFields";
-import { hasNoFocus, TEXT_FIELDS } from "../shared/keys";
+import { hasNoFocus, isForTab, TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
 import { FieldPicker, type Picked } from "../shared/FieldPicker";
@@ -339,8 +340,10 @@ function Window({ savers, session, isNew }: Props) {
   }
   function focusPage(isInIssue = false) {
     const { panel, view } = actions.parts;
-    if (panel?.coversView || isInIssue) panel?.focus();
-    else view?.focus?.();
+    if (panel?.coversView || isInIssue) return panel?.focus();
+    // A page that is still loading takes it later, but only from nobody.
+    (document.activeElement as HTMLElement | null)?.blur();
+    view?.focus?.();
   }
 
   const [actions] = useState(() => {
@@ -392,7 +395,10 @@ function Window({ savers, session, isNew }: Props) {
       },
       isNarrow: () => narrow().matches,
       closeIssue: () => setHistory((history) => go(history, withoutIssue(history.route))),
-      leaveGoneIssue: (id) => setTabs((tabs) => leaveGoneIssue(tabs, id)),
+      leaveGoneIssue(id) {
+        // React cannot show the other tab while it still runs the effects of this one.
+        queueMicrotask(() => changeTabs((tabs) => leaveGoneIssue(tabs, id)));
+      },
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);
@@ -446,6 +452,15 @@ function Window({ savers, session, isNew }: Props) {
   });
   const { history } = activeTab(tabs);
   useEffect(() => memory.store(TABS, saveTabs(tabs)), [memory, tabs]);
+  // The one on the screen is among the last ones anyway.
+  const inTabs = useUnchanged(
+    tabs.all.flatMap(({ id, history: { route } }) =>
+      route.issue && (id !== tabs.activeId || !route.place) ? [route.issue.id] : [],
+    ),
+  );
+  useEffect(() => {
+    actions.shell.tell(saveIssuesInTabs(memory.account, inTabs));
+  }, [actions, memory, inTabs]);
   const hasPast = history.past.length > 0;
   const hasFuture = history.future.length > 0;
   const hasTabs = tabs.all.length > 1;
@@ -717,6 +732,11 @@ function Window({ savers, session, isNew }: Props) {
         className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}
         data-covered={isCovered || undefined}
         data-tabs={hasTabs || undefined}
+        onMouseDown={(event) => {
+          // What opens in a new tab leaves the focus where the user is working.
+          const isWriting = (event.target as Element).closest(TEXT_FIELDS);
+          if (isForTab(event) && !isWriting) event.preventDefault();
+        }}
       >
         {isSidebarShown && (
           <Sidebar

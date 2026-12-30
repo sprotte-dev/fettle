@@ -693,6 +693,13 @@ fn an_opened_issue_stays_until_fifty_others_were_opened() {
     store.apply(&update(&[])).unwrap();
     assert_eq!(ids(&store, ListId::Recent), ["1"]);
     assert!(store.issue("2").unwrap().is_none());
+
+    store.save_issues_in_tabs("demo", &["1".into()]).unwrap();
+    for id in 200..260 {
+        store.keep_issue(&id.to_string()).unwrap();
+    }
+    store.apply(&update(&[])).unwrap();
+    assert_eq!(ids(&store, ListId::Recent), ["1"]);
 }
 
 #[test]

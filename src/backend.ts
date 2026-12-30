@@ -796,6 +796,10 @@ export const removeLink = (account: string, issueId: string, { id, issue }: Link
  */
 export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
 
+/** However many others the user opens, these stay on this Mac. */
+export const saveIssuesInTabs = (account: string, ids: string[]) =>
+  invoke<void>("save_issues_in_tabs", { account, ids });
+
 export const searchIssues = (query: string) =>
   invoke<Issue[]>("search_issues", { query });
 

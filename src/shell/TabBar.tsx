@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { readIssueRow } from "../backend";
 import { ACTIONS, useActions } from "../shared/actions";
 import { CloseIcon, PlusIcon } from "../shared/icons";
+import { matchesKey } from "../shared/keys";
 import { MenuItems } from "../shared/Menu";
 import { useSaved } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
@@ -26,7 +27,7 @@ export function TabBar({ tabs: { all, activeId }, nameOf, onChange }: Props) {
   }, [activeId, all.length]);
 
   function onKeyDown(event: KeyboardEvent) {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key] as 1 | -1 | undefined;
+    const step = matchesKey(event, "ArrowRight") ? 1 : matchesKey(event, "ArrowLeft") ? -1 : undefined;
     if (!step) return;
     event.preventDefault();
     // Otherwise, the list would move as well.
@@ -60,7 +61,7 @@ export function TabBar({ tabs: { all, activeId }, nameOf, onChange }: Props) {
           return route.issue && !route.place ? (
             <IssueTab key={id} {...props} issue={route.issue} />
           ) : (
-            <Tab key={id} {...props} name={nameOf(route) ?? ""} />
+            <Tab key={id} {...props} name={nameOf(route) ?? "List"} />
           );
         })}
       </div>

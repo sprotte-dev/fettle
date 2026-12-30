@@ -78,6 +78,15 @@ pub fn keep_issue(app: AppHandle, store: State<LocalStore>, id: &str) -> Result<
 }
 
 #[tauri::command(async)]
+pub fn save_issues_in_tabs(
+    store: State<LocalStore>,
+    account: &str,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    store.with(|store| store.save_issues_in_tabs(account, &ids))
+}
+
+#[tauri::command(async)]
 pub fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Person>, String> {
     store.with(|store| store.assignable_people(id))
 }

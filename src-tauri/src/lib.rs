@@ -188,6 +188,7 @@ pub fn run() {
             issue::load_issue,
             issue::all_comments,
             issue::keep_issue,
+            issue::save_issues_in_tabs,
             issue::issue_url,
             issue::assignable_people,
             issue::find_people,

@@ -68,7 +68,9 @@ export function Sidebar(props: Props) {
   useEffect(() => {
     if (!isOverlay) return;
     const previous = document.activeElement as HTMLElement | null;
-    nav.current?.querySelector<HTMLElement>("[aria-current]")?.focus();
+    const current = nav.current?.querySelector<HTMLElement>("[aria-current]");
+    // An issue in a tab of its own is in no list.
+    (current ?? nav.current?.querySelector<HTMLElement>(".items button"))?.focus();
     return () => previous?.focus();
   }, [isOverlay]);
 

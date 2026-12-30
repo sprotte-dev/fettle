@@ -28,7 +28,7 @@ import { FilterBar } from "../shared/FilterBar";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ColumnsIcon, DashboardIcon, FilterIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
-import { hasNoFocus, isForTab } from "../shared/keys";
+import { isFocusFree, isForTab } from "../shared/keys";
 import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
@@ -154,7 +154,7 @@ export function BoardPage(props: Props) {
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
-    if (isLoaded && (!isOpen || hasNoFocus())) scroller.current?.focus();
+    if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
   }, [isOpen, isLoaded]);
 
   const place = selected && arrangement && placeOf(selected, arrangement, rank, fields);

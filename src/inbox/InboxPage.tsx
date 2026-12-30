@@ -9,7 +9,7 @@ import { fullDate, shortDate } from "../shared/dates";
 import { HoverPreview } from "../shared/HoverPreview";
 import { ReadIcon } from "../shared/icons";
 import { IssuePreview } from "../shared/IssuePreview";
-import { hasNoFocus, isForTab } from "../shared/keys";
+import { isFocusFree, isForTab } from "../shared/keys";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext } from "../shared/saved";
@@ -60,7 +60,7 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
-    if (hasRows && (!isOpen || hasNoFocus())) scroller.current?.focus();
+    if (hasRows && isFocusFree(isOpen)) scroller.current?.focus();
   }, [isOpen, hasRows]);
 
   useEffect(() => {

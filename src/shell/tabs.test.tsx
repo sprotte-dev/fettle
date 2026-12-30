@@ -35,6 +35,7 @@ test("opens an issue in a tab of its own, which stays with that issue", async ()
   await openInTab(user, /DEMO-4/);
   expect(activeTab()).toBe("My issues");
   expect(selected()).toContain("DEMO-2");
+  expect(backend.inTabs).toEqual(["4"]);
 
   await user.keyboard("{Control>}{Tab}{/Control}");
   expect(page()).toHaveProperty("ariaLabel", "DEMO-4");
@@ -65,6 +66,11 @@ test("goes to the tab that has the issue already", async () => {
   await user.keyboard("j{Meta>}{Enter}{/Meta}");
   expect(tabs()).toHaveLength(2);
   expect(activeTab()).toContain("DEMO-4");
+
+  await user.keyboard("{Meta>}k{/Meta}demo-4");
+  await within(screen.getByRole("dialog")).findByRole("option", { name: "Open DEMO-4" });
+  await user.keyboard("{Meta>}{Enter}{/Meta}");
+  expect(tabs()).toHaveLength(2);
 });
 
 test("Cmd+Enter belongs to the comment or the button that has the focus", async () => {
@@ -85,6 +91,8 @@ test("a tab opens in the background without disturbing the user, and keeps the f
   // In WebKit, a click never gives the focus to a button.
   fireEvent.click(screen.getByRole("button", { name: /Current sprint/ }), { metaKey: true });
   expect(tabs()).toHaveLength(2);
+  expect(document.activeElement).toBe(field);
+  await openInTab(user, /DEMO-4/);
   expect(document.activeElement).toBe(field);
 
   await user.click(screen.getByRole("tab", { name: "Current sprint" }));

@@ -240,6 +240,7 @@ const freshBackend = () => ({
   read: [] as string[],
   loaded: [] as string[],
   kept: [] as string[],
+  inTabs: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
   canUpdate: false,
@@ -668,6 +669,9 @@ async function answer(command: string, payload: Payload) {
       return backend.onLoad();
     case "keep_issue":
       backend.kept.push(id);
+      return;
+    case "save_issues_in_tabs":
+      backend.inTabs = payload.ids;
       return;
     case "list_changes":
       return backend.changes;
