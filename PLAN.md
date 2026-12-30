@@ -419,8 +419,8 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 - [x] The package for the Store, tried on GitHub's Windows with made-up data
 - [x] Account in Partner Center and the name "Fettle"
 - [ ] Page in the Store: description, screenshots, a demo account on the test site for Microsoft's check
-- [ ] First release in the Store, only for a private audience, so that Tony can try it on a real PC
-- [ ] Public in the Store. Then README and website.
+- [ ] First release in the Store, public right away. Then README and website.
+- [ ] Tony tries it on a real PC
 
 ### The signature on Windows
 
@@ -429,7 +429,7 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 What it means:
 
 - Fettle is packed as MSIX, and the Store updates it. Microsoft checks every version first.
-- The first submission is for a private audience, so that Tony can try it. A private app [can become public later](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/visibility-options), but not the other way round.
+- The first submission is public, without a private test before. A public app [cannot become private](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/visibility-options) later.
 - The Store [accepts no version that starts with 0](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements), so the package counts one higher: 0.6.0 becomes 1.6.0.
 - A [workflow could upload updates](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions), but only after the first version is public and with another account at Microsoft (Entra). Until then, Tony uploads the package.
 - A few PCs with Windows 10 lack WebView2, which Fettle needs. A package cannot install it.
