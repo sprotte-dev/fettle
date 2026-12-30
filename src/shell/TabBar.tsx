@@ -220,10 +220,10 @@ function TabButton({ id, isActive, onShow, onClose, onMenu, children }: TabProps
 
 const nameId = (id: number) => `tab-${id}`;
 
-/** What one tab or one of the two halves shows. */
+/** The issue that one tab or one of the two halves has open, or else its list. */
 function TabName({ tab, name = "List" }: { tab: Tab; name: string | undefined }) {
-  const { place, issue } = tab.history.route;
-  if (!place && issue) return <IssueName id={nameId(tab.id)} issue={issue} />;
+  const { issue } = tab.history.route;
+  if (issue) return <IssueName id={nameId(tab.id)} issue={issue} />;
   return (
     <span id={nameId(tab.id)} className="name" {...tip(name)}>
       {name}
