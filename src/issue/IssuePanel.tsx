@@ -1,4 +1,5 @@
 import {
+  memo,
   use,
   useCallback,
   useEffect,
@@ -70,7 +71,7 @@ interface Props {
 }
 
 /** The open issue. It stays the same panel while the user moves through the list. */
-export function IssuePanel(props: Props) {
+export const IssuePanel = memo(function IssuePanel(props: Props) {
   const { id, known, site, comment: wanted, spot, inboxItem, back, isFull, isAlone } = props;
   const actions = useActions();
   const { shell } = actions;
@@ -117,8 +118,9 @@ export function IssuePanel(props: Props) {
   }
   function leaveText() {
     setEditing(undefined);
-    // The comment stays open alongside either editor.
-    if (!document.activeElement?.closest(".comments")) focusPage();
+    // The comment stays open alongside either editor. Saving takes a while, and the user can have gone
+    // to the other half.
+    if (shell.isActive() && !document.activeElement?.closest(".comments")) focusPage();
   }
 
   const content = details?.content;
@@ -189,8 +191,8 @@ export function IssuePanel(props: Props) {
 
   // After a restart, or when what had the focus is gone, the arrow keys should scroll the page.
   useEffect(() => {
-    if (coversView && hasNoFocus()) focusPage();
-  }, [coversView, spot, focusPage]);
+    if (coversView && hasNoFocus() && shell.isActive()) focusPage();
+  }, [coversView, spot, focusPage, shell]);
 
   const isGone = details === null;
   const leaveGone = useEffectEvent(shell.leaveGoneIssue);
@@ -419,4 +421,4 @@ export function IssuePanel(props: Props) {
       )}
     </section>
   );
-}
+});

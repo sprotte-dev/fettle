@@ -1,16 +1,21 @@
 import { useLayoutEffect, type ComponentProps, type RefObject } from "react";
+import { useActions } from "../shared/actions";
 
 interface FieldProps extends ComponentProps<"textarea"> {
   ref: RefObject<HTMLTextAreaElement | null>;
 }
 
-/** Puts the cursor behind the text when the field appears. */
+/**
+ * Puts the cursor behind the text when the field appears. That can take a while, and the user can have
+ * gone to the other half.
+ */
 export function TextField({ ref, ...props }: FieldProps) {
+  const { isActive } = useActions().shell;
   useLayoutEffect(() => {
     const element = ref.current!;
-    element.focus();
+    if (isActive()) element.focus();
     element.setSelectionRange(element.value.length, element.value.length);
-  }, [ref]);
+  }, [ref, isActive]);
   return <textarea ref={ref} {...props} />;
 }
 

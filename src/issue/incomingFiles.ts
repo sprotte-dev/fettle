@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { useActions } from "../shared/actions";
 import { TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 import { PASTED_IMAGE } from "./uploads";
@@ -15,15 +16,17 @@ function filesIn({ items }: DataTransfer) {
 }
 
 /**
- * Receives files that the user drops on the page of an issue or pastes while it is open. Spread
+ * Receives files that the user drops on the page of an issue or pastes while it is open. In a split
+ * view, the half with the keys gets what is pasted. Spread
  * `page` on the page, and `cover` on something that lies on top of it while `isOver`.
  */
 export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) => void) {
   const [isOver, setOver] = useState(false);
+  const { isActive } = useActions().shell;
 
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
     const { clipboardData, target, defaultPrevented } = event;
-    if (!clipboardData || defaultPrevented || isDialogOpen()) return;
+    if (!clipboardData || defaultPrevented || isDialogOpen() || !isActive()) return;
     const text = clipboardData.getData("text/plain");
     if (text && target instanceof Element && target.closest(TEXT_FIELDS)) return;
     const { files, hasFolder } = filesIn(clipboardData);

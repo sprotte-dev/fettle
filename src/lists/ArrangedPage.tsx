@@ -1,4 +1,4 @@
-import { use, useMemo, type ComponentProps } from "react";
+import { memo, use, useMemo, type ComponentProps } from "react";
 import type { KnownStatus } from "../backend";
 import { BoardPage } from "../board/BoardPage";
 import { MemoryContext } from "../shared/saved";
@@ -14,7 +14,7 @@ interface Props extends Omit<Pages, "arranging"> {
 }
 
 /** A list the way the user has arranged it. A project can also be a board. */
-export function ArrangedPage({ statusOrder, ...page }: Props) {
+export const ArrangedPage = memo(function ArrangedPage({ statusOrder, ...page }: Props) {
   const { list, savedFilter, rank } = page;
   const id = pageKey(list, savedFilter?.id);
   const memory = use(MemoryContext);
@@ -49,4 +49,4 @@ export function ArrangedPage({ statusOrder, ...page }: Props) {
       }}
     />
   );
-}
+});

@@ -24,6 +24,11 @@
   min-width: 90px;
 }
 
+/* Two halves of the window. */
+.tab:has(.name + .name) {
+  width: 300px;
+}
+
 .tab [role="tab"] {
   display: flex;
   align-items: center;
@@ -56,4 +61,32 @@
 .tab:is([data-active], :hover) .icon-button,
 .tab .icon-button:focus-visible {
   opacity: 1;
+}
+
+/* The other name gets the rest. */
+.tab .name:has(+ .name) {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+
+.tab .name + .name {
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--muted);
+}
+
+.tab-ghost {
+  position: fixed;
+  z-index: 4;
+  inset: 0 auto auto 0;
+  max-width: 200px;
+  padding: 5px 10px;
+  overflow: hidden;
+  border-radius: 6px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+  will-change: transform;
 }

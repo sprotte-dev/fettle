@@ -41,7 +41,10 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | Cmd+Enter or Cmd+click | Open an issue or a list in a new tab, also from the search and the sidebar |
 | Cmd+T | New tab with the page that Fettle starts with |
 | Ctrl+Tab Shift+Ctrl+Tab | Next and previous tab |
-| Cmd+W | Close the tab. With only one, it closes the window. |
+| Cmd+W | Close the tab, or one half of a split view. When there is nothing else to show, it closes the window. |
+| Shift+Enter | Open an issue side by side with what is on the screen |
+| W | Go to the other half of a split view |
+| Shift+W | Turn a split view into two tabs |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for the resolution and the fields that Jira requires for it. |
@@ -121,6 +124,8 @@ People appear with their picture from Jira, or with their initials until it is l
 In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
 
 Tabs keep several issues and lists open. The new one waits behind the current one, or Fettle goes to the tab that already has the same. An issue has its tab for itself: J, K and Esc do nothing there, and a list from the sidebar replaces it until you go back. Every tab has its own way back and finds the focus where you left it. The bar with the tabs only appears when there are at least two, and those come back after a restart. The same list in two tabs has the same filter in both. A right-click on a tab closes the others. When an issue is gone from Jira, so is its tab.
+
+A split view shows two tabs side by side, for example a list and an issue, or two issues. Press Shift+Enter on an issue, drag a tab onto the left or right half of the window, or right-click it. The bar shows both as one tab, and Ctrl+Tab switches them together. The keys belong to the half with the line at the top, and W or a click goes to the other one. In both halves, an open issue covers its list, and Esc goes back to it. Shift+Enter again replaces what the other half shows. Drag the line in the middle to change the widths, or double-click it to make them equal. The two halves never show the same list or issue: opening it again leads to the half that has it. In a small window, only the half with the keys is on the screen.
 
 The parent, a linked issue, a link to an issue in a text or a search result opens instead of the issue on the screen. Cmd+← or the arrow at the top of the sidebar goes back to it, where you have scrolled to. It also reopens an issue that you have closed, and returns to the last list. Issues that you only pass on the way through a list, with J and K or a click on another row, are left out, and so is everything that is gone by then.
 
