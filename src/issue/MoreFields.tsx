@@ -1,4 +1,4 @@
-import type { MouseEvent, RefObject } from "react";
+import type { MouseEvent, ReactNode, RefObject } from "react";
 import type {
   Content,
   Draft,
@@ -17,56 +17,103 @@ import { EditIcon } from "../shared/icons";
 import { ExternalLink, RichText, type AdfNode } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
 import { isCurrent, LongText } from "./Description";
-import { Fact } from "./Fact";
+import { Fact, None } from "./Fact";
 
 interface RowsProps {
   issue: Issue;
   fields: ShownField[];
   form: Form | null | undefined;
+  /** The IDs of those that the line above the list has already. */
+  inLine?: string[];
 }
 
-/**
- * Rows for the reporter and the fields that Fettle only knows by their type. A click on a value
- * changes it.
- */
-export function FieldRows({ issue, fields, form }: RowsProps) {
+/** Rows for the reporter and the fields that Fettle only knows by their type. */
+export function FieldRows({ issue, fields, form, inLine }: RowsProps) {
+  return fields.map((field) => (
+    <Fact
+      key={field.id}
+      name={field.name}
+      isInLine={inLine?.includes(field.id)}
+      isWide={field.value && needsRow(field.value, field.type)}
+    >
+      <OtherValue issue={issue} field={field} form={form} />
+    </Fact>
+  ));
+}
+
+/** Whether a text hardly fits where two fields are next to each other. */
+export const isLong = (text: string) => text.length > 24;
+
+function needsRow(value: FieldValue, type: Field["type"]) {
+  if (["timeTracking", "url", "longText"].includes(value.kind)) return true;
+  // Everyone has a picture as well.
+  if (value.kind === "people" && value.content.length > 1) return true;
+  return isLong(valueText(value, type));
+}
+
+export const Labels = ({ names }: { names: string[] }) =>
+  names.map((name, index) => (
+    <span key={index} className="label">
+      {name}
+    </span>
+  ));
+
+/** A value for a place that has only one row. If it does not fit, the tooltip has all of it. */
+export const Short = ({ text, children }: { text: string; children?: ReactNode }) => (
+  <span
+    className="short"
+    onPointerEnter={({ currentTarget }) => {
+      // The name of a person is cut off on its own.
+      const names = currentTarget.querySelectorAll(".person > :last-child");
+      const parts = [currentTarget, ...names];
+      const isCut = parts.some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth);
+      if (isCut) currentTarget.dataset.tip = text;
+      else delete currentTarget.dataset.tip;
+    }}
+  >
+    {children ?? text}
+  </span>
+);
+
+interface OtherValueProps {
+  issue: Issue;
+  field: ShownField;
+  form: Form | null | undefined;
+  /** The name of the field, where it is not next to the value already. The value is short then. */
+  title?: ReactNode;
+}
+
+/** The value of a field that Fettle only knows by its type. A click changes it. */
+export function OtherValue({ issue, field, form, title }: OtherValueProps) {
   const actions = useActions();
-  return fields.map((field) => {
-    const { id, name, value } = field;
-    const known = form?.fields.find((known) => known.id === id);
-    const shown = value ? (
-      <Value value={value} type={field.type} />
-    ) : (
-      <span className="muted">None</span>
-    );
-    if (!known || !isEditable(known, value)) {
-      return (
-        <Fact key={id} name={name}>
-          {shown}
-        </Fact>
-      );
-    }
-    const label = `Change ${name}`;
-    const change = (event: MouseEvent) =>
-      actions.shell.pick({ ...known, name, value }, issue, event.currentTarget);
-    return (
-      <Fact key={id} name={name}>
-        {value?.kind === "url" ? (
-          // A click opens the link, so changing it has a button of its own.
-          <div className="with-edit" data-field={id}>
-            {shown}
-            <button type="button" aria-label={label} {...tip(label)} onClick={change}>
-              <EditIcon />
-            </button>
-          </div>
-        ) : (
-          <button type="button" data-field={id} {...tip(label)} onClick={change}>
-            {shown}
-          </button>
-        )}
-      </Fact>
-    );
-  });
+  const { id, name, value } = field;
+  const known = form?.fields.find((known) => known.id === id);
+  const content = value ? <Value value={value} type={field.type} /> : <None />;
+  const shown = title ? (
+    <>
+      {title}
+      <Short text={value ? valueText(value, field.type) : ""}>{content}</Short>
+    </>
+  ) : (
+    content
+  );
+  if (!known || !isEditable(known, value)) return shown;
+  const label = `Change ${name}`;
+  const change = (event: MouseEvent) =>
+    actions.shell.pick({ ...known, name, value }, issue, event.currentTarget);
+  // A click opens the link, so changing it has a button of its own.
+  return value?.kind === "url" ? (
+    <div className="with-edit" data-field={id}>
+      {shown}
+      <button type="button" aria-label={label} {...tip(label)} onClick={change}>
+        <EditIcon />
+      </button>
+    </div>
+  ) : (
+    <button type="button" data-field={id} {...tip(label)} onClick={change}>
+      {shown}
+    </button>
+  );
 }
 
 interface LongFieldProps {
@@ -159,7 +206,7 @@ export function sortFields(content: Content | null | undefined) {
   };
 }
 
-type ShownField = Field & { value?: FieldValue };
+export type ShownField = Field & { value?: FieldValue };
 
 export interface ShownTab {
   name: string;
@@ -202,11 +249,7 @@ function Value({ value, type }: { value: FieldValue; type: Field["type"] }) {
       if (isOne || type === "cascade") return valueText(value, type);
       return (
         <span className="values">
-          {value.content.map(({ name }, index) => (
-            <span key={index} className="label">
-              {name}
-            </span>
-          ))}
+          <Labels names={value.content.map(({ name }) => name)} />
         </span>
       );
     }

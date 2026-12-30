@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
-import { about, type Session, type SyncStatus } from "../backend";
+import { about, type ListField, type Session, type SyncStatus } from "../backend";
 import { useListFields } from "../shared/listFields";
+import { OWN_FIELDS, useMainFields } from "../shared/mainFields";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
 import { LOGIN_STORE } from "../shared/system";
@@ -21,19 +22,26 @@ interface Props {
   /** How many of them the user has chosen. */
   projects: number;
   jiraFilters: number;
+  /** All those that lists can show. */
+  siteFields: ListField[] | undefined;
   /** Each of these opens instead of the settings. */
   onLogin: () => void;
   onLogOut: () => void;
   onProjects: () => void;
   onJiraFilters: () => void;
   onFields: () => void;
+  onMainFields: () => void;
   onUpdate: () => void;
   onClose: () => void;
 }
 
 export function Settings(props: Props) {
-  const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onUpdate, onClose } = props;
+  const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onMainFields } = props;
+  const { onUpdate, onClose } = props;
   const fields = useListFields();
+  const { ids } = useMainFields();
+  const known = [...OWN_FIELDS, ...(props.siteFields ?? [])];
+  const mainFields = ids.flatMap((id) => known.find((field) => field.id === id)?.name ?? []);
   const { value: info } = useSaved({ key: "about", read: about, isAffected: () => false });
   return (
     <Popover label="Settings" className="sheet" onClose={onClose}>
@@ -64,6 +72,15 @@ export function Settings(props: Props) {
             <span>{fields.map(({ name }) => name).join(", ") || "No extra fields"}</span>
             <button type="button" onClick={onFields}>
               Choose fields
+            </button>
+          </div>
+        </section>
+        <section aria-label="Issues">
+          <h2>Issues</h2>
+          <div className="line">
+            <span>{mainFields.join(", ") || "No main fields"}</span>
+            <button type="button" onClick={onMainFields}>
+              Choose main fields
             </button>
           </div>
         </section>
