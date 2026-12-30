@@ -63,6 +63,8 @@ interface Props {
   savedFilter: SavedFilter | undefined;
   /** Can also be an issue that is not on the board. */
   openId: string | undefined;
+  /** Whether the open issue lies on top of the page instead of next to it. */
+  isCovered: boolean;
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
@@ -85,7 +87,8 @@ interface Drag {
 const NO_ISSUES: Issue[] = [];
 const NO_COLUMNS: Column[] = [];
 
-export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank, arranging }: Props) {
+export function BoardPage(props: Props) {
+  const { list, title, savedFilter, openId, isCovered, marked, sync, rank, arranging } = props;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
   const fields = useListFields();
@@ -167,7 +170,7 @@ export function BoardPage({ list, title, savedFilter, openId, marked, sync, rank
     if (!selectedColumnId) return;
     const column = document.getElementById(selectedColumnId)?.parentElement;
     column?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedColumnId, reveal, isOpen]);
+  }, [selectedColumnId, reveal, isOpen, isCovered]);
 
   const homeOf = (issue: Issue) => findCard(columns, issue.id)?.column;
   const move = (issue: Issue, column: number) => {

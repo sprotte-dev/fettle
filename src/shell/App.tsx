@@ -309,9 +309,20 @@ function Window({ savers, session, isNew }: Props) {
         setRoute({ place: view.list, filterId: id });
         hideOverlay();
       },
-      open: show,
-      openFull: (issue, commentId) => show(issue, true, commentId, true),
-      leaveFull: () => setRoute((route) => ({ ...route, isFull: false })),
+      open: (issue, takesFocus, commentId) => show(issue, takesFocus, commentId),
+      openFull(issue, commentId) {
+        const { panel } = actions.parts;
+        const expand = () => show(issue, true, commentId, true);
+        if (panel?.issue?.id === issue.id) panel.keepPlace(expand);
+        else expand();
+      },
+      leaveFull() {
+        const { panel } = actions.parts;
+        panel?.keepPlace(() => flushSync(() => setRoute((route) => ({ ...route, isFull: false }))));
+        // The button that was clicked can have it.
+        panel?.focus();
+      },
+      isNarrow: () => narrow().matches,
       closeIssue: () =>
         setRoute((route) => ({ ...route, issueId: undefined, isFull: undefined })),
       pick(field, issue, anchor) {
@@ -452,11 +463,11 @@ function Window({ savers, session, isNew }: Props) {
     place.kind === "dashboard" ? dashboard?.name : titleOf(place, projects, jiraFilters);
   // The user or Jira can remove what is on the screen.
   if (place.kind === "dashboard") {
-    if (dashboards && !dashboard) setRoute({ place: MINE, issueId });
+    if (dashboards && !dashboard) setRoute({ ...route, place: MINE });
   } else if (allProjects && allJiraFilters && placeName === undefined) {
     setRoute({ place: MINE });
   } else if (allFilters && filterId !== undefined && !filter) {
-    setRoute({ place, issueId });
+    setRoute({ ...route, filterId: undefined });
   }
 
   const shown =
@@ -527,7 +538,8 @@ function Window({ savers, session, isNew }: Props) {
   if (!isListening || !rank || !fields) return null;
 
   const title = placeName ?? "";
-  const shared = { title, openId: issueId, marked: menu?.issue, sync };
+  const isCovered = issueId !== undefined && (isNarrow || route.isFull === true);
+  const shared = { title, openId: issueId, isCovered, marked: menu?.issue, sync };
 
   function page() {
     if (place.kind === "dashboard") {
@@ -582,7 +594,6 @@ function Window({ savers, session, isNew }: Props) {
   }
 
   const closeDialog = () => setDialog(undefined);
-  const isCovered = issueId !== undefined && (isNarrow || route.isFull === true);
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   return (
     <Contexts actions={actions} fields={fields}>

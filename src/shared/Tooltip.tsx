@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { ACTIONS, actionKey, useActions, type ActionId } from "./actions";
 import { useHover } from "./hover";
 import { nextTo } from "./Popover";
@@ -14,7 +14,7 @@ export const tip = (text: string, action?: ActionId) => ({
 });
 
 /** Puts it above an open dialog as well. */
-const raise = (element: HTMLElement | null) => element?.showPopover();
+export const raise = (element: HTMLElement | null) => element?.showPopover();
 
 /** Shows the tooltip of whatever the mouse rests on. The window needs it only once. */
 export function Tooltip() {
@@ -34,8 +34,12 @@ export function Tooltip() {
   );
 }
 
+interface ActionButtonProps extends Pick<ComponentProps<"button">, "aria-pressed" | "children"> {
+  action: ActionId;
+}
+
 /** A button with only an icon. Its name and key come from the action. */
-export function ActionButton({ action, children }: { action: ActionId; children: ReactNode }) {
+export function ActionButton({ action, ...props }: ActionButtonProps) {
   const actions = useActions();
   const { name } = ACTIONS[action];
   return (
@@ -45,8 +49,7 @@ export function ActionButton({ action, children }: { action: ActionId; children:
       aria-label={name}
       {...tip(name, action)}
       onClick={() => actions.run(action)}
-    >
-      {children}
-    </button>
+      {...props}
+    />
   );
 }

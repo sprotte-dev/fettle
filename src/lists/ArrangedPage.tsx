@@ -6,7 +6,9 @@ import { pageKey } from "../shared/useFilter";
 import { ListPage } from "./ListPage";
 import { useArrangement } from "./useArrangement";
 
-interface Props extends Omit<ComponentProps<typeof ListPage>, "arranging"> {
+type Pages = ComponentProps<typeof ListPage> & ComponentProps<typeof BoardPage>;
+
+interface Props extends Omit<Pages, "arranging"> {
   /** The order that the user has chosen. */
   statusOrder: KnownStatus[] | undefined;
 }

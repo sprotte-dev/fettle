@@ -54,7 +54,6 @@ test("covers the list in a small window", async () => {
   expect(screen.getByRole("main").hasAttribute("inert")).toBe(true);
   // There is no other view than the full one.
   expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
-  await user.keyboard("{Enter}z");
   await user.click(screen.getByRole("button", { name: "‹ My issues" }));
 
   expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
@@ -78,6 +77,13 @@ test("covers the list in the full view and still moves through it", async () => 
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("article")).toBeNull();
   expect(selected()).toContain("DEMO-4");
+});
+
+test("does not go on to the full view while Enter is held down", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter>3/}");
+  screen.getByRole("article", { name: "DEMO-2" });
+  expect(screen.getByRole("main").hasAttribute("inert")).toBe(false);
 });
 
 test("opens the full view straight from the list and leads back to it", async () => {

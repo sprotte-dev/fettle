@@ -14,6 +14,7 @@ import { isRealMove } from "../shared/hover";
 import { rowId } from "../shared/Palette";
 import { nextTo } from "../shared/Popover";
 import { finder } from "../shared/text";
+import { raise } from "../shared/Tooltip";
 import type { People } from "./Editor";
 import { schema } from "./schema";
 import { besideLine } from "./views";
@@ -128,6 +129,8 @@ export function useMentions(
     },
     list: isShown && (
       <div
+        ref={raise}
+        popover="manual"
         id={listId}
         className="mentions choices"
         role="listbox"

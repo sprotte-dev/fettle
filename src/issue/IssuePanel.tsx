@@ -41,6 +41,9 @@ import { useFiles } from "./useFiles";
 import { useScrollToComment } from "./useScrollToComment";
 import "./IssuePanel.css";
 
+/** The page keeps the first one of these in its place when its width changes. */
+const LANDMARKS = "h1, h2, li, form, .rich-text > *";
+
 interface Props {
   id: string;
   /** What the list or the search already knows, so that the issue is there at once. */
@@ -61,6 +64,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
   const { shell } = actions;
   const memory = use(MemoryContext);
   const scroller = useRef<HTMLElement>(null);
+  const facts = useRef<HTMLDivElement>(null);
   const summaryField = useRef<HTMLTextAreaElement>(null);
   /** Of the description or another long text. Only one of them is open. */
   const longTextField = useRef<EditorHandle>(null);
@@ -80,6 +84,17 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
     (field === "summary" ? summaryField : longTextField).current?.focus();
   }
   const focusPage = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
+  function keepPlace(change: () => void) {
+    const page = scroller.current!;
+    const { top } = page.getBoundingClientRect();
+    const landmark = [...page.querySelectorAll(LANDMARKS)].find(
+      (element) => element.getBoundingClientRect().bottom > top,
+    );
+    if (!landmark || page.scrollTop === 0) return change();
+    const before = landmark.getBoundingClientRect().top;
+    change();
+    page.scrollTop += landmark.getBoundingClientRect().top - before;
+  }
   function leaveText() {
     setEditing(undefined);
     // The comment stays open alongside either editor.
@@ -133,6 +148,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
     issue,
     focus: focusPage,
     hasFocus: () => scroller.current!.contains(document.activeElement),
+    keepPlace,
     coversView: back !== undefined,
     isFull,
     editSummary: issue && (() => edit("summary")),
@@ -155,6 +171,8 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
 
   useLayoutEffect(() => {
     scroller.current!.scrollTop = 0;
+    // It scrolls on its own next to the texts.
+    if (facts.current) facts.current.scrollTop = 0;
     return () => {
       awaited.current = undefined;
     };
@@ -209,7 +227,9 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
           <ExternalIcon />
         </ActionButton>
         {(isFull || back === undefined) && (
-          <ActionButton action="fullView">{isFull ? <ShrinkIcon /> : <ExpandIcon />}</ActionButton>
+          <ActionButton action="fullView" aria-pressed={isFull}>
+            {isFull ? <ShrinkIcon /> : <ExpandIcon />}
+          </ActionButton>
         )}
         {back === undefined && (
           <ActionButton action="close">
@@ -244,7 +264,7 @@ export function IssuePanel({ id, known, comment: wanted, inboxItem, back, isFull
                 openInJira,
               }}
             >
-              <div className="facts">
+              <div ref={facts} className="facts">
                 <Fields issue={issue} content={content} />
               </div>
               <div className="issue-body">
