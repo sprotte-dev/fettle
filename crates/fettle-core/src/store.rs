@@ -782,6 +782,8 @@ mod tests {
             .unwrap()
         };
         assert_eq!((count("issues"), count("changes")), (2, 2));
+        // Windows cannot replace a file that is still open.
+        drop(old);
 
         // Only an upgrade replaces it.
         let kept = fs::read(&copy).unwrap();

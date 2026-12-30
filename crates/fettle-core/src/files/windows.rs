@@ -1,8 +1,13 @@
 use std::{
     ffi::OsString,
-    fs, io,
-    os::windows::io::{FromRawHandle, OwnedHandle},
+    fs::{self, FileTimes},
+    io,
+    os::windows::{
+        fs::FileTimesExt,
+        io::{FromRawHandle, OwnedHandle},
+    },
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use windows_sys::Win32::{
@@ -23,6 +28,18 @@ pub fn is_running(pid: u32) -> bool {
     // A process that has ended stays known for as long as another program has a handle to it.
     // SAFETY: The handle is still open.
     unsafe { WaitForSingleObject(process, 0) != WAIT_OBJECT_0 }
+}
+
+/// Moves a file to a place where there can already be one, which Windows refuses if that is
+/// read-only.
+pub fn replace(file: &Path, place: &Path) -> io::Result<()> {
+    match fs::remove_file(place) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    fs::rename(file, place)?;
+    // For a few seconds, a new file gets the creation time of the one that had its name before.
+    fs::set_times(place, FileTimes::new().set_created(SystemTime::now()))
 }
 
 /// Windows keeps this next to the content, as part of the file.

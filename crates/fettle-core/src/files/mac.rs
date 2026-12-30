@@ -1,3 +1,4 @@
+pub use std::fs::rename as replace;
 use std::{
     io,
     path::Path,

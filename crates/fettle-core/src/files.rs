@@ -15,7 +15,7 @@ use std::{
 #[cfg_attr(windows, path = "files/windows.rs")]
 mod system;
 
-use system::{is_running, quarantine};
+use system::{is_running, quarantine, replace};
 
 /// What Fettle keeps before it removes the files that nobody has looked at for the longest time.
 pub(crate) const MOST_BYTES: u64 = 500_000_000;
@@ -144,7 +144,7 @@ impl Cache {
         };
         fs::create_dir_all(&place)?;
         let path = place.join(safe_name(name));
-        fs::rename(unfinished, &path)?;
+        replace(unfinished, &path)?;
         if !oversized {
             self.make_space(most_bytes, &path);
         }
