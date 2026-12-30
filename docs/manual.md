@@ -23,6 +23,7 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | I | Inbox: what others have done lately |
 | R | In the inbox: mark the issue as read or unread |
 | Shift+R | In the inbox: mark all as read |
+| Shift+U | In the inbox: switch between all issues and only the unread ones |
 | Cmd+1 | My issues |
 | Cmd+2 | Current sprint: all issues of running sprints that contain one of yours |
 | Cmd+3 | Recently opened: the last 50 issues |
@@ -75,6 +76,8 @@ The fields that you have chosen for your lists matter here as well: "Also change
 If a row quotes a comment, its preview shows the comment above the description, and opening the issue goes straight to it and highlights it for a moment. Of several new comments, it is the one that the row quotes: a mention first, or else the latest. The others are marked as new. J and K go to the comment of the next row. A comment that is older than the latest 20 is loaded first, which needs a connection. All other news open the issue at the top.
 
 Opening an issue marks it as read, and the top of the issue says what is new. It returns when something else happens. Writing a comment also marks everything before it as read, no matter where you write it. The numbers next to "Inbox" and on the Dock icon count the unread issues. After a break, Fettle catches up with the last 30 days. Read news disappear after the same time, unread ones after 90 days.
+
+"Unread" at the top of the inbox, or Shift+U, leaves out everything under "Earlier". What you read while you go through the list stays in its place until you leave the inbox or switch again. Fettle remembers your choice.
 
 For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when you have the first unread issue. Without it, the Dock icon shows no number either.
 

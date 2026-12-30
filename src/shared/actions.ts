@@ -143,6 +143,8 @@ export interface View {
   toggleRead?: (issue: Issue) => (() => void) | undefined;
   /** Missing when everything is read. */
   readAll?: () => void;
+  /** Changes between all issues of the inbox and only the unread ones. */
+  switchUnread?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
   focus?: () => void;
@@ -428,6 +430,11 @@ const ALL = {
     name: "Mark all as read",
     keys: ["shift+r"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.readAll),
+  },
+  switchUnread: {
+    name: "Switch between all and unread",
+    keys: ["shift+u"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.switchUnread),
   },
   next: move("Next issue", "next", ["j", "ArrowDown"]),
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
