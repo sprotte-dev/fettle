@@ -29,8 +29,8 @@ export function Comments({ details, isCurrent, fresh, wanted, spot, onLeave, chi
   const { older, error, isLoading, load, section } = useOlder(details, spot, onLeave);
   const comments = [...older, ...latest];
   const missing = commentCount - comments.length;
-  /** The last one that has stood out long enough, or that is missing. */
-  const [done, setDone] = useState<Props["wanted"]>();
+  /** The last one that has stood out long enough, or that is missing. Coming back is no new request. */
+  const [done, setDone] = useState(spot.top === undefined ? undefined : wanted);
   const sought = wanted === done ? undefined : wanted;
 
   const find = useEffectEvent(async (sought: { id: string }, isSought: () => boolean) => {
@@ -114,7 +114,6 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
         place.current = { comment, top: comment.getBoundingClientRect().top, hadFocus };
       }
       setLoaded(all);
-      spot.hasOlder = true;
       return { all };
     } catch (error) {
       return isLatest() ? { error: String(error) } : {};
@@ -131,10 +130,11 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
     return outcome;
   }
 
-  const loadAgain = useEffectEvent(() => {
-    if (spot.hasOlder && !loaded) load();
-  });
-  useEffect(() => loadAgain(), [spot]);
+  const loadAgain = useEffectEvent(load);
+  useEffect(() => {
+    if (loaded) spot.hasOlder = true;
+    else if (spot.hasOlder) loadAgain();
+  }, [spot, loaded]);
 
   // The older ones are not part of the issue, so its new version does not bring them along.
   const reload = useEffectEvent(() => loaded && request());

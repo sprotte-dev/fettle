@@ -31,14 +31,15 @@ test("does not come back to issues that the user only passes in a list", () => {
   const first = openIssue(START, tea, { isPassing: true });
   const passed = openIssue(first, kettle, { isPassing: true });
   const linked = openIssue(passed, tins, { isPassing: false });
-  const closed = go(linked, withoutIssue(linked.route));
+  const next = openIssue(linked, tea, { isPassing: true });
+  const closed = go(next, withoutIssue(next.route));
 
   const ids = [];
   for (let at = goBack(closed); ; at = goBack(at)) {
     ids.push(at.route.issue?.id);
     if (at.past.length === 0) break;
   }
-  expect(ids).toEqual(["3", "2", undefined]);
+  expect(ids).toEqual(["1", "3", "2", undefined]);
 });
 
 test("a request for a comment does not start where the user was before", () => {
@@ -46,19 +47,19 @@ test("a request for a comment does not start where the user was before", () => {
   opened.route.issue!.spot.top = 300;
   const asked = openIssue(opened, tea, { isPassing: false, commentId: "7" });
   const back = goBack(openIssue(asked, kettle, { isPassing: false }));
-  expect(back.route.issue).toMatchObject({ comment: { id: "7" }, spot: {} });
+  expect(back.route.issue).toMatchObject({ comment: { id: "7" } });
   expect(back.route.issue!.spot.top).toBeUndefined();
 });
 
 test("no step leads to what is on the screen already", () => {
-  const linked = openIssue(openIssue(START, tea, { isPassing: true }), kettle, { isPassing: false });
-  const passedBack = openIssue(linked, tea, { isPassing: true });
+  const passed = openIssue(openIssue(START, tea, { isPassing: false }), kettle, { isPassing: true });
+  const passedBack = openIssue(passed, tea, { isPassing: true });
   expect(goBack(passedBack).route.issue).toBeUndefined();
 
-  const back = goBack(linked);
+  const back = goBack(passed);
   expect(openIssue(back, tins, { isPassing: true }).future).toEqual([]);
   // The first row stays selected when there is nothing above it.
-  expect(openIssue(back, tea, { isPassing: true }).future).toEqual([linked.route]);
+  expect(openIssue(back, tea, { isPassing: true }).future).toEqual([passed.route]);
 });
 
 test("leaves out what is gone", () => {

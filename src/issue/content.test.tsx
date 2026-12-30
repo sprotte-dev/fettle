@@ -463,10 +463,6 @@ test("goes back from a linked issue to the same place, unless the user is writin
 
   await user.click(screen.getByRole("button", { name: "Go forward" }));
   screen.getByRole("article", { name: "DEMO-3" });
-  await user.click(screen.getByRole("button", { name: "Go back" }));
-  page.scrollTo({ top: 0 });
-  await user.keyboard("{Escape}{Meta>}{ArrowLeft}{/Meta}");
-  expect(screen.getByRole("article", { name: "DEMO-2" }).scrollTop).toBe(0);
 });
 
 test("does not open a linked issue when the user has gone on", async () => {

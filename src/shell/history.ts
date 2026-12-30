@@ -21,6 +21,8 @@ interface OpenIssue {
   /** Where its page starts. Every request is another object. */
   comment?: { id: string };
   spot: Spot;
+  /** Whether the user has only come through it in a list. */
+  isPassed?: boolean;
 }
 
 /** Where the user has scrolled to, from where the texts begin. It changes without rendering. */
@@ -101,6 +103,7 @@ export function openIssue(
       id: issue.id,
       known: issue,
       isFull: isFull ?? open?.isFull,
+      isPassed: isPassing && (!isOpen || open.isPassed),
       ...(commentId !== undefined
         ? { comment: { id: commentId }, spot: {} }
         : isOpen
@@ -109,7 +112,7 @@ export function openIssue(
     },
   };
   // Otherwise, moving through a list would fill the way back with everything on the way.
-  return isPassing && open && !isOpen
+  return isPassing && open?.isPassed && !isOpen
     ? replace({ ...history, future: [] }, next)
     : go(history, next);
 }
