@@ -3,7 +3,7 @@ use fettle_core::demo;
 use fettle_core::{
     change::{Changes, Draft, DraftField, Edit},
     fields::{Field, FieldOption},
-    issue::{Comment, Issue, IssueDetails, Person, Priority},
+    issue::{Comment, HistoryEntry, Issue, IssueDetails, Person, Priority},
     store::Store,
     sync::lookup::Login,
 };
@@ -92,6 +92,29 @@ pub async fn all_comments(
         )
     })?;
     Ok(comments)
+}
+
+/// Every change since someone has created the issue, oldest first.
+#[tauri::command]
+pub async fn issue_history(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    id: String,
+) -> Result<Vec<HistoryEntry>, String> {
+    #[cfg(debug_assertions)]
+    if is_demo() {
+        return store.with(|store| demo::history::of(store, &id));
+    }
+    let login = background.login_for(&store)?;
+    let history = login.history(&id).await;
+    let history = history.map_err(|error| error.to_string())?;
+    store.with(|store| {
+        store.save_pictures(
+            login.account(),
+            history.iter().flat_map(|entry| &entry.author),
+        )
+    })?;
+    Ok(history)
 }
 
 #[tauri::command(async)]

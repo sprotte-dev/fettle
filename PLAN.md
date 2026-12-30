@@ -267,6 +267,10 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] A better default than the alphabet: the columns of the boards from Jira, then the age of a status. A backlog counts as open, also when Jira says that it is in progress.
 - [x] The user can put the statuses in order with the mouse or the keyboard, once for all lists, filters and boards of projects (setting `statusOrder`)
 
+**9D History** (`src/issue/{Activity,Change,useHistory}`, `jira/history.rs`)
+
+- [x] Who has changed what in an issue, on its own or in one order with the comments. It is loaded when the user wants to see it and is not saved.
+
 Candidates: ranking, backlog and sprint planning, changing several issues at once, creating issues offline.
 
 ### Step 10: All fields

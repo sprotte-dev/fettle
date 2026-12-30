@@ -19,7 +19,7 @@ use crate::{
     jira::{
         JiraClient, JiraError,
         fields::{CUSTOM_FIELD, name_in_search},
-        history::{Entry, Item},
+        history::{Entry, Item, without_brackets},
         search::IDS_PER_REQUEST,
         unless_refused,
     },
@@ -504,11 +504,4 @@ impl Reader<'_> {
         };
         Some(News::Changed { field, from, to })
     }
-}
-
-fn without_brackets(text: &str) -> &str {
-    let inner = text
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'));
-    inner.unwrap_or(text)
 }

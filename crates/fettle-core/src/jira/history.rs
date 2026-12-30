@@ -8,7 +8,10 @@ use serde::{Deserialize, Deserializer, de::Error};
 use serde_json::json;
 
 use super::{JiraClient, JiraError, raw::RawUser, search::IDS_PER_REQUEST};
-use crate::issue::Person;
+use crate::issue::{HistoryEntry, HistoryItem, HistoryValue, Person};
+
+/// Jira writes them down for itself: the order on a board, and the numbers of logged work.
+const NOISE: [&str; 2] = ["Rank", "WorklogId"];
 
 /// Everything that someone has changed at once.
 pub(crate) struct Entry {
@@ -22,6 +25,8 @@ pub(crate) struct Entry {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Item {
     #[serde(default)]
+    pub field: String,
+    #[serde(default)]
     pub field_id: Option<String>,
     /// The ID of the value, where it has one.
     pub from: Option<String>,
@@ -34,8 +39,8 @@ pub(crate) struct Item {
 }
 
 impl JiraClient {
-    /// The changes of these fields, at most 10, by issue ID. Leaves out everything else that
-    /// someone has changed at the same time.
+    /// The changes of these fields, at most 10, by issue ID, oldest first. Leaves out everything
+    /// else that someone has changed at the same time. Without fields, it is every change.
     pub(crate) async fn history(
         &self,
         issue_ids: &[String],
@@ -46,8 +51,11 @@ impl JiraClient {
             let mut next: Option<String> = None;
             loop {
                 let mut body = json!({
-                    "issueIdsOrKeys": ids, "fieldIds": fields, "maxResults": 1000,
+                    "issueIdsOrKeys": ids, "maxResults": 1000,
                 });
+                if !fields.is_empty() {
+                    body["fieldIds"] = fields.into();
+                }
                 if let Some(token) = &next {
                     body["nextPageToken"] = token.as_str().into();
                 }
@@ -104,6 +112,51 @@ impl From<RawEntry> for Entry {
             items: raw.items,
         }
     }
+}
+
+impl Entry {
+    /// `None` when there is nothing in it for a person.
+    pub(crate) fn readable(self) -> Option<HistoryEntry> {
+        let items: Vec<_> = self
+            .items
+            .into_iter()
+            .filter(|item| !NOISE.contains(&item.field.as_str()))
+            .map(|item| HistoryItem {
+                field: item.field,
+                from: value(item.from, item.from_name),
+                to: value(item.to, item.to_name),
+            })
+            .collect();
+        (!items.is_empty()).then_some(HistoryEntry {
+            id: self.id,
+            author: self.author,
+            created: self.created,
+            items,
+        })
+    }
+}
+
+fn value(id: Option<String>, text: Option<String>) -> Option<HistoryValue> {
+    let id = id.filter(|id| !id.is_empty());
+    let has_several = id.as_ref().is_some_and(|id| id.starts_with('['));
+    let text = text?;
+    let text = if has_several {
+        without_brackets(&text)
+    } else {
+        &text
+    };
+    (!text.is_empty()).then(|| HistoryValue {
+        id,
+        text: text.to_owned(),
+    })
+}
+
+/// Jira writes several values as "[1, 2]".
+pub(crate) fn without_brackets(text: &str) -> &str {
+    let inner = text
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    inner.unwrap_or(text)
 }
 
 /// Everywhere else, Jira writes times as text.

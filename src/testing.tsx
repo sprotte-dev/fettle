@@ -23,6 +23,7 @@ import type {
   FieldValue,
   FilterChoice,
   FilterView,
+  HistoryEntry,
   Issue,
   InboxItem,
   IssueDetails,
@@ -81,6 +82,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     parent: null,
     due: null,
     reporter: null,
+    creator: null,
     created: null,
     project: null,
     isComplete: true,
@@ -177,6 +179,8 @@ const freshBackend = () => ({
   nextComment: 1,
   /** Those that only `all_comments` returns, or why it fails, by issue ID. */
   olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
+  /** What `issue_history` returns, or why it fails, by issue ID. */
+  history: {} as Record<string, HistoryEntry[] | Error>,
   /** By issue ID. All others have nothing. */
   contents: {} as Record<string, Content>,
   /** Of every issue that is loaded. */
@@ -314,6 +318,12 @@ async function answerContent(command: string, payload: Payload) {
       const older = backend.olderComments[id] ?? [];
       if (older instanceof Error) throw older.message;
       return [...(await older), ...(backend.comments[id] ?? [])];
+    }
+    case "issue_history": {
+      backend.requests.push([command, id]);
+      const history = backend.history[id] ?? [];
+      if (history instanceof Error) throw history.message;
+      return history;
     }
     case "open_attachment":
     case "save_attachment": {

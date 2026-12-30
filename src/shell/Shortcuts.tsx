@@ -72,7 +72,10 @@ export const GROUPS: [string, ActionId[]][] = [
       "openInJira",
     ],
   ],
-  ["Open issue", ["summary", "description", "comment", "send", "attach", "link", "openParent"]],
+  [
+    "Open issue",
+    ["summary", "description", "comment", "send", "switchActivity", "attach", "link", "openParent"],
+  ],
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {

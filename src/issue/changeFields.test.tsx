@@ -34,7 +34,7 @@ async function open(...fields: [FormField, FieldValue?][]) {
   backend.contents["2"] = { ...EMPTY_CONTENT, fields: filled, form } satisfies Content;
   const user = await renderApp();
   await user.keyboard("{Enter}");
-  await screen.findByRole("region", { name: "Comments" });
+  await screen.findByRole("region", { name: "Activity" });
   return user;
 }
 

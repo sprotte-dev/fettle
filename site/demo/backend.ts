@@ -30,6 +30,7 @@ import {
   DASHBOARDS,
   detailsOf,
   FORM_OF_ISSUE,
+  historyOf,
   ISSUES,
   KINDS,
   LABELS,
@@ -223,6 +224,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       kind,
       due: null,
       reporter: ME,
+      creator: ME,
       project,
       isComplete: true,
       hasCustomers: false,
@@ -378,6 +380,11 @@ function answer(command: string, payload: Payload): unknown {
     }
     case "all_comments":
       return byId(id)?.comments ?? [];
+    case "issue_history": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const issue = ISSUES.find((issue) => issue.id === id);
+      return issue ? historyOf(issue) : [];
+    }
     case "list_changes":
       return { waiting, rejected };
     case "change_issue":

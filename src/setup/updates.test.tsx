@@ -77,7 +77,7 @@ test("does not restart while a file is on its way", async () => {
   backend.onSend = () => new Promise(() => {});
   const user = await renderApp();
   await user.keyboard("{Enter}");
-  await screen.findByRole("region", { name: "Comments" });
+  await screen.findByRole("region", { name: "Activity" });
   await user.upload(screen.getByLabelText("Files to attach"), new File(["tea"], "menu.txt"));
   const dialog = await openUpdate(user);
   await user.click(updateButton(dialog));

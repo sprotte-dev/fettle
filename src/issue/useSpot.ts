@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import type { Spot } from "../shell/history";
 
 /** Between the top of the page and a comment that is too long to be in the middle. */
@@ -17,7 +17,8 @@ export function saveSpot(page: HTMLElement, spot: Spot) {
 /**
  * Starts the page where the user has left it, or else brings the wanted comment into the middle as
  * soon as it is there. Keeps it there while something above it is still loading, until the user
- * scrolls, clicks or starts to write. Remembers where the user is from then on.
+ * scrolls, clicks or starts to write. Remembers where the user is from then on. Returns a function
+ * that lets go of the place, for keys that go elsewhere on the page.
  */
 export function useSpot(
   scroller: RefObject<HTMLElement | null>,
@@ -26,6 +27,7 @@ export function useSpot(
   /** Whether the page has any content yet. */
   isShown: boolean,
 ) {
+  const letGo = useRef<() => void>(undefined);
   useLayoutEffect(() => {
     const page = scroller.current!;
     page.scrollTop = 0;
@@ -57,9 +59,10 @@ export function useSpot(
       isKept = false;
       observer.disconnect();
     }
+    letGo.current = release;
     function onScroll() {
       if (isKept) {
-        // `Comments` also scrolls when it adds older ones, which the observer reports only after this.
+        // `Activity` also scrolls when it adds older ones, which the observer reports only after this.
         if (page.scrollHeight !== scrollHeight) return;
         if (Math.abs(page.scrollTop - scrollTop) <= 1) return;
         release();
@@ -79,4 +82,5 @@ export function useSpot(
       page.removeEventListener("pointerdown", release);
     };
   }, [scroller, spot, wanted, isShown]);
+  return useCallback(() => letGo.current?.(), []);
 }

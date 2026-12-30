@@ -57,6 +57,7 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | E | Edit the summary of the open issue. Enter saves it. |
 | Shift+E | Edit the description, Cmd+Enter saves it |
 | C | Write a comment on the open issue, Cmd+Enter sends it |
+| Shift+H | Switch between the comments, the history and both |
 | Shift+A | Attach files to the open issue |
 | Shift+L | Link the open issue: choose how, then find the other one |
 | Y | Copy the key |
@@ -123,7 +124,7 @@ A dashboard shows several lists at once: My issues, the current sprint, projects
 
 People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
 
-In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. If they are higher than the window, they scroll with the texts until their end is in sight. On a large screen, the comments are between the description and the fields. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
+In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. If they are higher than the window, they scroll with the texts until their end is in sight. On a large screen, the activity is between the description and the fields. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
 
 Tabs keep several issues and lists open. A tab has the name of the open issue, or else of its list. The new one waits behind the current one, or Fettle goes to the tab that already has the same. An issue has its tab for itself: J, K and Esc do nothing there, and a list from the sidebar replaces it until you go back. Every tab has its own way back and finds the focus where you left it. The bar with the tabs only appears when there are at least two, and those come back after a restart. The same list in two tabs has the same filter in both. A right-click on a tab closes the others. When an issue is gone from Jira, so is its tab.
 
@@ -133,7 +134,9 @@ The parent, a linked issue, a link to an issue in a text or a search result open
 
 A link in a text that leads to an issue of your Jira opens in Fettle, at the comment if it names one. A right-click on it offers Jira instead. All other links open in the browser.
 
-The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in its folder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on your computer, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in its folder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links, older comments and the history need a connection, but files you have looked at stay on your computer, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+
+Below that, "Activity" has the comments. "History" shows who has changed what since the issue was created, with the value before and after, and "All" puts both in one order. The latest is at the bottom, where you write a comment. Shift+H switches between them, and Fettle remembers the choice for all issues. A long history begins with its latest 20 changes, and a changed description opens with a click. Fettle leaves out what Jira only notes for itself, such as a new order on a board. The work log and approvals are only in Jira.
 
 An issue also shows every other field that is filled in Jira, under its name there: the fields that your team has added, such as a reviewer, and those of Jira itself, such as components or the time tracking. People come first, long texts below the description. "Show more fields" adds the empty ones and those that you cannot fill in this issue: Jira gives some fields a default value even in projects that do not use them. Some fields of other apps can only be shown there, and a click on them opens the issue. Fields that are only there for Jira itself, such as the position on a board, do not appear.
 
