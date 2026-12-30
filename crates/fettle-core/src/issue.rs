@@ -24,6 +24,8 @@ pub struct Issue {
     pub is_mine: bool,
     /// Part of a running sprint that also contains an issue of the user.
     pub in_sprint: bool,
+    /// Someone has marked it as an impediment.
+    pub is_flagged: bool,
     #[serde(flatten)]
     pub fields: Fields,
     /// Whether `fields` and the ID of the priority are known. Issues saved by an older version of

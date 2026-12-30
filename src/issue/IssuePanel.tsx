@@ -22,6 +22,7 @@ import { useNews } from "../inbox/useNews";
 import { WhatIsNew } from "../inbox/WhatIsNew";
 import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
 import { useUnsent } from "../shared/drafts";
+import { FlagIcon } from "../shared/FlagIcon";
 import {
   CloseIcon,
   ExpandIcon,
@@ -296,6 +297,11 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         >
           {issue?.key}
         </button>
+        {issue?.isFlagged && (
+          <span className="flagged">
+            <FlagIcon /> Flagged
+          </span>
+        )}
         {unsent.length > 0 && (
           <button
             type="button"

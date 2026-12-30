@@ -47,6 +47,9 @@ const TEA: [(&str, &str, FieldType); 11] = [
     ("customfield_208", "Target start", FieldType::Date),
 ];
 
+/// Marks an impediment. Like in Jira, no form has it.
+pub(super) const FLAG: &str = "customfield_303";
+
 /// Reviewer and story points.
 pub(super) const CHOSEN: [&str; 2] = ["customfield_102", "customfield_105"];
 
@@ -276,6 +279,16 @@ pub(super) fn filled(number: usize, updated: Timestamp) -> Vec<FilledField> {
             "Affected devices",
             FieldValue::Unreadable,
         ));
+    }
+    if number % 9 == 4 {
+        filled.push(FilledField {
+            field: Field {
+                id: FLAG.into(),
+                name: "Flagged".into(),
+                kind: FieldType::Choices,
+            },
+            value: FieldValue::Choices(vec![choice("Impediment")]),
+        });
     }
     sort(&mut filled);
     filled

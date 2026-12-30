@@ -11,6 +11,7 @@ import {
 import type { Issue, Person, StatusCategory } from "../backend";
 import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
+import { FlagIcon } from "../shared/FlagIcon";
 import { ChevronIcon } from "../shared/icons";
 import { isForTab } from "../shared/keys";
 import { ListValues } from "../shared/ListValues";
@@ -266,7 +267,10 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
         <StatusIcon status={status} isNamed />
       </span>
       <span className="key muted">{issue.key}</span>
-      <span className="summary">{issue.summary}</span>
+      <span className="summary">
+        {issue.isFlagged && <FlagIcon />}
+        {issue.summary}
+      </span>
       <span className="others muted">
         <ListValues issue={issue} />
       </span>

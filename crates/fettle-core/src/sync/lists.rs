@@ -431,7 +431,10 @@ impl Syncer {
             self.store.save_labels(&labels)?;
         }
         if let Some(fields) = unless_failed(self.jira.site_fields().await, &mut has_failed)? {
-            self.changed.extend(self.store.save_site_fields(&fields)?);
+            let changed = self
+                .store
+                .save_site_fields(&fields.for_lists, &fields.flags)?;
+            self.changed.extend(changed);
         }
         self.lists.needs_choices = has_failed;
         Ok(())

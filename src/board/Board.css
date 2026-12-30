@@ -293,6 +293,12 @@
   background: var(--selected);
 }
 
+/* Stands out from the others at a glance, like in Jira. */
+.card[data-flagged] {
+  border-color: color-mix(in srgb, var(--flag) 45%, var(--card));
+  background: color-mix(in srgb, var(--flag) 9%, var(--card));
+}
+
 :root[data-mouse] .card:hover {
   border-color: light-dark(#c9d0d0, #454c4d);
 }
@@ -301,6 +307,12 @@
 :root[data-mouse] .card[aria-selected="true"]:hover {
   border-color: var(--muted);
   background: var(--selected);
+}
+
+/* Also while it is selected. */
+.card[data-flagged][aria-selected="true"],
+:root[data-mouse] .card[data-flagged]:hover {
+  border-color: var(--flag);
 }
 
 .card[aria-selected="true"] .label {

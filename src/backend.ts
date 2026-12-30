@@ -73,6 +73,8 @@ export interface Issue {
   assignee: Person | null;
   updated: string;
   isMine: boolean;
+  /** Someone has marked it as an impediment in Jira. */
+  isFlagged: boolean;
   kind: Kind | null;
   labels: string[];
   parent: Parent | null;

@@ -78,6 +78,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     assignee: ME,
     updated: "2026-12-01T10:00:00Z",
     isMine: true,
+    isFlagged: false,
     kind: null,
     labels: [],
     parent: null,

@@ -173,6 +173,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             updated,
             is_mine: number <= MINE,
             in_sprint: false,
+            is_flagged: false,
             fields: Fields::default(),
             is_complete: true,
         },

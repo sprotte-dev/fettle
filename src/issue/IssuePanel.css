@@ -27,8 +27,15 @@
   text-overflow: ellipsis;
 }
 
-.issue-panel .toolbar :is(.key, .unsent) {
+.issue-panel .toolbar :is(.key, .flagged, .unsent) {
   flex-shrink: 0;
+}
+
+.issue-panel .toolbar .flagged {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--flag);
 }
 
 /* The fields are in sight then, see below. */

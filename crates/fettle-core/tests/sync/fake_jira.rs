@@ -150,6 +150,8 @@ pub struct FakeJira {
     pub formatting_error: Option<u16>,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
+    /// The one of the custom fields that flags an issue. Its name is in the user's language.
+    pub flag: Option<&'static str>,
     /// Whether an issue needs a reporter. `None` when the user must not change it.
     pub needs_reporter: Option<bool>,
     /// The one of the custom fields that a search cannot use, as a search calls it.
@@ -286,6 +288,9 @@ impl FakeJira {
         }
         fields.extend(self.custom_fields.iter().map(|(id, name, kind)| {
             let mut field = json!({ "id": id, "name": name, "schema": schema(kind) });
+            if self.flag == Some(*id) {
+                field["untranslatedName"] = "Flagged".into();
+            }
             if self.fields_of_project.contains(id) {
                 let project = json!({ "id": PROJECT.to_string() });
                 field["scope"] = json!({ "type": "PROJECT", "project": project });

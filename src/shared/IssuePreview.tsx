@@ -3,6 +3,7 @@ import type { Issue, Person } from "../backend";
 import { PersonName } from "./Avatar";
 import { RichText } from "./RichText";
 import { shortDate, shortDay } from "./dates";
+import { FlagIcon } from "./FlagIcon";
 import { beside, nextTo } from "./Popover";
 import { StatusIcon } from "./StatusIcon";
 import { useIssue } from "./useIssue";
@@ -82,7 +83,7 @@ export function IssuePreview({ issue, quote, findAnchor, isBeside, isHovered }: 
     >
       <p className="muted">
         {parent && `${parent.key} › `}
-        {issue.key}
+        {issue.key} {issue.isFlagged && <FlagIcon />}
       </p>
       <h2>{issue.summary}</h2>
       <p className="facts">

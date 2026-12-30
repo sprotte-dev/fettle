@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { memo, use, useLayoutEffect, useRef, type CSSProperties, type Ref } from "react";
 import type { Issue } from "../backend";
 import { PersonName } from "../shared/Avatar";
+import { FlagIcon } from "../shared/FlagIcon";
 import { HideIcon } from "../shared/icons";
 import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
@@ -161,6 +162,7 @@ export const Card = memo(function Card({ id, issue, start, ...props }: CardProps
       role="option"
       aria-selected={props.isSelected}
       data-issue={issue.id}
+      data-flagged={issue.isFlagged || undefined}
       data-marked={props.isMarked || undefined}
       data-dragged={props.isDragged || undefined}
       data-waiting={props.isWaiting || undefined}
@@ -180,7 +182,13 @@ interface GhostProps {
 /** The card that follows the mouse. */
 export function Ghost({ ref, issue, style }: GhostProps) {
   return (
-    <div ref={ref} className="card ghost" style={style} aria-hidden>
+    <div
+      ref={ref}
+      className="card ghost"
+      data-flagged={issue.isFlagged || undefined}
+      style={style}
+      aria-hidden
+    >
       <CardContent issue={issue} />
     </div>
   );
@@ -195,6 +203,7 @@ function CardContent({ issue }: { issue: Issue }) {
           <StatusIcon status={status} isNamed />
         </span>
         <span className="key">{key}</span>
+        {issue.isFlagged && <FlagIcon />}
         <span
           className="assignee"
           data-field="assignee"

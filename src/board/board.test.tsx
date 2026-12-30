@@ -1029,3 +1029,17 @@ test("turns the swimlanes off, groups by something else and remembers it", async
   await user.click(await screen.findByRole("button", { name: "Kitchen board" }));
   await screen.findByRole("button", { name: "Unassigned 1" });
 });
+
+test("a flagged issue is marked on its card and on its page", async () => {
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "11" ? { ...issue, isFlagged: true } : issue,
+  );
+  await openBoard();
+  const flagIn = (element: HTMLElement) => within(element).queryByRole("img", { name: "Flagged" });
+
+  expect(flagIn(screen.getByRole("option", { name: /Order tea/ }))).not.toBeNull();
+  expect(flagIn(screen.getByRole("option", { name: /Warm the pot/ }))).toBeNull();
+
+  fireEvent.click(screen.getByText("Order tea"));
+  expect(flagIn(await screen.findByRole("region", { name: "Open issue" }))).not.toBeNull();
+});

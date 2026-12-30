@@ -25,6 +25,9 @@ use crate::{
 
 const JIRA: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 pub(super) const SPRINT: &str = "com.pyxis.greenhopper.jira:gh-sprint";
+pub(super) const CHECKBOXES: &str =
+    "com.atlassian.jira.plugin.system.customfieldtypes:multicheckboxes";
+pub(super) const FLAG: &str = "com.atlassian.jira.plugin.system.customfieldtypes:flagged";
 const SLA: &str = "com.atlassian.servicedesk:sd-sla-field";
 const REQUEST_TYPE: &str = "com.atlassian.servicedesk:vp-origin";
 /// Counts the forms of an issue. Every issue of a service project has four of these fields.

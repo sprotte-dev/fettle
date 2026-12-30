@@ -300,7 +300,8 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             store.save_tabs("demo", issue, &fields::tabs(project))?;
         }
     }
-    store.save_site_fields(&fields::of_site())?;
+    store.save_site_fields(&fields::of_site(), &[fields::FLAG.into()])?;
+    load_values(store, fields::FLAG)?;
     for id in fields::CHOSEN {
         choose_field(store, id, true)?;
     }
@@ -324,6 +325,12 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
 /// Also loads what only Jira knows, like the next sync would.
 pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Changed, StoreError> {
     let changed = store.choose_field(id, is_chosen)?;
+    load_values(store, id)?;
+    Ok(changed)
+}
+
+/// What only Jira knows about issues that are saved in part.
+fn load_values(store: &mut Store, id: &str) -> Result<(), StoreError> {
     let issues = store.issues()?;
     let ids: Vec<_> = issues.iter().map(|issue| issue.id.clone()).collect();
     let complete = store.complete_ids(&ids, &store.fields_to_load()?, false)?;
@@ -336,8 +343,7 @@ pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Chan
         let field = filled.into_iter().find(|filled| filled.field.id == id);
         values.push((issue.id, field.map(|FilledField { value, .. }| value)));
     }
-    store.save_list_values(id, &values)?;
-    Ok(changed)
+    store.save_list_values(id, &values)
 }
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
@@ -367,6 +373,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             updated,
             is_mine,
             in_sprint: false,
+            is_flagged: false,
             fields: Fields {
                 kind: Some(Kind {
                     id: kind.0.into(),
@@ -435,6 +442,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             updated: now,
             is_mine: false,
             in_sprint: false,
+            is_flagged: false,
             fields: Fields {
                 kind: Some(new.kind),
                 labels: new.labels,

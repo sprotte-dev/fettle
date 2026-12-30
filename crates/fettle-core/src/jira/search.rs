@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{
     ALL_FIELDS, JiraClient, JiraError, LIST_FIELDS, RawId,
-    fields::{FieldNames, SPRINT, Schema},
+    fields::{CHECKBOXES, FLAG, FieldNames, SPRINT, Schema},
     raw::RawIssue,
 };
 use crate::{
@@ -30,6 +30,17 @@ pub(super) const MAX_RECONCILED: usize = 50;
 pub(crate) const IDS_PER_REQUEST: usize = 100;
 /// More results than anyone reads.
 const MOST_FOUND: usize = 50;
+
+/// What Jira calls the field that marks an impediment, before it translates the name.
+const FLAGGED: &str = "Flagged";
+
+/// What Fettle needs to know about the fields of the site.
+pub(crate) struct SiteFields {
+    /// All that lists can show.
+    pub for_lists: Vec<SiteField>,
+    /// The IDs of those that flag an issue. Usually one, but anyone can add a field of this name.
+    pub flags: Vec<String>,
+}
 
 /// The issues a search has found, or parts of them.
 pub(crate) struct Found<T> {
@@ -131,10 +142,13 @@ impl JiraClient {
             .map(|field| field.id))
     }
 
-    /// All fields of the site that lists can show.
-    pub(crate) async fn site_fields(&self) -> Result<Vec<SiteField>, JiraError> {
-        let fields = self.all_fields().await?.into_iter();
-        Ok(fields.filter_map(RawField::for_lists).collect())
+    pub(crate) async fn site_fields(&self) -> Result<SiteFields, JiraError> {
+        let fields = self.all_fields().await?;
+        let flags = fields.iter().filter(|field| field.is_flag());
+        Ok(SiteFields {
+            flags: flags.map(|field| field.id.clone()).collect(),
+            for_lists: fields.into_iter().filter_map(RawField::for_lists).collect(),
+        })
     }
 
     async fn all_fields(&self) -> Result<Vec<RawField>, JiraError> {
@@ -258,10 +272,13 @@ struct BulkAnswer {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawField {
     id: String,
+    /// In the user's language.
     #[serde(default)]
     name: String,
+    untranslated_name: Option<String>,
     #[serde(default)]
     schema: Schema,
     /// Where the field exists. Missing for those that Jira has built in.
@@ -275,6 +292,16 @@ struct RawScope {
 }
 
 impl RawField {
+    /// Some sites have a type of its own for it, all others only the name.
+    fn is_flag(&self) -> bool {
+        let name = self.untranslated_name.as_ref().unwrap_or(&self.name);
+        match self.schema.custom.as_deref() {
+            Some(FLAG) => true,
+            Some(CHECKBOXES) => name == FLAGGED,
+            _ => false,
+        }
+    }
+
     fn for_lists(self) -> Option<SiteField> {
         let kind = kind_in_every_list(&self.id)
             .or_else(|| self.schema.kind().filter(|kind| kind.fits_lists()))?;
