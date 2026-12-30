@@ -69,7 +69,7 @@ async fn login() -> Result<(), Box<dyn Error>> {
     let site = ask("Jira site (your-site.atlassian.net)", read_line)?;
     let email = ask("Email", read_line)?;
     let token = ask("API token (hidden)", rpassword::read_password)?;
-    let login = CheckedLogin::check(&site, &email, &token)
+    let login = CheckedLogin::check(&site, &email, &token, None)
         .await
         .map_err(|problem| problem.message)?;
     let mut store = open_store()?;

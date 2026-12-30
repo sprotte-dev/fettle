@@ -53,6 +53,7 @@ const SESSION: Session = {
   login: "demo",
   site: "https://example.atlassian.net",
   email: null,
+  tokenExpires: null,
   isRejected: false,
 };
 

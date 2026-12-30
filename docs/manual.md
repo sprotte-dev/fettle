@@ -6,6 +6,14 @@ The app checks Jira every 60 seconds and whenever its window gets focus. The bot
 
 The settings (Cmd+,) switch the account, log out, choose the fields of your lists and light or dark colors, and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards, the order of the statuses, the fields of your lists and the main fields of issues belong to their account. They stay on your computer when you leave it, and Fettle only sends them after you return.
 
+## Login
+
+1. Enter the address of your Jira site and your email. A link to any page of the site works as well.
+2. Open the token page and create an API token without scopes. If you choose another expiration date than Fettle suggests, tell Fettle.
+3. Paste the token. Fettle logs you in right away.
+
+Atlassian lets a token live for at most a year. In the last two weeks, "Renew your login" appears at the bottom of the sidebar and in the settings. It only asks for the next token, and everything else stays as it is. Fettle cannot remind you of a token from an older version, `fettle-cli login` or the environment, because it does not know its last day.
+
 ## Keys
 
 | Key | Action |

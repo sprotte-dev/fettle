@@ -14,6 +14,7 @@ import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../sh
 import {
   BackIcon,
   ChevronIcon,
+  KeyIcon,
   PlusIcon,
   SettingsIcon,
   StateIcon,
@@ -56,6 +57,8 @@ interface Props {
   /** The number of a newer version of Fettle. */
   newVersion: string | undefined;
   onUpdate: () => void;
+  /** Set while the API token is about to expire. */
+  onRenewLogin: (() => void) | undefined;
   ways: Ways;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
@@ -63,7 +66,7 @@ interface Props {
 
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
-  const { unread, sync, newVersion, onUpdate, ways, isOverlay } = props;
+  const { unread, sync, newVersion, onUpdate, onRenewLogin, ways, isOverlay } = props;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -180,8 +183,13 @@ export function Sidebar(props: Props) {
           ))}
         </div>
         <div className="setup">
+          {onRenewLogin && (
+            <button type="button" className="notable" onClick={onRenewLogin}>
+              <KeyIcon /> Renew your login
+            </button>
+          )}
           {newVersion !== undefined && (
-            <button type="button" className="new-version" onClick={onUpdate}>
+            <button type="button" className="notable" onClick={onUpdate}>
               <UpdateIcon /> Update to {newVersion}
             </button>
           )}

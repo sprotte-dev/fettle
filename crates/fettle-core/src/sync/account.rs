@@ -3,6 +3,7 @@
 //! Only one login can be in use at a time. Whoever calls `log_in` or `log_out` has to stop the
 //! `Syncer` of the old one first.
 
+use jiff::civil::Date;
 use serde::Serialize;
 
 use super::SyncError;
@@ -43,13 +44,31 @@ pub(super) fn name(user: &Person, jira: &JiraClient) -> String {
     format!("{} {}", user.id, jira.host())
 }
 
+/// Looks for the site before there is a token for it. Returns its address.
+pub async fn check_site(site: &str) -> Result<String, LoginProblem> {
+    let jira = JiraClient::new(&Credentials {
+        site: site.to_owned(),
+        email: String::new(),
+        token: String::new(),
+        token_expires: None,
+    })?;
+    jira.find_site().await?;
+    Ok(jira.site())
+}
+
 impl CheckedLogin {
     /// Asks Jira whether the login works, without saving anything.
-    pub async fn check(site: &str, email: &str, token: &str) -> Result<Self, LoginProblem> {
+    pub async fn check(
+        site: &str,
+        email: &str,
+        token: &str,
+        token_expires: Option<Date>,
+    ) -> Result<Self, LoginProblem> {
         let mut credentials = Credentials {
             site: site.to_owned(),
             email: email.trim().to_owned(),
             token: token.trim().to_owned(),
+            token_expires,
         };
         let jira = JiraClient::new(&credentials)?;
         let user = jira.current_user().await?;
@@ -67,6 +86,10 @@ impl CheckedLogin {
 
     pub fn email(&self) -> &str {
         &self.credentials.email
+    }
+
+    pub fn token_expires(&self) -> Option<Date> {
+        self.credentials.token_expires
     }
 
     /// How many changes of the account that is in use now would have to wait until the user

@@ -120,6 +120,7 @@ export const SESSION: Session = {
   login: "keychain",
   site: "https://example.atlassian.net",
   email: "demo@example.com",
+  tokenExpires: null,
   isRejected: false,
 };
 
@@ -146,6 +147,8 @@ const freshBackend = () => ({
   /** All fields that lists can show. */
   listFields: [] as ListField[],
   session: SESSION,
+  /** Why there is no such site, if so. */
+  onCheckSite: async (): Promise<LoginProblem | void> => undefined,
   /** What Jira says about a login, which can take a while. */
   onCheckLogin: async (): Promise<LoginProblem | void> => undefined,
   /** Whose login `log_in` switches to. */
@@ -643,9 +646,14 @@ async function answer(command: string, payload: Payload) {
       await backend.onSave();
       backend.statusOrder = JSON.parse(JSON.stringify(payload.order));
       return;
+    case "check_site": {
+      const problem = await backend.onCheckSite();
+      if (problem) throw problem;
+      return `https://${payload.site}.atlassian.net`;
+    }
     case "check_login": {
-      const { site, email, token } = payload;
-      backend.logins.push({ site, email, token });
+      const { site, email, token, tokenExpires } = payload;
+      backend.logins.push({ site, email, token, tokenExpires });
       const problem = await backend.onCheckLogin();
       if (problem) throw problem;
       const isOther = backend.session.account !== backend.nextSession.account;

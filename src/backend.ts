@@ -518,6 +518,8 @@ export interface Session {
     | "demo";
   site: string | null;
   email: string | null;
+  /** The last day of the API token, like "2027-01-31", if the user has said it. */
+  tokenExpires: string | null;
   /** Jira does not accept the login any more. */
   isRejected: boolean;
 }
@@ -1030,11 +1032,16 @@ export const readSession = () => invoke<Session>("read_session");
 export const onSession = (handle: () => void) => listen("session", handle);
 
 /**
+ * Asks whether there is such a Jira site and returns its address. Rejects with a `LoginProblem`.
+ */
+export const checkSite = (site: string) => invoke<string>("check_site", { site });
+
+/**
  * Asks Jira whether the login works and keeps it ready for `logIn`. Returns how many unsent changes
  * would stay behind with the current account. Rejects with a `LoginProblem`.
  */
-export const checkLogin = (site: string, email: string, token: string) =>
-  invoke<number>("check_login", { site, email, token });
+export const checkLogin = (site: string, email: string, token: string, tokenExpires: string) =>
+  invoke<number>("check_login", { site, email, token, tokenExpires });
 
 /** Forgets the login that `checkLogin` keeps ready. */
 export const forgetLogin = () => invoke<void>("forget_login");

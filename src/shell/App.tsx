@@ -59,7 +59,7 @@ import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
 import { Settings } from "../setup/Settings";
 import { UpdateDialog } from "../setup/UpdateDialog";
 import { Updates, UpdatesContext, useUpdates } from "../setup/updates";
-import { needsLogin, useSession } from "../setup/useSession";
+import { expiresSoon, needsLogin, useSession } from "../setup/useSession";
 import {
   ACTION_IDS,
   ACTIONS,
@@ -169,6 +169,7 @@ type Dialog =
   | "shortcuts"
   | "settings"
   | "login"
+  | "renewLogin"
   | "logOut"
   /** The one that the user decides about, even when Fettle finds another one meanwhile. */
   | NewVersion;
@@ -914,6 +915,7 @@ function Window({ savers, session, isNew }: Props) {
             sync={sync}
             newVersion={newVersion?.version}
             onUpdate={() => setDialog(newVersion)}
+            onRenewLogin={expiresSoon(session) ? () => setDialog("renewLogin") : undefined}
             isOverlay={isNarrow}
             ways={ways}
           />
@@ -974,6 +976,7 @@ function Window({ savers, session, isNew }: Props) {
           jiraFilters={jiraFilters.length}
           siteFields={siteFields.value}
           onLogin={() => setDialog("login")}
+          onRenewLogin={() => setDialog("renewLogin")}
           onLogOut={() => setDialog("logOut")}
           onProjects={() => setDialog("projects")}
           onJiraFilters={() => setDialog("jiraFilters")}
@@ -990,7 +993,9 @@ function Window({ savers, session, isNew }: Props) {
         />
       )}
       {typeof dialog === "object" && <UpdateDialog found={dialog} onClose={closeDialog} />}
-      {dialog === "login" && <LoginDialog session={session} onClose={closeDialog} />}
+      {(dialog === "login" || dialog === "renewLogin") && (
+        <LoginDialog session={session} isRenewal={dialog === "renewLogin"} onClose={closeDialog} />
+      )}
       {dialog === "logOut" && (
         <Confirm
           title="Log out?"

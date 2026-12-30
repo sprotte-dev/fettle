@@ -5,6 +5,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { ProjectChoice, Session } from "../backend";
 import { App } from "../shell/App";
+import { moveDay, shortDay, toDay } from "../shared/dates";
 import {
   backend,
   changeSession,
@@ -45,12 +46,19 @@ async function renderLogin() {
   return user;
 }
 
-async function fillIn(user: UserEvent) {
+async function fillInAccount(user: UserEvent) {
   await user.type(screen.getByLabelText("Jira site"), "my-team");
-  await user.type(screen.getByLabelText("Email"), "sam@example.com");
-  await user.type(screen.getByLabelText("API token"), "secret");
-  await user.keyboard("{Enter}");
+  await user.type(screen.getByLabelText("Email"), "sam@example.com{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("API token")));
 }
+
+async function fillIn(user: UserEvent) {
+  await fillInAccount(user);
+  await user.keyboard("secret{Enter}");
+}
+
+const TOKEN = "ATATT3xFfGF0_made-up=1234";
+const dayIn = (days: number) => moveDay(toDay(new Date()), { days });
 
 async function openSettings(user: UserEvent) {
   await user.keyboard("{Meta>},{/Meta}");
@@ -62,10 +70,19 @@ test("asks for the login, checks it and shows the issues without a restart", asy
   await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Jira site")));
   expect(screen.queryByRole("navigation")).toBeNull();
 
-  await fillIn(user);
+  await fillInAccount(user);
+  screen.getByText("sam@example.com, my-team.atlassian.net");
+  await user.keyboard("secret{Enter}");
 
   await screen.findAllByRole("option");
-  expect(backend.logins).toEqual([{ site: "my-team", email: "sam@example.com", token: "secret" }]);
+  expect(backend.logins).toEqual([
+    {
+      site: "https://my-team.atlassian.net",
+      email: "sam@example.com",
+      token: "secret",
+      tokenExpires: dayIn(365),
+    },
+  ]);
   expect(screen.queryByLabelText("API token")).toBeNull();
 });
 
@@ -141,11 +158,14 @@ test("does not ask for the projects at a normal start", async () => {
 
 test("hides the token and opens the page that creates one", async () => {
   const user = await renderLogin();
+  await fillInAccount(user);
   expect(screen.getByLabelText("API token").getAttribute("type")).toBe("password");
 
-  await user.click(screen.getByRole("button", { name: "Create an API token" }));
+  await user.click(screen.getByRole("button", { name: "Open the token page" }));
 
   expect(backend.opened).toEqual(["https://id.atlassian.com/manage-profile/security/api-tokens"]);
+  // The next thing is to paste the token.
+  expect(document.activeElement).toBe(screen.getByLabelText("API token"));
 });
 
 test("says what is missing before it asks Jira", async () => {
@@ -155,6 +175,108 @@ test("says what is missing before it asks Jira", async () => {
   screen.getByText("Enter the email address of your Atlassian account.");
   expect(document.activeElement).toBe(screen.getByLabelText("Email"));
   expect(backend.logins).toEqual([]);
+});
+
+test("logs in as soon as a token is pasted, but sends nothing else unasked", async () => {
+  const user = await renderLogin();
+  await fillInAccount(user);
+  await user.paste("https://my-team.atlassian.net/browse/DEMO-1");
+  expect(backend.logins).toEqual([]);
+
+  await user.clear(screen.getByLabelText("API token"));
+  await user.paste(TOKEN);
+  await screen.findAllByRole("option");
+  expect(backend.logins).toEqual([expect.objectContaining({ token: TOKEN })]);
+});
+
+test("replaces a refused token with the next one", async () => {
+  backend.onCheckLogin = async () => ({ field: "token", message: "Jira does not accept this." });
+  const user = await renderLogin();
+  await fillIn(user);
+  await screen.findByText("Jira does not accept this.");
+
+  backend.onCheckLogin = async () => undefined;
+  await user.paste(TOKEN);
+  await screen.findAllByRole("option");
+  expect(backend.logins[1]).toEqual(expect.objectContaining({ token: TOKEN }));
+});
+
+test("looks for the site before it asks for a token", async () => {
+  backend.onCheckSite = async () => ({ field: "site", message: "There is no such site." });
+  const user = await renderLogin();
+  await user.type(screen.getByLabelText("Jira site"), "my-taem");
+  await user.type(screen.getByLabelText("Email"), "sam@example.com{Enter}");
+
+  await screen.findByText("There is no such site.");
+  expect(document.activeElement).toBe(screen.getByLabelText("Jira site"));
+  screen.getByRole("button", { name: "Continue" });
+});
+
+test("goes back to the account and keeps the token", async () => {
+  const user = await renderLogin();
+  await fillInAccount(user);
+  await user.keyboard("secret");
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.clear(screen.getByLabelText("Email"));
+  await user.type(screen.getByLabelText("Email"), "me@example.com{Enter}");
+
+  await screen.findAllByRole("option");
+  expect(backend.logins).toEqual([
+    expect.objectContaining({ email: "me@example.com", token: "secret" }),
+  ]);
+});
+
+test("remembers the day on which the token expires", async () => {
+  const user = await renderLogin();
+  await fillInAccount(user);
+  await user.click(screen.getByRole("button", { name: /^Expiration date/ }));
+  const picker = await screen.findByRole("dialog", { name: "Expiration date of the token" });
+  const day = within(picker).getByRole("textbox");
+  await user.type(day, "1.1.2020{Enter}");
+  within(picker).getByText("A token lasts from 1 to 365 days.");
+  await user.clear(day);
+  await user.type(day, "in 30 days{Enter}");
+  screen.getByRole("button", { name: `Expiration date: ${shortDay(dayIn(30))}` });
+
+  await user.type(screen.getByLabelText("API token"), "secret{Enter}");
+  await screen.findAllByRole("option");
+  expect(backend.logins).toEqual([expect.objectContaining({ tokenExpires: dayIn(30) })]);
+});
+
+test("asks for the next token before the current one expires", async () => {
+  backend.session = { ...SESSION, tokenExpires: dayIn(15) };
+  const user = await renderApp();
+  expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();
+
+  await changeSession({ tokenExpires: dayIn(14) });
+  await user.click(await screen.findByRole("button", { name: "Renew your login" }));
+  const dialog = await screen.findByRole("dialog", { name: "Log in" });
+  within(dialog).getByRole("heading", { name: "Renew your login" });
+  within(dialog).getByText(new RegExp(`expires on ${shortDay(dayIn(14))}`));
+  within(dialog).getByText("demo@example.com, example.atlassian.net");
+  expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull();
+  expect(document.activeElement).toBe(within(dialog).getByLabelText("API token"));
+
+  backend.nextSession = { ...SESSION, tokenExpires: dayIn(365) };
+  await user.paste(TOKEN);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();
+});
+
+test("offers the renewal in the settings, but not after the day has passed", async () => {
+  backend.session = { ...SESSION, tokenExpires: dayIn(3) };
+  const user = await renderApp();
+  const settings = await openSettings(user);
+  within(settings).getByText(`The API token expires on ${shortDay(dayIn(3))}.`);
+  within(settings).getByRole("button", { name: "Renew login" });
+
+  // The token still works, so the day was wrong.
+  await changeSession({ tokenExpires: dayIn(-1) });
+  await waitFor(() =>
+    expect(within(settings).queryByRole("button", { name: "Renew login" })).toBeNull(),
+  );
+  expect(within(settings).queryByText(/^The API token expires/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();
 });
 
 test("shows what is wrong next to the field and keeps what was typed", async () => {

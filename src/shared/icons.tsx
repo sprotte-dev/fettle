@@ -173,3 +173,10 @@ export function StateIcon({ state }: { state: ListState | undefined }) {
   }
   return state?.isLoading ? <LoadingIcon /> : null;
 }
+
+export const KeyIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <circle cx="5.2" cy="10.8" r="2.7" />
+    <path d="m7.2 8.8 6-6M10.6 5.4l2 2" />
+  </svg>
+);

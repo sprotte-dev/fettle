@@ -18,7 +18,7 @@ use fettle_core::{
         wait_before_next_sync,
     },
 };
-use jiff::Timestamp;
+use jiff::{Timestamp, civil::Date};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
@@ -53,6 +53,8 @@ pub struct Session {
     pub login: LoginState,
     pub site: Option<String>,
     pub email: Option<String>,
+    /// The last day of the token, if the user has said it.
+    pub token_expires: Option<Date>,
     /// Jira does not accept the login any more.
     pub is_rejected: bool,
 }
@@ -224,6 +226,7 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
             login: LoginState::Keychain,
             site: Some(login.site().to_owned()),
             email: Some(login.email().to_owned()),
+            token_expires: login.token_expires(),
             is_rejected: false,
         },
         None => Session {
@@ -332,6 +335,7 @@ async fn connect(
         };
         session.site = site;
         session.email = Some(credentials.email.clone());
+        session.token_expires = credentials.token_expires;
     });
     Ok(Some((credentials, syncer)))
 }
@@ -556,6 +560,7 @@ mod tests {
             site: "demo".into(),
             email: "me@example.com".into(),
             token: "old".into(),
+            token_expires: None,
         };
         assert!(can_connect(&login, None).unwrap());
         let changed = (login.clone(), LoginEnd::Changed);
