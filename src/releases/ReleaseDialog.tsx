@@ -306,8 +306,8 @@ function FinishDialog({ release, releases, onDone, onClose }: Part & { release: 
     <Sheet
       title={`Release ${name}`}
       action="Release"
-      // Nobody should learn about them afterwards.
-      isBlocked={count === undefined}
+      // Nobody should learn about them afterwards. After an error, `count` can be an old one.
+      isBlocked={count === undefined || error !== undefined}
       check={check}
       onSave={async () => {
         await changeRelease(account, id, { isReleased: true, date, moveOpenTo: target?.id });
