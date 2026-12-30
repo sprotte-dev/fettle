@@ -9,6 +9,9 @@ pub const ID: &str = match option_env!("FETTLE_APP_ID") {
     None => "dev.sprotte.fettle.dev",
 };
 
+/// In texts for the user.
+pub const COMPUTER: &str = if cfg!(windows) { "this PC" } else { "this Mac" };
+
 #[cfg(target_os = "macos")]
 fn library() -> PathBuf {
     env::home_dir()

@@ -1,7 +1,8 @@
 // The only place that knows how keys are called and which modifier the system uses.
 
-/** Fettle is made for the Mac, and later for Windows. */
-const IS_MAC = !navigator.userAgent.includes("Windows");
+import { IS_WINDOWS } from "./system";
+
+const IS_MAC = !IS_WINDOWS;
 
 /** Whoever is in one of these is writing. */
 export const TEXT_FIELDS = "input, textarea, select, [role=textbox]";

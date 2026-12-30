@@ -12,12 +12,11 @@ use objc2_user_notifications::{
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
     UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
-use super::{Click, Clicks, Notification};
-use crate::window;
+use super::{Click, Notification, open};
 
-pub fn show(account: &str, notifications: Vec<Notification>) {
+pub fn show(_app: &AppHandle, account: &str, notifications: Vec<Notification>) {
     let Some(center) = center() else { return };
     let account = account.to_owned();
     // Asks only the first time, when the user can see what it is about.
@@ -74,6 +73,13 @@ pub fn remove(account: &str, event_ids: &[String]) {
 pub fn remove_all() {
     if let Some(center) = center() {
         center.removeAllDeliveredNotifications();
+    }
+}
+
+/// On the Dock icon.
+pub fn set_badge(app: &AppHandle, count: i64) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_badge_count(Some(count).filter(|count| *count > 0));
     }
 }
 
@@ -140,15 +146,6 @@ define_class!(
         }
     }
 );
-
-fn open(app: &AppHandle, click: Click) {
-    let clicks = app.state::<Clicks>();
-    *clicks.0.lock().expect("nothing panics with it") = Some(click);
-    // A window that is still loading asks for it later.
-    app.emit("notification", ())
-        .expect("the event is valid JSON");
-    window::show(app);
-}
 
 /// Has to run while the app starts, because a click can also be what starts it.
 pub fn listen(app: &AppHandle) {

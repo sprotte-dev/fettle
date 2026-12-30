@@ -4,9 +4,9 @@ use std::sync::Mutex;
 
 use fettle_core::inbox::{Alert, News};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::LocalStore;
+use crate::{LocalStore, window};
 
 #[cfg_attr(target_os = "macos", path = "notifications/mac.rs")]
 #[cfg_attr(windows, path = "notifications/windows.rs")]
@@ -21,7 +21,7 @@ const MOST_AT_ONCE: usize = 3;
 #[derive(Default)]
 pub struct Clicks(Mutex<Option<Click>>);
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Click {
     account: String,
@@ -99,20 +99,35 @@ fn notifications_for(alerts: &[Alert]) -> Vec<Notification> {
     }]
 }
 
-pub fn show(account: &str, alerts: &[Alert]) {
+pub fn show(app: &AppHandle, account: &str, alerts: &[Alert]) {
     if !alerts.is_empty() {
-        system::show(account, notifications_for(alerts));
+        system::show(app, account, notifications_for(alerts));
     }
 }
 
-/// Shows the number of issues with news on the Dock icon.
+fn open(app: &AppHandle, click: Click) {
+    let clicks = app.state::<Clicks>();
+    *clicks.0.lock().expect("nothing panics with it") = Some(click);
+    // A window that is still loading asks for it later.
+    app.emit("notification", ())
+        .expect("the event is valid JSON");
+    window::show(app);
+}
+
+/// Opening the database must not hold up the window.
+pub fn update_badge_soon(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || update_badge(&app));
+}
+
+/// Shows the number of issues with news on the Dock icon or the taskbar.
 pub fn update_badge(app: &AppHandle) {
     // Without the database, the window says what is wrong.
     let count = app
         .state::<LocalStore>()
         .with(|store| store.unread_issues());
-    if let (Some(window), Ok(count)) = (app.get_webview_window("main"), count) {
-        let _ = window.set_badge_count(Some(count).filter(|count| *count > 0));
+    if let Ok(count) = count {
+        system::set_badge(app, count);
     }
 }
 

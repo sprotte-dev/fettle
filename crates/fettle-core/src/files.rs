@@ -15,6 +15,7 @@ use std::{
 #[cfg_attr(windows, path = "files/windows.rs")]
 mod system;
 
+use crate::app;
 use system::{is_running, quarantine, replace};
 
 /// What Fettle keeps before it removes the files that nobody has looked at for the longest time.
@@ -46,7 +47,7 @@ const HARMLESS: &str = "pdf txt md csv tsv log json yaml yml \
     mp3 m4a wav aac flac mp4 m4v mov eml ics vcf";
 
 #[derive(Debug, thiserror::Error)]
-#[error("The file could not be saved on this Mac: {0}")]
+#[error("The file could not be saved on {computer}: {0}", computer = app::COMPUTER)]
 pub struct FileError(#[from] pub io::Error);
 
 /// Of an image. Other files only have the full one.

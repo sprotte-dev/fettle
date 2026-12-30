@@ -101,6 +101,7 @@ import {
   useUnchanged,
 } from "../shared/saved";
 import { Saver } from "../shared/saver";
+import { COMPUTER } from "../shared/system";
 import { Tooltip } from "../shared/Tooltip";
 import { pageKey } from "../shared/useFilter";
 import { FilterDialog, type FilterTask } from "./FilterDialogs";
@@ -1150,7 +1151,7 @@ async function readSavedFilters({ names }: Memory) {
 }
 
 const logOutText = (unsent: number) =>
-  `The issues on this Mac are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts, saved filters, dashboards and the order of the statuses stay for your return."}`;
+  `The issues on ${COMPUTER} are removed. ${unsent > 0 ? unsentText(unsent) : "Unfinished texts, saved filters, dashboards and the order of the statuses stay for your return."}`;
 
 function onWidthChange(handle: () => void) {
   const query = narrow();

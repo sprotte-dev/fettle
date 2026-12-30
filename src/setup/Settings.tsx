@@ -3,6 +3,7 @@ import { about, type Session, type SyncStatus } from "../backend";
 import { useListFields } from "../shared/listFields";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
+import { LOGIN_STORE } from "../shared/system";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
 import { useUpdates } from "./updates";
 import { needsLogin } from "./useSession";
@@ -123,7 +124,7 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
     default:
       return (
         <div className="line">
-          <span>{sync?.error ?? (user ? user.name : "Waiting for the Keychain")}</span>
+          <span>{sync?.error ?? (user ? user.name : `Waiting for ${LOGIN_STORE}`)}</span>
           {login !== "unknown" && (
             <button type="button" onClick={onLogin}>
               Log in

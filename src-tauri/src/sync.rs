@@ -476,7 +476,7 @@ async fn load_lists(
         if !alerts.is_empty()
             && let Some(login) = syncer.login()
         {
-            notifications::show(login.account(), &alerts);
+            notifications::show(app, login.account(), &alerts);
         }
         if !result? {
             people_result(syncer.load_people().await)?;
@@ -534,12 +534,14 @@ fn emit_session(app: &AppHandle) {
 }
 
 fn emit(app: &AppHandle, changed: Changed) {
-    if changed.lists.contains(&ListId::Inbox) {
-        notifications::update_badge(app);
-    }
+    let has_news = changed.lists.contains(&ListId::Inbox);
     let status = app.state::<Background>().status.borrow().clone();
     app.emit("sync", SyncEvent { status, changed })
         .expect("the event is valid JSON");
+    // The window comes first, because this waits for the system.
+    if has_news {
+        notifications::update_badge(app);
+    }
 }
 
 #[cfg(test)]

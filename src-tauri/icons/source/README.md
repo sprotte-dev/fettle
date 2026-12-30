@@ -6,3 +6,5 @@
 - `fettle-artwork.svg`: the whole square, without rounded corners
 
 `bunx tauri icon src-tauri/icons/source/fettle-icon.svg` creates all files again, but it takes the large drawing for every size. Replace 16 and 32 px in `icon.icns` (with `iconutil`) and `32x32.png` with the small one afterwards.
+
+`../badges` has the numbers that Windows shows on the button in the taskbar, 32 px large. macOS draws its own.
