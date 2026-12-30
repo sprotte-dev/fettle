@@ -223,6 +223,7 @@ const freshBackend = () => ({
     needsInput: false,
     resolutions: [],
     fields: [],
+    optional: [],
     hasUnknownForm: false,
   })),
   /** Issues without details until `load_issue` has loaded them. */

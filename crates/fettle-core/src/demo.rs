@@ -545,6 +545,7 @@ fn transitions(number: usize) -> Vec<Transition> {
             "3" => fields::for_review(number),
             _ => Vec::new(),
         },
+        optional: Some(fields::optional(number, &to.id)),
         options: Default::default(),
         resolutions: match to.category {
             StatusCategory::Done => ["Done", "Won't do", "Duplicate"]

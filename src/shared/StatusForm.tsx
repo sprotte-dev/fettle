@@ -1,4 +1,4 @@
-import { use, useEffect, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useId, useState, useSyncExternalStore } from "react";
 import type {
   Draft,
   Edit,
@@ -29,6 +29,8 @@ interface Props {
   transition: Transition;
   /** What the user has filled in before. */
   given?: NewStatus;
+  /** What the user has just chosen. */
+  chosen?: Resolution;
   /** Runs once the change is safe. */
   onSaved?: () => Promise<unknown>;
   onClose: () => void;
@@ -43,8 +45,8 @@ interface Filled {
 }
 
 /**
- * Asks for everything that Jira requires for a status, and then changes it. What is filled in stays
- * as a draft until then.
+ * Asks for everything that Jira requires for a status, offers the optional fields, and then changes
+ * it. What is filled in stays as a draft until then.
  */
 export function StatusForm(props: Props) {
   const drafts = use(DraftsContext);
@@ -61,11 +63,13 @@ export function StatusForm(props: Props) {
   return kept && <Form {...props} kept={kept} />;
 }
 
+const askedBy = ({ fields, optional }: Transition) => [...fields, ...(optional ?? [])];
+
 /** Without what Jira does not ask for any more. The fields of a rejected change stay. */
 function stillAsked({ fields = [], resolution }: Partial<Filled>, props: Props): Filled {
   const { transition, given } = props;
   // Jira decides about the type, as long as it asks for the field.
-  const known = [...transition.fields, ...(given?.fields ?? [])];
+  const known = [...askedBy(transition), ...(given?.fields ?? [])];
   const isAsked = ({ id, type }: FilledField) =>
     known.find((field) => field.id === id)?.type === type;
   return {
@@ -93,7 +97,7 @@ const asText = ({ fields, resolution }: Filled) =>
   JSON.stringify([fields.toSorted((a, b) => a.id.localeCompare(b.id)), resolution]);
 
 function Form({ kept, ...props }: Props & { kept: DraftState }) {
-  const { issue, transition, given, onSaved, onClose } = props;
+  const { issue, transition, given, chosen, onSaved, onClose } = props;
   const { to, resolutions } = transition;
   const account = useAccount();
   const { error, isBusy, run } = useChoosing(onClose);
@@ -101,7 +105,10 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
   const { draft } = kept;
   const isReadable = draft !== undefined;
   const [start] = useState(() => stillAsked(given ?? {}, props));
-  const [first] = useState(() => (draft ? continued(draft, start, props) : start));
+  const [first] = useState(() => {
+    const first = draft ? continued(draft, start, props) : start;
+    return chosen ? { ...first, resolution: chosen } : first;
+  });
   const [filled, setFilled] = useState(first);
   const { resolution } = filled;
   const isChanged = asText(filled) !== asText(start);
@@ -110,12 +117,14 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
     () => drafts.state(issue.id, statusForm(to.id)).error,
   );
   const [problems, setProblems] = useState<Record<string, string>>({});
+  const optionalId = useId();
   const [picker, setPicker] = useState<{ id: string; anchor: Element }>();
   // Nobody could reach the others any more, and they may hold a long text.
   const others = (given?.fields ?? [])
-    .filter(({ id }) => !transition.fields.some((field) => field.id === id))
+    .filter(({ id }) => !askedBy(transition).some((field) => field.id === id))
     .map(({ id, name, type }) => ({ id, name, type, isRequired: false }));
-  const fields: FormField[] = [...transition.fields, ...others];
+  const optional: FormField[] = [...(transition.optional ?? []), ...others];
+  const fields = [...transition.fields, ...optional];
   const picked = fields.find(({ id }) => id === picker?.id);
 
   useEffect(() => {
@@ -182,6 +191,28 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
     </div>
   );
 
+  const input = (field: FormField) => {
+    const value = valueOf(filled.fields, field.id);
+    if (field.type !== "longText") {
+      const text = filledText(value, field.type);
+      return row(field.id, field.name, text, field.isRequired && !text);
+    }
+    return (
+      <LongText
+        key={field.id}
+        field={field}
+        value={value}
+        isLocked={isBusy}
+        problem={problems[field.id]}
+        people={peopleOf(issue.id)}
+        takesFocus={false}
+        onChange={(value) => change(field, () => value)}
+        onSend={save}
+        onCancel={onClose}
+      />
+    );
+  };
+
   return (
     <>
       <Popover
@@ -200,29 +231,19 @@ function Form({ kept, ...props }: Props & { kept: DraftState }) {
           <h1>
             {issue.key} to {to.name}
           </h1>
-          <p className="muted">Jira needs this for the new status.</p>
+          {(resolutions.length > 0 || transition.fields.length > 0) && (
+            <p className="muted">Jira needs this for the new status.</p>
+          )}
           {resolutions.length > 0 && row(RESOLUTION, "Resolution", resolution?.name)}
-          {fields.map((field) => {
-            const value = valueOf(filled.fields, field.id);
-            if (field.type !== "longText") {
-              const text = filledText(value, field.type);
-              return row(field.id, field.name, text, field.isRequired && !text);
-            }
-            return (
-              <LongText
-                key={field.id}
-                field={field}
-                value={value}
-                isLocked={isBusy}
-                problem={problems[field.id]}
-                people={peopleOf(issue.id)}
-                takesFocus={false}
-                onChange={(value) => change(field, () => value)}
-                onSend={save}
-                onCancel={onClose}
-              />
-            );
-          })}
+          {transition.fields.map(input)}
+          {optional.length > 0 && (
+            <section className="optional" aria-labelledby={optionalId}>
+              <h2 id={optionalId} className="muted">
+                Optional
+              </h2>
+              {optional.map(input)}
+            </section>
+          )}
           <Problem text={error ?? notKept} />
           <div className="buttons">
             {isChanged && (

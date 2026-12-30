@@ -33,3 +33,18 @@
 .status-form .discard {
   margin-right: auto;
 }
+
+.status-form .optional h2 {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The heading comes first when nothing is required. */
+.status-form h1 + .optional h2 {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
+}

@@ -292,6 +292,7 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 
 - [x] Fill in required fields when creating an issue, and optional ones on request
 - [x] The same for status changes that require more than a resolution. Fettle only asks for what the issue does not have yet, because Jira keeps the rest. The fields belong to the change of the status, take part in the conflict check and are sent on their own when the status does not ask for them.
+- [x] The form also offers the optional fields that Fettle can fill in and the issue does not have yet. A status that requires nothing, or only a resolution, does not show the form unasked: "More fields" (Shift+Enter) in the picker opens it.
 
 **10D Find** (`store/list_fields.rs`, `sync/lists.rs`, `src/shared/{listFields,filter}.ts`, `src/lists`, `src/board`)
 
@@ -549,3 +550,4 @@ Updates do not depend on any of this, because Fettle checks its own signature, a
 | 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |
 | 2026-12-30 | Swimlanes come from an endpoint of Jira that is not documented | There is no other way, and boards work without it |
 | 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |
+| 2026-12-30 | Optional fields of a status only appear on request when Jira requires nothing or only a resolution | Changing a status has to stay one step, and an unfinished form still opens by itself, so nothing gets lost |

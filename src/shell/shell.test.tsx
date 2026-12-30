@@ -457,7 +457,14 @@ test("asks for a resolution when Jira has refused a status without one", async (
   backend.onLoad = () => {
     const resolutions = [{ id: "10", name: "Fixed" }];
     backend.transitions = [
-      { to: STATUSES[2], needsInput: false, resolutions, fields: [], hasUnknownForm: false },
+      {
+        to: STATUSES[2],
+        needsInput: false,
+        resolutions,
+        fields: [],
+        optional: [],
+        hasUnknownForm: false,
+      },
     ];
   };
   const user = await renderApp();
@@ -493,6 +500,7 @@ test("asks again for what Jira still misses and keeps what was filled in", async
       needsInput: false,
       resolutions: [],
       fields: [reviewer, severity].map((field) => ({ ...field, isRequired: true })),
+      optional: [],
       hasUnknownForm: false,
     },
   ];
@@ -578,6 +586,7 @@ test("leaves out what Jira does not ask for any more after a rejected status", a
     {
       to: STATUSES[2],
       needsInput: false,
+      optional: [],
       hasUnknownForm: false,
       resolutions: [{ id: "11", name: "Won't do" }],
       // It has got another type since then.
@@ -633,6 +642,7 @@ test("offers Jira when a rejected status now needs more than a resolution", asyn
         needsInput: true,
         resolutions: [{ id: "10", name: "Fixed" }],
         fields: [],
+        optional: [],
         hasUnknownForm: false,
       },
     ];

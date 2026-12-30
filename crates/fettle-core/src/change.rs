@@ -57,7 +57,7 @@ pub struct NewStatus {
     /// Needed when the transition lists resolutions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
-    /// What the user has filled in because a transition requires it. It reaches Jira even if the
+    /// What the user has filled in because a transition asks for it. It reaches Jira even if the
     /// status is reached without it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FilledField>,

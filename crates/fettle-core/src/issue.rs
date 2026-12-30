@@ -205,7 +205,11 @@ pub struct Transition {
     /// that.
     #[serde(default)]
     pub fields: Vec<FormField>,
-    /// What the user can choose for them. Not part of the transition when it is saved, because all
+    /// What the user can fill in as well, without those that Fettle cannot fill in. The store leaves
+    /// out what the issue has already. `None` when an older version has saved the transition.
+    #[serde(default)]
+    pub optional: Option<Vec<FormField>>,
+    /// What the user can choose for all of them. Not part of the transition when it is saved, because all
     /// issues of a type share it.
     #[serde(skip)]
     pub options: Options,

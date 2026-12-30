@@ -187,6 +187,19 @@ pub(super) fn for_review(number: usize) -> Vec<FormField> {
     fields
 }
 
+/// What someone can fill in for a status, but does not have to.
+pub(super) fn optional(number: usize, status_id: &str) -> Vec<FormField> {
+    let names: &[&str] = match status_id {
+        "2" => &["Story points", "Target start"],
+        "3" => &["Environment", "QA engineer", "Tested on"],
+        "4" => &["Fix versions", "Tags"],
+        _ => &[],
+    };
+    let mut fields = form(&project_of(number)).fields;
+    fields.retain(|form| names.contains(&form.field.name.as_str()));
+    fields
+}
+
 /// The due date has its own place in an issue.
 pub(super) fn split_due(fields: Vec<FilledField>) -> (Option<Date>, Vec<FilledField>) {
     let (due, mut others): (Vec<_>, Vec<_>) = fields

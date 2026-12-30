@@ -312,10 +312,11 @@ impl RawLink {
 impl From<RawTransition> for Transition {
     fn from(raw: RawTransition) -> Self {
         let has_unknown_form = raw.has_screen && raw.fields.is_none();
-        let mut required = raw.fields.unwrap_or_default();
-        required.retain(|id, field| {
-            field.meta.required && !field.has_default_value && !ALWAYS_THERE.contains(&&**id)
-        });
+        let mut asked = raw.fields.unwrap_or_default();
+        asked.retain(|id, _| !ALWAYS_THERE.contains(&&**id));
+        let (mut required, optional): (HashMap<_, _>, HashMap<_, _>) = asked
+            .into_iter()
+            .partition(|(_, field)| field.meta.required && !field.has_default_value);
         let resolutions: Vec<_> = required
             .get("resolution")
             .into_iter()
@@ -332,12 +333,18 @@ impl From<RawTransition> for Transition {
             .map(|(id, field)| field.meta.read_required(id, &mut options))
             .collect();
         sort_form(&mut fields);
+        let mut optional: Vec<_> = optional
+            .into_iter()
+            .filter_map(|(id, field)| field.meta.read_optional(id, &mut options))
+            .collect();
+        sort_form(&mut optional);
         Self {
             id: raw.id,
             to: raw.to.into(),
             needs_input: needs_browser(&fields),
             resolutions,
             fields,
+            optional: Some(optional),
             options,
             has_unknown_form,
         }
