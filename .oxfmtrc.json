@@ -10,7 +10,6 @@
     ".vscode",
     "bun.lock",
     "crates",
-    "site",
     "src-tauri",
     "src/editor/fixtures"
   ]
