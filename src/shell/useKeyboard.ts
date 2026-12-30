@@ -4,7 +4,7 @@ import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
 /** Holding the key down must not go on to the next step. */
-const ONCE: ActionId[] = ["open", "fullView", "close"];
+const ONCE: ActionId[] = ["open", "fullView", "close", "openInTab", "newTab", "closeTab"];
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";
 /** The open issue scrolls with these while it has the focus. */
@@ -18,14 +18,27 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
     if (!id) return;
     // Dialogs keep the keys to themselves, except that some close with the key that opens them.
     const isInDialog = isDialogOpen();
-    if (isInDialog && id !== openDialog) return;
+    if (isInDialog && id !== openDialog) {
+      // Otherwise, macOS would close the window with all of its tabs.
+      if (id === "closeTab" && actions.parts.ways?.closeTab) event.preventDefault();
+      return;
+    }
 
-    if (event.target instanceof Element && needsKey(event.target, event)) return;
+    const target = event.target instanceof Element ? event.target : undefined;
+    const control = id === "openInTab" && target?.closest(CONTROLS);
+    if (control) {
+      event.preventDefault();
+      if (!event.repeat) control.dispatchEvent(new MouseEvent("click", withKeys(event)));
+      return;
+    }
+    if (target && needsKey(target, event)) return;
+
+    // Also when there is nothing to do any more. The menu would close the window after the last tab.
+    if (event.repeat && ONCE.includes(id)) return event.preventDefault();
 
     const run = ACTIONS[id].prepare?.(actions.context());
     if (!run) return;
     event.preventDefault();
-    if (event.repeat && ONCE.includes(id)) return;
     run();
   });
 
@@ -36,10 +49,18 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
   }, []);
 }
 
+/** WebKit does not click a button that has the focus when Cmd is held. */
+const withKeys = ({ metaKey, ctrlKey }: KeyboardEvent): MouseEventInit => ({
+  bubbles: true,
+  cancelable: true,
+  metaKey,
+  ctrlKey,
+});
+
 function needsKey(target: Element, { key, shiftKey, metaKey, ctrlKey }: KeyboardEvent) {
   const isWriting = target.closest(TEXT_FIELDS) !== null;
-  // There, they move the cursor to the start or end of the line.
-  if (metaKey || ctrlKey) return isWriting && key.startsWith("Arrow");
+  // There, they move the cursor to the start or end of the line, or send the text.
+  if (metaKey || ctrlKey) return isWriting && (key.startsWith("Arrow") || key === "Enter");
   if (isWriting) return true;
   if ((key === "Enter" || key === " ") && target.closest(CONTROLS)) return true;
   if (!target.closest(".issue") || !SCROLL_KEYS.includes(key)) return false;

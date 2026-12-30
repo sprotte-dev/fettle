@@ -15,6 +15,11 @@ pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDeta
     store.with(|store| store.issue(id))
 }
 
+#[tauri::command(async)]
+pub fn read_issue_row(store: State<LocalStore>, id: &str) -> Result<Option<Issue>, String> {
+    store.with(|store| store.issue_row(id))
+}
+
 /// Loads everything about an issue that is only saved in part or outdated.
 #[tauri::command]
 pub async fn load_issue(

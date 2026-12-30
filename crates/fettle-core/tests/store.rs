@@ -696,7 +696,7 @@ fn an_opened_issue_stays_until_fifty_others_were_opened() {
 }
 
 #[test]
-fn the_search_knows_unsent_summaries() {
+fn the_search_and_a_single_row_know_unsent_summaries() {
     let folder = TempDir::new().unwrap();
     let mut store = open(&folder);
     store.apply(&update(&[kettle(), tea()])).unwrap();
@@ -712,6 +712,10 @@ fn the_search_knows_unsent_summaries() {
     assert_eq!(found("demo-1 kettle"), ["DEMO-1"]);
     assert!(found("whistle").is_empty());
     assert_eq!(store.id_of_key("DEMO-2").unwrap(), Some("2".into()));
+
+    let row = store.issue_row("1").unwrap().unwrap();
+    assert_eq!(row.summary, "Order a new kettle");
+    assert!(store.issue_row("100").unwrap().is_none());
 }
 
 #[test]

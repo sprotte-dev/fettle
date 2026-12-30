@@ -4,6 +4,7 @@ import {
   useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -28,6 +29,7 @@ import {
   type Issue,
   type KnownStatus,
   type ListField,
+  type ListId,
   type NewVersion,
   type Session,
 } from "../backend";
@@ -79,13 +81,14 @@ import {
 import { NO_FILTER } from "../shared/filter";
 import { useMouseMark } from "../shared/hover";
 import { ListFieldsContext } from "../shared/listFields";
-import { TEXT_FIELDS } from "../shared/keys";
+import { hasNoFocus, TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
 import { FieldPicker, type Picked } from "../shared/FieldPicker";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
+  keepOpened,
   listKey,
   Memory,
   MemoryContext,
@@ -106,19 +109,35 @@ import { ProjectPicker } from "./ProjectPicker";
 import { SearchDialog } from "./SearchDialog";
 import {
   besideList,
-  clean,
   go,
   goBack,
   goForward,
+  isSamePlace,
+  MINE,
   openIssue,
   replace,
-  startAt,
   withoutIssue,
   type History,
   type Route,
 } from "./history";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar, type Place } from "./Sidebar";
+import { TabBar } from "./TabBar";
+import {
+  activeTab,
+  addTab,
+  alone,
+  cleanTabs,
+  closeTab,
+  inActive,
+  leaveGoneIssue,
+  moveOn,
+  openInTab,
+  savedTabs,
+  saveTabs,
+  tabsWith,
+  type Tabs,
+} from "./tabs";
 import { useKeyboard } from "./useKeyboard";
 import { useSync } from "./useSync";
 import "./App.css";
@@ -138,9 +157,13 @@ type Dialog =
 /** Below this width, an open issue always covers the list. `App.css` has the same number. */
 const narrow = () => matchMedia("(max-width: 760px)");
 
-const MINE: Place = { kind: "mine" };
 /** Where the dashboard is saved that Fettle starts with. Empty for "My issues". */
 const START = "start";
+const TABS = "tabs";
+
+const startOf = (id: string | null | undefined): Route => ({
+  place: id ? { kind: "dashboard", id } : MINE,
+});
 
 const NOTICE_TIME = 4000;
 /** By then, the first list is on the screen. */
@@ -153,8 +176,13 @@ const INBOX_HINTS: ActionId[] = ["open", "preview", "read", "readAll"];
 const DASHBOARD_HINTS: ActionId[] = ["open", "status", "columnRight", "tileMenu", "addToDashboard"];
 const ISSUE_HINTS: ActionId[] = ["status", "assignee", "comment", "fullView", "close"];
 const NARROW_HINTS = ISSUE_HINTS.filter((id) => id !== "fullView");
+const ALONE_HINTS: ActionId[] = ["status", "assignee", "comment"];
+const TAB_HINTS: ActionId[] = [...ALONE_HINTS, "nextTab", "closeTab"];
 
-function hintsFor({ kind }: Place) {
+function hintsFor({ place, issue }: Route, isNarrow: boolean, hasTabs: boolean) {
+  if (!place) return hasTabs ? TAB_HINTS : ALONE_HINTS;
+  if (issue) return isNarrow ? NARROW_HINTS : ISSUE_HINTS;
+  const { kind } = place;
   if (kind === "dashboard") return DASHBOARD_HINTS;
   if (kind === "board") return BOARD_HINTS;
   if (kind === "inbox") return INBOX_HINTS;
@@ -253,9 +281,11 @@ function Window({ savers, session, isNew }: Props) {
   const memory = use(MemoryContext);
   const unfinished = use(UnfinishedContext);
   const [startId, setStartId] = useState(() => memory.stored(START) || undefined);
-  const [history, setHistory] = useState(() =>
-    startAt({ place: startId === undefined ? MINE : { kind: "dashboard", id: startId } }),
+  const [tabs, setTabs] = useState(
+    () => savedTabs(memory.stored(TABS)) ?? tabsWith([startOf(startId)]),
   );
+  const setHistory = (change: (history: History) => History) =>
+    setTabs((tabs) => inActive(tabs, change));
   const [dialog, setDialog] = useState<Dialog>();
   const [filterTask, setFilterTask] = useState<FilterTask>();
   const [dashboardTask, setDashboardTask] = useState<DashboardTask>();
@@ -279,34 +309,67 @@ function Window({ savers, session, isNew }: Props) {
     setStartId(id);
   }
 
+  const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
+  const shownTabs = useRef(tabs);
+  useLayoutEffect(() => {
+    shownTabs.current = tabs;
+  }, [tabs]);
+  /** Of every tab that the user has left, whether the focus was in its open issue. */
+  const [wasInIssue] = useState(() => new Map<number, boolean>());
+  /** Another tab gets the focus where the user has left it. */
+  function changeTabs(change: (tabs: Tabs) => Tabs) {
+    const { activeId: leftId } = shownTabs.current;
+    wasInIssue.set(leftId, actions.parts.panel?.hasFocus() ?? false);
+    flushSync(() => {
+      setTabs(change);
+      hideOverlay();
+    });
+    const { activeId } = shownTabs.current;
+    if (activeId === leftId) return;
+    focusPage(wasInIssue.get(activeId));
+  }
+  /** An issue that covers its list gets the focus in any case. */
+  function moveInTab(change: (history: History) => History, takesFocus: boolean) {
+    flushSync(() => {
+      setHistory(change);
+      hideOverlay();
+    });
+    const { panel } = actions.parts;
+    if (takesFocus || panel?.coversView) panel?.focus();
+  }
+  function focusPage(isInIssue = false) {
+    const { panel, view } = actions.parts;
+    if (panel?.coversView || isInIssue) panel?.focus();
+    else view?.focus?.();
+  }
+
   const [actions] = useState(() => {
     const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
-    const hideOverlay = () => setSidebar((current) => ({ ...current, isShownNarrow: false }));
     const toggle = (dialog: Dialog) =>
       setDialog((open) => (open === dialog ? undefined : dialog));
     /** Every visit to a saved filter gets another number. */
     let visit = 0;
-    const visitPlace = (route: Route) => {
+    const visitPlace = (route: Route, inTab = false) => {
+      if (inTab) return changeTabs((tabs) => openInTab(tabs, route));
       setHistory((history) => go(history, route));
       hideOverlay();
     };
     const change = (change: (route: Route) => Route) =>
       setHistory((history) => replace(history, change(history.route)));
     function show(issue: Issue, takesFocus: boolean, commentId?: string, isFull?: boolean) {
-      flushSync(() => {
-        // Without the focus, the user is still moving through the list.
-        const options = { commentId, isFull, isPassing: !takesFocus };
-        setHistory((history) => openIssue(history, issue, options));
-        hideOverlay();
-      });
-      const { panel } = actions.parts;
-      if (takesFocus || panel?.coversView) panel?.focus();
+      // Without the focus, the user is still moving through the list.
+      const options = { commentId, isFull, isPassing: !takesFocus };
+      moveInTab((history) => openIssue(history, issue, options), takesFocus);
     }
     const actions: Actions = new Actions({
-      showList: (list) => visitPlace({ place: list }),
-      showFilter({ id, view }) {
-        memory.places.delete(`filter:${pageKey(view.list, id)}`);
-        visitPlace({ place: view.list, filterId: id, visit: ++visit });
+      showList: (list, inTab) => visitPlace({ place: list }, inTab),
+      showFilter({ id, view }, inTab) {
+        const route: Route = { place: view.list, filterId: id, visit: ++visit };
+        // A tab that shows it already keeps what the user has changed there.
+        const isShown =
+          inTab && shownTabs.current.all.some(({ history }) => isSamePlace(history.route, route));
+        if (!isShown) memory.places.delete(`filter:${pageKey(view.list, id)}`);
+        visitPlace(route, inTab);
       },
       open: (issue, takesFocus, commentId) => show(issue, takesFocus, commentId),
       openFull(issue, commentId) {
@@ -315,6 +378,12 @@ function Window({ savers, session, isNew }: Props) {
         if (panel?.issue?.id === issue.id) panel.keepPlace(expand);
         else expand();
       },
+      openInTab(issue, commentId) {
+        changeTabs((tabs) => openInTab(tabs, alone(issue, commentId)));
+        // Otherwise, a sync could remove it before the user gets there.
+        actions.shell.tell(keepOpened(memory, issue.id));
+      },
+      newTab: () => changeTabs((tabs) => addTab(tabs, startOf(memory.stored(START)), true)),
       leaveFull() {
         const { panel } = actions.parts;
         panel?.keepPlace(() => flushSync(() => change(besideList)));
@@ -323,10 +392,7 @@ function Window({ savers, session, isNew }: Props) {
       },
       isNarrow: () => narrow().matches,
       closeIssue: () => setHistory((history) => go(history, withoutIssue(history.route))),
-      leaveGoneIssue: (id) =>
-        setHistory((history) =>
-          clean(history, (route) => (route.issue?.id === id ? withoutIssue(route) : route)),
-        ),
+      leaveGoneIssue: (id) => setTabs((tabs) => leaveGoneIssue(tabs, id)),
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);
@@ -343,7 +409,7 @@ function Window({ savers, session, isNew }: Props) {
       saveFilter: (view, current) => openFilter({ kind: "save", view, current }),
       renameFilter: (filter) => openFilter({ kind: "rename", filter }),
       deleteFilter: (filter) => openFilter({ kind: "delete", filter }),
-      showDashboard: (id) => visitPlace({ place: { kind: "dashboard", id } }),
+      showDashboard: (id, inTab) => visitPlace({ place: { kind: "dashboard", id } }, inTab),
       createDashboard: () => setDashboardTask({ kind: "create" }),
       renameDashboard: (dashboard) => setDashboardTask({ kind: "rename", dashboard }),
       deleteDashboard: (dashboard) => setDashboardTask({ kind: "delete", dashboard }),
@@ -378,22 +444,24 @@ function Window({ savers, session, isNew }: Props) {
     });
     return actions;
   });
+  const { history } = activeTab(tabs);
+  useEffect(() => memory.store(TABS, saveTabs(tabs)), [memory, tabs]);
   const hasPast = history.past.length > 0;
   const hasFuture = history.future.length > 0;
+  const hasTabs = tabs.all.length > 1;
   const ways = useMemo((): Ways => {
     /** The focus follows, as after a click on a link. */
-    const move = (step: (history: History) => History) => () => {
-      flushSync(() => {
-        setHistory(step);
-        setSidebar((current) => ({ ...current, isShownNarrow: false }));
-      });
-      actions.parts.panel?.focus();
-    };
+    const move = (step: (history: History) => History) => () => moveInTab(step, true);
     return {
+      ...(hasTabs && {
+        closeTab: () => changeTabs((tabs) => closeTab(tabs, tabs.activeId)),
+        nextTab: () => changeTabs((tabs) => moveOn(tabs, 1)),
+        previousTab: () => changeTabs((tabs) => moveOn(tabs, -1)),
+      }),
       back: hasPast ? move(goBack) : undefined,
       forward: hasFuture ? move(goForward) : undefined,
     };
-  }, [actions, hasPast, hasFuture]);
+  }, [actions, hasPast, hasFuture, hasTabs]);
   useLayoutEffect(() => actions.provide("ways", ways), [actions, ways]);
   useKeyboard(actions, typeof dialog === "string" ? dialog : undefined);
   useSettingsMenu(actions);
@@ -404,7 +472,7 @@ function Window({ savers, session, isNew }: Props) {
     read: listProjects,
     isAffected: (changed) => changed.projects,
   });
-  const { value: allJiraFilters } = useSaved({
+  const { value: allJiraFilters, error: jiraFiltersError } = useSaved({
     key: "filters",
     read: listFilters,
     isAffected: (changed) => changed.projects,
@@ -414,7 +482,7 @@ function Window({ savers, session, isNew }: Props) {
     read: listFields,
     isAffected: (changed) => changed.projects,
   });
-  const { value: allFilters } = useSaved({
+  const { value: allFilters, error: filtersError } = useSaved({
     key: "savedFilters",
     read: () => readSavedFilters(memory),
     isAffected: ({ local }) => local === "savedFilters",
@@ -481,6 +549,7 @@ function Window({ savers, session, isNew }: Props) {
   /** The user or Jira can remove what is on the screen or on the way back. */
   function settle(route: Route): Route {
     const { place, filterId } = route;
+    if (!place) return route;
     if (place.kind === "dashboard") {
       const isGone = dashboards && !dashboards.some(({ id }) => id === place.id);
       return isGone ? { ...route, place: MINE } : route;
@@ -488,27 +557,33 @@ function Window({ savers, session, isNew }: Props) {
     if (allProjects && allJiraFilters && titleOf(place, projects, jiraFilters) === undefined) {
       return { place: MINE };
     }
-    const isGone = allFilters && filterId !== undefined && !filters.some(({ id }) => id === filterId);
+    const isGone = knownSources && filterId !== undefined && !filters.some(({ id }) => id === filterId);
     return isGone ? { ...route, filterId: undefined } : route;
   }
-  const settled = clean(history, settle);
-  if (settled !== history) setHistory(settled);
+  const settled = cleanTabs(tabs, settle);
+  if (settled !== tabs) setTabs(settled);
 
-  const { route } = history;
-  const { place, issue: open, filterId } = route;
+  /** Of the filter, or else of what it filters. */
+  function nameOf({ place, filterId }: Route) {
+    if (!place) return;
+    if (place.kind === "dashboard") return dashboards?.find(({ id }) => id === place.id)?.name;
+    const filter = filters.find(({ id }) => id === filterId);
+    return filter?.name ?? titleOf(place, projects, jiraFilters);
+  }
+
+  const { place, issue: open, filterId, visit } = history.route;
   const filter = filters.find(({ id }) => id === filterId);
   const dashboard =
-    place.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
-  const placeName =
-    place.kind === "dashboard" ? dashboard?.name : titleOf(place, projects, jiraFilters);
+    place?.kind === "dashboard" ? dashboards?.find(({ id }) => id === place.id) : undefined;
+  const title = nameOf({ place }) ?? "";
 
-  const shown =
-    place.kind === "dashboard"
-      ? (dashboard?.columns.flat() ?? []).flatMap(
-          ({ source }) => findSource(source, sources)?.list ?? [],
-        )
-      : [place];
-  const visible = new Map(shown.map((list) => [listKey(list), list]));
+  function shownLists(): ListId[] {
+    if (!place) return [];
+    if (place.kind !== "dashboard") return [place];
+    const tiles = dashboard?.columns.flat() ?? [];
+    return tiles.flatMap(({ source }) => findSource(source, sources)?.list ?? []);
+  }
+  const visible = new Map(shownLists().map((list) => [listKey(list), list]));
   const showVisible = useEffectEvent(() => {
     showLists([...visible.values()]);
   });
@@ -545,12 +620,12 @@ function Window({ savers, session, isNew }: Props) {
   }, [notice]);
 
   // A narrow window starts without the sidebar every time.
-  useEffect(() => setSidebar((current) => ({ ...current, isShownNarrow: false })), [isNarrow]);
+  useEffect(hideOverlay, [isNarrow]);
 
   // What had the focus before the dialog can be gone, like the page of a removed project.
   useEffect(() => {
     if (dialog || filterTask || dashboardTask || statusDialog || fieldDialog) return;
-    if (document.activeElement === document.body) actions.parts.view?.focus?.();
+    if (hasNoFocus()) focusPage();
   }, [dialog, filterTask, dashboardTask, statusDialog, fieldDialog, actions]);
 
   if (listenError !== undefined) {
@@ -569,11 +644,11 @@ function Window({ savers, session, isNew }: Props) {
   }
   if (!isListening || !rank || !fields) return null;
 
-  const title = placeName ?? "";
-  const isCovered = open !== undefined && (isNarrow || open.isFull === true);
+  const isAlone = !place;
+  const isCovered = open !== undefined && (isAlone || isNarrow || open.isFull === true);
   const shared = { title, openId: open?.id, isCovered, marked: menu?.issue, sync };
 
-  function page() {
+  function page(place: Place) {
     if (place.kind === "dashboard") {
       if (dashboard && knownSources && rank) {
         return (
@@ -610,8 +685,17 @@ function Window({ savers, session, isNew }: Props) {
         />
       );
     }
+    // Without it, the page would start with all issues and remember that.
+    if (filterId !== undefined && !filter) {
+      const error = databaseError ?? jiraFiltersError ?? filtersError;
+      return (
+        <Page title={title}>
+          {error !== undefined && <Message title="The filter could not be loaded" text={error} />}
+        </Page>
+      );
+    }
     // Another list or filter needs another page.
-    const key = `${pageKey(place, filterId)} ${route.visit}`;
+    const key = `${pageKey(place, filterId)} ${visit}`;
     const list = { ...shared, list: place, savedFilter: filter, rank: rank! };
     return place.kind === "board" ? (
       <BoardPage {...list} key={key} />
@@ -632,6 +716,7 @@ function Window({ savers, session, isNew }: Props) {
       <div
         className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}
         data-covered={isCovered || undefined}
+        data-tabs={hasTabs || undefined}
       >
         {isSidebarShown && (
           <Sidebar
@@ -650,21 +735,25 @@ function Window({ savers, session, isNew }: Props) {
             ways={ways}
           />
         )}
+        {hasTabs && <TabBar tabs={tabs} nameOf={nameOf} onChange={changeTabs} />}
         {/* It stays mounted behind an open issue, so going back is instant. */}
-        <main className="page" inert={isCovered}>
-          {page()}
-        </main>
+        {place && (
+          <main className="page" inert={isCovered}>
+            {page(place)}
+          </main>
+        )}
         {open && (
           <IssuePanel
             {...open}
             inboxItem={inbox.value?.find(({ issue }) => issue.id === open.id)}
-            back={isCovered ? (filter?.name ?? title) : undefined}
-            isFull={isCovered && !isNarrow}
+            back={isCovered && !isAlone ? (nameOf(history.route) ?? "") : undefined}
+            isFull={isCovered && !isNarrow && !isAlone}
+            isAlone={isAlone}
           />
         )}
         <Footer
           notice={notice?.text}
-          hints={!open ? hintsFor(place) : isNarrow ? NARROW_HINTS : ISSUE_HINTS}
+          hints={hintsFor(history.route, isNarrow, hasTabs)}
           sync={sync}
           changes={changes}
           onLogin={mustLogIn ? () => setDialog("login") : undefined}
@@ -759,7 +848,7 @@ function Window({ savers, session, isNew }: Props) {
         <DashboardDialog
           key={dashboardTask.kind}
           task={dashboardTask}
-          title={filter?.name ?? title}
+          title={nameOf(history.route) ?? ""}
           dashboards={dashboards}
           onChange={changeDashboards}
           onChangeOne={changeDashboard}
@@ -794,9 +883,9 @@ function Window({ savers, session, isNew }: Props) {
         start={creating}
         projects={projects}
         current={projects.find(({ id, boards }) =>
-          place.kind === "project"
+          place?.kind === "project"
             ? id === place.id
-            : place.kind === "board" && boards.some((board) => board.id === place.id),
+            : place?.kind === "board" && boards.some((board) => board.id === place.id),
         )}
         onClose={() => setCreating(undefined)}
       />

@@ -1,6 +1,6 @@
 // Reads from the database and reads again when something has changed there.
 import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { changeIssue, type Edit, type SyncEvent } from "../backend";
+import { changeIssue, keepIssue, type Edit, type SyncEvent } from "../backend";
 
 /** What changes without a sync. */
 type Local = "session" | "savedFilters";
@@ -108,6 +108,12 @@ export class Memory {
       if (cached) cached.isOutdated = true;
     }
   }
+}
+
+/** Adds the issue to those that the user has opened, which stay on this Mac. */
+export async function keepOpened(memory: Memory, issueId: string) {
+  await keepIssue(issueId);
+  memory.outdate({ issues: [], lists: [{ kind: "recent" }], projects: false });
 }
 
 export const MemoryContext = createContext(new Memory());

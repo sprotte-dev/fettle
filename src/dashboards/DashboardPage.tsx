@@ -209,9 +209,9 @@ export function DashboardPage(props: Props) {
     onChange(removeTile(columns, source));
   }
 
-  function openTile({ info }: FilledTile) {
-    if (info?.savedFilter) shell.showFilter(info.savedFilter);
-    else if (info) shell.showList(info.list);
+  function openTile({ info }: FilledTile, inTab = false) {
+    if (info?.savedFilter) shell.showFilter(info.savedFilter, inTab);
+    else if (info) shell.showList(info.list, inTab);
   }
 
   function openMenu(tile: FilledTile, anchor: Anchor) {
@@ -340,11 +340,12 @@ export function DashboardPage(props: Props) {
                     marked={marked}
                     isDragged={tile.key === dragged?.key}
                     sync={sync}
-                    onOpen={(issue) => {
+                    onOpen={(issue, inTab) => {
+                      if (inTab) return shell.openInTab(issue);
                       select(tile, tile.issues.indexOf(issue));
                       shell.open(issue, false);
                     }}
-                    onOpenList={() => openTile(tile)}
+                    onOpenList={(inTab) => openTile(tile, inTab)}
                     onFocus={() => tile !== current && select(tile)}
                     onMenu={(anchor) => openMenu(tile, anchor)}
                   />,

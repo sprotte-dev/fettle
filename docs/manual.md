@@ -38,6 +38,10 @@ The settings (Cmd+,) switch the account, log out, choose the fields of your list
 | H | On a board: show or hide columns |
 | G | In a list with groups: collapse or expand groups |
 | Cmd+← Cmd+→ | Go back and forward, also with Cmd+[ and Cmd+]. In a text, Cmd with an arrow moves the cursor. |
+| Cmd+Enter or Cmd+click | Open an issue or a list in a new tab, also from the search and the sidebar |
+| Cmd+T | New tab with the page that Fettle starts with |
+| Ctrl+Tab Shift+Ctrl+Tab | Next and previous tab |
+| Cmd+W | Close the tab. With only one, it closes the window. |
 | N | Create an issue. Cmd+Enter sends it. |
 | Shift+N | Create a subtask of the issue |
 | S | Change the status. Fettle asks for the resolution and the fields that Jira requires for it. |
@@ -115,6 +119,8 @@ A dashboard shows several lists at once: My issues, the current sprint, projects
 People appear with their picture from Jira, or with their initials until it is loaded. Like Jira itself, Fettle gets these pictures from Atlassian or Gravatar.
 
 In the full view, an issue has the whole width. Press Z, or Enter twice, or click the arrows at the top right. With enough space, its fields are to the right of the texts, where they stay in sight. J and K still move through the list behind it, and a click on the name of the list goes back to it at once. In a small window, every issue covers its list.
+
+Tabs keep several issues and lists open. The new one waits behind the current one, or Fettle goes to the tab that already has the same. An issue has its tab for itself: J, K and Esc do nothing there, and a list from the sidebar replaces it until you go back. Every tab has its own way back and finds the focus where you left it. The bar with the tabs only appears when there are at least two, and those come back after a restart. The same list in two tabs has the same filter in both. A right-click on a tab closes the others. When an issue is gone from Jira, so is its tab.
 
 The parent, a linked issue or a search result opens instead of the issue on the screen. Cmd+← or the arrow at the top of the sidebar goes back to it, where you have scrolled to. It also reopens an issue that you have closed, and returns to the last list. Issues that you only pass on the way through a list, with J and K or a click on another row, are left out, and so is everything that is gone by then.
 

@@ -659,6 +659,8 @@ async function answer(command: string, payload: Payload) {
       return backend.onFindOptions(query);
     case "read_issue":
       return readIssue(id, issues);
+    case "read_issue_row":
+      return issues.find((issue) => issue.id === id) ?? null;
     case "load_issue":
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(id);

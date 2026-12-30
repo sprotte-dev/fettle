@@ -1,6 +1,5 @@
 import { use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
-  keepIssue,
   openIssue,
   readIssue,
   type DraftField,
@@ -18,10 +17,12 @@ import {
   ExternalIcon,
   LinkIcon,
   ShrinkIcon,
+  SidebarIcon,
   SubtaskIcon,
 } from "../shared/icons";
+import { hasNoFocus } from "../shared/keys";
 import { FilesContext, type ShownImage } from "../shared/Media";
-import { MemoryContext } from "../shared/saved";
+import { keepOpened, MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
@@ -58,11 +59,13 @@ interface Props {
   back: string | undefined;
   /** Whether it covers the list because the user wants that. */
   isFull: boolean;
+  /** Whether it has a tab of its own, without a list. */
+  isAlone: boolean;
 }
 
 /** The open issue. It stays the same panel while the user moves through the list. */
 export function IssuePanel(props: Props) {
-  const { id, known, comment: wanted, spot, inboxItem, back, isFull } = props;
+  const { id, known, comment: wanted, spot, inboxItem, back, isFull, isAlone } = props;
   const actions = useActions();
   const { shell } = actions;
   const memory = use(MemoryContext);
@@ -125,10 +128,11 @@ export function IssuePanel(props: Props) {
   }
 
   const awaited = useRef<Promise<string>>(undefined);
-  async function openOther({ key }: { key: string }) {
+  async function openOther({ key }: { key: string }, inTab?: boolean) {
     const opening = openIssue(key);
-    awaited.current = opening;
+    if (!inTab) awaited.current = opening;
     const other = await readIssue(await opening);
+    if (inTab) return other && shell.openInTab(other);
     // Asking Jira takes a while, and the user may have gone on.
     const isCurrent = awaited.current === opening && actions.parts.panel?.issue?.id === id;
     if (other && isCurrent) shell.open(other, true);
@@ -152,24 +156,32 @@ export function IssuePanel(props: Props) {
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
 
   const parent = issue?.parent;
+  const coversView = back !== undefined || isAlone;
   useProvide("panel", {
     issue,
     focus: focusPage,
     hasFocus: () => scroller.current!.contains(document.activeElement),
     keepPlace,
-    coversView: back !== undefined,
+    coversView,
     isFull,
+    isAlone,
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
     editField: details && isCurrent(details) ? edit : undefined,
     continueText: first === "comment" ? comment : first ? () => edit(first) : undefined,
-    openParent: parent ? () => shell.tell(openOther(parent)) : undefined,
+    openParent: parent ? (inTab) => shell.tell(openOther(parent, inTab)) : undefined,
     attach,
     link,
   });
 
   const people = peopleOf(id);
+  const isBeside = !coversView;
+
+  // After a restart, or when what had the focus is gone, the arrow keys should scroll the page.
+  useEffect(() => {
+    if (coversView && hasNoFocus()) focusPage();
+  }, [coversView, spot, focusPage]);
 
   const isGone = details === null;
   const leaveGone = useEffectEvent(shell.leaveGoneIssue);
@@ -192,16 +204,18 @@ export function IssuePanel(props: Props) {
 
   // Issues the user only passes on the way to another one do not count as opened.
   useEffect(() => {
-    const timer = setTimeout(async () => {
-      await keepIssue(id);
-      memory.outdate({ issues: [], lists: [{ kind: "recent" }], projects: false });
-    }, SETTLED);
+    const timer = setTimeout(() => keepOpened(memory, id), SETTLED);
     return () => clearTimeout(timer);
   }, [id, memory]);
 
   return (
     <section className="issue-panel" aria-label="Open issue" {...incoming.page}>
       <header className="toolbar" data-tauri-drag-region="deep">
+        {isAlone && (
+          <ActionButton action="sidebar">
+            <SidebarIcon />
+          </ActionButton>
+        )}
         {back !== undefined && (
           <button type="button" onClick={shell.closeIssue}>
             ‹ {back}
@@ -237,12 +251,12 @@ export function IssuePanel(props: Props) {
         <ActionButton action="openInJira">
           <ExternalIcon />
         </ActionButton>
-        {(isFull || back === undefined) && (
+        {(isFull || isBeside) && (
           <ActionButton action="fullView" aria-pressed={isFull}>
             {isFull ? <ShrinkIcon /> : <ExpandIcon />}
           </ActionButton>
         )}
-        {back === undefined && (
+        {isBeside && (
           <ActionButton action="close">
             <CloseIcon />
           </ActionButton>
@@ -324,7 +338,7 @@ export function IssuePanel(props: Props) {
                         key={`links ${id}`}
                         issueId={id}
                         content={content}
-                        onOpen={(other) => shell.tell(openOther(other))}
+                        onOpen={(other, inTab) => shell.tell(openOther(other, inTab))}
                         onRemoved={focusPage}
                       />
                     )}

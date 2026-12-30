@@ -1,4 +1,4 @@
-import { useEffectEvent, useLayoutEffect, useMemo, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useMemo, type MouseEvent, type ReactNode } from "react";
 import type {
   Issue,
   IssueList as ListContent,
@@ -16,6 +16,7 @@ import { useList } from "../lists/useList";
 import { ACTIONS, useActions, usePickField } from "../shared/actions";
 import { filterIssues, goneFrom, NO_FILTER } from "../shared/filter";
 import { MoreIcon, StateIcon } from "../shared/icons";
+import { isForTab } from "../shared/keys";
 import { useListFields } from "../shared/listFields";
 import type { Anchor } from "../shared/Popover";
 import { tip } from "../shared/Tooltip";
@@ -108,8 +109,8 @@ interface TileProps {
   marked: Issue | undefined;
   isDragged: boolean;
   sync: SyncStatus | undefined;
-  onOpen: (issue: Issue) => void;
-  onOpenList: () => void;
+  onOpen: (issue: Issue, inTab: boolean) => void;
+  onOpenList: (inTab: boolean) => void;
   onFocus: () => void;
   onMenu: (anchor: Anchor) => void;
 }
@@ -124,6 +125,8 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
   const state = info && shownState(info.list, content?.state, sync);
   const more = count - issues.length;
   const isRenamed = info && info.title !== title;
+
+  const openList = (event: MouseEvent) => props.onOpenList(isForTab(event));
 
   function body(): ReactNode {
     if (issues.length > 0) {
@@ -169,7 +172,7 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
       >
         <h2>
           {info ? (
-            <button type="button" {...tip(`Open ${title}`)} onClick={props.onOpenList}>
+            <button type="button" {...tip(`Open ${title}`)} onClick={openList}>
               {title}
             </button>
           ) : (
@@ -198,7 +201,7 @@ export function TileView({ id, tile, selected, marked, isDragged, sync, ...props
       </header>
       {body()}
       {more > 0 && (
-        <button type="button" className="more muted" onClick={props.onOpenList}>
+        <button type="button" className="more muted" onClick={openList}>
           {more.toLocaleString("en")} more
         </button>
       )}

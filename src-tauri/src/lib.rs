@@ -184,6 +184,7 @@ pub fn run() {
             create::forget_attempt,
             create::project_url,
             issue::read_issue,
+            issue::read_issue_row,
             issue::load_issue,
             issue::all_comments,
             issue::keep_issue,

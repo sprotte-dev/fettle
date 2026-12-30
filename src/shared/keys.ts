@@ -6,8 +6,12 @@ const IS_MAC = !navigator.userAgent.includes("Windows");
 /** Whoever is in one of these is writing. */
 export const TEXT_FIELDS = "input, textarea, select, [role=textbox]";
 
+/** After a restart, or when the element that had the focus is gone. */
+export const hasNoFocus = () => document.activeElement === document.body;
+
 const LABELS: Record<string, string> = {
   mod: IS_MAC ? "⌘" : "Ctrl+",
+  ctrl: IS_MAC ? "⌃" : "Ctrl+",
   shift: IS_MAC ? "⇧" : "Shift+",
   Enter: "↵",
   Escape: "Esc",
@@ -30,17 +34,21 @@ export function matchesKey(
   key: string,
 ) {
   const parts = key.split("+");
-  const [mod, other] = IS_MAC ? [event.metaKey, event.ctrlKey] : [event.ctrlKey, event.metaKey];
+  const needsMod = parts.includes("mod");
   return (
     // Caps Lock turns letters into capitals.
     event.key.toLowerCase() === parts[parts.length - 1].toLowerCase() &&
-    mod === parts.includes("mod") &&
+    event.metaKey === (IS_MAC && needsMod) &&
+    event.ctrlKey === (parts.includes("ctrl") || (!IS_MAC && needsMod)) &&
     // It depends on the keyboard whether a question mark needs Shift.
     (key === "?" || event.shiftKey === parts.includes("shift")) &&
-    !other &&
     !event.altKey
   );
 }
+
+/** Whether a click or Enter opens something in a new tab. */
+export const isForTab = ({ metaKey, ctrlKey }: Pick<MouseEvent, "metaKey" | "ctrlKey">) =>
+  IS_MAC ? metaKey : ctrlKey;
 
 /**
  * Whether the key belongs to an input method that composes a character. WebKit reports the Enter

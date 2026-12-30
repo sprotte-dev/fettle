@@ -704,6 +704,9 @@ export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { k
 export const readIssue = (id: string) =>
   invoke<IssueDetails | null>("read_issue", { id });
 
+/** The issue as in a list, without its details. */
+export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
+
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
 

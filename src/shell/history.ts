@@ -4,7 +4,8 @@ import { listKey } from "../shared/saved";
 import type { Place } from "./Sidebar";
 
 export interface Route {
-  place: Place;
+  /** Missing for an issue that has a tab of its own. */
+  place?: Place;
   /** The saved filter through which the user looks at it. */
   filterId?: number;
   /** Another number for every visit to a saved filter, which then starts as it was saved. */
@@ -42,6 +43,9 @@ export interface History {
 }
 
 const LONGEST = 50;
+
+/** Everyone has this list. */
+export const MINE: Place = { kind: "mine" };
 
 export const startAt = (route: Route): History => ({ route, past: [], future: [] });
 
@@ -93,6 +97,14 @@ export function goForward({ route, past, future }: History): History {
   return { route: next, past: [...past, route], future: future.slice(0, -1) };
 }
 
+/** The page of the issue starts at the comment, or else at the top. */
+export const freshly = (issue: Issue, commentId?: string): OpenIssue => ({
+  id: issue.id,
+  known: issue,
+  comment: commentId === undefined ? undefined : { id: commentId },
+  spot: {},
+});
+
 /** Opens the issue next to the list or board, or instead of the one that is open there. */
 export function openIssue(
   history: History,
@@ -105,15 +117,10 @@ export function openIssue(
   const next: Route = {
     ...route,
     issue: {
-      id: issue.id,
-      known: issue,
+      ...freshly(issue, commentId),
+      ...(isOpen && commentId === undefined && { comment: open.comment, spot: open.spot }),
       isFull: isFull ?? open?.isFull,
       isPassed: isPassing && (!isOpen || open.isPassed),
-      ...(commentId !== undefined
-        ? { comment: { id: commentId }, spot: {} }
-        : isOpen
-          ? { comment: open.comment, spot: open.spot }
-          : { spot: {} }),
     },
   };
   // Otherwise, moving through a list would fill the way back with everything on the way.
@@ -126,7 +133,16 @@ export function openIssue(
 export const besideList = (route: Route): Route =>
   route.issue ? { ...route, issue: { ...route.issue, isFull: false } } : route;
 
-export const withoutIssue = (route: Route): Route => ({ ...route, issue: undefined });
+/** What is left when the issue is closed or gone. */
+export const withoutIssue = ({ issue, place = MINE, ...route }: Route): Route => ({
+  ...route,
+  place,
+});
 
-const isSame = (a: Route, b: Route) =>
-  listKey(a.place) === listKey(b.place) && a.filterId === b.filterId && a.issue?.id === b.issue?.id;
+const isSame = (a: Route, b: Route) => isSamePlace(a, b) && a.issue?.id === b.issue?.id;
+
+/** Whether both show the same list, whatever is open next to it, or else the same issue. */
+export function isSamePlace(a: Route, b: Route) {
+  if (!a.place || !b.place) return !a.place && !b.place && a.issue?.id === b.issue?.id;
+  return listKey(a.place) === listKey(b.place) && a.filterId === b.filterId;
+}
