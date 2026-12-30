@@ -10,5 +10,6 @@ pub mod inbox;
 pub mod issue;
 pub mod links;
 pub mod lists;
+pub mod releases;
 pub mod setup;
 pub mod updates;

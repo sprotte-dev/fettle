@@ -1,7 +1,8 @@
 import type { FilterChoice, ListId, ProjectChoice } from "../backend";
+import { findRelease } from "../releases/release";
 
 /** The lists that everyone has. */
-export const OWN_LISTS: Record<Exclude<ListId["kind"], "project" | "board" | "filter">, string> = {
+export const OWN_LISTS: Record<Exclude<ListId, { id: string }>["kind"], string> = {
   inbox: "Inbox",
   mine: "My issues",
   sprint: "Current sprint",
@@ -21,7 +22,28 @@ export function titleOf(list: ListId, projects: ProjectChoice[], jiraFilters: Fi
       return;
     case "filter":
       return jiraFilters.find(({ id }) => id === list.id)?.name;
+    case "releases": {
+      const project = projects.find(({ id }) => id === list.id);
+      return project && `${project.name} releases`;
+    }
+    case "release":
+      return findRelease(projects, list.id)?.name;
     default:
       return Object.hasOwn(OWN_LISTS, list.kind) ? OWN_LISTS[list.kind] : undefined;
   }
+}
+
+/** The project that the page is about. */
+export function projectOf(place: ListId | { kind: "dashboard" }, projects: ProjectChoice[]) {
+  return projects.find(({ id, boards, releases }) => {
+    switch (place.kind) {
+      case "project":
+      case "releases":
+        return id === place.id;
+      case "board":
+        return boards.some((board) => board.id === place.id);
+      case "release":
+        return releases.some((release) => release.id === place.id);
+    }
+  });
 }

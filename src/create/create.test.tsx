@@ -51,6 +51,7 @@ const project = (id: string, name: string, isChosen = true): ProjectChoice => ({
   name,
   isChosen,
   boards: [],
+  releases: [],
 });
 const field = (id: string, name: string, type: FieldType, isRequired = false): FormField => ({
   id,

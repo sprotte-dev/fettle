@@ -9,6 +9,7 @@ mod filters;
 mod inbox;
 mod list_fields;
 mod lists;
+mod releases;
 mod setup;
 mod status;
 

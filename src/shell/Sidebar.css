@@ -86,7 +86,7 @@
   font-weight: 600;
 }
 
-.sidebar button.board {
+.sidebar :is(button.board, button.releases) {
   padding-left: 18px;
 }
 

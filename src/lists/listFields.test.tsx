@@ -30,7 +30,9 @@ beforeEach(() => {
     listField("8", "Reviewer", { type: "text", projectId: "2" }),
     listField("9", "Story points", { type: "number" }),
   ];
-  backend.projects = [{ id: "2", key: "TEA", name: "Tea shop", isChosen: false, boards: [] }];
+  backend.projects = [
+    { id: "2", key: "TEA", name: "Tea shop", isChosen: false, boards: [], releases: [] },
+  ];
   backend.issues = [
     { ...ISSUES[0], others: { 7: people(SAM), 9: { kind: "number", content: 3 } } },
     { ...ISSUES[1], others: { 7: null, 9: { kind: "number", content: 5 } } },

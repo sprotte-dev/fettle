@@ -1,6 +1,7 @@
 import { use, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
-import type { Issue, ListId, ListState, SavedFilter, SyncStatus } from "../backend";
+import type { Issue, ListId, ListState, Release, SavedFilter, SyncStatus } from "../backend";
+import { ReleaseHeader } from "../releases/ReleaseHeader";
 import { useActions, usePickField, useProvide } from "../shared/actions";
 import { filterIssues, goneFrom, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
@@ -43,6 +44,11 @@ const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   project: { title: "No issues" },
   board: { title: "No issues" },
   filter: { title: "No issues", text: "In Jira, this filter finds nothing at the moment." },
+  releases: { title: "No releases yet" },
+  release: {
+    title: "No issues",
+    text: "An issue belongs to a release when it is one of its fix versions.",
+  },
 };
 
 /** Empty until something is assigned to the user. */
@@ -54,6 +60,10 @@ interface Props {
   title: string;
   /** What the user has saved for this list and looks at now. */
   savedFilter: SavedFilter | undefined;
+  /** Only for the page of a release. */
+  release?: Release;
+  /** Several projects can have releases with the same name. */
+  projectName?: string;
   arranging: Arranging;
   rank: Rank;
   /** Whether the user has not chosen any project yet. */
@@ -66,8 +76,8 @@ interface Props {
 }
 
 export function ListPage(props: Props) {
-  const { list, title, savedFilter, openId, marked, sync, arranging, rank, isWithoutProjects } =
-    props;
+  const { list, title, savedFilter, release, projectName, openId, marked, sync } = props;
+  const { arranging, rank, isWithoutProjects } = props;
   const { arrangement, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
@@ -165,6 +175,10 @@ export function ListPage(props: Props) {
     unsaved: toSave,
     addToDashboard: () =>
       actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
+    editRelease:
+      release && !release.isArchived
+        ? () => actions.shell.manageRelease({ kind: "edit", release })
+        : undefined,
     leave: isPreviewing || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
@@ -172,7 +186,7 @@ export function ListPage(props: Props) {
   return (
     <Page
       title={savedFilter?.name ?? title}
-      subtitle={savedFilter && title}
+      subtitle={savedFilter ? title : projectName}
       state={saved && shownState(list, saved.state, sync)}
       buttons={
         <>
@@ -187,6 +201,7 @@ export function ListPage(props: Props) {
         </>
       }
     >
+      {release && <ReleaseHeader release={release} list={saved} />}
       {filter && saved && (
         <FilterBar
           issues={saved.issues}

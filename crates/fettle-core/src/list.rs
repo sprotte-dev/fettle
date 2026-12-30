@@ -1,7 +1,7 @@
 //! What Fettle loads from Jira apart from the issues: lists, projects and boards.
 
-use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use jiff::{Timestamp, civil::Date};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::issue::{Issue, Project, StatusCategory};
@@ -23,6 +23,10 @@ pub enum ListId {
     Board(String),
     /// What a filter that is saved in Jira finds, in its own order.
     Filter(String),
+    /// The releases of a project, by its ID. It contains no issues, see `ProjectChoice`.
+    Releases(String),
+    /// Every issue with this fix version, however long ago it was done.
+    Release(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -54,6 +58,68 @@ pub struct ProjectChoice {
     /// Whether the user wants to see it in Fettle.
     pub is_chosen: bool,
     pub boards: Vec<Board>,
+    /// In the order of Jira, usually the oldest first.
+    pub releases: Vec<Release>,
+}
+
+/// What Jira calls a version of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Release {
+    pub id: String,
+    pub project_id: String,
+    pub name: String,
+    /// Plain text, empty when there is none.
+    pub description: String,
+    pub start: Option<Date>,
+    /// The day of the release, or the one that is planned.
+    pub date: Option<Date>,
+    pub is_released: bool,
+    /// Archived releases keep whether they were released.
+    pub is_archived: bool,
+    pub issues: ReleaseIssues,
+}
+
+/// How many issues a release has in Jira.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseIssues {
+    pub to_do: u64,
+    pub in_progress: u64,
+    pub done: u64,
+}
+
+/// What the user can enter for a new release.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRelease {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub start: Option<Date>,
+    pub date: Option<Date>,
+}
+
+/// Only what the user has changed, so that everything else stays as others have left it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ReleaseChange {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    /// `Some(None)` removes the day.
+    #[serde(deserialize_with = "given")]
+    pub start: Option<Option<Date>>,
+    #[serde(deserialize_with = "given")]
+    pub date: Option<Option<Date>>,
+    pub is_released: Option<bool>,
+    pub is_archived: Option<bool>,
+    /// The ID of the release that gets the unresolved issues of a finished one.
+    pub move_open_to: Option<String>,
+}
+
+/// Tells an empty value from a missing one.
+fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<Date>>, D::Error> {
+    Deserialize::deserialize(value).map(Some)
 }
 
 /// A filter that is saved in Jira.

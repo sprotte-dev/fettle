@@ -8,13 +8,13 @@ use jiff::{
 };
 use serde_json::json;
 
-use super::{me, paragraph, people, project_of};
+use super::{me, paragraph, people, project_of, status};
 use crate::{
     fields::{
         Choice, DUE, Field, FieldOption, FieldTab, FieldType, FieldValue, FilledField, Form,
         FormField, Options, REPORTER, SiteField, sort,
     },
-    issue::{Person, Project},
+    issue::{Person, Project, StatusCategory},
 };
 
 /// The ID, name and type of every field, by name. Both reviewers exist at once: Jira allows it, and
@@ -219,7 +219,7 @@ pub(super) fn split_due(fields: Vec<FilledField>) -> (Option<Date>, Vec<FilledFi
 /// Also those that Jira would only find in a search.
 fn options(field: &Field) -> Option<Vec<FieldOption>> {
     let names: &[&str] = match field.name.as_str() {
-        "Affects versions" | "Fix versions" => &["Autumn", "Winter 2027", "Spring 2027"],
+        "Affects versions" | "Fix versions" => &["Autumn", "Hotfix", "Winter 2027", "Spring 2027"],
         "Components" => &["Cupboard", "Fridge", "Sink", "Stove", "Table"],
         "Rooms" => &["Kitchen", "Living room", "Tea room"],
         "Severity" => &["Harmless", "Annoying", "Critical"],
@@ -305,6 +305,7 @@ fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue>
             index => people()[index].clone(),
         }
     };
+    let is_done = status(number).category == StatusCategory::Done;
     let value = match (field.id.as_str(), field.kind) {
         ("customfield_101", _) => FieldValue::People(vec![person(number / 2)]),
         ("customfield_102", _) if number.is_multiple_of(4) || number == 1 => {
@@ -314,7 +315,11 @@ fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue>
         ("customfield_205", _) if is_filled(0) => FieldValue::Text("Whoever has time".into()),
         ("components", _) if is_filled(1) => choices(&["Cupboard", "Stove"]),
         ("versions", _) if number == 1 => choices(&["Autumn"]),
-        ("fixVersions", _) if is_filled(2) => choices(&["Winter 2027"]),
+        ("fixVersions", _) if number % 3 == 2 && is_done => {
+            choices(&[["Summer", "Autumn"][number / 6 % 2]])
+        }
+        ("fixVersions", _) if number % 37 == 21 => choices(&["Hotfix"]),
+        ("fixVersions", _) if number < 160 && is_filled(2) => choices(&["Winter 2027"]),
         ("customfield_103", _) if is_filled(0) => choices(&["Kitchen", "Tea room"]),
         ("customfield_104", _) => choices(&[["Harmless", "Annoying", "Critical"][number % 3]]),
         (_, FieldType::Number) if is_filled(1) => {

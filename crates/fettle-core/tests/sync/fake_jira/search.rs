@@ -58,6 +58,9 @@ impl FakeJira {
             if jql.starts_with("text ~") {
                 return true;
             }
+            if let Some(is_in_release) = self.search_release(issue, jql) {
+                return is_in_release;
+            }
             // The inbox.
             if jql.starts_with("project in (") {
                 return issue.changed && jql.contains(&issue.project.to_string());

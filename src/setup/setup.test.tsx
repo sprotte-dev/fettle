@@ -92,6 +92,7 @@ const project = (id: string, name: string, isChosen = false): ProjectChoice => (
   name,
   isChosen,
   boards: [],
+  releases: [],
 });
 
 test("asks for the projects after the first login, those with own issues first", async () => {

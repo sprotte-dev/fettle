@@ -34,6 +34,7 @@ pub(crate) mod filter;
 pub(crate) mod history;
 mod links;
 mod raw;
+pub(crate) mod releases;
 pub(crate) mod search;
 mod tabs;
 #[cfg(test)]

@@ -34,11 +34,14 @@ import type {
   ListState,
   LoginProblem,
   NewIssue,
+  NewRelease,
   NewVersion,
   Person,
   Preview,
   Priority,
   ProjectChoice,
+  Release,
+  ReleaseChange,
   SavedFilter,
   Session,
   Status,
@@ -157,6 +160,8 @@ const freshBackend = () => ({
   nextSession: SESSION,
   /** Every login that was checked. */
   logins: [] as unknown[],
+  /** What Jira says about a changed release, which can take a while. */
+  onChangeRelease: (): unknown => undefined,
   jiraFilters: [] as FilterChoice[],
   /** What a search for filters in Jira finds, or why it fails. */
   foundFilters: [] as FilterChoice[] | Error,
@@ -320,6 +325,63 @@ const contentOf = (id: string): Content => backend.contents[id] ?? EMPTY_CONTENT
 
 /** The file that the window is handing over. There is never more than one. */
 let upload: { issueId: string; name: string; parts: ArrayBuffer[] };
+
+/** Those of a project are in `backend.projects`, their issues in `backend.lists`. */
+async function answerReleases(command: string, payload: Payload) {
+  const { id, projectId, moveTo } = payload;
+  const issuesIn = (id: string) => (backend.lists[`release:${id}`] ??= []);
+  const isOpen = (id: string) =>
+    (backend.issues as Issue[]).some(
+      (issue) => issue.id === id && issue.status.category !== "done",
+    );
+  const update = (change: (releases: Release[], projectId: string) => Release[]) => {
+    backend.projects = backend.projects.map((project) => ({
+      ...project,
+      releases: change(project.releases, project.id),
+    }));
+  };
+  const move = (from: string, to: string | undefined, isMoved: (id: string) => boolean) => {
+    const moved = issuesIn(from).filter(isMoved);
+    backend.lists[`release:${from}`] = issuesIn(from).filter((id) => !moved.includes(id));
+    if (to) issuesIn(to).push(...moved);
+  };
+  if (command === "count_unresolved") return issuesIn(id).filter(isOpen).length;
+  const { release, change } = payload;
+  backend.requests.push([command, id ?? projectId, release ?? change ?? moveTo]);
+  await backend.onChangeRelease();
+  let created: string | undefined;
+  if (command === "create_release") {
+    created = `new ${release.name}`;
+    const added = { ...makeRelease(created, projectId), ...release };
+    update((all, id) => (id === projectId ? [...all, added] : all));
+  } else if (command === "change_release") {
+    const { moveOpenTo, ...changed } = change;
+    if (moveOpenTo) move(id, moveOpenTo, isOpen);
+    update((all) =>
+      all.map((release) => (release.id === id ? { ...release, ...changed } : release)),
+    );
+  } else {
+    move(id, moveTo, () => true);
+    update((all) => all.filter((release) => release.id !== id));
+  }
+  const lists = [id, moveTo, change?.moveOpenTo].flatMap((id) =>
+    id ? [{ kind: "release" as const, id }] : [],
+  );
+  await emit("sync", { status: backend.status, changed: { issues: [], lists, projects: true } });
+  return created;
+}
+
+export const makeRelease = (name: string, projectId = "1"): Release => ({
+  id: name,
+  projectId,
+  name,
+  description: "",
+  start: null,
+  date: null,
+  isReleased: false,
+  isArchived: false,
+  issues: { toDo: 0, inProgress: 0, done: 0 },
+});
 
 async function answerContent(command: string, payload: Payload) {
   const { id, issueId, from, to, linkId } = payload;
@@ -485,6 +547,8 @@ type Payload = Record<string, string> & {
   isRead: boolean;
   onProgress: Channel<number>;
   view: FilterView;
+  release: NewRelease;
+  change: ReleaseChange;
 };
 
 async function create(
@@ -531,6 +595,10 @@ async function answer(command: string, payload: Payload) {
       "open_attachment",
       "save_attachment",
       "begin_upload",
+      "create_release",
+      "change_release",
+      "delete_release",
+      "count_unresolved",
     ].includes(command) &&
     payload.account !== backend.session.account
   ) {
@@ -565,7 +633,7 @@ async function answer(command: string, payload: Payload) {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);
       const filters = backend.jiraFilters.filter(({ isChosen }) => isChosen);
       const keys = [
-        ...chosen.map(({ id }) => `project:${id}`),
+        ...chosen.flatMap(({ id }) => [`project:${id}`, `releases:${id}`]),
         ...filters.map(({ id }) => `filter:${id}`),
       ];
       const synced = Object.fromEntries(keys.map((key) => [key, SYNCED]));
@@ -591,6 +659,11 @@ async function answer(command: string, payload: Payload) {
     }
     case "list_projects":
       return backend.projects;
+    case "create_release":
+    case "change_release":
+    case "delete_release":
+    case "count_unresolved":
+      return answerReleases(command, payload);
     case "list_fields":
       return backend.listFields;
     case "choose_field":

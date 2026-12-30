@@ -30,6 +30,7 @@ mod list_fields;
 mod lists;
 mod pictures;
 pub(crate) mod queue;
+mod releases;
 mod statuses;
 
 /// Each entry upgrades the database by one version. Never edit an entry that has been released,
@@ -233,6 +234,12 @@ const MIGRATIONS: &[&str] = &[
     // The saved comments do not say what they reply to. The next sync loads the issues of the user
     // again, and after that, opening any other one does.
     "UPDATE sync SET fully_synced_ms = 0",
+    "CREATE TABLE releases (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        release TEXT NOT NULL
+    ) STRICT",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -281,7 +288,7 @@ pub struct Changed {
     pub issues: BTreeSet<String>,
     /// Lists with other issues, another state, or one of the changed issues.
     pub lists: BTreeSet<ListId>,
-    /// Whether the projects, boards, filters or fields to choose from are different.
+    /// Whether the projects, boards, releases, filters or fields to choose from are different.
     pub projects: bool,
 }
 
@@ -503,6 +510,7 @@ fn forget_jira(db: &Connection) -> Result<Changed, StoreError> {
         "people",
         "pictures",
         "boards",
+        "releases",
         "choices",
         "issues",
     ] {

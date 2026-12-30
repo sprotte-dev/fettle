@@ -9,7 +9,9 @@ use super::{
     issues::{expect_account, issue_in_jira, save_issue},
     json,
     lists::add_to_list,
-    read_json, read_time, sync_state,
+    read_json, read_time,
+    releases::{move_issue, touched_by},
+    sync_state,
 };
 use crate::{
     change::{Change, Changes, Edit, RejectedChange, Rejection},
@@ -191,6 +193,7 @@ impl Store {
             )?;
             Ok(user.as_ref().filter(|_| rows > 0))
         };
+        let releases = touched_by(&transaction, &change.edit)?;
         match outcome {
             Outcome::Rejected { rejection, current } => {
                 if let Some(current) = current.filter(|_| user.is_some()) {
@@ -201,17 +204,22 @@ impl Store {
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
                     save_applied(&transaction, &current, user)?;
+                    move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
             Outcome::Applied(comment) => {
                 if let Some(user) = remove()? {
                     apply(&transaction, change, comment, user)?;
+                    move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
         }
         let mut changed = Changed::issue(&transaction, &change.issue_id)?;
-        // This list also shows unsent assignments, and one may have been undone just now.
+        // These lists also show unsent changes, and one may have been undone just now.
         changed.lists.insert(ListId::Mine);
+        changed
+            .lists
+            .extend(releases.into_iter().map(|(list, _)| list));
         transaction.commit()?;
         Ok(changed)
     }
