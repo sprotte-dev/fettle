@@ -1,6 +1,7 @@
 // The interface to the Rust commands. See `src-tauri/src/commands.rs` for the other side.
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, type Theme } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Arrangement } from "./lists/arrange";
 import type { Filter } from "./shared/filter";
@@ -992,6 +993,9 @@ export const openDownloads = () => openUrl("https://github.com/sprotte-dev/fettl
 
 /** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */
 export const onSettings = (handle: () => void) => listen("settings", handle);
+
+/** Of the title bar. `null` follows the system. */
+export const showTheme = (theme: Theme | null) => getCurrentWindow().setTheme(theme);
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 

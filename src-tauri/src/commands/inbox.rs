@@ -17,9 +17,9 @@ pub fn mark_events(
     is_read: bool,
 ) -> Result<(), String> {
     let changed = store.with(|store| store.mark_events_for(account, &ids, is_read))?;
+    sync::notify(&app, changed);
     if is_read {
         notifications::remove(account, &ids);
     }
-    sync::notify(&app, changed);
     Ok(())
 }

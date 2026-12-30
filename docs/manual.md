@@ -4,7 +4,7 @@ Everything Fettle can do. The short version is in the [README](../README.md).
 
 The app checks Jira every 60 seconds and whenever its window gets focus. The bottom right corner shows the time of the last sync and what went wrong if one failed. The saved issues stay available offline, and also when Jira does not accept the login any more.
 
-The settings (Cmd+,) switch the account, log out, choose the fields of your lists and light or dark colors, and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards, the order of the statuses and the fields of your lists belong to their account. They stay on this Mac when you leave it, and Fettle only sends them after you return.
+The settings (Cmd+,) switch the account, log out, choose the fields of your lists and light or dark colors, and show where the data is. Unsent changes, unfinished texts, saved filters, dashboards, the order of the statuses and the fields of your lists belong to their account. They stay on your computer when you leave it, and Fettle only sends them after you return.
 
 ## Keys
 
@@ -74,6 +74,8 @@ Opening an issue marks it as read, and the top of the issue says what is new. It
 
 For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when the first one arrives.
 
+On Windows, the number is on the button in the taskbar. After you close the window, Fettle stays in the notification area next to the clock: a click on its icon brings the window back, and a right click offers "Quit Fettle".
+
 ## Writing
 
 Descriptions and comments have formatting, which you can type like in Markdown or choose below the text:
@@ -126,7 +128,7 @@ The parent, a linked issue, a link to an issue in a text or a search result open
 
 A link in a text that leads to an issue of your Jira opens in Fettle, at the comment if it names one. A right-click on it offers Jira instead. All other links open in the browser.
 
-The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in its folder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on your computer, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 
 An issue also shows every other field that is filled in Jira, under its name there: the fields that your team has added, such as a reviewer, and those of Jira itself, such as components or the time tracking. People come first, long texts below the description. "Show more fields" adds the empty ones and those that you cannot fill in this issue: Jira gives some fields a default value even in projects that do not use them. Some fields of other apps can only be shown there, and a click on them opens the issue. Fields that are only there for Jira itself, such as the position on a board, do not appear.
 
@@ -153,7 +155,7 @@ In development, use `cargo run -p fettle-cli` instead of `fettle-cli`. It shares
 
 `login` does the same as logging in inside the app. If Fettle is open, restart it afterwards. Issues are saved in `~/Library/Application Support/dev.sprotte.fettle/fettle.db` and files of attachments and pictures of people in `~/Library/Caches/dev.sprotte.fettle/files`. Logging out and switching the account remove both.
 
-For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the Keychain when all three are set.
+For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN` instead of the saved login when all three are set.
 
 ## Updates
 

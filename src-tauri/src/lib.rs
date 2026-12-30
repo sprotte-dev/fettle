@@ -14,8 +14,6 @@ mod mac_menu;
 mod measure;
 mod notifications;
 mod sync;
-// Only the menu, the Dock and notifications bring the window back.
-#[cfg(target_os = "macos")]
 mod window;
 
 use commands::{board, create, files, filters, inbox, issue, links, lists, setup, updates};
@@ -94,6 +92,14 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = mac_menu::add(builder);
+    // macOS does this itself. It has to be the first plugin.
+    #[cfg(all(windows, not(feature = "measure")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        window::show(app);
+    }));
+    let mut context = tauri::generate_context!();
+    // Two versions with the same data are the same app, however they were built.
+    context.config_mut().identifier = fettle_core::app::ID.into();
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -114,8 +120,7 @@ pub fn run() {
             let cache = app.state::<files::Files>().cache();
             cache.remove_unfinished();
             notifications::listen(app.handle());
-            #[cfg(target_os = "macos")]
-            window::listen(app.handle());
+            window::listen(app.handle())?;
             #[cfg(debug_assertions)]
             if demo::is_active() {
                 app.state::<sync::Background>().show_demo();
@@ -124,17 +129,14 @@ pub fn run() {
                 return Ok(());
             }
             if cfg!(not(feature = "measure")) {
-                let handle = app.handle().clone();
-                // Opening the database must not hold up the window.
-                tauri::async_runtime::spawn_blocking(move || notifications::update_badge(&handle));
+                notifications::update_badge_soon(app.handle());
                 sync::start(app.handle().clone());
             }
             Ok(())
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(true) => window.state::<sync::Background>().window_focused(),
-            // A measurement cannot go on without its window. On Windows, nothing could bring it back.
-            #[cfg(target_os = "macos")]
+            // A measurement cannot go on without its window.
             WindowEvent::CloseRequested { api, .. } if cfg!(not(feature = "measure")) => {
                 api.prevent_close();
                 window::close(window);
@@ -229,12 +231,17 @@ pub fn run() {
             #[cfg(feature = "measure")]
             measure::change_issues,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
     #[cfg(feature = "measure")]
     measure::run(app);
-    #[cfg(all(not(feature = "measure"), not(target_os = "macos")))]
-    app.run(|_, _| {});
+    #[cfg(all(not(feature = "measure"), windows))]
+    app.run(|_, event| {
+        // A click on one that is left could not open anything.
+        if let tauri::RunEvent::Exit = event {
+            notifications::remove_all();
+        }
+    });
     #[cfg(all(not(feature = "measure"), target_os = "macos"))]
     app.run(|app, event| {
         // A click on the Dock icon, or opening Fettle again.

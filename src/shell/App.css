@@ -39,11 +39,13 @@
   min-width: 0;
 }
 
-/* Leaves room for the window buttons. */
-.app:not(.with-sidebar, [data-tabs]) .page .toolbar,
-.app[data-covered]:not(.with-sidebar, [data-tabs]) .issue-panel .toolbar,
-.app:not(.with-sidebar) > .tab-bar {
-  padding-left: 84px;
+/* Leaves room for the window buttons, which have a bar of their own on Windows. */
+:root:not([data-system="windows"]) {
+  .app:not(.with-sidebar, [data-tabs]) .page .toolbar,
+  .app[data-covered]:not(.with-sidebar, [data-tabs]) .issue-panel .toolbar,
+  .app:not(.with-sidebar) > .tab-bar {
+    padding-left: 84px;
+  }
 }
 
 .app[data-covered] > :is(.page, .issue-panel) {

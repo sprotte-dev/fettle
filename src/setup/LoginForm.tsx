@@ -11,6 +11,7 @@ import { UnfinishedContext } from "../shared/drafts";
 import { ExternalIcon } from "../shared/icons";
 import { Popover } from "../shared/Popover";
 import { announceLocal } from "../shared/saved";
+import { COMPUTER, LOGIN_STORE } from "../shared/system";
 import "./setup.css";
 
 type Name = "site" | "email" | "token";
@@ -133,7 +134,7 @@ function LoginForm({ session, onClose }: { session: Session; onClose?: () => voi
         <p className="muted">
           {known
             ? "Jira does not accept your login any more. The API token may have expired."
-            : "Fettle works with Jira Cloud and keeps your login in the Keychain of this Mac."}
+            : `Fettle works with Jira Cloud and keeps your login in ${LOGIN_STORE} of ${COMPUTER}.`}
         </p>
         {field("site", "Jira site", {
           placeholder: "my-team.atlassian.net",
@@ -208,5 +209,5 @@ const isProblem = (error: unknown): error is LoginProblem =>
 
 export const unsentText = (count: number) => {
   const changes = count === 1 ? "1 change is" : `${count} changes are`;
-  return `${changes} not in Jira yet. Fettle keeps unsent changes on this Mac. When you return to this account, Fettle retries pending changes. Rejected changes need your attention.`;
+  return `${changes} not in Jira yet. Fettle keeps unsent changes on ${COMPUTER}. When you return to this account, Fettle retries pending changes. Rejected changes need your attention.`;
 };

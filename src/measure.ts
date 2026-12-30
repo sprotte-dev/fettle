@@ -1,7 +1,9 @@
 // Runs inside the real app with `bun run measure`. It presses keys and waits until the result is
 // on screen. The Rust side is in `src-tauri/src/measure.rs`.
 import { invoke } from "@tauri-apps/api/core";
+import { IS_WINDOWS } from "./shared/system";
 
+const MOD = IS_WINDOWS ? { ctrlKey: true } : { metaKey: true };
 const RUNS = 30;
 const LONGEST_WAIT = 5000;
 /** The first read also creates and fills the database. */
@@ -68,7 +70,7 @@ async function run() {
 
     openSearch.push(
       await time(
-        () => press("k", { metaKey: true }),
+        () => press("k", MOD),
         () => find(".palette .row") !== null,
       ),
     );
@@ -80,7 +82,7 @@ async function run() {
         () => find(".palette .key")?.textContent === key,
       ),
     );
-    press("k", { metaKey: true });
+    press("k", MOD);
     await shown(() => find(".palette") === null);
 
     openStatus.push(

@@ -388,7 +388,7 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 
 ## Windows
 
-Same codebase, in three steps. Mac-only code lives in files named `mac.rs`, in `mac_menu.rs` and in `window.rs`. Don't build Mac paths or key names into new features.
+Same codebase, in three steps. Code for only one of them lives in files named `mac.rs` or `windows.rs`, and in `mac_menu.rs`. Don't build Mac paths or key names into new features.
 
 **It runs**
 
@@ -400,10 +400,10 @@ Same codebase, in three steps. Mac-only code lives in files named `mac.rs`, in `
 
 **It feels right**
 
-- [ ] Keep running in the tray after the window is closed, and start only once. Until then, closing the window quits Fettle.
-- [ ] Notifications that open an issue, and the number of unread issues on the taskbar
-- [ ] Texts that say "Keychain", "Finder" or "this Mac"
-- [ ] Decide between the title bar of Windows and one of our own
+- [x] Keep running in the tray after the window is closed, and start only once
+- [x] Notifications that open an issue, and the number of unread issues on the taskbar
+- [x] Texts that say "Keychain", "Finder" or "this Mac"
+- [x] Decide between the title bar of Windows and one of our own: it stays the one of Windows, in the colors of Fettle's theme
 - [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
 
 **It ships**
@@ -519,3 +519,4 @@ Same codebase, in three steps. Mac-only code lives in files named `mac.rs`, in `
 | 2026-12-29 | The board of a project uses that order only within open, begun and done | Work moves to the right on a board, but begun work belongs to the top of a list |
 | 2026-12-30 | A split is a tab with two halves, not a feature of its own | There is one way to open something elsewhere, and combining or separating tabs loses nothing |
 | 2026-12-30 | No second window | Every window would have its own copy of unfinished texts, and they could overwrite each other |
+| 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |

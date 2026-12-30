@@ -3,6 +3,7 @@ import { imageUrl, openAttachment, openInJira, saveAttachment, type Attachment }
 import { useAccount } from "../shared/saved";
 import { useActions } from "../shared/actions";
 import type { ShownImage } from "../shared/Media";
+import { FILE_MANAGER } from "../shared/system";
 
 export function useFiles(issueId: string, showImage: (image: ShownImage) => void) {
   const account = useAccount();
@@ -30,7 +31,7 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
     const opening = run(attachment, async () =>
       (await openAttachment(account, issueId, id))
         ? undefined
-        : `${name} could be a program, so Fettle only shows it in the Finder`,
+        : `${name} could be a program, so Fettle only shows it in ${FILE_MANAGER}`,
     );
     shell.tell(opening);
   }
