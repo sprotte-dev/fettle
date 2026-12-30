@@ -1,9 +1,9 @@
 //! What others have done, and whether the user has seen it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError,
@@ -11,7 +11,7 @@ use super::{
     json,
     lists::{account, remove_unused_issues, set_list, set_list_state},
     pictures::save_pictures,
-    queue, read_ids, read_json, save_setting, setting, sync_state,
+    queue, read_ids, save_setting, setting, sync_state,
 };
 use crate::{
     inbox::{Alert, Event, InboxItem},
@@ -53,10 +53,10 @@ impl Store {
         )?;
         let mut rows = query.query([&state.account])?;
         while let Some(row) = rows.next()? {
-            let event = Event {
-                is_read: row.get("is_read")?,
-                ..read_json(row, "event")?
+            let Some(mut event) = read_event(row)? else {
+                continue;
             };
+            event.is_read = row.get("is_read")?;
             events.entry(row.get("issue_id")?).or_default().push(event);
         }
         let unsent = queue::unsent(&snapshot, &state.account)?;
@@ -81,14 +81,20 @@ impl Store {
         Ok(items)
     }
 
-    /// The number of issues with something that the user has not read.
+    /// The number of issues with something in the inbox that the user has not read.
     pub fn unread_issues(&self) -> Result<i64, StoreError> {
-        Ok(self.db.query_row(
-            "SELECT count(DISTINCT issue_id) FROM events JOIN sync USING (account)
+        let mut query = self.db.prepare(
+            "SELECT issue_id, event FROM events JOIN sync USING (account)
              WHERE NOT is_read AND issue_id IN (SELECT id FROM issues)",
-            [],
-            |row| row.get(0),
-        )?)
+        )?;
+        let mut rows = query.query([])?;
+        let mut issues: HashSet<String> = HashSet::new();
+        while let Some(row) = rows.next()? {
+            if read_event(row)?.is_some() {
+                issues.insert(row.get("issue_id")?);
+            }
+        }
+        Ok(issues.len() as i64)
     }
 
     /// Notes that the user has seen these events, or that they want to see them again.
@@ -257,15 +263,23 @@ impl Store {
     }
 }
 
+/// `None` when only a newer version of Fettle knows this kind of news. It stays saved for that
+/// version.
+fn read_event(row: &Row) -> rusqlite::Result<Option<Event>> {
+    let text: String = row.get("event")?;
+    Ok(serde_json::from_str(&text).ok())
+}
+
 /// Whether the comment has mentioned the user already when Fettle first saw it.
 fn mentioned_before(db: &Connection, account: &str, comment_id: &str) -> Result<bool, StoreError> {
     let known: Option<Event> = db
         .query_row(
             "SELECT event FROM events WHERE account = ?1 AND id = ?2",
             [account, &format!("comment:{comment_id}")],
-            |row| read_json(row, "event"),
+            read_event,
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     Ok(known.is_some_and(|event| event.news.is_urgent()))
 }
 
