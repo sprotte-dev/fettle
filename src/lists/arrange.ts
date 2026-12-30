@@ -9,6 +9,8 @@ import { statusKey } from "./statusOrder";
  */
 export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due" | ByField;
 export type Grouping = "status" | "assignee" | "priority" | "none" | ByField;
+/** How a board is divided into lanes. "jira" is what Jira does. */
+export type LaneGrouping = Exclude<Grouping, "status"> | "epic" | "jira";
 /** By a field that the user has chosen for lists, with its ID. */
 export type ByField = `field:${string}`;
 
@@ -39,6 +41,14 @@ export interface Arranging {
   onSwitchLayout?: () => void;
 }
 
+/** How a board is divided into lanes, and how the user changes that. */
+export interface Laning {
+  by: LaneGrouping;
+  /** Whether Jira has swimlanes for the board. */
+  hasSwimlanes: boolean;
+  onChange: (by: LaneGrouping) => void;
+}
+
 export function defaultArrangement({ kind }: ListId): Arrangement {
   if (kind === "recent") return { sort: "opened", group: "none" };
   if (kind === "filter") return { sort: "jira", group: "none" };
@@ -50,23 +60,24 @@ export function defaultArrangement({ kind }: ListId): Arrangement {
 export const isSameArrangement = (a: Arrangement | undefined, b: Arrangement | undefined) =>
   a?.sort === b?.sort && a?.group === b?.group && !a?.isBoard === !b?.isBoard;
 
-const isByField = (by: Sort | Grouping): by is ByField => by.startsWith("field:");
+export const isByField = (by: Sort | LaneGrouping | Grouping): by is ByField =>
+  by.startsWith("field:");
 
 /** Whether the list comes in this order already. */
 const isGiven = (sort: Sort): sort is "opened" | "jira" => sort === "opened" || sort === "jira";
 
 /** The user can have removed the field from lists since then. */
-const find = (by: Sort | Grouping, fields: ListField[]) =>
+export const findField = (by: Sort | LaneGrouping | Grouping, fields: ListField[]) =>
   fields.find((field) => byField(field) === by);
 
 type GroupBy = Exclude<Grouping, ByField> | ListField;
 
 const resolve = (group: Grouping, fields: ListField[]): GroupBy =>
-  isByField(group) ? (find(group, fields) ?? "none") : group;
+  isByField(group) ? (findField(group, fields) ?? "none") : group;
 
 /** Issues with the same value keep their order. */
 export function sortIssues(issues: Issue[], sort: Sort, rank: Rank, fields: ListField[] = []) {
-  const field = find(sort, fields);
+  const field = findField(sort, fields);
   if (field) return sortBy(issues, (issue) => orderIn(issue, field));
   if (isGiven(sort) || isByField(sort)) return issues;
   return sortBy(issues, (issue) => valueOf(issue, sort, rank));
@@ -103,7 +114,7 @@ export function placeOf(
   fields: ListField[] = [],
 ) {
   const { key } = groupOf(issue, isBoard ? "none" : resolve(group, fields), rank);
-  const sortField = find(sort, fields);
+  const sortField = findField(sort, fields);
   if (sortField) return `${key} ${orderIn(issue, sortField)}`;
   return sort === "priority" || sort === "due" ? `${key} ${valueOf(issue, sort, rank)}` : key;
 }

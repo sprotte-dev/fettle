@@ -25,7 +25,7 @@ use crate::{
         Resolution, Status, StatusCategory, Transition,
     },
     jira::{JiraError, filter::Filter},
-    list::{Board, BoardKind, Column, ListId, ListState, Sprint},
+    list::{Board, BoardKind, Column, ListId, ListState, Sprint, Swimlane, Swimlanes},
     store::{Changed, Store, StoreError, SyncState, Update, queue::Outcome},
 };
 
@@ -171,6 +171,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         },
     )?;
 
+    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
     let column = |name: &str, status_ids: &[&str]| Column {
         name: name.into(),
         status_ids: status_ids.iter().map(|id| (*id).to_owned()).collect(),
@@ -188,6 +189,14 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             column("Done", &["4", "5"]),
         ]),
         sprints: Vec::new(),
+        swimlanes: Some(Swimlanes::Queries {
+            lanes: vec![Swimlane {
+                id: "1".into(),
+                name: "Urgent".into(),
+                issue_ids: ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),
+            }],
+            rest: "Everything Else".into(),
+        }),
     })?;
     store.save_list(&board("1"), &ids(&|details| is_in(details, "KITCHEN")))?;
     store.save_list_state(&board("1"), &synced)?;
@@ -206,6 +215,9 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             column("Done", &["4", "5"]),
         ]),
         sprints,
+        swimlanes: Some(Swimlanes::Assignee {
+            unassigned_first: false,
+        }),
     })?;
     store.save_board(&Board {
         id: "3".into(),
@@ -214,6 +226,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         kind: BoardKind::Kanban,
         columns: None,
         sprints: Vec::new(),
+        swimlanes: None,
     })?;
     store.save_list_state(
         &board("3"),
@@ -233,7 +246,6 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         store.choose_filter(id, name, true)?;
     }
     let list = |id: &str| ListId::Filter(id.into());
-    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
     store.save_list(
         &list("1"),
         &ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),

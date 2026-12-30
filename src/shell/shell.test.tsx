@@ -34,7 +34,15 @@ const project = (id: string, name: string, isChosen: boolean): ProjectChoice => 
   name,
   isChosen,
   boards: [
-    { id, name: `${name} board`, projectId: id, kind: "kanban", columns: null, sprints: [] },
+    {
+      id,
+      name: `${name} board`,
+      projectId: id,
+      kind: "kanban",
+      columns: null,
+      sprints: [],
+      swimlanes: null,
+    },
   ],
 });
 

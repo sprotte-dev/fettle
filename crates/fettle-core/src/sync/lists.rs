@@ -405,6 +405,7 @@ impl Syncer {
                 kind: board.kind,
                 columns: None,
                 sprints: Vec::new(),
+                swimlanes: None,
             })
             .collect();
         self.changed
@@ -492,7 +493,17 @@ async fn board_contents(jira: &JiraClient, board: &mut Board) -> Result<Contents
     let mut contents = Contents::default();
     let mut jql = Vec::new();
     board.sprints.clear();
-    let cards = cards(jira, &setup, &scopes).await?;
+    let swimlanes = async {
+        match jira.swimlanes(&board.id).await {
+            Err(error @ JiraError::RateLimited { .. }) => Err(error),
+            // The board also works with those from before, and the next round tries again.
+            result => Ok(result.ok()),
+        }
+    };
+    let (cards, swimlanes) = tokio::try_join!(cards(jira, &setup, &scopes), swimlanes)?;
+    if let Some(swimlanes) = swimlanes {
+        board.swimlanes = swimlanes;
+    }
     for ((sprint, scope), found) in scopes.into_iter().zip(cards) {
         contents.is_shortened |= found.is_shortened;
         if let Some(SprintEntry { id, name }) = sprint {

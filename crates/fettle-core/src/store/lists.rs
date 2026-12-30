@@ -333,8 +333,8 @@ impl Store {
             return Ok(Changed::default());
         }
         self.db.execute(
-            "INSERT OR REPLACE INTO boards (id, name, project_id, kind, columns, sprints)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO boards (id, name, project_id, kind, columns, sprints, swimlanes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 board.id,
                 board.name,
@@ -342,6 +342,7 @@ impl Store {
                 json(&board.kind),
                 board.columns.as_ref().map(json),
                 json(&board.sprints),
+                board.swimlanes.as_ref().map(json),
             ],
         )?;
         Ok(Changed::list(&ListId::Board(board.id.clone())))
@@ -389,6 +390,7 @@ impl Store {
             kind: BoardKind::Kanban,
             columns: is_loaded.then(|| status_columns(statuses)),
             sprints: Vec::new(),
+            swimlanes: None,
         }))
     }
 
@@ -700,5 +702,6 @@ fn read_board(row: &Row) -> rusqlite::Result<Board> {
         kind: read_json(row, "kind")?,
         columns: read_json(row, "columns")?,
         sprints: read_json(row, "sprints")?,
+        swimlanes: read_json(row, "swimlanes")?,
     })
 }

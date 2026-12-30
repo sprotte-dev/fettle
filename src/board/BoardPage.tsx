@@ -1,4 +1,13 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  memo,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import type {
   Board,
@@ -12,6 +21,7 @@ import type {
 } from "../backend";
 import { placeOf, sortIssues, type Arranging, type Rank } from "../lists/arrange";
 import { useArrangementPicker } from "../lists/ArrangementPicker";
+import { GroupsPicker } from "../lists/GroupsPicker";
 import { shownState } from "../lists/shownState";
 import { NoMatch } from "../lists/ListPage";
 import { useList } from "../lists/useList";
@@ -28,16 +38,19 @@ import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { Picker } from "../shared/Picker";
 import { allowedTransitions, StatusPicker, TransitionQuestions } from "../shared/statusPickers";
-import { useEdited } from "../shared/saved";
+import { MemoryContext, useEdited } from "../shared/saved";
 import { ShownPicker } from "../shared/ShownPicker";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
+import { BoardLanes } from "./BoardLanes";
 import { BoardColumn, CARD_HEIGHT, Ghost, indexBeside, type Drop } from "./BoardColumn";
 import { fillColumns, findCard, nextFilled, nextVisible, waysInto, type Position } from "./columns";
 import { HiddenColumns } from "./HiddenColumns";
+import { cardBeside } from "./lanes";
 import { useBoard, useSprint } from "./useBoard";
 import { useCardSelection } from "./useCardSelection";
 import { useHiddenColumns } from "./useHiddenColumns";
+import { useLanes } from "./useLanes";
 import { useDrag } from "../shared/useDrag";
 import { isWaiting, useMoves, type CardMove } from "./useMoves";
 import "./Board.css";
@@ -105,7 +118,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
   const [isPreviewing, setPreviewing] = useState(false);
   const [isChoosingSprint, setChoosingSprint] = useState(false);
   const [isChoosingColumns, setChoosingColumns] = useState(false);
-  const arrangementPicker = useArrangementPicker(list, arranging);
+  const [isChoosingLanes, setChoosingLanes] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const ghost = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
@@ -130,7 +143,21 @@ export const BoardPage = memo(function BoardPage(props: Props) {
       ),
     [allColumns, inSprint, filter, fields, moves, hidden],
   );
-  const { selected, position, select, resetIndex } = useCardSelection(id, columns, openId, moves);
+  const memory = use(MemoryContext);
+  const swimlanes = board?.swimlanes;
+  const laning = useLanes(list, columns, { swimlanes, issues: inSprint, rank, fields });
+  const { lanes, openLanes, reachable, collapsed } = laning;
+  const hasLanes = lanes.length > 0;
+  const { selected, position, select, resetIndex } = useCardSelection(id, reachable, openId, moves);
+  const arrangementPicker = useArrangementPicker(list, arranging, {
+    by: laning.by,
+    hasSwimlanes: Boolean(swimlanes),
+    onChange(by) {
+      // The selected card comes into sight, wherever the other lanes were the last time.
+      memory.forgetScroll(id);
+      laning.choose(by);
+    },
+  });
   const isOpen = openId !== undefined;
   const toSave = unsaved(arrangement);
   const hasCards = columns.some(({ issues }) => issues.length > 0);
@@ -149,19 +176,25 @@ export const BoardPage = memo(function BoardPage(props: Props) {
   }, [actions.shell, isOpen, isLoaded]);
 
   const place = selected && arrangement && placeOf(selected, arrangement, rank, fields);
+  const lane = selected && lanes.find(({ issues }) => issues.includes(selected))?.key;
+  // Without lanes, every column scrolls on its own.
+  const column = hasLanes ? position?.column : undefined;
   /** After any of these changes, the selected card can be anywhere. */
   const reveal = useMemo(
-    () => ({ filter, arrangement, isPreviewing, place }),
-    [filter, arrangement, isPreviewing, place],
+    () => ({ filter, arrangement, isPreviewing, place, lanesBy: laning.by, lane, column }),
+    [filter, arrangement, isPreviewing, place, laning.by, lane, column],
   );
-  const columnId = (index: number) =>
-    `${id}/${sprint?.id ?? ""}/${columns[index].column.statusIds[0]}`;
+  const partId = (part: string) => `${id}/${sprint?.id ?? ""}/${part}`;
+  const columnId = (index: number) => partId(columns[index].column.statusIds[0]);
+  const showColumn = (id: string) => {
+    // With lanes, only the header is always in sight, so that this never scrolls up or down.
+    const header = document.getElementById(id)?.closest(".column")?.querySelector("h2");
+    header?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
   const selectedColumnId = position && columnId(position.column);
   // The open issue takes some of the space.
   useEffect(() => {
-    if (!selectedColumnId) return;
-    const column = document.getElementById(selectedColumnId)?.parentElement;
-    column?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (selectedColumnId) showColumn(selectedColumnId);
   }, [selectedColumnId, reveal, isOpen, isCovered]);
 
   const homeOf = (issue: Issue) => findCard(columns, issue.id)?.column;
@@ -182,7 +215,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     },
     onStart(card) {
       const issueId = card.getAttribute("data-issue")!;
-      const position = findCard(columns, issueId);
+      const position = findCard(reachable, issueId);
       if (!position) return false;
       const issue = select(position);
       flushSync(() =>
@@ -229,6 +262,10 @@ export const BoardPage = memo(function BoardPage(props: Props) {
 
   function moveAcross(side: Side) {
     if (!position) return;
+    if (hasLanes) {
+      const beside = cardBeside(reachable, openLanes, position, side);
+      return beside && goTo(beside);
+    }
     const column = nextFilled(columns, position.column, side);
     if (column === undefined) return;
     const from = document.getElementById(columnId(position.column))!;
@@ -241,8 +278,21 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     if (!isHidden) return setHidden([...hidden, column]);
     flushSync(() => setHidden(hidden.filter((other) => other !== column)));
     // It can be far away from where the user has clicked.
-    const shown = document.getElementById(columnId(index))?.parentElement;
-    shown?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    showColumn(columnId(index));
+  }
+
+  function toggleLane(key: string) {
+    laning.toggle(key);
+    const lane = openLanes.find((lane) => lane.key === key);
+    if (!lane || !position || !selected || !lane.issues.includes(selected)) return;
+    // The closest card of the column that is still there is next, first the one below.
+    const { issues } = reachable[position.column];
+    const cards = lane.cells[position.column];
+    const start = issues.indexOf(cards[0]);
+    const end = start + cards.length;
+    if (cards.length < issues.length) {
+      select({ column: position.column, index: end < issues.length ? end : start - 1 });
+    }
   }
 
   useEdited((issueId, edit) => {
@@ -284,7 +334,8 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     },
     moveAcross,
     moveCard: (issue, side) => {
-      const home = homeOf(issue);
+      // Not for the open issue while its lane is collapsed or its column is hidden.
+      const home = findCard(reachable, issue.id)?.column;
       const current = savedIssues.find(({ id }) => id === issue.id);
       if (home === undefined || !current) return;
       const target = nextVisible(columns, home, side);
@@ -292,6 +343,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     },
     chooseSprint: hasSprints ? () => setChoosingSprint(true) : undefined,
     chooseColumns: columns.length > 0 ? () => setChoosingColumns(true) : undefined,
+    chooseGroups: hasLanes ? () => setChoosingLanes(true) : undefined,
     preview: selected && (() => setPreviewing(!isPreviewing)),
     filter: () => {
       flushSync(() => setFilter(filter ?? NO_FILTER));
@@ -318,6 +370,11 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     if (button) {
       toggleColumn(Number(button.closest("[data-column]")!.getAttribute("data-column")));
       // The button is gone.
+      return scroller.current?.focus();
+    }
+    const lane = (event.target as Element).closest("[data-toggle-lane]");
+    if (lane) {
+      toggleLane(lane.getAttribute("data-toggle-lane")!);
       return scroller.current?.focus();
     }
     const issue = find(event);
@@ -359,6 +416,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
         <Message title={`No issues ${sprint ? "in this sprint" : "on this board"}`} />
       );
     }
+    const hiddenColumns = hiddenCount > 0 && <HiddenColumns columns={columns} dropOn={dropOn} />;
     return (
       <div
         ref={scroller}
@@ -370,32 +428,58 @@ export const BoardPage = memo(function BoardPage(props: Props) {
         tabIndex={0}
         data-dragging={drag && ""}
         data-by-status={arranging && ""}
+        data-lanes={hasLanes ? "" : undefined}
         onClick={onClick}
         onContextMenu={onContextMenu}
       >
-        {columns.map(
-          ({ column, issues, isHidden }, index) =>
-            !isHidden && (
-              <BoardColumn
-                key={`${index} ${columnId(index)}`}
-                boardId={id}
-                id={columnId(index)}
-                index={index}
-                name={column.name}
-                issues={issues}
-                selectedId={position?.column === index ? selected?.id : undefined}
-                markedId={marked?.id}
-                draggedId={drag?.issue.id}
-                moves={moves}
-                drop={dropOn(index)}
-                reveal={reveal}
-              />
-            ),
+        {hasLanes ? (
+          <div className="lane-board">
+            <BoardLanes
+              key={partId(`lanes ${laning.by}`)}
+              boardId={id}
+              // Another way to group has its own scroll position.
+              id={partId(`lanes ${laning.by}`)}
+              columns={columns}
+              columnId={columnId}
+              lanes={lanes}
+              collapsed={collapsed}
+              selectedId={selected?.id}
+              markedId={marked?.id}
+              draggedId={drag?.issue.id}
+              moves={moves}
+              dropOn={dropOn}
+              isByStatus={Boolean(arranging)}
+              reveal={reveal}
+            />
+            {hiddenColumns}
+          </div>
+        ) : (
+          <>
+            {columns.map(
+              ({ column, issues, isHidden }, index) =>
+                !isHidden && (
+                  <BoardColumn
+                    key={`${index} ${columnId(index)}`}
+                    boardId={id}
+                    id={columnId(index)}
+                    index={index}
+                    name={column.name}
+                    issues={issues}
+                    selectedId={position?.column === index ? selected?.id : undefined}
+                    markedId={marked?.id}
+                    draggedId={drag?.issue.id}
+                    moves={moves}
+                    drop={dropOn(index)}
+                    reveal={reveal}
+                  />
+                ),
+            )}
+            {hiddenCount === columns.length && (
+              <Message title="All columns are hidden" action="chooseColumns" />
+            )}
+            {hiddenColumns}
+          </>
         )}
-        {hiddenCount === columns.length && (
-          <Message title="All columns are hidden" action="chooseColumns" />
-        )}
-        {hiddenCount > 0 && <HiddenColumns columns={columns} dropOn={dropOn} />}
       </div>
     );
   }
@@ -509,6 +593,15 @@ export const BoardPage = memo(function BoardPage(props: Props) {
           onToggle={toggleColumn}
           onShowAll={() => setHidden([])}
           onClose={() => setChoosingColumns(false)}
+        />
+      )}
+      {isChoosingLanes && (
+        <GroupsPicker
+          groups={lanes}
+          collapsed={collapsed}
+          onToggle={toggleLane}
+          onExpandAll={laning.expandAll}
+          onClose={() => setChoosingLanes(false)}
         />
       )}
       {isChoosingSprint && board && (

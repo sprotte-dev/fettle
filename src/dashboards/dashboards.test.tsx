@@ -172,7 +172,15 @@ test("shows a board in its own order, begun issues first", async () => {
   backend.issues = [...ISSUES, TEA, POT, ...cards];
   backend.lists = { "project:1": ["11", "12"], "board:5": ["24", "21", "22", "23"] };
   backend.projects[0].boards = [
-    { id: "5", name: "Service", projectId: "1", kind: "kanban", columns: null, sprints: [] },
+    {
+      id: "5",
+      name: "Service",
+      projectId: "1",
+      kind: "kanban",
+      columns: null,
+      sprints: [],
+      swimlanes: null,
+    },
   ];
   backend.dashboards = [dashboard([{ kind: "board", id: "5" }], [KITCHEN])];
   await openToday();

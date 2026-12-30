@@ -86,6 +86,8 @@ pub struct Board {
     pub columns: Option<Vec<Column>>,
     /// The running sprints of a Scrum board.
     pub sprints: Vec<Sprint>,
+    /// `None` when Jira shows the board without them.
+    pub swimlanes: Option<Swimlanes>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +115,32 @@ pub struct Sprint {
     /// The board limit left out some of this sprint's issues.
     #[serde(default)]
     pub is_shortened: bool,
+}
+
+/// How Jira divides a board into rows that go across its columns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Swimlanes {
+    Queries {
+        lanes: Vec<Swimlane>,
+        /// The name of the lane for all other issues.
+        rest: String,
+    },
+    Assignee {
+        unassigned_first: bool,
+    },
+    /// Subtasks are with the issue that they belong to.
+    Story,
+    Epic,
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Swimlane {
+    pub id: String,
+    pub name: String,
+    pub issue_ids: Vec<String>,
 }
 
 /// Every status with this name and category counts as the same one.

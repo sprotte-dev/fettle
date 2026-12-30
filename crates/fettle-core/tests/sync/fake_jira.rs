@@ -27,6 +27,8 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
 const SPRINT_FIELD: &str = "customfield_10020";
 /// What Jira's own dialog for editing an issue shows.
 pub const TABS: &str = "/secure/QuickEditIssue!default.jspa";
+/// What the page of a board in Jira shows.
+pub const SWIMLANES: &str = "/rest/greenhopper/1.0/xboard/work/allData.json";
 const CUSTOM: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 const TIME: &str = "2026-12-01T10:00:00.000+0100";
 /// The project of all issues, unless a test says otherwise.
@@ -101,6 +103,8 @@ pub struct FakeJira {
     /// The boards of `PROJECT`, by ID, with the name of their type. Their IDs are also those of
     /// their filters.
     pub boards: Vec<(u64, &'static str)>,
+    /// What the page of every board in Jira says about swimlanes.
+    pub swimlanes: Value,
     pub filters: Vec<FakeFilter>,
     /// The JQL of every search for the issues of a filter.
     pub filter_searches: Vec<String>,
@@ -198,6 +202,9 @@ impl FakeJira {
         }
         if path == TABS {
             return self.answer_tabs(request);
+        }
+        if path == SWIMLANES {
+            return ok(json!({ "swimlanesData": self.swimlanes }));
         }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);

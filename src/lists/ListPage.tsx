@@ -13,11 +13,11 @@ import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
 import { MemoryContext, useEdited } from "../shared/saved";
-import { ShownPicker } from "../shared/ShownPicker";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
+import { GroupsPicker } from "./GroupsPicker";
 import { IssueList } from "./IssueList";
 import { shownState } from "./shownState";
 import { statusKey } from "./statusOrder";
@@ -249,16 +249,11 @@ export function ListPage(props: Props) {
       )}
       {arrangementPicker.picker}
       {isChoosingGroups && (
-        <ShownPicker
-          label="Collapse or expand groups"
-          allLabel="Expand all groups"
-          parts={groups.map(({ key, title = "", issues }) => ({
-            name: title,
-            count: issues.length,
-            isHidden: collapsed.includes(key),
-          }))}
-          onToggle={(index) => toggleGroup(groups[index].key)}
-          onShowAll={() => setCollapsed([])}
+        <GroupsPicker
+          groups={groups}
+          collapsed={collapsed}
+          onToggle={toggleGroup}
+          onExpandAll={() => setCollapsed([])}
           onClose={() => setChoosingGroups(false)}
         />
       )}

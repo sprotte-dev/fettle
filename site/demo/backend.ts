@@ -197,7 +197,15 @@ function projectBoard(id: string): Board | null {
   const project = PROJECTS.find((project) => project.id === id);
   if (!project) return null;
   const columns = Object.values(STATUSES).map(({ id, name }) => ({ name, statusIds: [id] }));
-  return { id, name: project.name, projectId: id, kind: "kanban", columns, sprints: [] };
+  return {
+    id,
+    name: project.name,
+    projectId: id,
+    kind: "kanban",
+    columns,
+    sprints: [],
+    swimlanes: null,
+  };
 }
 
 function create({ project, kind, ...fields }: NewIssue) {

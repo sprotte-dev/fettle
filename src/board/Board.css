@@ -95,6 +95,115 @@
   text-overflow: ellipsis;
 }
 
+/* Lanes across the columns. The columns are behind them and as high as all lanes together. */
+.columns[data-lanes] {
+  padding-top: 0;
+  scroll-padding-top: 0;
+  overflow: auto;
+}
+
+.lane-board {
+  flex: 1 0 100%;
+  display: flex;
+  gap: 8px;
+  min-width: min-content;
+  min-height: min-content;
+}
+
+.lanes {
+  display: grid;
+  column-gap: 8px;
+}
+
+.lanes .column {
+  max-width: none;
+  margin-top: 8px;
+  grid-row: 1;
+}
+
+.lanes .column h2 {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 32px;
+  border-radius: 8px 8px 0 0;
+  background: inherit;
+}
+
+.lane-rows {
+  position: relative;
+  grid-area: 1 / 1 / 2 / -1;
+  margin-top: 40px;
+  /* An empty place belongs to the column behind it. */
+  pointer-events: none;
+}
+
+.lane-title,
+.lane-row {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.lane-title {
+  background: var(--surface);
+}
+
+/* Stays in sight while the columns move to the side. */
+.lane-title button {
+  position: sticky;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.lane-title .muted {
+  font-weight: 400;
+}
+
+.lane-title svg:first-child {
+  flex-shrink: 0;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lane-title [aria-expanded="true"] svg:first-child {
+  rotate: 90deg;
+}
+
+.lane-row {
+  display: grid;
+  column-gap: 8px;
+}
+
+.lane-row > div {
+  position: relative;
+  margin: 0 6px;
+}
+
+.columns:not([data-dragging]) :is(.lane-title button, .lane-row .card) {
+  pointer-events: auto;
+}
+
+.lane-board .hidden-columns {
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
 /* All columns are hidden. */
 .columns > .message {
   margin: auto;
@@ -236,7 +345,16 @@
   opacity: 0.5;
 }
 
-[data-column][data-drop="blocked"] {
+[data-drop="blocked"] {
+  opacity: 0.4;
+}
+
+/* As a whole, its header would be behind the cards. */
+.lanes .column[data-drop="blocked"] {
+  opacity: 1;
+}
+
+.lanes .column[data-drop="blocked"] h2 > * {
   opacity: 0.4;
 }
 

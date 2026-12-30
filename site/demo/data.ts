@@ -396,6 +396,7 @@ export const BOARDS: Board[] = [
         issueIds: idsOf((issue) => isIn(SHOP)(issue) && issue.kind?.name !== "Epic"),
       },
     ],
+    swimlanes: null,
   },
   {
     id: "2",
@@ -409,6 +410,20 @@ export const BOARDS: Board[] = [
       { name: "Done", statusIds: ["4"] },
     ],
     sprints: [],
+    swimlanes: {
+      by: "queries",
+      lanes: [
+        {
+          id: "1",
+          name: "Urgent",
+          issueIds: idsOf(
+            ({ project, priority }) =>
+              project === KTL && ["Highest", "High"].includes(priority?.name ?? ""),
+          ),
+        },
+      ],
+      rest: "Everything Else",
+    },
   },
 ];
 

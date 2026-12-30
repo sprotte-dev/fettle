@@ -24,6 +24,7 @@ const KITCHEN: Board = {
   kind: "kanban",
   columns: [TO_DO, DOING, REVIEW, DONE].map(({ id, name }) => ({ name, statusIds: [id] })),
   sprints: [],
+  swimlanes: null,
 };
 
 beforeEach(() => {
