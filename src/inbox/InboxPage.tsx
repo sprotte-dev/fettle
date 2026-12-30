@@ -48,7 +48,15 @@ interface Props {
 }
 
 /** What others have done lately, with one row per issue. */
-export function InboxPage({ title, items: saved, error, state, openId, marked, sync }: Props) {
+export const InboxPage = memo(function InboxPage({
+  title,
+  items: saved,
+  error,
+  state,
+  openId,
+  marked,
+  sync,
+}: Props) {
   const items = error === undefined ? saved : undefined;
   const actions = useActions();
   const { account, places } = use(MemoryContext);
@@ -66,8 +74,9 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
+    if (!actions.shell.isActive()) return;
     if (hasRows && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [isOpen, hasRows]);
+  }, [actions.shell, isOpen, hasRows]);
 
   useEffect(() => {
     if (hasRows) scroller.current!.scrollTop = (places.get(SCROLL) as number | undefined) ?? 0;
@@ -193,11 +202,11 @@ export function InboxPage({ title, items: saved, error, state, openId, marked, s
           findAnchor={() => document.getElementById(rowId(ID, selected.id))}
         />
       ) : (
-        <HoverPreview issues={ordered} openId={openId} quoteFor={quoteFor} />
+        <HoverPreview page={scroller} issues={ordered} openId={openId} quoteFor={quoteFor} />
       )}
     </Page>
   );
-}
+});
 
 /**
  * The issues below their headings. One that the user reads stays where it is until they leave the

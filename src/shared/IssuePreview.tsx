@@ -28,10 +28,12 @@ interface Props {
   findAnchor: () => Element | null;
   /** Leaves what is above and below the anchor in sight. */
   isBeside?: boolean;
+  /** Whether it belongs to the mouse and not to the keys. */
+  isHovered?: boolean;
 }
 
 /** What a row or card has no space for. It never takes the focus. */
-export function IssuePreview({ issue, quote, findAnchor, isBeside }: Props) {
+export function IssuePreview({ issue, quote, findAnchor, isBeside, isHovered }: Props) {
   const { details, isLoading } = useIssue(issue.id);
   const [style, setStyle] = useState<CSSProperties>();
 
@@ -72,7 +74,12 @@ export function IssuePreview({ issue, quote, findAnchor, isBeside }: Props) {
   ];
   const comment = details?.comments.find(({ id }) => id === quote?.commentId);
   return (
-    <aside className="preview" aria-label={`Preview of ${issue.key}`} style={style}>
+    <aside
+      className="preview"
+      aria-label={`Preview of ${issue.key}`}
+      data-hovered={isHovered || undefined}
+      style={style}
+    >
       <p className="muted">
         {parent && `${parent.key} › `}
         {issue.key}

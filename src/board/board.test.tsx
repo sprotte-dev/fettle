@@ -406,6 +406,25 @@ test("forgets a move that still waits for Jira when the user cancels", async () 
   expect(backend.requests).toEqual([]);
 });
 
+test("asks for the resolution only when the user is back from the other half", async () => {
+  backend.notLoaded.add("11");
+  backend.transitions = [to(REVIEW, { resolutions: [FIXED] })];
+  const user = await openBoard();
+  await user.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}{ArrowUp}");
+  await screen.findByRole("article", { name: "DEMO-12" });
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}w");
+  await waitFor(() => expect(backend.loaded).toContain("11"));
+  await act(async () => answer());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("w");
+  await screen.findByRole("dialog", { name: /^Resolution for/ });
+});
+
 test("takes a waiting move back by dragging the card home", async () => {
   backend.notLoaded.add("11");
   backend.onLoad = () => new Promise(() => {});

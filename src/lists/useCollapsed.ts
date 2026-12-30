@@ -1,6 +1,6 @@
-import { use, useState } from "react";
+import { useMemo } from "react";
 import type { ListId } from "../backend";
-import { listKey, MemoryContext } from "../shared/saved";
+import { listKey, useStored } from "../shared/saved";
 import type { Grouping } from "./arrange";
 
 const NONE: string[] = [];
@@ -10,16 +10,11 @@ const NONE: string[] = [];
  * saved for the list shares them, and every way to group has its own.
  */
 export function useCollapsed(list: ListId, group: Grouping) {
-  const memory = use(MemoryContext);
-  const key = `collapsed:${listKey(list)}`;
-  const [saved, setSaved] = useState<Partial<Record<Grouping, string[]>>>(() =>
-    JSON.parse(memory.stored(key) ?? "{}"),
+  const [stored, store] = useStored(`collapsed:${listKey(list)}`);
+  const saved = useMemo<Partial<Record<Grouping, string[]>>>(
+    () => JSON.parse(stored ?? "{}"),
+    [stored],
   );
-
-  function change(collapsed: string[]) {
-    const next = { ...saved, [group]: collapsed };
-    memory.store(key, JSON.stringify(next));
-    setSaved(next);
-  }
+  const change = (collapsed: string[]) => store(JSON.stringify({ ...saved, [group]: collapsed }));
   return [saved[group] ?? NONE, change] as const;
 }

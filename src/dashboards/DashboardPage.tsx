@@ -129,8 +129,8 @@ export function DashboardPage(props: Props) {
   // Also when the open issue closes, so that the arrow keys work again. A list that moves loses the
   // focus.
   useEffect(() => {
-    if (isLoaded && !isAdding) focusCurrent();
-  }, [isOpen, isLoaded, isAdding, current?.key, slot?.column, slot?.index]);
+    if (isLoaded && !isAdding && shell.isActive()) focusCurrent();
+  }, [shell, isOpen, isLoaded, isAdding, current?.key, slot?.column, slot?.index]);
 
   useLayoutEffect(() => {
     if (isLoaded && scroller.current) {
@@ -365,7 +365,11 @@ export function DashboardPage(props: Props) {
           findAnchor={() => document.getElementById(rowId(elementId(current!.key), selected.id))}
         />
       ) : (
-        <HoverPreview issues={tiles.flatMap(({ issues }) => issues)} openId={openId} />
+        <HoverPreview
+          page={scroller}
+          issues={tiles.flatMap(({ issues }) => issues)}
+          openId={openId}
+        />
       )}
       {menu && menuTile && (
         <MenuItems

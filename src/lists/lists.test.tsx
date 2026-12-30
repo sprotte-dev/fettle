@@ -196,6 +196,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     "Open ↵",
     "Full view Z",
     "Open in new tab ⌘↵",
+    "Open side by side ⇧↵",
     "Change status S",
     "Assign A",
     "Change priority P",
@@ -207,7 +208,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     "Copy link ⇧Y",
     "Open in Jira O",
   ]);
-  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+  await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
 
   await screen.findByRole("dialog", { name: "Change status of DEMO-3" });
   await user.click(await screen.findByRole("option", { name: "In Progress" }));

@@ -105,8 +105,9 @@ export function ListPage(props: Props) {
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
+    if (!actions.shell.isActive()) return;
     if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [isOpen, isLoaded]);
+  }, [actions.shell, isOpen, isLoaded]);
 
   const hasNoMatch = isLoaded && matching.length === 0;
   useEffect(() => {
@@ -244,7 +245,7 @@ export function ListPage(props: Props) {
           findAnchor={() => document.getElementById(rowId(id, selected.id))}
         />
       ) : (
-        <HoverPreview issues={ordered} openId={openId} />
+        <HoverPreview page={scroller} issues={ordered} openId={openId} />
       )}
       {arrangementPicker.picker}
       {isChoosingGroups && (

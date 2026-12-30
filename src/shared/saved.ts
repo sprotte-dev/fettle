@@ -1,6 +1,15 @@
 // Reads from the database and reads again when something has changed there.
-import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { changeIssue, keepIssue, type Edit, type SyncEvent } from "../backend";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { changeIssue, keepIssue, readIssueRow, type Edit, type SyncEvent } from "../backend";
 
 /** What changes without a sync. */
 type Local = "session" | "savedFilters";
@@ -73,6 +82,7 @@ export class Memory {
    * no issue any more, and their ID says nothing.
    */
   readonly names = new Map<string, string>();
+  private readonly listeners = new Set<() => void>();
 
   constructor(readonly account = "") {
     if (!account) return;
@@ -91,7 +101,15 @@ export class Memory {
 
   store(key: string, value: string) {
     localStorage.setItem(`${this.account} ${key}`, value);
+    for (const listener of this.listeners) listener();
   }
+
+  readonly listen = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
 
   /** Of a page and its columns, whose IDs start with the one of the page. */
   forgetScroll(pageId: string) {
@@ -118,6 +136,13 @@ export async function keepOpened(memory: Memory, issueId: string) {
 
 export const MemoryContext = createContext(new Memory());
 export const useAccount = () => use(MemoryContext).account;
+
+/** What is stored under the key. Both halves of the window can show and change it. */
+export function useStored(key: string) {
+  const memory = use(MemoryContext);
+  const value = useSyncExternalStore(memory.listen, () => memory.stored(key));
+  return [value, (value: string) => memory.store(key, value)] as const;
+}
 
 /** Like `useState`, but the value is still there after leaving the page and coming back. */
 export function useRemembered<T>(key: string, initial: T) {
@@ -190,3 +215,11 @@ export function useUnchanged<T>(value: T) {
   // oxlint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => value, [text]);
 }
+
+/** What the lists show of an issue. `null` when it is gone. */
+export const useIssueRow = (id: string) =>
+  useSaved({
+    key: id,
+    read: () => readIssueRow(id),
+    isAffected: ({ issues }) => issues.includes(id),
+  }).value;
