@@ -504,6 +504,80 @@ test.each(["jk", "{Escape}{Enter}"])(
   },
 );
 
+const SITE = "https://example.atlassian.net";
+
+const linkTo = (href: string): AdfNode => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "inlineCard", attrs: { url: href } }] }],
+});
+
+test("opens an issue that a text links to in Fettle, and leads back", async () => {
+  backend.descriptions["2"] = linkTo(`${SITE}/browse/DEMO-9`);
+  backend.jira = Promise.resolve([issue(9, "Serve breakfast", "toDo")]);
+  const user = await open();
+
+  await user.click(screen.getByRole("link"));
+  await screen.findByRole("article", { name: "DEMO-9" });
+  expect(backend.opened).toEqual([]);
+
+  await user.keyboard("{Meta>}{ArrowLeft}{/Meta}");
+  screen.getByRole("article", { name: "DEMO-2" });
+  // The click was not meant for the text around the link.
+  expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
+});
+
+test("starts at the comment that the link names", async () => {
+  backend.descriptions["2"] = linkTo(`${SITE}/browse/DEMO-3?focusedCommentId=7`);
+  backend.comments["3"] = [
+    {
+      id: "7",
+      author: SAM,
+      created: "2026-01-02T10:00:00Z",
+      body: plain("Use vinegar"),
+      isInternal: false,
+      isWaiting: false,
+    },
+  ];
+  const user = await open();
+
+  await user.click(screen.getByRole("link"));
+  const comment = (await screen.findByText("Use vinegar")).closest("article")!;
+  expect(comment.dataset.wanted).toBe("true");
+});
+
+test("opens a link to an issue in a new tab, or in Jira from its menu", async () => {
+  const url = `${SITE}/browse/DEMO-3`;
+  backend.descriptions["2"] = linkTo(url);
+  const user = await open();
+
+  await user.keyboard("{Meta>}");
+  await user.click(screen.getByRole("link"));
+  await user.keyboard("{/Meta}");
+  await screen.findByRole("tab", { name: /DEMO-3/ });
+  screen.getByRole("article", { name: "DEMO-2" });
+
+  fireEvent.contextMenu(screen.getByRole("link"));
+  await user.click(screen.getByRole("menuitem", { name: "Open in Jira" }));
+  expect(backend.opened).toEqual([url]);
+});
+
+test("says why an issue that a text links to does not open", async () => {
+  backend.descriptions["2"] = linkTo(`${SITE}/browse/DEMO-9`);
+  const user = await open();
+  await user.click(screen.getByRole("link"));
+  await screen.findByText("DEMO-9 does not exist, or you are not allowed to see it.");
+  screen.getByRole("article", { name: "DEMO-2" });
+});
+
+test("opens every other link in the browser", async () => {
+  const url = "https://other.atlassian.net/browse/DEMO-3";
+  backend.descriptions["2"] = linkTo(url);
+  const user = await open();
+  await user.click(screen.getByRole("link"));
+  expect(backend.opened).toEqual([url]);
+  screen.getByRole("article", { name: "DEMO-2" });
+});
+
 test("shows a new status of a linked issue", async () => {
   await open({ subtasks: [linked(3, "Descale the kettle")] });
 

@@ -116,6 +116,18 @@ test("opens the search with Cmd+K, but edits the link when there is one", async 
   expect(links).toEqual(["https://a.example/", "https://b.example/"]);
 });
 
+test("Cmd+click on a link to an issue opens a tab and leaves the text on the screen", async () => {
+  const user = await write();
+  await user.keyboard("See https://example.atlassian.net/browse/DEMO-3 ");
+  await user.keyboard("{Meta>}");
+  await user.click(comment().querySelector("a")!);
+  await user.keyboard("{/Meta}");
+
+  await screen.findByRole("tab", { name: /DEMO-3/ });
+  expect(comment().textContent).toContain("See https://");
+  expect(backend.opened).toEqual([]);
+});
+
 test("gets the cursor back after a dialog that took it away", async () => {
   await write();
   comment().blur();

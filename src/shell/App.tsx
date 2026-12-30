@@ -776,6 +776,7 @@ function Window({ savers, session, isNew }: Props) {
         {open && (
           <IssuePanel
             {...open}
+            site={session.site}
             inboxItem={inbox.value?.find(({ issue }) => issue.id === open.id)}
             back={isCovered && !isAlone ? (nameOf(history.route) ?? "") : undefined}
             isFull={isCovered && !isNarrow && !isAlone}

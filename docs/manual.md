@@ -84,7 +84,7 @@ Descriptions and comments have formatting, which you can type like in Markdown o
 | `# ` to `###### ` | Heading, also with Cmd+Option+1 to 6. Cmd+Option+0 makes it normal text again. |
 | `- `, `1. `, `[] ` | Bullets, numbers and tasks, also with Cmd+Shift+8, 7 and 6. Tab and Shift+Tab change the level. |
 | `> `, ```` ``` ````, `---` | Quote (Cmd+Shift+9), code block, line. Three times Enter leaves a code block. |
-| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one. |
+| `[text](address)` | Link. Cmd+K does it for selected text and changes the link at the cursor. Addresses become links on their own. Cmd+click opens one: an issue in a new tab, but in the browser while you create an issue. |
 | `@` | Mention someone who can see the issue |
 | Backspace | Right after typing one of these, it brings back the characters |
 
@@ -122,7 +122,9 @@ In the full view, an issue has the whole width. Press Z, or Enter twice, or clic
 
 Tabs keep several issues and lists open. The new one waits behind the current one, or Fettle goes to the tab that already has the same. An issue has its tab for itself: J, K and Esc do nothing there, and a list from the sidebar replaces it until you go back. Every tab has its own way back and finds the focus where you left it. The bar with the tabs only appears when there are at least two, and those come back after a restart. The same list in two tabs has the same filter in both. A right-click on a tab closes the others. When an issue is gone from Jira, so is its tab.
 
-The parent, a linked issue or a search result opens instead of the issue on the screen. Cmd+← or the arrow at the top of the sidebar goes back to it, where you have scrolled to. It also reopens an issue that you have closed, and returns to the last list. Issues that you only pass on the way through a list, with J and K or a click on another row, are left out, and so is everything that is gone by then.
+The parent, a linked issue, a link to an issue in a text or a search result opens instead of the issue on the screen. Cmd+← or the arrow at the top of the sidebar goes back to it, where you have scrolled to. It also reopens an issue that you have closed, and returns to the last list. Issues that you only pass on the way through a list, with J and K or a click on another row, are left out, and so is everything that is gone by then.
+
+A link in a text that leads to an issue of your Jira opens in Fettle, at the comment if it names one. A right-click on it offers Jira instead. All other links open in the browser.
 
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on an image shows it large. Other files open with their default app, except for everything that could be a program, which Fettle only shows in the Finder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links and older comments need a connection, but files you have looked at stay on this Mac, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
 

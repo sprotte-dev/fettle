@@ -26,6 +26,7 @@ import { hasNoFocus } from "../shared/keys";
 import { FilesContext, type ShownImage } from "../shared/Media";
 import { keepOpened, MemoryContext } from "../shared/saved";
 import { ActionButton, tip } from "../shared/Tooltip";
+import type { IssueLink } from "../shared/urls";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
 import type { Spot } from "../shell/history";
@@ -35,6 +36,7 @@ import { Comments } from "./Comments";
 import { Description, isCurrent } from "./Description";
 import { Fields } from "./Fields";
 import { ImageViewer } from "./ImageViewer";
+import { IssueLinks } from "./IssueLinks";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
@@ -52,6 +54,8 @@ interface Props {
   id: string;
   /** What the list or the search already knows, so that the issue is there at once. */
   known?: Issue;
+  /** The address of Jira. Missing while the login is unknown. */
+  site: string | null;
   /** Where the page starts instead of at the top. Another object asks for it again. */
   comment?: { id: string };
   spot: Spot;
@@ -67,7 +71,7 @@ interface Props {
 
 /** The open issue. It stays the same panel while the user moves through the list. */
 export function IssuePanel(props: Props) {
-  const { id, known, comment: wanted, spot, inboxItem, back, isFull, isAlone } = props;
+  const { id, known, site, comment: wanted, spot, inboxItem, back, isFull, isAlone } = props;
   const actions = useActions();
   const { shell } = actions;
   const memory = use(MemoryContext);
@@ -133,14 +137,14 @@ export function IssuePanel(props: Props) {
   }
 
   const awaited = useRef<Promise<string>>(undefined);
-  async function openOther({ key }: { key: string }, inTab?: boolean) {
+  async function openOther({ key, commentId }: IssueLink, inTab?: boolean) {
     const opening = openIssue(key);
     if (!inTab) awaited.current = opening;
     const other = await readIssue(await opening);
-    if (inTab) return other && shell.openInTab(other);
+    if (inTab) return other && shell.openInTab(other, commentId);
     // Asking Jira takes a while, and the user may have gone on.
     const isCurrent = awaited.current === opening && actions.parts.panel?.issue?.id === id;
-    if (other && isCurrent) shell.open(other, true);
+    if (other && isCurrent) shell.open(other, true, commentId);
   }
 
   /** What lies on top of the page. */
@@ -285,96 +289,98 @@ export function IssuePanel(props: Props) {
                 field={summaryField}
               />
             </div>
-            <FilesContext
-              value={{
-                issueId: id,
-                attachments: content?.attachments,
-                showImage,
-                openFile,
-                openInJira,
-              }}
-            >
-              <div ref={facts} className="facts">
-                <Fields issue={issue} content={content} />
-              </div>
-              <div className="issue-body">
-                {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
-                {loadError !== undefined && (
-                  <p className="not-loaded" role="alert">
-                    The details could not be loaded: {loadError}{" "}
-                    <button type="button" onClick={retry}>
-                      Try again
-                    </button>
-                  </p>
-                )}
-                {details && (
-                  <>
-                    <Description
-                      key={`description ${id}`}
-                      details={details}
-                      people={people}
-                      isLoading={isLoading}
-                      isEditing={editing?.field === "description"}
-                      onEdit={() => edit("description")}
-                      onLeave={leaveText}
-                      field={longTextField}
-                    />
-                    <LongFields
-                      key={`fields ${id}`}
-                      fields={longTexts}
-                      details={details}
-                      people={people}
-                      editing={editing?.field}
-                      unsent={unsent}
-                      onEdit={edit}
-                      onLeave={leaveText}
-                      field={longTextField}
-                    />
-                    <Attachments
-                      key={`attachments ${id}`}
-                      issueId={id}
-                      attachments={content?.attachments ?? []}
-                      loading={loading}
-                      onOpen={openFile}
-                      onSave={saveFile}
-                    />
-                    {content && (
-                      <Links
-                        key={`links ${id}`}
-                        issueId={id}
-                        content={content}
-                        onOpen={(other, inTab) => shell.tell(openOther(other, inTab))}
-                        onRemoved={focusPage}
-                      />
-                    )}
-                    <p className="add-content">
-                      <button type="button" onClick={attach}>
-                        Attach files <kbd>{actionKey(ACTIONS.attach)}</kbd>
-                      </button>
-                      <button ref={linkButton} type="button" onClick={link}>
-                        Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+            <IssueLinks site={site} onOpen={(link, inTab) => shell.tell(openOther(link, inTab))}>
+              <FilesContext
+                value={{
+                  issueId: id,
+                  attachments: content?.attachments,
+                  showImage,
+                  openFile,
+                  openInJira,
+                }}
+              >
+                <div ref={facts} className="facts">
+                  <Fields issue={issue} content={content} />
+                </div>
+                <div className="issue-body">
+                  {error !== undefined && <p role="alert">The issue could not be read: {error}</p>}
+                  {loadError !== undefined && (
+                    <p className="not-loaded" role="alert">
+                      The details could not be loaded: {loadError}{" "}
+                      <button type="button" onClick={retry}>
+                        Try again
                       </button>
                     </p>
-                    <Comments
-                      key={`comments ${id}`}
-                      details={details}
-                      isCurrent={!isLoading && loadError === undefined}
-                      fresh={freshComments}
-                      wanted={wanted}
-                      spot={spot}
-                      onLeave={focusPage}
-                    >
-                      <CommentForm
+                  )}
+                  {details && (
+                    <>
+                      <Description
+                        key={`description ${id}`}
                         details={details}
                         people={people}
-                        field={commentField}
-                        onLeave={focusPage}
+                        isLoading={isLoading}
+                        isEditing={editing?.field === "description"}
+                        onEdit={() => edit("description")}
+                        onLeave={leaveText}
+                        field={longTextField}
                       />
-                    </Comments>
-                  </>
-                )}
-              </div>
-            </FilesContext>
+                      <LongFields
+                        key={`fields ${id}`}
+                        fields={longTexts}
+                        details={details}
+                        people={people}
+                        editing={editing?.field}
+                        unsent={unsent}
+                        onEdit={edit}
+                        onLeave={leaveText}
+                        field={longTextField}
+                      />
+                      <Attachments
+                        key={`attachments ${id}`}
+                        issueId={id}
+                        attachments={content?.attachments ?? []}
+                        loading={loading}
+                        onOpen={openFile}
+                        onSave={saveFile}
+                      />
+                      {content && (
+                        <Links
+                          key={`links ${id}`}
+                          issueId={id}
+                          content={content}
+                          onOpen={(other, inTab) => shell.tell(openOther(other, inTab))}
+                          onRemoved={focusPage}
+                        />
+                      )}
+                      <p className="add-content">
+                        <button type="button" onClick={attach}>
+                          Attach files <kbd>{actionKey(ACTIONS.attach)}</kbd>
+                        </button>
+                        <button ref={linkButton} type="button" onClick={link}>
+                          Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+                        </button>
+                      </p>
+                      <Comments
+                        key={`comments ${id}`}
+                        details={details}
+                        isCurrent={!isLoading && loadError === undefined}
+                        fresh={freshComments}
+                        wanted={wanted}
+                        spot={spot}
+                        onLeave={focusPage}
+                      >
+                        <CommentForm
+                          details={details}
+                          people={people}
+                          field={commentField}
+                          onLeave={focusPage}
+                        />
+                      </Comments>
+                    </>
+                  )}
+                </div>
+              </FilesContext>
+            </IssueLinks>
           </div>
         )}
       </article>
