@@ -236,6 +236,7 @@ async fn loads_all_pages_of_a_search() {
                     }]),
                     form: None,
                 }),
+                tabs: None,
             },
             IssueDetails {
                 issue: Issue {
@@ -260,6 +261,7 @@ async fn loads_all_pages_of_a_search() {
                     fields: Some(Vec::new()),
                     ..Default::default()
                 }),
+                tabs: None,
             },
             IssueDetails {
                 issue: Issue {
@@ -284,6 +286,7 @@ async fn loads_all_pages_of_a_search() {
                     fields: Some(Vec::new()),
                     ..Default::default()
                 }),
+                tabs: None,
             },
         ]
     );

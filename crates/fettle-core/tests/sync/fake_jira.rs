@@ -25,6 +25,8 @@ use tempfile::TempDir;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
 
 const SPRINT_FIELD: &str = "customfield_10020";
+/// What Jira's own dialog for editing an issue shows.
+pub const TABS: &str = "/secure/QuickEditIssue!default.jspa";
 const CUSTOM: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 const TIME: &str = "2026-12-01T10:00:00.000+0100";
 /// The project of all issues, unless a test says otherwise.
@@ -150,9 +152,34 @@ pub struct FakeJira {
     pub unsearchable: Option<&'static str>,
     /// Those of the custom fields that only `PROJECT` has.
     pub fields_of_project: Vec<&'static str>,
+    /// The tabs on the page of every issue, with the IDs of their fields.
+    pub tabs: Vec<(&'static str, &'static [&'static str])>,
+    /// The user must not change any issue.
+    pub refuses_edits: bool,
 }
 
 impl FakeJira {
+    fn answer_tabs(&self, request: &Request) -> ResponseTemplate {
+        let id = request
+            .url
+            .query_pairs()
+            .find(|(name, _)| name == "issueId");
+        let (_, id) = id.unwrap();
+        assert!(self.issues.iter().any(|issue| issue.id.to_string() == id));
+        if self.refuses_edits {
+            return ResponseTemplate::new(400).set_body_json(json!({ "errorMessages": ["No."] }));
+        }
+        let tabs = self.tabs.iter().enumerate();
+        let fields = tabs.flat_map(|(position, (label, fields))| {
+            let tab = json!({ "label": label, "position": position });
+            let field = move |id| json!({ "id": id, "label": "A field", "tab": tab });
+            fields.iter().map(field)
+        });
+        // Jira does not sort them by tab.
+        let fields: Vec<_> = fields.rev().collect();
+        ok(json!({ "fields": fields }))
+    }
+
     fn answer(&mut self, request: &Request) -> ResponseTemplate {
         let method = request.method.as_str();
         let path = request.url.path();
@@ -168,6 +195,9 @@ impl FakeJira {
         }
         if self.fails_after_login {
             return ResponseTemplate::new(503);
+        }
+        if path == TABS {
+            return self.answer_tabs(request);
         }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);

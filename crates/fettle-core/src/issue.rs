@@ -2,7 +2,9 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::fields::{FieldValue, FilledField, Form, FormField, ListValues, Options, read_values};
+use crate::fields::{
+    FieldTab, FieldValue, FilledField, Form, FormField, ListValues, Options, read_values,
+};
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -109,6 +111,8 @@ pub struct IssueDetails {
     pub comment_count: u32,
     /// `None` when it is not loaded, which is not the same as empty.
     pub content: Option<Content>,
+    /// The first one also has all fields that are in none of them. `None` when they are not loaded.
+    pub tabs: Option<Vec<FieldTab>>,
 }
 
 /// Everything on the page of an issue that is not text.

@@ -9,14 +9,24 @@ import { valueIn } from "../shared/listFields";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
 import { Fact } from "./Fact";
-import { FieldRows, sortFields } from "./MoreFields";
+import { FieldRows, sortFields, tabOf, type ShownTab } from "./MoreFields";
+
+interface Props {
+  issue: Issue;
+  content: Content | null | undefined;
+  /** Their fields are next to the description instead. */
+  tabs: ShownTab[];
+}
 
 /** Everything about the issue that is not a text. A click on a value changes it. */
-export function Fields({ issue, content }: { issue: Issue; content: Content | null | undefined }) {
+export function Fields({ issue, content, tabs }: Props) {
   const { status, priority, assignee, labels, due, parent, kind, project } = issue;
   // Stays when the user moves on to the next issue.
   const [showsAll, setShowsAll] = useState(false);
-  const { used, others } = sortFields(content);
+  const isHere = ({ id }: { id: string }) => !tabOf(tabs, id);
+  const fields = sortFields(content);
+  const used = fields.used.filter(isHere);
+  const others = fields.others.filter(isHere);
   return (
     <>
       <dl>

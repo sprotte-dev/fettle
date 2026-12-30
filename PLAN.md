@@ -452,7 +452,8 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 - The search `text ~ currentUser()` finds mentions in descriptions and comments of the whole site, also old ones. In the history of a description, a mention is `[~accountid:<ID>]`. Checked against a real Jira.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
 - `/rest/api/3/field` lists every field of the site with its type. Names are in the user's language and can occur several times, IDs differ between sites. Only `schema.custom` tells what kind of field it is.
-- `expand=editmeta` on a single issue says which fields the user can change there, with the possible choices. There is no API for the order of fields on the page of an issue.
+- `expand=editmeta` on a single issue says which fields the user can change there, with the possible choices.
+- The REST API only tells admins the tabs of a screen. `/secure/QuickEditIssue!default.jspa?issueId=<ID>&decorator=none`, which Jira's own dialog for editing an issue uses, tells everyone who can edit the issue: every field has a `tab` with its name and position. It is not documented and takes 0.3 to 0.8 seconds, so nothing waits for it, and the page has no tabs without it. The documented way in Atlassian's GraphQL API, `jira.issueContainersByType`, named the tabs of a software project but left them empty. Checked against a real Jira.
 - An issue has around 270 fields on the test site, of which 20 to 40 are filled. Loading all of them for one issue takes about 0.6 instead of 0.4 seconds. The search describes them once per page with `expand=names,schema`.
 - Jira fills fields with their default value even in projects whose issues do not show them. Only `editmeta` tells them apart from those in use, so Fettle hides what it does not name. The search can send it too, but then takes 3.4 seconds for 50 issues.
 

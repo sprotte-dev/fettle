@@ -1,7 +1,7 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
 use crate::{
-    fields::{Field, FieldOption},
+    fields::{Field, FieldOption, FieldTab},
     issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
@@ -41,6 +41,12 @@ impl Login {
             account: self.account.clone(),
             issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
         })
+    }
+
+    /// The tabs of the fields, for this issue and all others like it. `None` when Jira has already
+    /// told them, or does not tell.
+    pub async fn tabs(&self, issue: &Issue) -> Result<Option<Vec<FieldTab>>, JiraError> {
+        self.jira.tabs(issue).await
     }
 
     /// People who can see the issue, by the beginning of their name.

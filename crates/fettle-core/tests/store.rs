@@ -41,6 +41,7 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
         comments: Vec::new(),
         comment_count: 0,
         content: None,
+        tabs: None,
     }
 }
 

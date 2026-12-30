@@ -439,6 +439,7 @@ impl From<RawIssue> for IssueDetails {
                 .map(Comment::from)
                 .collect(),
             content: None,
+            tabs: None,
         }
     }
 }

@@ -629,5 +629,6 @@ export function detailsOf(issue: Issue): IssueDetails {
     comments,
     commentCount: comments.length,
     content: contentOf(issue),
+    tabs: null,
   };
 }

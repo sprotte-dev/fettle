@@ -204,6 +204,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             .collect(),
         comment_count: 20,
         content: Some(Content::default()),
+        tabs: None,
     }
 }
 

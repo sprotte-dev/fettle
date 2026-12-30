@@ -187,6 +187,14 @@ pub struct Form {
     pub options: Option<Options>,
 }
 
+/// One of the tabs over which Jira's own page of an issue spreads the fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldTab {
+    pub name: String,
+    /// The IDs of its fields, in the order of Jira.
+    pub fields: Vec<String>,
+}
+
 /// What the user can choose from, by the ID of the field.
 pub type Options = BTreeMap<String, Vec<FieldOption>>;
 

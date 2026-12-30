@@ -7,11 +7,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use super::{
-    Store, StoreError, choice, create, issues::issue_in_jira, json, read_ids, read_json,
+    Changed, Store, StoreError, choice, create, issues::issue_in_jira, json, read_ids, read_json,
     save_choices,
 };
 use crate::{
-    fields::{FieldOption, FieldValue, Form, Options},
+    fields::{FieldOption, FieldTab, FieldValue, Form, Options},
     issue::{Issue, IssueDetails},
     list::ListId,
 };
@@ -78,6 +78,25 @@ impl Store {
         self.save_choice(account, &found_for(project_id, field_id), &options)
     }
 
+    /// Remembers the tabs of this issue for all others like it, unless the user has switched to
+    /// another account.
+    pub fn save_tabs(
+        &mut self,
+        account: &str,
+        issue: &Issue,
+        tabs: &[FieldTab],
+    ) -> Result<Changed, StoreError> {
+        let mut changed = Changed::default();
+        let Some(what) = tabs_of(issue) else {
+            return Ok(changed);
+        };
+        if shared_tabs(&self.db, issue)?.as_deref() != Some(tabs) {
+            self.save_choice(account, &what, &tabs)?;
+            changed.issues.insert(issue.id.clone());
+        }
+        Ok(changed)
+    }
+
     /// One issue of the user or the current sprint for every project and type whose form is not
     /// known yet. The `asked` ones did not help, because nobody can change them. Three of them are
     /// enough to give up, and one that is done is the least likely to help.
@@ -115,6 +134,16 @@ pub(super) fn share_form(db: &Connection, details: &IssueDetails) -> Result<(), 
         save_choices(db, &what, &SavedForm { form, options })?;
     }
     Ok(())
+}
+
+pub(super) fn shared_tabs(
+    db: &Connection,
+    issue: &Issue,
+) -> Result<Option<Vec<FieldTab>>, StoreError> {
+    match tabs_of(issue) {
+        Some(what) => choice(db, &what),
+        None => Ok(None),
+    }
 }
 
 /// Saves what the user can choose when a status change asks for it, unless the form has it anyway.
@@ -159,16 +188,22 @@ pub(super) fn shared_form(db: &Connection, issue: &Issue) -> Result<Option<Form>
 }
 
 fn form_of(issue: &Issue) -> Option<String> {
-    let (project, kind) = (issue.fields.project.as_ref()?, issue.fields.kind.as_ref()?);
-    Some(format!("edit form {} {}", project.id, kind.id))
+    shared("edit form", issue)
+}
+
+fn tabs_of(issue: &Issue) -> Option<String> {
+    shared("field tabs", issue)
 }
 
 fn status_options_for(issue: &Issue, field_id: &str) -> Option<String> {
+    let what = shared("status options", issue)?;
+    Some(format!("{what} {field_id}"))
+}
+
+/// Names what all issues of the same project and type share.
+fn shared(what: &str, issue: &Issue) -> Option<String> {
     let (project, kind) = (issue.fields.project.as_ref()?, issue.fields.kind.as_ref()?);
-    Some(format!(
-        "status options {} {} {field_id}",
-        project.id, kind.id
-    ))
+    Some(format!("{what} {} {}", project.id, kind.id))
 }
 
 /// The options in the form, or what a search has found.

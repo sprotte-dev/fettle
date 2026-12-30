@@ -2,6 +2,7 @@
 //! and includes the cases that are hard to find in a real Jira.
 
 use std::{
+    collections::HashSet,
     env,
     error::Error,
     fs,
@@ -276,6 +277,15 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
+    let mut known = HashSet::new();
+    for IssueDetails { issue, .. } in &issues {
+        let (project, kind) = (&issue.fields.project, &issue.fields.kind);
+        if let (Some(project), Some(kind)) = (project, kind)
+            && known.insert((&project.id, &kind.id))
+        {
+            store.save_tabs("demo", issue, &fields::tabs(project))?;
+        }
+    }
     store.save_site_fields(&fields::of_site())?;
     for id in fields::CHOSEN {
         choose_field(store, id, true)?;
@@ -384,6 +394,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             _ => 0,
         },
         content: is_mine.then(|| content::content(number, updated)),
+        tabs: None,
     }
 }
 
@@ -430,6 +441,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             form: Some(form),
             ..Default::default()
         }),
+        tabs: None,
         description: new.description,
         transitions: Some(transitions(number)),
         comments: Vec::new(),

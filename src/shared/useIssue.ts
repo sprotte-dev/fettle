@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { loadIssue, readIssue } from "../backend";
+import { loadIssue, loadTabs, readIssue } from "../backend";
 import { announce, useSaved } from "./saved";
 
 /** Moving quickly through a list must not ask Jira for every issue on the way. */
@@ -7,7 +7,7 @@ export const SETTLED = 250;
 
 /**
  * An issue with its details. Loads what is missing or outdated once it stays open. What the user
- * can change is only loaded for `withForm`.
+ * can change and the tabs of the fields are only loaded for `withForm`.
  */
 export function useIssue(id: string, { withForm = false } = {}) {
   const { value: details, error } = useSaved({
@@ -67,6 +67,14 @@ export function useIssue(id: string, { withForm = false } = {}) {
     }, SETTLED);
     return () => clearTimeout(timer);
   }, [id, needsForm]);
+
+  // Jira takes a while to tell, so nothing waits for it.
+  const needsTabs = withForm && details && !isMissing;
+  useEffect(() => {
+    if (!needsTabs) return;
+    const timer = setTimeout(() => loadTabs(id).catch(() => {}), SETTLED);
+    return () => clearTimeout(timer);
+  }, [id, needsTabs]);
 
   return {
     /** `null` when the issue is no longer saved. */
