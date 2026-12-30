@@ -135,7 +135,7 @@
 }
 
 .field-line > div,
-.field-line :is(button, .with-edit) {
+.field-line :is(button, [data-field]) {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -149,7 +149,7 @@
 }
 
 /* A value that is no button is in line with those that are. */
-.field-line > div:not(:has(> button[data-field])) {
+.field-line > div:not(:has(> button[data-field], > div:not(.with-edit))) {
   padding: 3px 8px;
 }
 

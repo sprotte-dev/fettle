@@ -376,6 +376,17 @@ test("opens a release from the fix versions of an issue and goes back to it", as
 
 test("changes fix versions with a click when Fettle has none of their releases", async () => {
   const { user, valueOf } = await openIssueIn({ id: "elsewhere", name: "Elsewhere" });
-  await user.click(valueOf("Fix versions").getByRole("button", { name: "Elsewhere" }));
+  backend.options.fixVersions = [{ id: "Winter", name: "Winter" }];
+  valueOf("Fix versions").getByRole("button", { name: "Elsewhere" }).focus();
+  await user.keyboard("{Enter}");
   await screen.findByRole("dialog", { name: "Change Fix versions of DEMO-2" });
+
+  // Now that one of them opens, the button that has the focus is only for changing them.
+  await user.click(await screen.findByRole("option", { name: "Winter" }));
+  await waitFor(() => valueOf("Fix versions").getByRole("button", { name: "Winter" }));
+  // jsdom does not close a dialog with Esc.
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const pencil = valueOf("Fix versions").getByRole("button", { name: "Change Fix versions" });
+  expect(document.activeElement).toBe(pencil);
 });

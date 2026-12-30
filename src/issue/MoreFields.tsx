@@ -115,18 +115,16 @@ export function OtherValue({ issue, field, form, title }: OtherValueProps) {
   const label = `Change ${name}`;
   const change = (event: MouseEvent) =>
     actions.shell.pick({ ...known, name, value }, issue, event.currentTarget);
-  // A click opens the link or the release, so changing it has a button of its own.
-  return value?.kind === "url" || opensReleases ? (
-    <div className="with-edit" data-field={id}>
-      {shown}
-      <button type="button" aria-label={label} {...tip(label)} onClick={change}>
-        <EditIcon />
+  // A click opens the link or the release, so changing it has a button of its own. It is the same one
+  // as without them, because it has the focus while the user adds the first release.
+  const opens = value?.kind === "url" || opensReleases;
+  return (
+    <div className={opens ? "with-edit" : undefined} data-field={id}>
+      {opens && shown}
+      <button type="button" aria-label={opens ? label : undefined} {...tip(label)} onClick={change}>
+        {opens ? <EditIcon /> : shown}
       </button>
     </div>
-  ) : (
-    <button type="button" data-field={id} {...tip(label)} onClick={change}>
-      {shown}
-    </button>
   );
 }
 
