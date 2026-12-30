@@ -13,7 +13,7 @@ import {
   type Transition,
 } from "../backend";
 import { useActions } from "../shared/actions";
-import { DraftsContext } from "../shared/drafts";
+import { DraftsContext, statusForm } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
@@ -23,6 +23,7 @@ const ASKS_FOR_NOTHING = {
   needsInput: false,
   resolutions: [],
   fields: [],
+  optional: [],
   hasUnknownForm: false,
 } satisfies Omit<Transition, "to">;
 
@@ -83,6 +84,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   async function ask(transition: Transition, anchor: Element) {
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
+    await drafts.read(issueId, statusForm(transition.to.id));
     setPicker({ issue, transition, anchor });
   }
 

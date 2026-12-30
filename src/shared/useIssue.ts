@@ -24,8 +24,9 @@ export function useIssue(id: string, { withForm = false } = {}) {
     details &&
     (details.detailsFrom !== details.updated ||
       details.transitions === null ||
-      // Older versions of Fettle have not saved the fields.
-      !details.content?.fields);
+      // Older versions of Fettle have not saved these.
+      !details.content?.fields ||
+      details.transitions.some(({ optional }) => !optional));
   /** Names what has to be loaded, so that a newer version is loaded again. */
   const missing = isMissing ? `${id} ${details.updated}` : undefined;
   const [tried, setTried] = useState<{ missing: string; error?: string }>();

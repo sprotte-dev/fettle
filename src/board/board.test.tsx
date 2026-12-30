@@ -49,6 +49,7 @@ const to = (status: Status, more = {}) => ({
   needsInput: false,
   resolutions: [],
   fields: [],
+  optional: [],
   hasUnknownForm: false,
   ...more,
 });
@@ -441,7 +442,7 @@ test("takes a waiting move back by dragging the card home", async () => {
 });
 
 test("forgets a waiting move when the user chooses another status meanwhile", async () => {
-  backend.transitions = [to(REVIEW), to(STATUSES[2], { hasUnknownForm: true })];
+  backend.transitions = [to(REVIEW), to(STATUSES[2], { optional: [], hasUnknownForm: true })];
   let answer = () => {};
   backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
   const user = await openBoard();

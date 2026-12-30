@@ -193,7 +193,10 @@ impl Syncer {
             }
         };
         let is_asked = |id: &str| {
-            transition.is_some_and(|way| way.fields.iter().any(|required| required.field.id == id))
+            transition.is_some_and(|way| {
+                let mut asked = way.fields.iter().chain(way.optional.iter().flatten());
+                asked.any(|asked| asked.field.id == id)
+            })
         };
         let missing = new.fields.iter().filter(|filled| {
             let now = current.value_of(&filled.field.id);

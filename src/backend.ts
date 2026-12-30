@@ -276,6 +276,11 @@ export interface Transition {
   /** What else Jira requires and the issue does not have yet. */
   fields: FormField[];
   /**
+   * What else the user can fill in, as long as the issue does not have it yet. `null` when an older
+   * version of Fettle has saved the transition.
+   */
+  optional: FormField[] | null;
+  /**
    * Jira shows a form whose fields are not known yet. `loadIssue` finds out, after that
    * everything else can be trusted.
    */
@@ -326,7 +331,7 @@ export interface NewComment {
   audience?: Audience;
 }
 
-/** `resolution` and `fields` are for what the `Transition` requires. */
+/** `resolution` and `fields` are for what the `Transition` asks for. */
 export interface NewStatus extends Status {
   resolution?: Resolution;
   fields?: FilledField[];

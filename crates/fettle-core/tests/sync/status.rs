@@ -25,6 +25,14 @@ async fn setup() -> (Setup, Syncer) {
             "schema": { "type": "any", "custom": custom },
         })
     };
+    setup_with(json!({
+        "customfield_7": required("Reviewer", "userpicker"),
+        "customfield_8": required("Notes", "textfield"),
+    }))
+    .await
+}
+
+async fn setup_with(asks_for_fields: Value) -> (Setup, Syncer) {
     let setup = Setup::new(FakeJira {
         issues: vec![FakeIssue {
             fields: json!({ "issuetype": { "id": "1", "name": "Task", "subtask": false } }),
@@ -34,10 +42,7 @@ async fn setup() -> (Setup, Syncer) {
             ("customfield_7", "Reviewer", "userpicker"),
             ("customfield_8", "Notes", "textfield"),
         ],
-        asks_for_fields: json!({
-            "customfield_7": required("Reviewer", "userpicker"),
-            "customfield_8": required("Notes", "textfield"),
-        }),
+        asks_for_fields,
         ..Default::default()
     })
     .await;
@@ -209,4 +214,62 @@ async fn a_refused_status_does_not_forget_what_jira_requires() {
     assert_eq!(saved, 2);
     let done = setup.details("1").transitions.unwrap().remove(2);
     assert_eq!(done.fields.len(), 1);
+}
+
+#[tokio::test]
+async fn a_status_offers_the_optional_fields_that_fettle_can_fill_in() {
+    let custom = "com.atlassian.jira.plugin.system.customfieldtypes";
+    let field = |name: &str, kind: &str| {
+        json!({
+            "name": name,
+            "required": false,
+            "operations": ["set"],
+            "schema": { "type": "any", "custom": format!("{custom}:{kind}") },
+        })
+    };
+    let mut default = field("Team", "textfield");
+    default["required"] = true.into();
+    default["hasDefaultValue"] = true.into();
+    let (setup, mut syncer) = setup_with(json!({
+        "customfield_7": field("Reviewer", "userpicker"),
+        "customfield_8": field("Notes", "textfield"),
+        "customfield_9": default,
+        "customfield_10": { "name": "Checklist", "required": false, "operations": ["set"],
+            "schema": { "type": "any", "custom": "com.example:checklist" } },
+        "summary": { "name": "Summary", "required": false, "operations": ["set"],
+            "schema": { "type": "string", "system": "summary" } },
+        "assignee": { "name": "Assignee", "required": false, "operations": ["set"] },
+    }))
+    .await;
+
+    let done = setup.details("1").transitions.unwrap().remove(2);
+    assert!(!done.needs_input && done.fields.is_empty() && done.resolutions.is_empty());
+    let optional = done.optional.unwrap();
+    let names: Vec<_> = optional.iter().map(|form| &*form.field.name).collect();
+    // The issue has an assignee already.
+    assert_eq!(names, ["Notes", "Reviewer", "Team"]);
+    assert!(optional.iter().all(|form| !form.is_required));
+
+    change(&setup, to("3", vec![notes("Works")]));
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("3".into(), Value::Null, json!("Works")));
+    // They have to come with the status, because the issue itself may not let anyone change them.
+    assert_eq!(setup.jira().issues[0].version, 1);
+}
+
+#[tokio::test]
+async fn asks_again_for_optional_fields_that_an_older_version_has_not_saved() {
+    let (setup, mut syncer) = setup().await;
+    let done = |setup: &Setup| setup.details("1").transitions.unwrap().remove(2);
+    let older = "UPDATE issue_details SET transitions = json_remove(transitions, '$[2].optional')";
+    assert_eq!(setup.connection().execute(older, []).unwrap(), 1);
+    assert_eq!(done(&setup).optional, None);
+
+    meanwhile(&setup, |_| {});
+    sync(&mut syncer).await;
+    assert!(done(&setup).has_unknown_form);
+    load_all(&mut syncer, None).await;
+    assert_eq!(done(&setup).optional, Some(Vec::new()));
+    assert_eq!(done(&setup).fields.len(), 2);
 }

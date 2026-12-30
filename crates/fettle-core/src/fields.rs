@@ -83,7 +83,7 @@ pub(crate) fn read_values<'de, D: Deserializer<'de>>(values: D) -> Result<ListVa
         .collect())
 }
 
-/// The type of a field that a status change can require although it is not in `Content::fields`.
+/// The type of a field that a status change can ask for although it is not in `Content::fields`.
 pub(crate) fn own_kind(field_id: &str) -> Option<FieldType> {
     match field_id {
         "assignee" => Some(FieldType::Person),
@@ -131,18 +131,22 @@ impl IssueDetails {
         Some(&filled.value)
     }
 
-    /// Leaves only those requirements of the status changes that the issue does not meet yet. Only
-    /// for showing them: the saved ones must stay complete, because a field can become empty again.
+    /// Leaves only those fields of the status changes that the issue does not have yet. Only for
+    /// showing them: the saved ones must stay complete, because a field can become empty again.
     pub(crate) fn ask_only_for_missing(&mut self) {
         let mut transitions = self.transitions.take();
+        let is_missing = |asked: &FormField| self.value_of(&asked.field.id).is_none();
         for transition in transitions.iter_mut().flatten() {
+            if let Some(optional) = &mut transition.optional {
+                optional.retain(is_missing);
+            }
             if transition.fields.is_empty() {
                 // An older version has saved it, without telling what Jira requires.
                 transition.has_unknown_form |= mem::take(&mut transition.needs_input);
                 continue;
             }
             let fields = &mut transition.fields;
-            fields.retain(|required| self.value_of(&required.field.id).is_none());
+            fields.retain(is_missing);
             transition.needs_input = needs_browser(fields);
         }
         self.transitions = transitions;

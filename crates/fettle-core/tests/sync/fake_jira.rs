@@ -98,7 +98,7 @@ pub struct FakeJira {
     pub breaks_after_change: bool,
     /// Finishing an issue requires a resolution.
     pub asks_for_resolution: bool,
-    /// It also requires these fields, by ID.
+    /// It also asks for these fields, by ID.
     pub asks_for_fields: Value,
     /// The boards of `PROJECT`, by ID, with the name of their type. Their IDs are also those of
     /// their filters.

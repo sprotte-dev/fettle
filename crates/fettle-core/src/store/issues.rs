@@ -244,6 +244,7 @@ impl Store {
                 needs_input: false,
                 resolutions: Vec::new(),
                 fields: Vec::new(),
+                optional: Some(Vec::new()),
                 options: Options::new(),
                 has_unknown_form: false,
             });
@@ -588,7 +589,7 @@ fn add_chosen_fields<'a>(
     }))
 }
 
-/// What a status change requires is only known from requests for single issues. The answer for a
+/// What a status change asks for is only known from requests for single issues. The answer for a
 /// list must not throw it away.
 fn add_known_forms<'a>(
     db: &Connection,
@@ -605,7 +606,10 @@ fn add_known_forms<'a>(
         .optional()?;
     let known = known.flatten().unwrap_or_default();
     for transition in transitions.iter_mut().filter(|way| way.has_unknown_form) {
-        let same = |known: &&Transition| known.id == transition.id && !known.has_unknown_form;
+        // An older version has not saved the optional fields, so its forms are loaded again.
+        let same = |known: &&Transition| {
+            known.id == transition.id && !known.has_unknown_form && known.optional.is_some()
+        };
         if let Some(known) = known.iter().find(same) {
             *transition = Transition {
                 to: transition.to.clone(),

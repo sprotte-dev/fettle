@@ -116,6 +116,17 @@ impl FieldMeta {
         self.read_as(kind.unwrap_or(FieldType::Other), id, &["set"], options)
     }
 
+    /// Like `read_required`, for a field that can stay empty. `None` for one that Fettle cannot fill
+    /// in. Jira fills in the default value of a field that it requires.
+    pub(super) fn read_optional(self, id: String, options: &mut Options) -> Option<FormField> {
+        let kind = own_kind(&id).or_else(|| self.schema.kind())?;
+        let field = self.read_as(kind, id, &["set"], options);
+        (field.field.kind != FieldType::Other).then_some(FormField {
+            is_required: false,
+            ..field
+        })
+    }
+
     /// What Jira fills in by default, if Fettle can show and send it like a value from the user.
     pub(super) fn read_default(&self, id: &str, value: Value) -> Option<FieldValue> {
         let kind = own_kind(id).or_else(|| self.schema.kind())?;

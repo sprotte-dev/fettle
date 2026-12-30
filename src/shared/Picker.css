@@ -163,6 +163,14 @@
   margin-left: auto;
 }
 
+.choice .more {
+  margin-left: auto;
+}
+
+.choice .more:hover {
+  color: var(--text);
+}
+
 .choice[aria-selected="true"] {
   background: var(--selected);
 }

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { isRealMove } from "./hover";
+import { keyLabel } from "./keys";
 import { Palette, rowId } from "./Palette";
 import type { Anchor } from "./Popover";
 import { finder } from "./text";
@@ -17,6 +18,8 @@ export interface Choice<T> {
   remark?: string;
   /** Set for lists in which several can be chosen. */
   isChosen?: boolean;
+  /** Whether `onMore` can ask for more than the choice. */
+  hasMore?: boolean;
   /** The heading it is below, if the list has several parts. Typing searches it too. */
   section?: string;
   value: T;
@@ -47,11 +50,13 @@ interface Props<T> {
   footer?: ReactNode;
   /** Closing the picker afterwards is up to the owner. */
   onChoose: (value: T) => void;
+  /** Runs instead when the user wants to fill in more fields. */
+  onMore?: (value: T) => void;
   onClose: () => void;
 }
 
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, error, isBusy, note, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, error, isBusy, note, empty, onChoose, onMore, onClose } = props;
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -89,6 +94,17 @@ export function Picker<T>(props: Props<T>) {
             {choice.hint && <span className="muted">{choice.hint}</span>}
             {choice.remark && <span className="muted">{choice.remark}</span>}
             {choice.isChosen && <span className="chosen">✓</span>}
+            {choice.hasMore && choice === selected && (
+              <span
+                className="more muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMore?.(choice.value);
+                }}
+              >
+                More fields <kbd>{keyLabel("shift+Enter")}</kbd>
+              </span>
+            )}
           </div>
         ),
     );
@@ -111,8 +127,9 @@ export function Picker<T>(props: Props<T>) {
       index={index}
       count={matches?.length ?? 0}
       onSelect={setIndex}
-      onEnter={() => {
-        if (selected) onChoose(selected.value);
+      onEnter={(_, withShift) => {
+        if (withShift && selected?.hasMore) onMore?.(selected.value);
+        else if (selected) onChoose(selected.value);
         return selected !== undefined;
       }}
       onClose={onClose}
