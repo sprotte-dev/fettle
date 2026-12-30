@@ -118,7 +118,8 @@ async fn finds_the_site_before_there_is_a_token() {
             .respond_with(answer)
             .mount(&server)
             .await;
-        let result = check_site(&format!("{}/browse/DEMO-1", server.uri())).await;
+        let link = server.uri().replace("://", "://me:secret@") + "/browse/DEMO-1";
+        let result = check_site(&link).await;
         for request in server.received_requests().await.unwrap() {
             assert!(!request.headers.contains_key("authorization"));
         }
@@ -135,6 +136,11 @@ async fn finds_the_site_before_there_is_a_token() {
 
     let missing = answers(ResponseTemplate::new(404)).await.unwrap_err();
     assert_eq!(missing.field, Some(LoginField::Site));
+    let gone = json!({ "errorMessages": ["This site is not available."] });
+    for status in [404, 410] {
+        let answer = ResponseTemplate::new(status).set_body_json(&gone);
+        answers(answer).await.unwrap_err();
+    }
     let wifi = ResponseTemplate::new(200).set_body_string("<h1>Welcome</h1>");
     let other = answers(wifi).await.unwrap_err();
     assert!(other.message.contains("Something other than Jira"));

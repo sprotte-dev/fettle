@@ -26,9 +26,9 @@ const MISSING: Record<Name, string> = {
   token: "Enter an API token.",
 };
 
-/** How long a token can last. Atlassian suggests it as well. */
-const LIFETIME = { days: 365 };
-const latestDay = () => moveDay(toDay(new Date()), LIFETIME);
+/** How many days a token can last. Atlassian suggests it as well. */
+const LIFETIME = 365;
+const dayIn = (days: number) => moveDay(toDay(new Date()), { days });
 /** Whether this can only be an API token of Atlassian. Nothing else goes to Jira unasked. */
 const isToken = (text: string) => /^ATATT\S+$/.test(text.trim());
 
@@ -83,7 +83,7 @@ function LoginForm({
   const [account, setAccount] = useState<Account | undefined>(
     known?.site && known.email ? { site: known.site, email: known.email } : undefined,
   );
-  const [expires, setExpires] = useState(latestDay);
+  const [expires, setExpires] = useState(() => dayIn(LIFETIME));
   const [dayPicker, setDayPicker] = useState<{ anchor: Anchor; error?: string }>();
 
   useEffect(() => {
@@ -111,6 +111,8 @@ function LoginForm({
   }, [problem]);
 
   function show(problem: LoginProblem | { field: Name; message: string }) {
+    // Another site would be a switch, not a renewal.
+    if (isRenewal && problem.field === "site") return setProblem({ ...problem, field: null });
     setProblem(problem);
     if (problem.field === "site") setAccount(undefined);
   }
@@ -138,13 +140,12 @@ function LoginForm({
     const missing = step.find((name) => !read(name));
     if (missing) return show({ field: missing, message: MISSING[missing] });
     void run(async () => {
-      const next = account ?? { site: await checkSite(read("site")), email: read("email") };
-      if (!isOpen.current) return;
-      setAccount(next);
-      const token = read("token");
-      // It is already there when only the site or the email was wrong.
-      if (!token) return;
-      const count = await checkLogin(next.site, next.email, token, expires);
+      if (!account) {
+        const site = await checkSite(read("site"));
+        // A token from before waits there for the user, who could not see it here.
+        return setAccount({ site, email: read("email") });
+      }
+      const count = await checkLogin(account.site, account.email, read("token"), expires);
       if (!isOpen.current) return;
       if (count > 0) setLeftBehind(count);
       else await finish();
@@ -208,7 +209,7 @@ function LoginForm({
           </p>
           <p className="account">{account && `${account.email}, ${new URL(account.site).host}`}</p>
           {/* The token field keeps the focus, so that pasting works right after the browser. */}
-          <ol onMouseDown={(event) => event.preventDefault()}>
+          <ol id="login-steps" onMouseDown={(event) => event.preventDefault()}>
             <li>
               <button
                 type="button"
@@ -238,9 +239,15 @@ function LoginForm({
           </ol>
           {field("token", "API token", {
             type: "password",
-            onInput: ({ currentTarget, nativeEvent }) => {
-              const isPasted = nativeEvent.inputType === "insertFromPaste";
-              if (isPasted && isToken(currentTarget.value)) form.current!.requestSubmit();
+            "aria-describedby":
+              problem?.field === "token" ? "login-problem login-steps" : "login-steps",
+            onPaste: (event) => {
+              const text = event.clipboardData.getData("text");
+              if (isBusy || !isToken(text)) return;
+              event.preventDefault();
+              // It replaces everything, so that nothing else goes along.
+              event.currentTarget.value = text;
+              form.current!.requestSubmit();
             },
           })}
         </div>
@@ -270,7 +277,8 @@ function LoginForm({
           isRequired
           {...dayPicker}
           onChoose={(day) => {
-            if (!day || day <= toDay(new Date()) || day > latestDay())
+            // At Atlassian, it can already be tomorrow.
+            if (!day || day <= dayIn(0) || day > dayIn(LIFETIME + 1))
               return setDayPicker({ ...dayPicker, error: "A token lasts from 1 to 365 days." });
             setExpires(day);
             setDayPicker(undefined);

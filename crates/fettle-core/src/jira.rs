@@ -162,10 +162,13 @@ impl JiraClient {
     /// Whether the site exists. This sends no login. A site that answers only to some people exists
     /// as well.
     pub(crate) async fn find_site(&self) -> Result<(), JiraError> {
-        let url = self.site.join("/rest/api/3/serverInfo");
-        let request = self.http.get(url.expect("API paths are valid"));
-        match unless_refused(self.send::<IgnoredAny>(request).await) {
-            Ok(_) | Err(JiraError::LoginRejected) => Ok(()),
+        // Not from the link of the user, which can contain a password.
+        let url = format!("{}/rest/api/3/serverInfo", self.site());
+        match self.send::<IgnoredAny>(self.http.get(url)).await {
+            Ok(_)
+            | Err(JiraError::LoginRejected | JiraError::RequestFailed { status: 403, .. }) => {
+                Ok(())
+            }
             Err(error) => Err(error),
         }
     }

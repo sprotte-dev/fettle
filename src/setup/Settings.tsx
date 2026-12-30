@@ -138,7 +138,7 @@ function Account({ session, sync, onLogin, onRenewLogin, onLogOut }: Props) {
             <span />
             {expiresSoon(session) && (
               <button type="button" onClick={onRenewLogin}>
-                Renew login
+                Renew your login
               </button>
             )}
             <button type="button" onClick={onLogin}>

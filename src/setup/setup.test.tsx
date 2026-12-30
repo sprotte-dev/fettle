@@ -183,7 +183,12 @@ test("logs in as soon as a token is pasted, but sends nothing else unasked", asy
   await user.paste("https://my-team.atlassian.net/browse/DEMO-1");
   expect(backend.logins).toEqual([]);
 
+  // Not even together with a token that is already there.
   await user.clear(screen.getByLabelText("API token"));
+  await user.keyboard(TOKEN);
+  await user.paste("my-password");
+  expect(backend.logins).toEqual([]);
+
   await user.paste(TOKEN);
   await screen.findAllByRole("option");
   expect(backend.logins).toEqual([expect.objectContaining({ token: TOKEN })]);
@@ -220,6 +225,11 @@ test("goes back to the account and keeps the token", async () => {
   await user.clear(screen.getByLabelText("Email"));
   await user.type(screen.getByLabelText("Email"), "me@example.com{Enter}");
 
+  // Nothing goes to Jira before the user sees it again.
+  const token = screen.getByLabelText("API token");
+  await waitFor(() => expect(document.activeElement).toBe(token));
+  expect(backend.logins).toEqual([]);
+  await user.keyboard("{Enter}");
   await screen.findAllByRole("option");
   expect(backend.logins).toEqual([
     expect.objectContaining({ email: "me@example.com", token: "secret" }),
@@ -257,7 +267,15 @@ test("asks for the next token before the current one expires", async () => {
   expect(within(dialog).queryByRole("button", { name: "Back" })).toBeNull();
   expect(document.activeElement).toBe(within(dialog).getByLabelText("API token"));
 
+  // Another site would be another account.
+  backend.onCheckLogin = async () => ({ field: "site", message: "There is no such site." });
+  await user.paste(TOKEN);
+  await within(dialog).findByText("There is no such site.");
+  expect(within(dialog).queryByRole("button", { name: "Continue" })).toBeNull();
+
+  backend.onCheckLogin = async () => undefined;
   backend.nextSession = { ...SESSION, tokenExpires: dayIn(365) };
+  await user.click(within(dialog).getByLabelText("API token"));
   await user.paste(TOKEN);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();
@@ -268,12 +286,12 @@ test("offers the renewal in the settings, but not after the day has passed", asy
   const user = await renderApp();
   const settings = await openSettings(user);
   within(settings).getByText(`The API token expires on ${shortDay(dayIn(3))}.`);
-  within(settings).getByRole("button", { name: "Renew login" });
+  within(settings).getByRole("button", { name: "Renew your login" });
 
   // The token still works, so the day was wrong.
   await changeSession({ tokenExpires: dayIn(-1) });
   await waitFor(() =>
-    expect(within(settings).queryByRole("button", { name: "Renew login" })).toBeNull(),
+    expect(within(settings).queryByRole("button", { name: "Renew your login" })).toBeNull(),
   );
   expect(within(settings).queryByText(/^The API token expires/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Renew your login" })).toBeNull();
@@ -291,6 +309,8 @@ test("shows what is wrong next to the field and keeps what was typed", async () 
   expect(screen.getByLabelText<HTMLInputElement>("API token").value).toBe("secret");
 
   backend.onCheckLogin = async () => ({ field: null, message: "Could not reach Jira." });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("API token")));
   await user.keyboard("{Enter}");
   await screen.findByText("Could not reach Jira.");
   expect(site.getAttribute("aria-invalid")).toBe("false");

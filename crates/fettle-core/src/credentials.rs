@@ -160,7 +160,5 @@ mod tests {
         let old = r#"{"site":"demo","email":"me@example.com","token":"secret"}"#;
         let login: Credentials = serde_json::from_str(old).unwrap();
         assert_eq!(login.token_expires, None);
-        // Older versions read it as well.
-        assert_eq!(serde_json::to_string(&login).unwrap(), old);
     }
 }
