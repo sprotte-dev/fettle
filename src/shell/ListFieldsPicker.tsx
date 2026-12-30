@@ -107,7 +107,14 @@ export function MainFieldsPicker({ fields = [], loadError, ...props }: Props) {
       footer={
         !isStandard && (
           <p className="note">
-            <button type="button" onClick={reset}>
+            <button
+              type="button"
+              onClick={(event) => {
+                // The button is gone afterwards, and the keys belong to the text field.
+                event.currentTarget.closest("dialog")!.querySelector("input")!.focus();
+                reset();
+              }}
+            >
               Back to the standard
             </button>
           </p>

@@ -58,9 +58,19 @@ export const Labels = ({ names }: { names: string[] }) =>
     </span>
   ));
 
-/** A text for a place that has only one row. The tooltip says the rest of a long one. */
+/** A value for a place that has only one row. If it does not fit, the tooltip has all of it. */
 export const Short = ({ text, children }: { text: string; children?: ReactNode }) => (
-  <span className="short" {...(isLong(text) && tip(text))}>
+  <span
+    className="short"
+    onPointerEnter={({ currentTarget }) => {
+      // The name of a person is cut off on its own.
+      const names = currentTarget.querySelectorAll(".person > :last-child");
+      const parts = [currentTarget, ...names];
+      const isCut = parts.some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth);
+      if (isCut) currentTarget.dataset.tip = text;
+      else delete currentTarget.dataset.tip;
+    }}
+  >
     {children ?? text}
   </span>
 );

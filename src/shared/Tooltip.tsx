@@ -5,7 +5,9 @@ import { nextTo } from "./Popover";
 import "./Tooltip.css";
 
 const DELAY = 500;
-const SIZE = { width: 280, height: 60 };
+const WIDTH = 280;
+/** Enough for most texts. The value of a field can be longer. */
+const heightOf = (text = "") => Math.max(60, Math.ceil(text.length / 30) * 20);
 
 /** Gives an element a tooltip, with the key of the action that a click on it runs. */
 export const tip = (text: string, action?: ActionId) => ({
@@ -27,7 +29,7 @@ export function Tooltip() {
       popover="manual"
       className="tooltip"
       role="tooltip"
-      style={nextTo(element, SIZE)}
+      style={nextTo(element, { width: WIDTH, height: heightOf(tip) })}
     >
       {tip} {tipKey && <kbd>{tipKey}</kbd>}
     </div>

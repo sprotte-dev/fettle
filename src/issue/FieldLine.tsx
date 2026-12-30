@@ -91,7 +91,9 @@ function ownValue(issue: Issue, id: string): ReactNode {
           issue={issue}
           label={assignee ? `Assignee: ${assignee.name}` : undefined}
         >
-          <PersonName person={assignee} none="Unassigned" />
+          <Short text={assignee?.name ?? ""}>
+            <PersonName person={assignee} none="Unassigned" />
+          </Short>
         </FieldButton>
       );
     case "duedate":
@@ -131,8 +133,8 @@ const named = (name: string, value: string) => (
 );
 
 /**
- * The lists know some values before the page of the issue is loaded. An empty field is only there when
- * the form of the issue has it: others belong to other projects.
+ * The lists know the latest value of their fields, also while the page of the issue is outdated or not
+ * loaded. An empty field is only there when the issue has it: others belong to other projects.
  */
 function otherField(
   issue: Issue,
@@ -140,13 +142,14 @@ function otherField(
   listFields: ShownField[],
   id: string,
 ): ShownField | undefined {
+  const latest = valueIn(issue, id);
   const { fields, form } = content ?? {};
-  if (id === REPORTER.id) {
-    const value = valueIn(issue, id);
-    return value === undefined ? undefined : { ...REPORTER, value: value ?? undefined };
-  }
-  if (fields) return [...fields, ...(form?.fields ?? [])].find((field) => field.id === id);
-  const field = listFields.find((field) => field.id === id);
-  const value = valueIn(issue, id);
-  return field && value ? { ...field, value } : undefined;
+  const inPage = fields ? [...fields, ...(form?.fields ?? [])] : [];
+  const field =
+    id === REPORTER.id
+      ? latest !== undefined && REPORTER
+      : (inPage.find((field) => field.id === id) ??
+        (latest && listFields.find((field) => field.id === id)));
+  if (!field) return undefined;
+  return latest === undefined ? field : { ...field, value: latest ?? undefined };
 }

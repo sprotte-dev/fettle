@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, onTestFinished, test, vi } from "vitest";
 import type { Content, Field, FieldValue, FilledField } from "../backend";
 import { announce } from "../shared/saved";
 import {
@@ -378,12 +378,31 @@ test("offers to fill in a main field that is empty, if the issue has it", async 
   await screen.findByRole("dialog", { name: "Change Reviewer of DEMO-2" });
 });
 
-test("has all of a long value in a tooltip of the line", async () => {
+test("keeps the latest value of a list while the page of the issue is outdated", async () => {
+  chooseMainFields(REVIEWER.id, SEVERITY.id);
+  chooseFields({ [REVIEWER.id]: { kind: "people", content: [SAM] }, [SEVERITY.id]: null });
+  const outdated: FieldValue = { kind: "people", content: [ME] };
+  await open({
+    fields: [filled(REVIEWER, outdated), filled(SEVERITY, HARMLESS)],
+    form: form(REVIEWER, SEVERITY),
+  });
+  expect(inLine()).toEqual(["ReviewerSam Potter", "SeverityNone"]);
+});
+
+test("has all of a value that is cut off in a tooltip of the line", async () => {
   const PLACE = field("customfield_11", "Place", "text");
   const text = "The shelf behind the counter, next to the big kettle";
   chooseMainFields(PLACE.id);
-  await open({ fields: [filled(PLACE, { kind: "text", content: text })], form: form(PLACE) });
-  expect(line().getByText(text).closest("[data-tip]")?.getAttribute("data-tip")).toBe(text);
+  const place = filled(PLACE, { kind: "text", content: text });
+  const user = await open({ fields: [place], form: form(PLACE) });
+  const tipOf = () => line().getByText(text).closest("[data-tip]")?.getAttribute("data-tip");
+  await user.hover(line().getByText(text));
+  expect(tipOf()).toBe("Change Place");
+  await user.unhover(line().getByText(text));
+  const width = vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
+  onTestFinished(() => width.mockRestore());
+  await user.hover(line().getByText(text));
+  expect(tipOf()).toBe(text);
 });
 
 test("only shows a value in the line when the user must not change it", async () => {
@@ -435,7 +454,7 @@ test("shows the main fields that the user chooses, in that order and apart from 
   await user.click(line().getByRole("button", { name: "All fields" }));
   await user.click(line().getByRole("button", { name: "Choose main fields" }));
 
-  const dialog = await picker();
+  let dialog = await picker();
   const before = optionsIn(dialog);
   expect(before.slice(0, 5)).toEqual(["Status✓", "Priority✓", "Assignee✓", "Due date✓", "Labels"]);
   // It is always in front of the key.
@@ -458,21 +477,22 @@ test("shows the main fields that the user chooses, in that order and apart from 
   // The lists stay as they are.
   expect(backend.listFields.find(({ id }) => id === TESTER.id)?.isChosen).toBe(false);
 
-  await user.click(within(dialog).getByRole("button", { name: "Back to the standard" }));
+  // The next issue has the same ones.
+  fireEvent(dialog, new Event("cancel"));
+  await user.keyboard("j");
+  await waitFor(() => expect(line().queryByText("Tester")).toBeNull());
+  expect(line().queryByRole("button", { name: /^Status/ })).toBeNull();
+  line().getByText("Updated");
+
+  await user.click(line().getByRole("button", { name: "Choose main fields" }));
+  dialog = await picker();
+  within(dialog).getByRole("button", { name: "Back to the standard" }).focus();
+  await user.keyboard("{Enter}");
+  // The button is gone, and typing goes on.
+  expect(document.activeElement).toBe(within(dialog).getByRole("combobox"));
   line().getByRole("button", { name: /^Status/ });
   expect(line().queryByText("Tester")).toBeNull();
   expect(within(dialog).queryByRole("button", { name: "Back to the standard" })).toBeNull();
-});
-
-test("remembers the main fields for every issue", async () => {
-  chooseMainFields("labels", "project");
-  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: ["kettle"] }));
-  const user = await open({});
-  const shown = () => inLine().map((text) => text.split(" ")[0]);
-  expect(shown()).toContain("Labels");
-  expect(shown()).not.toContain("Priority");
-  await user.keyboard("j");
-  await waitFor(() => expect(shown()).toContain("Labels"));
 });
 
 test("opens the choice of main fields from the settings", async () => {
