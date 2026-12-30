@@ -1,23 +1,25 @@
 // Face-on art in the window's own coordinates (1200 x 760), taken from the screenshots.
-export const n = (v) => String(Math.round(v * 100) / 100);
-const esc = (s) => s.replace(/&/g, "&amp;");
-export const T = (x, y, s, c = "", a = "") =>
+export const n = (v: number) => String(Math.round(v * 100) / 100);
+const esc = (s: string) => s.replace(/&/g, "&amp;");
+export const T = (x: number, y: number, s: string, c = "", a = "") =>
   `<text x="${n(x)}" y="${n(y + 4.5)}"${c ? ` class="${c}"` : ""}${a ? ` text-anchor="${a}"` : ""}>${esc(s)}</text>`;
 /** A text with a lighter or heavier one right behind it. */
-export const TT = (x, y, s, c, s2, c2 = "") =>
+const TT = (x: number, y: number, s: string, c: string, s2: string, c2 = "") =>
   `<text x="${n(x)}" y="${n(y + 4.5)}"${c ? ` class="${c}"` : ""}>${esc(s)}<tspan dx="6"${c2 ? ` class="${c2}"` : ' class="r"'}>${esc(s2)}</tspan></text>`;
-export const L = (d, c = "h") => `<path class="${c}" d="${d}"/>`;
-export const rect = (x, y, w, h, r, c) =>
+export const L = (d: string, c = "h") => `<path class="${c}" d="${d}"/>`;
+export const rect = (x: number, y: number, w: number, h: number, r: number, c: string) =>
   `<rect class="${c}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"${r ? ` rx="${r}"` : ""}/>`;
-const icon = (cx, cy, d, extra = "") =>
+const icon = (cx: number, cy: number, d: string, extra = "") =>
   `<g transform="translate(${n(cx - 8)} ${n(cy - 8)})"><path class="i" d="${d}"/>${extra}</g>`;
 const I = {
-  sidebar: (x, y) =>
+  sidebar: (x: number, y: number) =>
     icon(x, y, "M6 3v10", `<rect class="i" x="1.7" y="2.7" width="12.6" height="10.6" rx="2"/>`),
-  search: (x, y) => icon(x, y, "m10.2 10.2 3.3 3.3", `<circle class="i" cx="7" cy="7" r="4.3"/>`),
-  filter: (x, y) => icon(x, y, "M2.5 4.5h11M4.7 8h6.6M6.7 11.5h2.6"),
-  sort: (x, y) => icon(x, y, "M5 3v10m-2.3-2.3L5 13l2.3-2.3M11 13V3M8.7 5.3 11 3l2.3 2.3"),
-  dashboard: (x, y) =>
+  search: (x: number, y: number) =>
+    icon(x, y, "m10.2 10.2 3.3 3.3", `<circle class="i" cx="7" cy="7" r="4.3"/>`),
+  filter: (x: number, y: number) => icon(x, y, "M2.5 4.5h11M4.7 8h6.6M6.7 11.5h2.6"),
+  sort: (x: number, y: number) =>
+    icon(x, y, "M5 3v10m-2.3-2.3L5 13l2.3-2.3M11 13V3M8.7 5.3 11 3l2.3 2.3"),
+  dashboard: (x: number, y: number) =>
     icon(
       x,
       y,
@@ -31,32 +33,34 @@ const I = {
         .map(([x, y, h]) => rect(x, y, 4.6, h, 1, "i"))
         .join(""),
     ),
-  plus: (x, y) => icon(x, y, "M8 3.5v9M3.5 8h9"),
-  subtask: (x, y) => icon(x, y, "M3.5 3v6a2 2 0 0 0 2 2h1.7M12 8.5v5M9.5 11h5M6.5 4.5h6"),
-  settings: (x, y) =>
+  plus: (x: number, y: number) => icon(x, y, "M8 3.5v9M3.5 8h9"),
+  subtask: (x: number, y: number) =>
+    icon(x, y, "M3.5 3v6a2 2 0 0 0 2 2h1.7M12 8.5v5M9.5 11h5M6.5 4.5h6"),
+  settings: (x: number, y: number) =>
     icon(
       x,
       y,
       "M2.5 5h5.6m3.4 0h2M2.5 11h2m3.4 0h5.6",
       `<circle class="i" cx="9.8" cy="5" r="1.7"/><circle class="i" cx="6.2" cy="11" r="1.7"/>`,
     ),
-  close: (x, y) => icon(x, y, "m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6"),
-  link: (x, y) =>
+  close: (x: number, y: number) => icon(x, y, "m4.2 4.2 7.6 7.6m0-7.6-7.6 7.6"),
+  link: (x: number, y: number) =>
     icon(
       x,
       y,
       "M7 9a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9 7a2.6 2.6 0 0 0-3.7 0L3.1 9.2a2.6 2.6 0 0 0 3.7 3.7l.9-.9",
     ),
-  external: (x, y) =>
+  external: (x: number, y: number) =>
     icon(
       x,
       y,
       "M9.5 3h3.5v3.5M13 3 7.5 8.5M11.5 9.5V12A1.5 1.5 0 0 1 10 13.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5",
     ),
-  edit: (x, y) => icon(x, y, "m3 13 .7-2.8 7-7a1.5 1.5 0 0 1 2.1 2.1l-7 7Z"),
-  file: (x, y) => icon(x, y, "M4 2.5h5l3 3v8H4ZM9 2.5v3h3"),
+  edit: (x: number, y: number) => icon(x, y, "m3 13 .7-2.8 7-7a1.5 1.5 0 0 1 2.1 2.1l-7 7Z"),
+  file: (x: number, y: number) => icon(x, y, "M4 2.5h5l3 3v8H4ZM9 2.5v3h3"),
 };
-export const status = (kind, cx, cy) =>
+type Status = "todo" | "progress" | "done";
+const status = (kind: Status, cx: number, cy: number) =>
   kind === "done"
     ? `<circle class="k" cx="${cx}" cy="${cy}" r="6.5"/><path class="check" d="m${n(cx - 2.8)} ${n(cy + 0.2)} 2 2 3.6-4.2"/>`
     : `<circle class="s" cx="${cx}" cy="${cy}" r="5.75"/>` +
@@ -101,7 +105,9 @@ export function sidebar({ w = 200, h = 732, isNew = false } = {}) {
   );
 }
 
-const ROWS = [
+/** A group with its size, or an issue: key, title and time. */
+export type Row = [Status, string, number] | [Status, string, string, string];
+export const ROWS: Row[] = [
   ["progress", "In progress", 3],
   ["progress", "SHOP-142", "Checkout forgets the gift note after a failed ...", "15:40"],
   ["progress", "SHOP-158", "Keep the note when the basket is restored", "15:28"],
@@ -139,21 +145,25 @@ export function list({ x = 200, w = 520, rows = ROWS, narrow = false } = {}) {
     I.search(r - 21, 20) +
     L(`M${x} 40H${r}`, "e");
   let marks = rect(x + 11, 44, 24, 32 * rows.length - 8, 5, "zone");
-  rows.forEach(([kind, a, b, time], i) => {
+  rows.forEach((row, i) => {
+    const [kind, a] = row;
     const y = 40 + i * 32,
       c = y + 16;
-    if (time === undefined) {
-      o += L(`M${x} ${y}H${r}M${x} ${y + 32}H${r}`) + TT(x + 36, c, a, "b", String(b));
+    if (row.length === 3) {
+      o += L(`M${x} ${y}H${r}M${x} ${y + 32}H${r}`) + TT(x + 36, c, a, "b", String(row[2]));
     } else {
       if (i === 1) o += rect(x, y, w, 32, 0, "mark");
-      o += T(x + 40, c, a) + T(x + (narrow ? 104 : 118), c, b, "m") + T(r - 16, c, time, "", "end");
+      o +=
+        T(x + 40, c, a) +
+        T(x + (narrow ? 104 : 118), c, row[2], "m") +
+        T(r - 16, c, row[3], "", "end");
     }
     marks += status(kind, x + 23, c);
   });
   return o + `<g data-sub="3">${marks}</g>`;
 }
 
-const person = (cx, cy, initials) =>
+const person = (cx: number, cy: number, initials: string) =>
   `<circle class="s" cx="${n(cx)}" cy="${n(cy)}" r="9"/><text class="b initials" x="${n(cx)}" y="${n(cy + 2.9)}" text-anchor="middle">${initials}</text>`;
 
 export function issue({
@@ -173,7 +183,8 @@ export function issue({
     I.close(r - 21, 20) +
     L(`M${x} 40H${r}`, "e");
   title.forEach((t, i) => (o += `<text class="b xl" x="${l}" y="${n(78 + i * 23)}">${t}</text>`));
-  const fields = [
+  /** Some values are drawn below. */
+  const allFields: [name: string, value?: string, initials?: string][] = [
     ["Status"],
     ["Priority", "Highest"],
     ["Assignee", "Robin Steep", "RS"],
@@ -185,17 +196,15 @@ export function issue({
     ["Reporter", "Sam Potter", "SP"],
     ["Created", "25 Dec 2026, 17:40"],
     ["Updated", "28 Dec 2026, 15:40"],
-  ].slice(0, full ? 11 : 7);
+  ];
+  const fields = allFields.slice(0, full ? 11 : 7);
   let f = rect(l - 9, 121, w - 32, fields.length * 28 + 3, 5, "zone");
   fields.forEach(([k, val, initials], i) => {
     const y = 136.5 + i * 28;
     f +=
       T(l, y, k) +
-      (initials
-        ? person(v + 9, y, initials) + T(v + 24, y, val, "m")
-        : val
-          ? T(v, y, val, "m")
-          : "");
+      (initials ? person(v + 9, y, initials) : "") +
+      (val ? T(initials ? v + 24 : v, y, val, "m") : "");
   });
   f +=
     status("progress", v + 7, 136.5) +
@@ -214,19 +223,19 @@ export function issue({
       files(l, r + 26, 340.5) +
       "</g>"
     );
-  [
+  const text: [number, string][] = [
     [464.5, "Someone writes a note for a gift, the card is declined, and the"],
     [486.5, "second try sends the tea without the note."],
     [521.5, "The basket is restored from the last draft, which has no field for"],
     [543.5, "the note. The gift wrap is kept, so people only notice when the"],
     [565.5, "parcel arrives."],
-  ].forEach(([y, t]) => (o += T(l, y, t, "m md")));
+  ];
+  text.forEach(([y, t]) => (o += T(l, y, t, "m md")));
   o += `<g data-sub="7">` + rect(l - 9, 596, w - 32, 97, 5, "zone") + files(l, r, 612.5) + "</g>";
   o += TT(l, 717, "Subtasks", "b md", "1 of 2 done");
   return o;
 }
-export const ROW_LIST = ROWS;
-export const files = (l, r, y) =>
+const files = (l: number, r: number, y: number) =>
   TT(l, y, "Attachments", "b md", "2") +
   rect(l, y + 15, 28, 28, 4, "h") +
   I.file(l + 14, y + 29) +
@@ -246,7 +255,7 @@ export function calendar({ x = 812.5, y = 265 } = {}) {
     L(`M${x} ${y + 34}h${w}`, "e");
   o += T(x + 12.5, y + 50.5, "Mon 11 Jan 2027") + T(x + 12.5, y + 78.5, "January 2027", "b");
   o += L(`m${x + 207} ${y + 75}-3 3.5 3 3.5M${x + 225} ${y + 75}l3 3.5-3 3.5`, "i");
-  const cx = (i) => x + 24.5 + i * 32.9;
+  const cx = (i: number) => x + 24.5 + i * 32.9;
   "Mo Tu We Th Fr Sa Su".split(" ").forEach((d, i) => (o += T(cx(i), y + 106, d, "sm", "middle")));
   o += rect(cx(0) - 16.5, y + 174, 33, 28, 4, "mark");
   let day = 28;
@@ -276,12 +285,13 @@ export function search({ x = 280, y = 72, w = 640, h = 401, narrow = false } = {
   ["Go to Smart kettle", "Go to Kettle repairs", "Go to Bugs in the kettle"].forEach(
     (t, i) => (o += T(l, y + 65 + i * 32, t, "m")),
   );
-  [
+  const found: [Status, string, string, string, string][] = [
     ["progress", "KTL-58", "Kettle does not whistle when the lid is open", "High", "14:52"],
     ["done", "ROOM-19", "Descale the big kettle", "Medium", "25 Dec"],
     ["progress", "KTL-62", "App says boiling while the kettle is empty", "Highest", "14:10"],
     ["todo", "KTL-52", "Pair two phones with one kettle", "Low", "26 Dec"],
-  ].forEach(([k, key, t, p, d], i) => {
+  ];
+  found.forEach(([k, key, t, p, d], i) => {
     const c = y + 165 + i * 32;
     if (c > y + h - 44) return;
     o +=
@@ -296,18 +306,21 @@ export function search({ x = 280, y = 72, w = 640, h = 401, narrow = false } = {
 
 export function footer({ w = 1200, y = 732, keys = 6 } = {}) {
   const c = y + 14;
-  const all = [
+  const shortcuts: [string, string, number][] = [
     ["S", "Change status", 16],
     ["A", "Assign", 114],
     ["C", "Comment", 175],
     ["Esc", "Close", 249],
     ["⌘K", "Search", 316],
     ["?", "Keyboard shortcuts", 392],
-  ].slice(0, keys);
+  ];
   let o =
     `<g data-sub="10">` +
     rect(6, y + 3, keys === 6 ? 512 : 236, 22, 4, "zone") +
-    all.map(([k, t, x]) => TT(x, c, k, "b sm", t).replace('dx="6"', 'dx="4"')).join("") +
+    shortcuts
+      .slice(0, keys)
+      .map(([k, t, x]) => TT(x, c, k, "b sm", t).replace('dx="6"', 'dx="4"'))
+      .join("") +
     "</g>";
   return (
     o +
@@ -319,7 +332,7 @@ export function footer({ w = 1200, y = 732, keys = 6 } = {}) {
 }
 
 export function login({ w = 380 } = {}) {
-  const field = (y, label, value) =>
+  const field = (y: number, label: string, value?: string) =>
     T(20, y, label, "sm") +
     rect(20, y + 12, w - 40, 30, 6, "e") +
     (value ? T(29, y + 27, value, "m") : "");

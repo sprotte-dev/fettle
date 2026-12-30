@@ -1,0 +1,10 @@
+---
+interface Props {
+  /** A picture from `demo/shots.sh`. */
+  name: string;
+  alt: string;
+}
+const { name, alt } = Astro.props;
+---
+
+<img src={`/shots/${name}.png`} width="1200" height="760" loading="lazy" alt={alt} />

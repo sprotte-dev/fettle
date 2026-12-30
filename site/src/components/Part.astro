@@ -1,0 +1,16 @@
+---
+import { NAMES } from "../drawing/paper";
+
+interface Props {
+  /** Its number in the drawing. */
+  id: number;
+}
+const { id } = Astro.props;
+---
+
+<li id={`part-${id}`}>
+  <b>{NAMES[id]}</b>{" "}
+  <span>
+    <slot />
+  </span>
+</li>

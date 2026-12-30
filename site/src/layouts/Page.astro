@@ -1,0 +1,26 @@
+---
+import "../style.css";
+
+interface Props {
+  title: string;
+  description: string;
+  class?: string;
+}
+const { title, description, class: className } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#34a26b" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <slot name="head" />
+  </head>
+  <body class={className}>
+    <slot />
+  </body>
+</html>

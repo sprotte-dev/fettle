@@ -1,0 +1,25 @@
+---
+interface Props {
+  caption: string;
+  /** The keys, separated by spaces, and what they do. */
+  rows: [keys: string, action: string][];
+}
+const { caption, rows } = Astro.props;
+---
+
+<table>
+  <caption>{caption}</caption>
+  {rows.map(([keys, action]) => (
+    <tr>
+      <th scope="row">
+        {keys.split(" ").map((key, i) => (
+          <>
+            {i > 0 && " "}
+            <kbd>{key}</kbd>
+          </>
+        ))}
+      </th>
+      <td>{action}</td>
+    </tr>
+  ))}
+</table>

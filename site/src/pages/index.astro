@@ -1,0 +1,73 @@
+---
+import BackCover from "../components/BackCover.astro";
+import Bar from "../components/Bar.astro";
+import Care from "../components/Care.astro";
+import Cover from "../components/Cover.astro";
+import DailyUse from "../components/DailyUse.astro";
+import Faults from "../components/Faults.astro";
+import FirstUse from "../components/FirstUse.astro";
+import Parts from "../components/Parts.astro";
+import SectionLinks from "../components/SectionLinks.astro";
+import TechnicalData from "../components/TechnicalData.astro";
+import Page from "../layouts/Page.astro";
+---
+
+<Page
+  title="Fettle: a fast Mac app for Jira Cloud"
+  description="Fettle is a fast, keyboard-driven Mac app for Jira Cloud. It keeps your issues on your Mac and keeps working offline. Free and open source."
+>
+  <Fragment slot="head">
+    <link rel="canonical" href={Astro.site} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={Astro.site} />
+    <meta property="og:site_name" content="Fettle" />
+    <meta property="og:title" content="A fast Mac app for Jira Cloud" />
+    <meta
+      property="og:description"
+      content="Keyboard-driven, and it keeps working offline. Free and open source."
+    />
+    <meta property="og:image" content={new URL("/preview.png", Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Fettle: a fast, keyboard-driven Mac app for Jira Cloud. Below it, a line drawing of its window."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="preload"
+      href="/fonts/special-gothic.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="/fonts/special-gothic-expanded.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script>
+      import "../scripts/manual";
+      import "../scripts/apart";
+    </script>
+  </Fragment>
+
+  <a class="skip" href="#parts">
+    Skip to the manual
+  </a>
+  <Cover />
+  <Bar label="Sections" home="#cover">
+    <SectionLinks />
+  </Bar>
+  <main>
+    <Parts />
+    <FirstUse />
+    <DailyUse />
+    <Care />
+    <Faults />
+    <TechnicalData />
+  </main>
+  <BackCover />
+</Page>

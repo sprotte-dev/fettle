@@ -1,0 +1,73 @@
+---
+import { filling, login, projects } from "../drawing/figures";
+import StepDrawing from "./StepDrawing.astro";
+
+const BUILD = `git clone https://github.com/sprotte-dev/fettle
+cd fettle
+bun run install-app`;
+---
+
+<section class="first" id="first-use" aria-labelledby="first-title">
+  <h2 id="first-title">Before first use</h2>
+  <div class="warning">
+    <svg viewBox="0 0 40 36" aria-hidden="true">
+      <path d="M20 2.5 38 33.5H2Z" />
+      <path d="M20 13v11M20 28v.6" />
+    </svg>
+    <p>
+      <b>Some assembly required.</b> Fettle is in early development and has no certificate from
+      Apple yet. This is why macOS refuses to open it the first time.
+    </p>
+  </div>
+  <div class="build">
+    <h3>Download it</h3>
+    <p>
+      Download{" "}
+      <a href="https://github.com/sprotte-dev/fettle/releases/latest/download/Fettle.dmg">
+        Fettle.dmg
+      </a>
+      , open it and drag Fettle into Applications. It needs macOS 26 or later, on a Mac with Apple
+      Silicon or Intel.
+    </p>
+    <p>
+      Open Fettle. When macOS refuses, choose "Done". Then open System Settings, Privacy &amp;
+      Security, scroll down and choose "Open Anyway" next to Fettle. This is only needed once.
+    </p>
+  </div>
+  <div class="build">
+    <h3>Build it yourself</h3>
+    <p>
+      You need a Mac with <a href="https://rustup.rs">Rust</a>, <a href="https://bun.sh">Bun</a> and
+      the Xcode Command Line Tools. The last line builds Fettle and puts it into your Applications
+      folder.
+    </p>
+    <pre tabindex="0"><code>{BUILD}</code></pre>
+  </div>
+  <ol class="steps">
+    <li>
+      <StepDrawing art={login()} label="The login form of Fettle: Jira site, email and API token" />
+      <h3>1. Log in</h3>
+      <p>
+        Fettle asks for your Jira site, your email and an Atlassian API token (the kind without
+        scopes). It keeps the login in your Mac's Keychain.
+      </p>
+    </li>
+    <li>
+      <StepDrawing art={projects()} label="The list of projects in front of the sidebar" />
+      <h3>2. Choose what you want to see</h3>
+      <p>
+        Your inbox, your issues and the current sprint are there from the start. Then you pick your
+        projects, and the ones with your issues come first. <kbd>Cmd+P</kbd> changes the choice, and{" "}
+        <kbd>Shift+Cmd+P</kbd> adds filters from Jira.
+      </p>
+    </li>
+    <li>
+      <StepDrawing art={filling()} label="The store of Fettle, connected to Jira Cloud" />
+      <h3>3. Let it fill</h3>
+      <p>
+        Fettle saves the issues on your Mac and keeps them up to date. From then on you can read,
+        search and change them with or without a connection.
+      </p>
+    </li>
+  </ol>
+</section>

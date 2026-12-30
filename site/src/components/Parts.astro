@@ -1,0 +1,77 @@
+---
+import Part from "./Part.astro";
+import PartsDrawing from "./PartsDrawing.astro";
+---
+
+<section class="parts" id="parts" aria-labelledby="parts-title">
+  <div class="track" id="track">
+    <div class="stage">
+      <div class="parts-head">
+        <h2 id="parts-title">Parts</h2>
+        <p>
+          <span class="if-still">Fig. 1 shows Fettle taken apart.</span>
+          <span class="if-moving">Fig. 1 takes Fettle apart as you scroll.</span> Yours will arrive
+          assembled. Select a number to see what the part does.
+        </p>
+      </div>
+      <figure class="drawing" id="drawing">
+        <PartsDrawing />
+        <figcaption>
+          Fig. 1. The window and what is behind it. Figs. 2 to 4 show what else can be in it.
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+  <ol class="part-list">
+    <Part id={1}>
+      Your inbox, your issues, the current sprint, dashboards, saved filters, filters from Jira, and
+      the projects you choose with their boards. <kbd>Cmd+B</kbd> hides it.
+    </Part>
+    <Part id={2}>
+      <kbd>J</kbd> and <kbd>K</kbd> move through it. An open issue follows.
+    </Part>
+    <Part id={3}>
+      Empty, half full, complete. You can read them without seeing their color.
+    </Part>
+    <Part id={4}>
+      <kbd>F</kbd> filters by text, status, assignee, priority, type or label. <kbd>V</kbd> sorts
+      and groups. Every list remembers its own choice.
+    </Part>
+    <Part id={5}>
+      <kbd>Enter</kbd> opens it next to the list, with description, attachments, subtasks, links and
+      comments.
+    </Part>
+    <Part id={6}>
+      Click a value to change it, or press its key: <kbd>S</kbd> for the status, <kbd>A</kbd> to
+      assign.
+    </Part>
+    <Part id={7}>
+      Drop files on the page or paste them. Files you have looked at stay on your Mac, up to 500 MB.
+    </Part>
+    <Part id={8}>
+      <kbd>Cmd+K</kbd> finds issues and actions. Saved issues come first, then those from all of
+      Jira.
+    </Part>
+    <Part id={9}>
+      <kbd>D</kbd> opens it. Click a day or type one, such as "fri", "31 jan" or "in 2 weeks".
+    </Part>
+    <Part id={10}>
+      Shows the shortcuts for what is on the screen. <kbd>?</kbd> shows all of them.
+    </Part>
+    <Part id={11}>
+      The time of the last sync, how many changes are still waiting, and what went wrong if a sync
+      failed.
+    </Part>
+    <Part id={12}>
+      A Mac window, light or dark, built with Tauri.
+    </Part>
+    <Part id={13}>
+      A database on your Mac that holds your issues. The window reads from it and does not wait for
+      Jira. This is why it is fast.
+    </Part>
+    <Part id={14}>
+      The connection to Jira Cloud. Fettle checks it every 60 seconds and when you return to the
+      window. It may be pulled out during use.
+    </Part>
+  </ol>
+</section>

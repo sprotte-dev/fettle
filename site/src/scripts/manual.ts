@@ -1,6 +1,6 @@
 // Joins the numbers in the drawing with the list of parts. Without this file, a number is a link to its entry.
-const drawing = document.getElementById("drawing");
-const items = [...document.querySelectorAll(".part-list li")];
+const drawing = document.getElementById("drawing")!;
+const items = [...document.querySelectorAll<HTMLElement>(".part-list li")];
 const flag = document.createElement("div");
 flag.className = "flag";
 flag.hidden = true;
@@ -9,13 +9,13 @@ drawing.append(flag);
 /** The bar above the pages covers this much of the screen. */
 const BAR = 56;
 /** The number that was clicked or has the focus. */
-let pinned = null;
+let pinned: SVGElement | null = null;
 
-const piecesOf = (id) =>
+const piecesOf = (id: number) =>
   drawing.querySelectorAll(`[data-part="${id}"], [data-sub="${id}"], [data-num="${id}"]`);
 
 /** Marks a part everywhere. With a number, its description appears next to that number. */
-function show(id, number) {
+function show(id?: number, number?: SVGElement) {
   for (const marked of document.querySelectorAll(".parts .on")) marked.classList.remove("on");
   flag.hidden = true;
   if (!id) return;
@@ -26,21 +26,21 @@ function show(id, number) {
 }
 
 /** Puts the description next to the number, on the side that its line does not come from. */
-function describe(item, number) {
+function describe(item: HTMLElement, number: SVGElement) {
   flag.replaceChildren(...[...item.childNodes].map((node) => node.cloneNode(true)));
   flag.hidden = false;
   const frame = drawing.getBoundingClientRect();
-  const middle = (element) => {
+  const middle = (element: Element) => {
     const { left, top, width, height } = element.getBoundingClientRect();
     return { x: left + width / 2, y: top + height / 2, r: width / 2 + 9 };
   };
-  const { x, y, r } = middle(number.querySelector(".num"));
+  const { x, y, r } = middle(number.querySelector(".num")!);
   const dot = middle(
-    number.closest("svg").querySelector(`.dot[data-lead="${number.dataset.num}"]`),
+    number.closest("svg")!.querySelector(`.dot[data-lead="${number.dataset.num}"]`)!,
   );
   const { offsetWidth: w, offsetHeight: h } = flag;
 
-  const within = (value, min, max) => Math.max(min, Math.min(value, max));
+  const within = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
   // It moves along the number to stay on the screen, but never away from it.
   const onScreen = within(y - h / 2, BAR, innerHeight - h - 8);
   const beside = { top: within(onScreen, y + r - h, y - r) };
@@ -62,19 +62,20 @@ function describe(item, number) {
   flag.style.top = `${place.top - frame.top}px`;
 }
 
-const numberOf = (event) => event.target.closest?.("[data-num]");
-const back = () => show(pinned?.dataset.num, pinned);
+const numberOf = (event: Event) => (event.target as Element).closest<SVGElement>("[data-num]");
+const showNumber = (number: SVGElement) => show(Number(number.dataset.num), number);
+const back = () => (pinned ? showNumber(pinned) : show());
 
 drawing.addEventListener("pointerover", (event) => {
   const number = numberOf(event);
-  if (number && event.pointerType === "mouse") show(number.dataset.num, number);
+  if (number && event.pointerType === "mouse") showNumber(number);
 });
 drawing.addEventListener("pointerout", (event) => {
   if (numberOf(event) && event.pointerType === "mouse") back();
 });
 drawing.addEventListener("focusin", (event) => {
   const number = numberOf(event);
-  if (number?.matches(":focus-visible")) show(number.dataset.num, (pinned = number));
+  if (number?.matches(":focus-visible")) showNumber((pinned = number));
 });
 drawing.addEventListener("focusout", () => {
   pinned = null;
@@ -83,10 +84,10 @@ drawing.addEventListener("focusout", () => {
 drawing.addEventListener("click", (event) => {
   const number = numberOf(event);
   if (number) event.preventDefault();
-  pinned = number === pinned ? null : (number ?? null);
+  pinned = number === pinned ? null : number;
   back();
 });
-// The numbers are somewhere else now, see `apart.js`.
+// The numbers are somewhere else now, see `apart.ts`.
 drawing.addEventListener("settled", back);
 addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
@@ -100,11 +101,11 @@ items.forEach((item, index) => {
 });
 
 // The bar names the section that is on the screen.
-const links = [...document.querySelectorAll(".bar li a")];
+const links = [...document.querySelectorAll<HTMLAnchorElement>(".bar li a")];
 const observer = new IntersectionObserver(
   (entries) => {
     for (const { target, isIntersecting } of entries) {
-      const link = links.find(({ hash }) => hash === `#${target.id}`);
+      const link = links.find(({ hash }) => hash === `#${target.id}`)!;
       if (isIntersecting) link.setAttribute("aria-current", "true");
       else link.removeAttribute("aria-current");
     }
