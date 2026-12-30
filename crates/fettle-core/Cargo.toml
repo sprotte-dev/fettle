@@ -6,6 +6,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+encoding_rs = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 jiff = { workspace = true }
 reqwest = { version = "0.13", features = ["gzip", "json", "multipart", "query", "stream"] }

@@ -1,0 +1,117 @@
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 48px);
+  max-width: none;
+  height: calc(100vh - 48px);
+  max-height: none;
+  overflow: hidden;
+}
+
+.viewer::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.viewer header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.viewer h2 {
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.viewer img {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  /* Small images stay sharp. */
+  object-fit: scale-down;
+  cursor: zoom-out;
+}
+
+.viewer iframe {
+  flex: 1;
+  border: 0;
+}
+
+.viewer > p,
+.no-preview {
+  margin: auto;
+  padding: 16px;
+}
+
+.viewer p button,
+.file-page > button {
+  color: var(--patina);
+}
+
+.no-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.no-preview p {
+  flex-basis: 100%;
+  text-align: center;
+}
+
+.no-preview button {
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+
+.file-page {
+  flex: 1;
+  overflow: auto;
+  padding: 0 16px 16px;
+  outline: none;
+  cursor: auto;
+  user-select: text;
+}
+
+.file-page pre {
+  margin: 16px 0 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-page table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.file-page :is(th, td) {
+  min-width: 60px;
+  max-width: 420px;
+  padding: 5px 16px 5px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.file-page th {
+  position: sticky;
+  top: 0;
+  font-weight: 600;
+  background: var(--surface);
+}
+
+.file-page > button {
+  margin-top: 12px;
+}

@@ -15,6 +15,15 @@ export interface IssueLink {
   commentId?: string;
 }
 
+/** The ID of the attachment on this site that a link leads to. Jira has several addresses for it. */
+export function attachmentLink(url: string, site: string) {
+  const target = URL.parse(url);
+  if (target?.origin !== site) return;
+  const path =
+    /^\/(?:secure\/(?:attachment|thumbnail)|rest\/api\/\w+\/attachment\/(?:content|thumbnail))\/(\d+)(?:\/|$)/;
+  return path.exec(target.pathname)?.[1];
+}
+
 /** What the link shows if it leads to the page of an issue on this site. */
 export function issueLink(url: string, site: string): IssueLink | undefined {
   const target = URL.parse(url);

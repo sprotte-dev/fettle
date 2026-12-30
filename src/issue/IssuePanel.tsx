@@ -9,7 +9,14 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { openIssue, readIssue, type DraftField, type InboxItem, type Issue } from "../backend";
+import {
+  openIssue,
+  readIssue,
+  type Attachment,
+  type DraftField,
+  type InboxItem,
+  type Issue,
+} from "../backend";
 import type { EditorHandle } from "../editor/Editor";
 import { useNews } from "../inbox/useNews";
 import { WhatIsNew } from "../inbox/WhatIsNew";
@@ -37,7 +44,7 @@ import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
 import { Description, isCurrent } from "./Description";
 import { Fields } from "./Fields";
-import { ImageViewer } from "./ImageViewer";
+import { FileViewer } from "./FileViewer";
 import { IssueLinks } from "./IssueLinks";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
@@ -184,13 +191,16 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   }
 
   /** What lies on top of the page. */
-  const [cover, setCover] = useState<{ id: string; shows: ShownImage | "linkPicker" }>();
+  const [cover, setCover] = useState<{
+    id: string;
+    shows: ShownImage | Attachment | "linkPicker";
+  }>();
   if (cover && cover.id !== id) setCover(undefined);
   const closeCover = () => setCover(undefined);
   const linkButton = useRef<HTMLButtonElement>(null);
 
-  const showImage = (image: ShownImage) => setCover({ id, shows: image });
-  const { loading, openFile, saveFile, openInJira } = useFiles(id, showImage);
+  const show = (file: ShownImage | Attachment) => setCover({ id, shows: file });
+  const { loading, showFile, openFile, saveFile, openInJira } = useFiles(id, show);
   const uploads = use(UploadsContext);
   const fileInput = useRef<HTMLInputElement>(null);
   const incoming = useIncomingFiles((files, hasFolder) => {
@@ -342,8 +352,8 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                 value={{
                   issueId: id,
                   attachments: content?.attachments,
-                  showImage,
-                  openFile,
+                  showImage: show,
+                  showFile,
                   openInJira,
                 }}
               >
@@ -409,6 +419,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                         issueId={id}
                         attachments={content?.attachments ?? []}
                         loading={loading}
+                        onShow={showFile}
                         onOpen={openFile}
                         onSave={saveFile}
                       />
@@ -475,8 +486,10 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         }}
       />
       {cover && cover.shows !== "linkPicker" && (
-        <ImageViewer
-          image={cover.shows}
+        <FileViewer
+          issueId={id}
+          file={cover.shows}
+          onOpen={openFile}
           onSave={saveFile}
           onOpenInJira={openInJira}
           onClose={closeCover}

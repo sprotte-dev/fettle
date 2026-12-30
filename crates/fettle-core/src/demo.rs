@@ -54,6 +54,7 @@ const LABELS: [&str; 4] = [
     "good-first-task",
     "waiting-for-supplier",
 ];
+pub const SITE: &str = "https://example.atlassian.net";
 /// What a list or board of a large project can look like.
 const ISSUE_COUNT: usize = 400;
 /// The one of `priorities` that Jira fills in.
@@ -110,7 +111,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         issues: Vec::new(),
         state: SyncState {
             account: "demo".into(),
-            site: "https://example.atlassian.net".into(),
+            site: SITE.into(),
             user: me(),
             synced: now,
             fully_synced: now,

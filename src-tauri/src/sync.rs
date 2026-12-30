@@ -125,8 +125,10 @@ impl Background {
 
     #[cfg(debug_assertions)]
     pub fn show_demo(&self) {
-        self.session
-            .send_modify(|session| session.login = LoginState::Demo);
+        self.session.send_modify(|session| {
+            session.login = LoginState::Demo;
+            session.site = Some(fettle_core::demo::SITE.into());
+        });
     }
 
     pub fn session(&self) -> Session {

@@ -62,7 +62,7 @@ fn open_store() -> Result<Store, StoreError> {
 use measure::{database, open_store};
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
-/// otherwise replace the app with that page.
+/// otherwise replace the app with that page. macOS also asks for the frame that shows a PDF file.
 fn stay_in_app() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("stay-in-app")
         .on_navigation(|webview, url| {
@@ -72,7 +72,7 @@ fn stay_in_app() -> TauriPlugin<Wry> {
                 .dev_url
                 .as_ref()
                 .filter(|_| cfg!(dev));
-            is_app_url(url, dev_url)
+            is_app_url(url, dev_url) || url.scheme() == files::SCHEME
         })
         .build()
 }
@@ -113,7 +113,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, |context, request, responder| {
             let app = context.app_handle().clone();
             tauri::async_runtime::spawn(async move {
-                responder.respond(files::show_image(&app, &request.uri().to_string()).await);
+                responder.respond(files::show_file(&app, &request.uri().to_string()).await);
             });
         })
         .setup(|app| {
@@ -199,6 +199,7 @@ pub fn run() {
             issue::unfinished_fields,
             issue::read_draft,
             issue::save_draft,
+            files::preview_attachment,
             files::open_attachment,
             files::save_attachment,
             files::begin_upload,
