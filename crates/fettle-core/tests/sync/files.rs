@@ -425,6 +425,7 @@ async fn knows_which_comments_are_replies() {
     assert_eq!(all[1].parent_id, reply());
 
     // Fettle only asks for comments that are new.
+    setup.change(|jira| jira.issues[0].changed = true);
     sync(&mut syncer).await;
     assert_eq!(setup.requests_to(LIST).await, 1);
     let answer = |jira: &mut FakeJira, id: &str| {
