@@ -12,8 +12,9 @@ const initials: Plugin = {
   transform(code, id) {
     if (!id.endsWith("/src/backend.ts")) return;
     const picture = "fileUrl({ person: personId })";
-    if (!code.includes(picture)) this.error("The app asks for the pictures of people in another way now.");
-    return code.replace(picture, '`data:,${personId}`');
+    if (!code.includes(picture))
+      this.error("The app asks for the pictures of people in another way now.");
+    return code.replace(picture, "`data:,${personId}`");
   },
 };
 

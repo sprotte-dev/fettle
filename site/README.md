@@ -2,7 +2,7 @@
 
 The page is at https://fettle.sprotte.dev. Railway publishes `public/` after every merge into `main` that changes it.
 
-Kept apart from the app: nothing here is part of its build, tests or dependencies.
+Kept apart from the app: nothing here is part of its build, tests or dependencies. Only `bun run lint` and `bun run format` cover both. The drawings in `public/index.html` are generated, so a comment in front of each keeps `oxfmt` away from them.
 
 ```sh
 bun install              # once

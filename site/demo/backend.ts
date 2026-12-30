@@ -66,7 +66,15 @@ const savedFilters: SavedFilter[] = [
     name: "Bugs in the kettle",
     view: {
       list: { kind: "project", id: "2" },
-      filter: { text: "", status: [], assignee: [], priority: [], type: ["Bug"], label: [], others: {} },
+      filter: {
+        text: "",
+        status: [],
+        assignee: [],
+        priority: [],
+        type: ["Bug"],
+        label: [],
+        others: {},
+      },
       arrangement: { sort: "priority", group: "status" },
       names: {},
     },
@@ -90,7 +98,11 @@ function change(id: string, update: Partial<IssueDetails>) {
 const tellAbout = (ids: string[]) =>
   emit("sync", {
     status,
-    changed: { issues: ids, lists: [{ kind: "mine" }, ...Object.keys(lists).map(toList)], projects: false },
+    changed: {
+      issues: ids,
+      lists: [{ kind: "mine" }, ...Object.keys(lists).map(toList)],
+      projects: false,
+    },
   });
 
 function toList(key: string): ListId {
@@ -116,7 +128,10 @@ function read(list: ListId) {
 function readInbox(): InboxItem[] {
   const latest = ({ events }: InboxItem) => events.at(-1)!.created;
   return issues
-    .map((issue) => ({ issue, events: news.filter(([id]) => id === issue.id).map(([, event]) => event) }))
+    .map((issue) => ({
+      issue,
+      events: news.filter(([id]) => id === issue.id).map(([, event]) => event),
+    }))
     .filter(({ events }) => events.length > 0)
     .sort((a, b) => latest(b).localeCompare(latest(a)));
 }
@@ -185,7 +200,9 @@ function projectBoard(id: string): Board | null {
 }
 
 function create({ project, kind, ...fields }: NewIssue) {
-  const numbers = issues.flatMap(({ key }) => (key.startsWith(`${project.key}-`) ? Number(key.split("-")[1]) : []));
+  const numbers = issues.flatMap(({ key }) =>
+    key.startsWith(`${project.key}-`) ? Number(key.split("-")[1]) : [],
+  );
   const id = String(issues.length + 1);
   const key = `${project.key}-${Math.max(...numbers) + 1}`;
   const now = new Date().toISOString();
@@ -228,7 +245,14 @@ function create({ project, kind, ...fields }: NewIssue) {
   return { result: "created", key, id };
 }
 
-const NEW_FIELDS: CreateField[] = ["summary", "description", "assignee", "priority", "labels", "parent"];
+const NEW_FIELDS: CreateField[] = [
+  "summary",
+  "description",
+  "assignee",
+  "priority",
+  "labels",
+  "parent",
+];
 const FORM: CreateForm = {
   fields: NEW_FIELDS,
   required: ["summary"],
@@ -269,8 +293,14 @@ function answer(command: string, payload: Payload): unknown {
     case "read_inbox":
       return readInbox();
     case "mark_events":
-      news = news.map(([id, event]) => [id, payload.ids.includes(event.id) ? { ...event, isRead: payload.isRead } : event]);
-      return emit("sync", { status, changed: { issues: [], lists: [{ kind: "inbox" }], projects: false } });
+      news = news.map(([id, event]) => [
+        id,
+        payload.ids.includes(event.id) ? { ...event, isRead: payload.isRead } : event,
+      ]);
+      return emit("sync", {
+        status,
+        changed: { issues: [], lists: [{ kind: "inbox" }], projects: false },
+      });
     case "read_dashboards":
       return dashboards;
     case "save_dashboards":
@@ -313,14 +343,21 @@ function answer(command: string, payload: Payload): unknown {
     case "list_views":
       return [...savedFilters];
     case "save_view": {
-      const saved = { id: Number(id ?? savedFilters.length + 1), name: payload.name, view: payload.view };
+      const saved = {
+        id: Number(id ?? savedFilters.length + 1),
+        name: payload.name,
+        view: payload.view,
+      };
       const known = savedFilters.findIndex((filter) => filter.id === saved.id);
       if (known < 0) savedFilters.push(saved);
       else savedFilters[known] = saved;
       return saved.id;
     }
     case "delete_view":
-      savedFilters.splice(savedFilters.findIndex((filter) => filter.id === Number(id)), 1);
+      savedFilters.splice(
+        savedFilters.findIndex((filter) => filter.id === Number(id)),
+        1,
+      );
       return;
     case "read_board":
       return list.kind === "project" ? projectBoard(list.id) : findBoard(list);
@@ -362,9 +399,15 @@ function answer(command: string, payload: Payload): unknown {
     case "list_labels":
       return LABELS;
     case "possible_parents":
-      return search(query, issues.filter((issue) => issue.id !== id && !issue.kind?.isSubtask));
+      return search(
+        query,
+        issues.filter((issue) => issue.id !== id && !issue.kind?.isSubtask),
+      );
     case "parents_in_project":
-      return search(query, issues.filter(({ project, kind }) => project?.id === payload.projectId && !kind?.isSubtask));
+      return search(
+        query,
+        issues.filter(({ project, kind }) => project?.id === payload.projectId && !kind?.isSubtask),
+      );
     case "read_draft":
       return drafts[`${field} ${id}`] ?? null;
     case "save_draft":
@@ -391,7 +434,11 @@ function answer(command: string, payload: Payload): unknown {
         { id: "2", outward: "relates to", inward: "relates to" },
       ];
     case "about":
-      return { version: "0.1.0", database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db", canUpdate: false };
+      return {
+        version: "0.1.0",
+        database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db",
+        canUpdate: false,
+      };
     case "issue_url":
     case "project_url":
       return "";
@@ -439,7 +486,9 @@ const PICTURE = `data:image/svg+xml,${encodeURIComponent(
 
 export function start() {
   mockWindows("main");
-  mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), { shouldMockEvents: true });
+  mockIPC((command, payload) => answer(command, (payload ?? {}) as Payload), {
+    shouldMockEvents: true,
+  });
   Object.assign((window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__, {
     // The query would make a data address invalid without the "#".
     convertFileSrc: () => `${PICTURE}#`,

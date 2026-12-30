@@ -37,7 +37,9 @@ const wait = (find: () => Element | null | undefined) =>
 /** Opens a list, a board or a dashboard by its name in the sidebar. */
 async function show(name: string) {
   const item = await wait(() =>
-    [...document.querySelectorAll(".sidebar .name")].find(({ textContent }) => textContent === name),
+    [...document.querySelectorAll(".sidebar .name")].find(
+      ({ textContent }) => textContent === name,
+    ),
   );
   item.click();
   await wait(() => document.querySelector("[data-issue]"));

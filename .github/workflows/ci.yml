@@ -54,7 +54,7 @@ jobs:
           rust=false
           while IFS= read -r file; do
             case "$file" in
-              docs/*|site/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
+              docs/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
                 ;;
               # Shared across Rust and the frontend (src/shared/emojis.ts imports emojis.json;
               # package.json and bun.lock control @tauri-apps/cli and scripts.build).
@@ -63,7 +63,7 @@ jobs:
                 frontend=true
                 rust=true
                 ;;
-              src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
+              src/*|site/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
                 frontend=true
                 ;;
               crates/*|src-tauri/*|Cargo.toml|Cargo.lock)

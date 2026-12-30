@@ -15,8 +15,14 @@ body::before {
 }
 
 /* For the README: an edge around the window, and behind it the background of GitHub. */
-.framed { background: light-dark(#fff, #0d1117); }
-.framed body { height: 100vh; clip-path: inset(0 round 12px); background: var(--surface); }
+.framed {
+  background: light-dark(#fff, #0d1117);
+}
+.framed body {
+  height: 100vh;
+  clip-path: inset(0 round 12px);
+  background: var(--surface);
+}
 .framed body::after {
   content: "";
   position: fixed;
