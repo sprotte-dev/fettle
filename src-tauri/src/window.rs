@@ -16,7 +16,7 @@ const LONGEST_TRANSITION: Duration = Duration::from_secs(5);
 
 /// Set while a closed window leaves full screen. It disappears after that.
 #[derive(Default)]
-pub struct Closing(Mutex<Option<Instant>>);
+struct Closing(Mutex<Option<Instant>>);
 
 impl Closing {
     fn set(&self, since: Option<Instant>) {
@@ -54,6 +54,7 @@ pub fn show(app: &AppHandle) {
 
 /// Finishes closing a window that was in full screen.
 pub fn listen(app: &AppHandle) {
+    app.manage(Closing::default());
     let app = app.clone();
     let left_full_screen = RcBlock::new(move |_: NonNull<NSNotification>| {
         let closing = app.state::<Closing>();

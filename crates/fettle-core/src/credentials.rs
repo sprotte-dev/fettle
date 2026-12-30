@@ -1,22 +1,77 @@
 use std::env;
 
-use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
-};
 use serde::{Deserialize, Serialize};
 
-use crate::app;
-
 const ACCOUNT: &str = "jira";
-/// `errSecItemNotFound` from Apple's Security framework.
-const ITEM_NOT_FOUND: i32 = -25300;
+
+#[cfg(target_os = "macos")]
+mod system {
+    pub use security_framework::base::Error;
+    use security_framework::passwords::{
+        delete_generic_password, get_generic_password, set_generic_password,
+    };
+
+    use super::ACCOUNT;
+    use crate::app;
+
+    pub const NAME: &str = "macOS Keychain";
+    /// `errSecItemNotFound` from Apple's Security framework.
+    const ITEM_NOT_FOUND: i32 = -25300;
+
+    pub fn is_missing(error: &Error) -> bool {
+        error.code() == ITEM_NOT_FOUND
+    }
+
+    pub fn load() -> Result<Vec<u8>, Error> {
+        get_generic_password(app::ID, ACCOUNT)
+    }
+
+    pub fn save(secret: &[u8]) -> Result<(), Error> {
+        set_generic_password(app::ID, ACCOUNT, secret)
+    }
+
+    pub fn clear() -> Result<(), Error> {
+        delete_generic_password(app::ID, ACCOUNT)
+    }
+}
+
+#[cfg(windows)]
+mod system {
+    use keyring::Entry;
+    pub use keyring::Error;
+
+    use super::ACCOUNT;
+    use crate::app;
+
+    pub const NAME: &str = "Windows Credential Manager";
+
+    fn entry() -> Result<Entry, Error> {
+        Entry::new(app::ID, ACCOUNT)
+    }
+
+    pub fn is_missing(error: &Error) -> bool {
+        matches!(error, Error::NoEntry)
+    }
+
+    pub fn load() -> Result<Vec<u8>, Error> {
+        entry()?.get_secret()
+    }
+
+    pub fn save(secret: &[u8]) -> Result<(), Error> {
+        entry()?.set_secret(secret)
+    }
+
+    pub fn clear() -> Result<(), Error> {
+        entry()?.delete_credential()
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
     #[error("You are not logged in.")]
     NotLoggedIn,
-    #[error("The macOS Keychain could not be used: {0}")]
-    Keychain(#[from] security_framework::base::Error),
+    #[error("The {name} could not be used: {0}", name = system::NAME)]
+    Keychain(#[from] system::Error),
     #[error("The saved login is damaged. Log in again.")]
     Damaged,
     #[error("Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.")]
@@ -39,30 +94,30 @@ pub trait Vault {
     fn clear(&self) -> Result<(), CredentialsError>;
 }
 
-/// The macOS Keychain.
+/// The macOS Keychain or, on Windows, the Credential Manager.
 pub struct Keychain;
 
 impl Vault for Keychain {
     fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
-        match get_generic_password(app::ID, ACCOUNT) {
+        match system::load() {
             // The reason could contain parts of the login.
             Ok(json) => serde_json::from_slice(&json)
                 .map(Some)
                 .map_err(|_| CredentialsError::Damaged),
-            Err(error) if error.code() == ITEM_NOT_FOUND => Ok(None),
+            Err(error) if system::is_missing(&error) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    // Site, email and token share one Keychain item so that they always belong together.
+    // Site, email and token share one item so that they always belong together.
     fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError> {
         let json = serde_json::to_vec(credentials).expect("a login is valid JSON");
-        Ok(set_generic_password(app::ID, ACCOUNT, &json)?)
+        Ok(system::save(&json)?)
     }
 
     fn clear(&self) -> Result<(), CredentialsError> {
-        match delete_generic_password(app::ID, ACCOUNT) {
-            Err(error) if error.code() != ITEM_NOT_FOUND => Err(error.into()),
+        match system::clear() {
+            Err(error) if !system::is_missing(&error) => Err(error.into()),
             _ => Ok(()),
         }
     }

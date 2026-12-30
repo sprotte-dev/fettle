@@ -19,7 +19,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check your Jira login and save it in the macOS Keychain
+    /// Check your Jira login and save it in the macOS Keychain or the Windows Credential Manager
     Login,
     /// Load your issues and the current sprint from Jira and save them on this Mac
     Fetch,

@@ -20,8 +20,8 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 
 - **Rust** owns Jira requests, SQLite, sync and the offline queue.
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
-- **The Jira login** (site, email and API token) lives in one macOS Keychain item (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
-- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
+- **The Jira login** (site, email and API token) lives in one item of the macOS Keychain or the Windows Credential Manager (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
+- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`, on Windows `%LOCALAPPDATA%\dev.sprotte.fettle\fettle.db`.
 
 Planned layout (a Cargo workspace):
 
@@ -386,20 +386,30 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 
 **Done when:** with the certificate, a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
 
-## Later: Windows
+## Windows
 
-Mac comes first. Windows starts after the week of real work in step 8, from the same codebase.
+Same codebase, in three steps. Mac-only code lives in files named `mac.rs`, in `mac_menu.rs` and in `window.rs`. Don't build Mac paths or key names into new features.
 
-**Keep it easy until then:** put new Mac-only code in one place instead of spreading it, and don't build Mac paths or key names into new features.
+**It runs**
 
-- [ ] Store the Jira login in the Windows Credential Manager. `credentials.rs` uses Apple's `security-framework` directly, so it needs a Windows version or a library that covers both, such as `keyring`.
-- [ ] Choose the database folder per system. `store.rs` has the Mac path built in. The Mac path must stay the same so existing data is still found.
-- [ ] Use Ctrl+K instead of Cmd+K, and show the right key in the UI
-- [ ] Adapt the window: the title bar overlay is Mac-only, the UI needs a Windows font, and a closed window needs another way back than the Dock
-- [ ] Make the CLI tests work without the `HOME` variable, which Windows doesn't use for the home folder
-- [ ] Build and test on Windows and macOS with GitHub Actions
+- [x] Store the Jira login in the Windows Credential Manager
+- [x] Keep the database and files in `%LOCALAPPDATA%`. The Mac paths stay the same.
+- [x] Let the window load the app and its images, which have other addresses on Windows
+- [x] Attachments: file names that Windows allows, and the mark that a file comes from the internet
+- [x] Build and test on Windows with GitHub Actions. Every run has a `fettle.exe` to try.
+
+**It feels right**
+
+- [ ] Keep running in the tray after the window is closed, and start only once. Until then, closing the window quits Fettle.
+- [ ] Notifications that open an issue, and the number of unread issues on the taskbar
+- [ ] Texts that say "Keychain", "Finder" or "this Mac"
+- [ ] Decide between the title bar of Windows and one of our own
 - [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
-- [ ] Create an installer and decide on code signing. Without it, Windows will probably warn users.
+
+**It ships**
+
+- [ ] Installer, updates and the release workflow
+- [ ] Decide on code signing. Without it, Windows will probably warn users.
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 

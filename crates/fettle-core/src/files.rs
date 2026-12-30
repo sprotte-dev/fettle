@@ -2,28 +2,30 @@
 //! what is in them can be trusted.
 
 use std::{
-    fs::{self, File, Permissions},
+    fs::{self, File, FileTimes},
     hash::{DefaultHasher, Hash, Hasher},
     io,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{self, Command},
+    process,
     sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::SystemTime,
 };
 
-use rustix::process::{Pid, test_kill_process};
+#[cfg_attr(target_os = "macos", path = "files/mac.rs")]
+#[cfg_attr(windows, path = "files/windows.rs")]
+mod system;
+
+use system::{is_running, quarantine, replace};
 
 /// What Fettle keeps before it removes the files that nobody has looked at for the longest time.
 pub(crate) const MOST_BYTES: u64 = 500_000_000;
-/// The file system allows 255 bytes, and a copy may need a number.
-const LONGEST_NAME: usize = 200;
+/// In bytes. The file system of macOS allows 255, and a copy may need a number. Many Windows programs
+/// cannot open a file whose whole path has more than 260 characters.
+const LONGEST_NAME: usize = if cfg!(windows) { 100 } else { 200 };
 /// Files that are still on their way.
 const UNFINISHED: &str = "unfinished";
 /// Complete files that only need to last until the app closes.
 const OVERSIZED: &str = "oversized";
-/// What macOS checks before it opens a file from the internet.
-const QUARANTINE: &str = "com.apple.quarantine";
 
 /// Images that the window can show. SVG is not one of them, because it can contain scripts.
 const IMAGES: [(&str, &[&str]); 7] = [
@@ -37,7 +39,7 @@ const IMAGES: [(&str, &[&str]); 7] = [
 ];
 
 /// Types that are only looked at when they are opened. Everything else could be a program, a script
-/// or a setting, and new kinds of those appear with every version of macOS.
+/// or a setting, and new kinds of those appear with every version of macOS and Windows.
 const HARMLESS: &str = "pdf txt md csv tsv log json yaml yml \
     doc docx xls xlsx ppt pptx rtf odt ods odp pages numbers key \
     png jpg jpeg gif webp bmp avif heic tif tiff \
@@ -71,7 +73,7 @@ impl Cache {
     pub fn find(&self, account: &str, id: &str, size: Size) -> Option<PathBuf> {
         let path = first_file(&self.place(account, id, size))?;
         // Without the note, the file is only removed a little earlier.
-        let _ = File::open(&path).and_then(|file| file.set_modified(SystemTime::now()));
+        let _ = set_modified(&path, SystemTime::now());
         Some(path)
     }
 
@@ -97,11 +99,7 @@ impl Cache {
                 Some(_) => continue,
                 None => (name.as_str(), false),
             };
-            let Some(pid) = owner.parse().ok().and_then(Pid::from_raw) else {
-                continue;
-            };
-            // Signal zero only checks for the process. Keep its files on permission errors.
-            if test_kill_process(pid) == Err(rustix::io::Errno::SRCH) {
+            if owner.parse().is_ok_and(|pid| !is_running(pid)) {
                 if legacy {
                     let _ = fs::remove_file(entry.path());
                 } else {
@@ -134,7 +132,9 @@ impl Cache {
     ) -> Result<PathBuf, FileError> {
         quarantine(unfinished)?;
         // Changes in another app would look saved, but never reach Jira.
-        fs::set_permissions(unfinished, Permissions::from_mode(0o444))?;
+        let mut permissions = fs::metadata(unfinished)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(unfinished, permissions)?;
         // The Finder or another app may still need the path after the command returns.
         let oversized = fs::metadata(unfinished)?.len() > most_bytes;
         let place = if oversized {
@@ -144,7 +144,7 @@ impl Cache {
         };
         fs::create_dir_all(&place)?;
         let path = place.join(safe_name(name));
-        fs::rename(unfinished, &path)?;
+        replace(unfinished, &path)?;
         if !oversized {
             self.make_space(most_bytes, &path);
         }
@@ -209,6 +209,11 @@ impl Cache {
     }
 }
 
+/// Also of a file that is read-only.
+fn set_modified(path: &Path, time: SystemTime) -> io::Result<()> {
+    fs::set_times(path, FileTimes::new().set_modified(time))
+}
+
 /// Empty when there is no such folder.
 fn folders(folder: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -246,7 +251,9 @@ pub fn safe_name(name: &str) -> String {
             letter,
             '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         );
-        !letter.is_control() && !turns_text && !matches!(letter, '/' | '\\' | ':')
+        let is_reserved = matches!(letter, '/' | '\\' | ':')
+            || cfg!(windows) && matches!(letter, '<' | '>' | '"' | '|' | '?' | '*');
+        !letter.is_control() && !turns_text && !is_reserved
     };
     let name = name.replace(|letter| !is_kept(letter), "_");
     let is_edge = |letter: char| letter == '.' || letter.is_whitespace();
@@ -255,7 +262,33 @@ pub fn safe_name(name: &str) -> String {
         return "file".into();
     }
     let (start, ending) = split_ending(name);
-    format!("{}{ending}", shorten(start, LONGEST_NAME - ending.len()))
+    // Windows drops what `is_edge` finds at the end, and would then mark another file as downloaded.
+    let start = shorten(start, LONGEST_NAME - ending.len());
+    let start = if ending.is_empty() {
+        start.trim_end_matches(is_edge)
+    } else {
+        start
+    };
+    let mark = if is_device(start) { "_" } else { "" };
+    format!("{mark}{start}{ending}")
+}
+
+/// Whether Windows would open a device instead of a file. The ending does not matter to it.
+fn is_device(name: &str) -> bool {
+    let start = name.split('.').next().unwrap_or_default().trim_end();
+    let start = start.to_ascii_uppercase();
+    let numbered = start
+        .strip_prefix("COM")
+        .or_else(|| start.strip_prefix("LPT"));
+    let is_port = |number: &str| {
+        let mut letters = number.chars();
+        matches!(letters.next(), Some('1'..='9' | '¹' | '²' | '³')) && letters.next().is_none()
+    };
+    cfg!(windows)
+        && (matches!(
+            &*start,
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        ) || numbered.is_some_and(is_port))
 }
 
 /// The ending includes its dot. A very long one is not an ending.
@@ -342,28 +375,16 @@ pub fn save_copy(file: &Path, folder: &Path, name: &str) -> Result<String, FileE
     Ok(copy)
 }
 
-/// Marks a file as downloaded. macOS then checks it before it runs, and asks the user.
-fn quarantine(path: &Path) -> io::Result<()> {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH);
-    let seconds = now.unwrap_or_default().as_secs();
-    let status = Command::new("/usr/bin/xattr")
-        .args(["-w", QUARANTINE, &format!("0081;{seconds:x};Fettle;")])
-        .arg(path)
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other("macOS could not mark it as downloaded"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::{
+        process::{Command, Stdio},
+        time::Duration,
+    };
 
     use tempfile::TempDir;
 
-    use super::*;
+    use super::{system::is_quarantined, *};
 
     fn cache() -> (TempDir, Cache) {
         let folder = TempDir::new().unwrap();
@@ -377,22 +398,17 @@ mod tests {
         path
     }
 
-    fn is_quarantined(path: &Path) -> bool {
-        let list = Command::new("/usr/bin/xattr").arg(path).output().unwrap();
-        String::from_utf8(list.stdout).unwrap().contains(QUARANTINE)
-    }
-
     #[test]
     fn startup_only_removes_transfers_of_processes_that_have_exited() {
         let (_folder, cache) = cache();
         let upload = unfinished(&cache, "first chunk");
         let folder = cache.folder.join(UNFINISHED);
-        let parent = rustix::process::getppid().unwrap();
-        let download = folder.join(parent.to_string()).join("1");
+        let download = folder.join(system::other_process().to_string()).join("1");
         fs::create_dir_all(download.parent().unwrap()).unwrap();
         fs::write(&download, "in progress").unwrap();
 
-        let mut child = Command::new("/usr/bin/true").spawn().unwrap();
+        let mut program = Command::new("hostname");
+        let mut child = program.stdout(Stdio::null()).spawn().unwrap();
         let abandoned = folder.join(child.id().to_string());
         let legacy = folder.join(format!("{}-0", child.id()));
         fs::create_dir(&abandoned).unwrap();
@@ -419,9 +435,27 @@ mod tests {
         let long = safe_name(&format!("{}.pdf", "ü".repeat(300)));
         assert!(long.len() <= LONGEST_NAME && long.ends_with("ü.pdf"));
         let split = safe_name(&format!("a{}.pdf", "ü".repeat(300)));
-        assert_eq!(split.len(), 199);
+        assert_eq!(split.len(), LONGEST_NAME - 1);
         assert!(split.ends_with("ü.pdf"));
         assert!(safe_name(&format!("a.{}", "b".repeat(300))).len() <= LONGEST_NAME);
+        let program = format!("{}.exe", "a".repeat(LONGEST_NAME - 5));
+        assert_eq!(
+            safe_name(&format!("{program} .{}", "b".repeat(30))),
+            program
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn names_work_on_windows() {
+        assert_eq!(safe_name("a<b>c\"d|e?f*.pdf"), "a_b_c_d_e_f_.pdf");
+        assert_eq!(safe_name("nul"), "_nul");
+        assert_eq!(safe_name("Con.tea.pdf"), "_Con.tea.pdf");
+        assert_eq!(safe_name("AUX .txt"), "_AUX .txt");
+        assert_eq!(safe_name("com1.log"), "_com1.log");
+        assert_eq!(safe_name("LPT².log"), "_LPT².log");
+        assert_eq!(safe_name("com10.log"), "com10.log");
+        assert_eq!(safe_name("Contact.vcf"), "Contact.vcf");
     }
 
     #[test]
@@ -442,6 +476,12 @@ mod tests {
             "link.webloc",
             "pdf",
             "tea.pdf.scpt",
+            "tea.exe",
+            "tea.bat",
+            "tea.lnk",
+            "tea.url",
+            "tea.reg",
+            "tea.msi",
         ] {
             assert!(!is_harmless(Path::new(name)), "{name}");
         }
@@ -494,6 +534,25 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_file_replaces_the_one_with_the_same_id() {
+        let (_folder, cache) = cache();
+        let keep = |content| {
+            let file = unfinished(&cache, content);
+            cache
+                .keep(&file, "me", "1", Size::Small, "picture")
+                .unwrap()
+        };
+        let created = |path| fs::metadata(path).unwrap().created().unwrap();
+        let old = created(keep("old"));
+        std::thread::sleep(Duration::from_millis(50));
+
+        let path = keep("new");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        // The age of a picture decides when it is downloaded again.
+        assert!(created(path) > old);
+    }
+
+    #[test]
     fn oversized_files_can_be_opened_and_saved_without_evicting_cached_files() {
         let (folder, cache) = cache();
         let keep = |account, id, text| {
@@ -531,7 +590,7 @@ mod tests {
         };
         for (id, age) in [("1", 20), ("2", 30)] {
             let time = SystemTime::now() - Duration::from_secs(age);
-            File::open(keep(id)).unwrap().set_modified(time).unwrap();
+            set_modified(&keep(id), time).unwrap();
         }
         let is_there = |id: &str| cache.place("me", id, Size::Full).exists();
 
