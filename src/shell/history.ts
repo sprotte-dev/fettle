@@ -25,7 +25,10 @@ interface OpenIssue {
 
 /** Where the user has scrolled to, from where the texts begin. It changes without rendering. */
 export interface Spot {
+  /** Missing until the page has been somewhere. Far above the texts for its very top. */
   top?: number;
+  /** Whether the user has seen the older comments, which the issue does not come with. */
+  hasOlder?: boolean;
 }
 
 export interface History {
@@ -106,7 +109,9 @@ export function openIssue(
     },
   };
   // Otherwise, moving through a list would fill the way back with everything on the way.
-  return isPassing && open ? replace({ ...history, future: [] }, next) : go(history, next);
+  return isPassing && open && !isOpen
+    ? replace({ ...history, future: [] }, next)
+    : go(history, next);
 }
 
 /** The issue no longer covers the list. */

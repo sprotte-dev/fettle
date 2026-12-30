@@ -323,11 +323,10 @@ function Window({ savers, session, isNew }: Props) {
       },
       isNarrow: () => narrow().matches,
       closeIssue: () => setHistory((history) => go(history, withoutIssue(history.route))),
-      leaveGoneIssue: () =>
-        setHistory((history) => {
-          const id = history.route.issue?.id;
-          return clean(history, (route) => (route.issue?.id === id ? withoutIssue(route) : route));
-        }),
+      leaveGoneIssue: (id) =>
+        setHistory((history) =>
+          clean(history, (route) => (route.issue?.id === id ? withoutIssue(route) : route)),
+        ),
       pick(field, issue, anchor) {
         if (typeof field === "object" && field.type === "longText") {
           return actions.parts.panel?.editField?.(field.id);

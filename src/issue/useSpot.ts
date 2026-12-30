@@ -11,7 +11,7 @@ function startOf(page: HTMLElement) {
 }
 
 export function saveSpot(page: HTMLElement, spot: Spot) {
-  spot.top = page.scrollTop > 0 ? page.scrollTop - startOf(page) : undefined;
+  spot.top = page.scrollTop > 0 ? page.scrollTop - startOf(page) : -Infinity;
 }
 
 /**
@@ -37,7 +37,7 @@ export function useSpot(
     function place() {
       const comment = wanted && page.querySelector(`[data-comment="${CSS.escape(wanted.id)}"]`);
       if (isReturning) {
-        page.scrollTop = startOf(page) + (spot.top ?? 0);
+        page.scrollTop = Math.max(0, startOf(page) + spot.top!);
       } else if (comment) {
         const { top, height } = comment.getBoundingClientRect();
         const space = Math.max((page.clientHeight - height) / 2, MARGIN);

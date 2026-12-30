@@ -174,8 +174,8 @@ export function IssuePanel(props: Props) {
   const isGone = details === null;
   const leaveGone = useEffectEvent(shell.leaveGoneIssue);
   useEffect(() => {
-    if (isGone) leaveGone();
-  }, [isGone]);
+    if (isGone) leaveGone(id);
+  }, [isGone, id]);
 
   useLayoutEffect(() => {
     // They scroll on their own next to the texts.
@@ -342,6 +342,7 @@ export function IssuePanel(props: Props) {
                       isCurrent={!isLoading && loadError === undefined}
                       fresh={freshComments}
                       wanted={wanted}
+                      spot={spot}
                       onLeave={focusPage}
                     >
                       <CommentForm

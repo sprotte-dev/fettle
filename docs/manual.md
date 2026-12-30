@@ -104,7 +104,7 @@ Lists can also show the fields of your Jira, such as a reviewer or story points.
 
 Columns that you don't need can be hidden: press H, or rest on the header of a column and click the crossed-out eye. This only changes what Fettle shows, nothing in Jira. The top right then says how many are hidden, and the end of the board lists them with their number of cards. A click there shows a column again, and a card dropped there moves into it. The keys skip hidden columns, but S still offers every status, and Fettle says so when a card moves into a hidden column. Each board remembers its own choice, also for its saved filters. When columns change in Jira, new ones are visible, and renamed ones stay hidden. Only a column that gets a new name and new statuses at once counts as new.
 
-A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you filter by, but not another order or grouping. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
 ## Dashboards
 

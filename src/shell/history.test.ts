@@ -55,8 +55,10 @@ test("no step leads to what is on the screen already", () => {
   const passedBack = openIssue(linked, tea, { isPassing: true });
   expect(goBack(passedBack).route.issue).toBeUndefined();
 
-  const passedOn = openIssue(goBack(linked), kettle, { isPassing: true });
-  expect(passedOn.future).toEqual([]);
+  const back = goBack(linked);
+  expect(openIssue(back, tins, { isPassing: true }).future).toEqual([]);
+  // The first row stays selected when there is nothing above it.
+  expect(openIssue(back, tea, { isPassing: true }).future).toEqual([linked.route]);
 });
 
 test("leaves out what is gone", () => {

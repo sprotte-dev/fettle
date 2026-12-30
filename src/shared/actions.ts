@@ -52,7 +52,7 @@ export interface Shell {
   isNarrow: () => boolean;
   closeIssue: () => void;
   /** The open issue is no longer saved, so there is no way back to it. */
-  leaveGoneIssue: () => void;
+  leaveGoneIssue: (id: string) => void;
   /**
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.

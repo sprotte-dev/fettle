@@ -463,6 +463,10 @@ test("goes back from a linked issue to the same place, unless the user is writin
 
   await user.click(screen.getByRole("button", { name: "Go forward" }));
   screen.getByRole("article", { name: "DEMO-3" });
+  await user.click(screen.getByRole("button", { name: "Go back" }));
+  page.scrollTo({ top: 0 });
+  await user.keyboard("{Escape}{Meta>}{ArrowLeft}{/Meta}");
+  expect(screen.getByRole("article", { name: "DEMO-2" }).scrollTop).toBe(0);
 });
 
 test("does not open a linked issue when the user has gone on", async () => {
@@ -632,6 +636,12 @@ test("adds the older comments above without moving what the user reads", async (
   expect(screen.queryByRole("button", { name: /older/ })).toBeNull();
   expect(document.activeElement).toBe(page);
   vi.restoreAllMocks();
+
+  // They are there again when the user comes back.
+  await user.keyboard("{Escape}");
+  expect(screen.queryByText("First")).toBeNull();
+  await user.keyboard("{Meta>}{ArrowLeft}{/Meta}");
+  await screen.findByText("First");
 });
 
 test("keeps all comments when a new one replaces the first of the latest", async () => {

@@ -5,6 +5,7 @@ import { PersonName } from "../shared/Avatar";
 import { fullDate } from "../shared/dates";
 import { RichText } from "../shared/RichText";
 import { SETTLED } from "../shared/useIssue";
+import type { Spot } from "../shell/history";
 
 interface Props {
   details: IssueDetails;
@@ -14,6 +15,7 @@ interface Props {
   fresh: ReadonlySet<string>;
   /** The one that the user wants to see. */
   wanted: { id: string } | undefined;
+  spot: Spot;
   /** Gives the focus back to the page when the button that had it is gone. */
   onLeave: () => void;
   /** Where the user writes a new one. */
@@ -21,10 +23,10 @@ interface Props {
 }
 
 /** An issue comes with its latest comments. The older ones are loaded when the user wants them. */
-export function Comments({ details, isCurrent, fresh, wanted, onLeave, children }: Props) {
+export function Comments({ details, isCurrent, fresh, wanted, spot, onLeave, children }: Props) {
   const { tell } = useActions().shell;
   const { commentCount, comments: latest } = details;
-  const { older, error, isLoading, load, section } = useOlder(details, onLeave);
+  const { older, error, isLoading, load, section } = useOlder(details, spot, onLeave);
   const comments = [...older, ...latest];
   const missing = commentCount - comments.length;
   /** The last one that has stood out long enough, or that is missing. */
@@ -88,7 +90,7 @@ export function Comments({ details, isCurrent, fresh, wanted, onLeave, children 
   );
 }
 
-function useOlder({ id, comments, detailsFrom }: IssueDetails, onLeave: () => void) {
+function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLeave: () => void) {
   const section = useRef<HTMLElement>(null);
   const [loaded, setLoaded] = useState<Comment[]>();
   const [error, setError] = useState<string>();
@@ -112,6 +114,7 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, onLeave: () => vo
         place.current = { comment, top: comment.getBoundingClientRect().top, hadFocus };
       }
       setLoaded(all);
+      spot.hasOlder = true;
       return { all };
     } catch (error) {
       return isLatest() ? { error: String(error) } : {};
@@ -127,6 +130,11 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, onLeave: () => vo
     setLoading(false);
     return outcome;
   }
+
+  const loadAgain = useEffectEvent(() => {
+    if (spot.hasOlder && !loaded) load();
+  });
+  useEffect(() => loadAgain(), [spot]);
 
   // The older ones are not part of the issue, so its new version does not bring them along.
   const reload = useEffectEvent(() => loaded && request());
