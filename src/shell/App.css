@@ -232,10 +232,27 @@ body:has(.split-edge:active) {
 }
 
 .rejected p {
+  display: flex;
   flex: 1;
-  max-height: 60px;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  /* Only for unusually long answers of Jira. The rest fits into the smallest window. */
+  max-height: calc(100vh - 100px);
   overflow-y: auto;
+  overflow-wrap: anywhere;
   user-select: text;
+}
+
+/* Together with the bar for lost uploads. Both have to fit. */
+.rejected:has(~ .rejected) p,
+.rejected ~ .rejected p {
+  max-height: calc(50vh - 60px);
+}
+
+/* It can contain a long text. The reason below must be visible without scrolling. */
+.rejected strong {
+  max-height: 40px;
+  overflow-y: auto;
 }
 
 .rejected button {

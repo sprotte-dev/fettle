@@ -168,6 +168,8 @@ pub struct FakeJira {
     pub project_type: Option<&'static str>,
     /// Issues of a service project that nobody has requested in its portal.
     pub has_no_requests: bool,
+    /// Someone makes a comment public right before Jira gets its new text.
+    pub publishes_before_edits: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
     /// The next request for the formatting gets no answer. Turns `false` when it arrives.

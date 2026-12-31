@@ -753,6 +753,8 @@ test("keeps a rejected text while there is another unsent one", async () => {
   await user.click(await screen.findByRole("button", { name: "Edit" }));
 
   await screen.findByText("Finish the other unsent comment first.");
+  // The reason still counts for the other buttons.
+  screen.getByText("No");
   expect(backend.drafts["comment 2"].text).toBe("Newer");
   expect(backend.requests).toEqual([]);
 });

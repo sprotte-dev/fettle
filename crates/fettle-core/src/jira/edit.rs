@@ -227,15 +227,20 @@ impl JiraClient {
         }
     }
 
-    /// Changes only the text. Jira keeps the thread, who can see the comment and the mark.
+    /// Changes only the text. Jira keeps the thread, who can see the comment and the mark. A text
+    /// for the team also makes the comment internal, in case someone has just published it.
     pub(crate) async fn change_comment(
         &self,
         issue_id: &str,
         comment_id: &str,
         body: &Value,
+        is_internal: bool,
     ) -> Result<(), JiraError> {
         let what = format!("/comment/{comment_id}");
-        let body = json!({ "body": body });
+        let mut body = json!({ "body": body });
+        if is_internal {
+            body["properties"] = json!([only_team()]);
+        }
         let response = self.change(Method::PUT, issue_id, &what, &body).await?;
         let _: RawComment = self.read(response).await?;
         Ok(())
@@ -402,8 +407,12 @@ fn comment_path(issue_id: &str, comment_id: &str) -> String {
 fn internal(body: &Value, mark: &str) -> Value {
     json!({
         "body": body,
-        "properties": [marked(mark), { "key": VISIBILITY, "value": { "internal": true } }],
+        "properties": [marked(mark), only_team()],
     })
+}
+
+fn only_team() -> Value {
+    json!({ "key": VISIBILITY, "value": { "internal": true } })
 }
 
 fn marked(mark: &str) -> Value {
