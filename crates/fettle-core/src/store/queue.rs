@@ -452,51 +452,49 @@ fn add(
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
-    // What the user knows about a rejected status can be all that it contains, although Jira has
-    // something else by now. Then the sync has to tell so.
-    let is_needless = |edit: &Edit| match edit {
-        Edit::Status(new) => {
-            edit.is_in(&details) && (new.fields.is_empty() || details.is_current())
-        }
-        _ => true,
-    };
-    // Nobody picks the status that they see, so this comes from a rejected change.
-    let is_again = new.edit.is_same_value(new.before.as_ref());
-    let earlier = unsent
+    let mut waiting: Vec<_> = unsent
         .into_iter()
-        .rfind(|change| change.is_about_the_same(&new));
-    let is_waiting = earlier
-        .as_ref()
-        .is_some_and(|earlier| new.edit.is_same_value(Some(&earlier.edit)));
-    let before = match earlier {
-        // Jira never sees the earlier edit, only the latest one.
-        Some(earlier) if !earlier.may_have_arrived => {
-            let mut before = earlier.before;
-            // What the user has filled in for the earlier status still belongs into the issue.
-            if let (Edit::Status(latest), Edit::Status(earlier)) = (&mut new.edit, earlier.edit) {
-                before = earlier.before_both(before, new.before);
-                latest.keep(earlier.fields);
+        .filter(|change| change.is_about_the_same(&new))
+        .collect();
+    // Jira never sees this one, only the new edit.
+    let replaced = waiting.pop_if(|change| !change.may_have_arrived);
+    let earlier = waiting.pop();
+    // What the user knows about a status can be out of date, above all after a rejection. So it is
+    // only left out if the issue gets it anyway.
+    let is_needless = |edit: &Edit, before: Option<&Edit>| {
+        let comes_anyway = match (edit, &earlier) {
+            (Edit::Status(_), Some(earlier)) => edit.is_same_value(Some(&earlier.edit)),
+            (Edit::Status(new), None) => {
+                edit.is_in(&details) && (new.fields.is_empty() || details.is_current())
             }
-            let is_undone =
-                !is_again && matches!(&new.edit, Edit::Status(new) if new.fields.is_empty());
-            if new.edit.is_same_value(before.as_ref()) && (is_undone || is_needless(&new.edit)) {
-                db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
-            } else {
-                db.execute(
-                    "UPDATE changes SET edit = ?2, before = ?3, revision = revision + 1, attempts = 0
-                     WHERE id = ?1",
-                    params![earlier.id, json(&new.edit), before.as_ref().map(json)],
-                )?;
-            }
-            return Ok(());
+            _ => true,
+        };
+        comes_anyway && edit.is_same_value(before)
+    };
+    if let Some(replaced) = replaced {
+        let mut before = replaced.before;
+        // What the user has filled in for the earlier status still belongs into the issue.
+        if let (Edit::Status(latest), Edit::Status(replaced)) = (&mut new.edit, replaced.edit) {
+            before = replaced.before_both(before, new.before);
+            latest.keep(replaced.fields);
         }
-        Some(earlier) => match &earlier.edit {
-            Edit::Status(status) => status.before_both(Some(earlier.edit.clone()), new.before),
-            _ => Some(earlier.edit),
-        },
+        if is_needless(&new.edit, before.as_ref()) {
+            db.execute("DELETE FROM changes WHERE id = ?1", [replaced.id])?;
+        } else {
+            db.execute(
+                "UPDATE changes SET edit = ?2, before = ?3, revision = revision + 1, attempts = 0
+                 WHERE id = ?1",
+                params![replaced.id, json(&new.edit), before.as_ref().map(json)],
+            )?;
+        }
+        return Ok(());
+    }
+    let before = match earlier.as_ref().map(|earlier| &earlier.edit) {
+        Some(edit @ Edit::Status(status)) => status.before_both(Some(edit.clone()), new.before),
+        Some(edit) => Some(edit.clone()),
         None => new.before,
     };
-    if new.edit.is_same_value(before.as_ref()) && (is_waiting || is_needless(&new.edit)) {
+    if is_needless(&new.edit, before.as_ref()) {
         return Ok(());
     }
     db.execute(

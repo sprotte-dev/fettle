@@ -538,14 +538,19 @@ async fn trying_a_status_without_fields_again_does_not_vanish() {
     let id = setup.store().changes().unwrap().rejected[0].id;
     setup.store().retry_change(id).unwrap();
     assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    // Another choice and back again is no undo, because Jira never had it.
+    let pick = |id: &str, seen: &str| {
+        let before = Some(to(seen, vec![]));
+        let edit = to(id, vec![]);
+        setup.store().change_from("1", edit, before).unwrap();
+    };
+    pick("1", "2");
+    pick("2", "1");
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
     // Taking back what is not sent yet still leaves nothing to do.
     let undo = "DELETE FROM changes";
     setup.connection().execute(undo, []).unwrap();
-    change(&setup, to("2", vec![]));
-    let before = Some(to("2", vec![]));
-    setup
-        .store()
-        .change_from("1", to("1", vec![]), before)
-        .unwrap();
+    pick("2", "1");
+    pick("1", "2");
     assert!(is_settled(&setup));
 }
