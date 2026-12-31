@@ -5,6 +5,9 @@ use super::{
     FakeIssue, FakeJira, ME, PROJECT, SPRINT_FIELD, expands, issue::full, ok, param, refused,
 };
 
+/// How many comments the search sends with an issue.
+const LATEST_COMMENTS: usize = 20;
+
 impl FakeJira {
     pub(super) fn answer_search(&mut self, request: &Request) -> ResponseTemplate {
         if self.fails_to_search {
@@ -55,6 +58,13 @@ impl FakeJira {
                 let mut ids = ids.trim_end_matches(')').split(',');
                 return ids.any(|id| id == issue.id.to_string());
             }
+            let is_mentioned = || {
+                let texts = json!([issue.comments, issue.fields["description"]]);
+                texts.to_string().contains("mention")
+            };
+            if jql.starts_with("text ~ currentUser()") {
+                return issue.changed && is_mentioned();
+            }
             if jql.starts_with("text ~") {
                 let is_in = |project| jql.contains(&format!("project = {project} "));
                 return !jql.contains("project = ") || is_in(issue.project);
@@ -75,15 +85,11 @@ impl FakeJira {
                 return issue.changed && issue.fields.as_object().unwrap().iter().any(names_user);
             }
             if jql.contains("reporter = currentUser()") {
-                let is_mentioned = || {
-                    let texts = json!([issue.comments, issue.fields["description"]]);
-                    jql.contains("text ~") && texts.to_string().contains("mention")
-                };
                 return issue.changed
                     && (issue.assignee.as_deref() == Some(user)
                         || issue.fields["reporter"]["accountId"] == user
                         || (issue.is_watched && jql.contains("watcher"))
-                        || is_mentioned());
+                        || (jql.contains("text ~") && is_mentioned()));
             }
             // Boards and projects.
             if jql.contains("project = ") || jql.contains("filter = ") {
@@ -124,7 +130,13 @@ impl FakeJira {
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => for_list(issue, with_transitions, &self.form_of_done()),
+                _ => {
+                    let mut body = for_list(issue, with_transitions, &self.form_of_done());
+                    let comments = body["fields"]["comment"]["comments"].as_array_mut();
+                    let comments = comments.unwrap();
+                    comments.drain(..comments.len().saturating_sub(LATEST_COMMENTS));
+                    body
+                }
             })
             .collect();
         let next = matches.next().map(|_| (start + most).to_string());
@@ -192,7 +204,7 @@ impl FakeJira {
         let with_transitions = expands("transitions");
         let issues = self.issues.iter();
         let found: Vec<_> = issues
-            .filter(|issue| self.missing_details != Some(issue.id))
+            .filter(|issue| !self.is_logged_out && self.missing_details != Some(issue.id))
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
                 let mut body = for_list(issue, with_transitions, &self.form_of_done());

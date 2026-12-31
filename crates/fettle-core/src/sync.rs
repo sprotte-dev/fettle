@@ -1,4 +1,4 @@
-use std::{fs::File, io, mem, time::Duration};
+use std::{collections::HashMap, fs::File, io, mem, time::Duration};
 
 use jiff::Timestamp;
 use tokio::task::spawn_blocking;
@@ -49,6 +49,8 @@ pub struct Syncer {
     lists: Lists,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
+    /// The version of every issue whose older comments the inbox has read, by ID.
+    older_comments_read: HashMap<String, Timestamp>,
 }
 
 impl Syncer {
@@ -70,6 +72,7 @@ impl Syncer {
             alerts: Vec::new(),
             lists: Lists::default(),
             sprint_field: None,
+            older_comments_read: HashMap::new(),
         })
     }
 

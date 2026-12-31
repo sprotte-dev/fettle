@@ -23,7 +23,9 @@ impl FakeJira {
         let method = request.method.as_str();
         let has_customers = self.has_customers;
         let form_of_done = self.form_of_done();
-        let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
+        let is_visible = !self.is_logged_out;
+        let mut issues = self.issues.iter_mut().filter(|_| is_visible);
+        let Some(issue) = issues.find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
         };

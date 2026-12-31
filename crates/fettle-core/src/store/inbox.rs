@@ -14,7 +14,7 @@ use super::{
     queue, read_ids, save_setting, setting, sync_state,
 };
 use crate::{
-    inbox::{Alert, Event, InboxItem},
+    inbox::{Alert, Event, InboxItem, News},
     issue::IssueDetails,
     list::{ListId, ListState},
 };
@@ -148,17 +148,21 @@ impl Store {
             .collect();
         let mut changed = Changed::default();
         let mut alerts = Vec::new();
+        // The new comments that the user has answered. If someone has edited one of them after that,
+        // nobody knows whether the user has seen the mention.
+        let mut answered_comments = HashSet::new();
 
         for (issue_id, event) in &update.events {
-            if let Some(comment_id) = event.edited_comment_id()
-                && mentioned_before(&transaction, &account, comment_id)?
-            {
-                continue;
-            }
             let is_answered = update
                 .answered
                 .get(issue_id)
                 .is_some_and(|answered| event.created <= *answered);
+            if let Some(comment_id) = event.edited_comment_id()
+                && (is_answered || !answered_comments.contains(comment_id))
+                && mentioned_before(&transaction, &account, comment_id)?
+            {
+                continue;
+            }
             let is_read = is_first || is_answered;
             let is_new = transaction.execute(
                 "INSERT OR IGNORE INTO events
@@ -177,6 +181,9 @@ impl Store {
                 continue;
             }
             changed.lists.insert(ListId::Inbox);
+            if is_answered && let News::Comment { comment_id, .. } = &event.news {
+                answered_comments.insert(comment_id.as_str());
+            }
             if !is_read
                 && event.news.is_urgent()
                 && let Some(issue) = issues.get(issue_id)
@@ -305,7 +312,7 @@ mod tests {
     use jiff::SignedDuration;
 
     use super::*;
-    use crate::{inbox::News, issue::Person, store::SyncState};
+    use crate::{issue::Person, store::SyncState};
 
     #[test]
     fn old_news_disappear_and_unread_ones_later() {

@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// How often lists are checked that the user is not looking at.
-const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
+pub(super) const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
 /// Of a project, filter or release.
 const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
@@ -44,7 +44,7 @@ pub(super) struct Lists {
     choices_tried: Option<Instant>,
     /// The inbox is loaded once in every round.
     needs_inbox: bool,
-    checked: HashMap<ListId, Instant>,
+    pub(super) checked: HashMap<ListId, Instant>,
     /// These continue where they stopped, even if another list comes in between.
     loading: Vec<Loading>,
     /// The fields that the user has chosen for lists, as far as they have to be loaded.
@@ -638,7 +638,7 @@ fn unless_failed<T>(
 }
 
 /// Whether other requests may still succeed.
-fn concerns_only_the_request(error: &JiraError) -> bool {
+pub(super) fn concerns_only_the_request(error: &JiraError) -> bool {
     !matches!(
         error,
         JiraError::LoginRejected | JiraError::RateLimited { .. } | JiraError::Unreachable { .. }
