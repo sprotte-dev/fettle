@@ -49,6 +49,7 @@ test("nothing comes from what is damaged or has another form", () => {
   for (const saved of [null, "", '{"name":', "null", "5", "[null]", "{}"]) {
     expect(parseSaved(saved, isNamed)).toBeUndefined();
   }
+  for (const saved of ["5", "null"]) expect(parseSaved(saved, () => true)).toBeUndefined();
   expect(parseSaved('{"name":"Tea"}', isNamed)).toEqual({ name: "Tea" });
 });
 

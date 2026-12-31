@@ -183,7 +183,7 @@ Changes show immediately and reach Jira in the background. Without a connection 
 
 ## If something goes wrong
 
-If Fettle cannot show a list, a board or an issue because of an error of its own, it says so in that place. Everything else keeps working. "Try again" loads the place once more, and the message is gone as soon as you go somewhere else. If the error affects the whole window, you can also go to "My issues", which closes the other tabs, or reload Fettle. Unsent texts are saved before that, and Fettle does not reload while it cannot save one.
+If Fettle cannot show a list, a board or an issue because of an error of its own, it says so in that place. Everything else keeps working. "Try again" loads the place once more, without filters that are not saved, and the message is gone as soon as you go somewhere else. If the error affects the whole window, you can also go to "My issues", which closes the other tabs, or reload Fettle. Unsent texts are saved before that, and Fettle does not reload while it cannot save one.
 
 If the sync stops because of an error, the bottom right corner says so. It starts again on its own, after a minute at first and later after up to 15 minutes, or when you come back to the window.
 

@@ -18,12 +18,17 @@ interface Props {
 export function Rescue(props: Props) {
   const unfinished = use(UnfinishedContext);
   const memory = use(MemoryContext);
-  function handleError() {
-    void unfinished.flush();
-    // The next try reads the lists again instead of failing with the same content.
+  function forget() {
+    // Otherwise, the next try could fail with the same content, filter or place.
     memory.lists.clear();
+    memory.places.clear();
   }
-  return <Boundary {...props} onError={handleError} />;
+  return <Boundary {...props} onError={() => void unfinished.flush()} onRetry={forget} />;
+}
+
+interface BoundaryProps extends Props {
+  onError: () => void;
+  onRetry: () => void;
 }
 
 interface State {
@@ -32,7 +37,7 @@ interface State {
   subject?: string;
 }
 
-class Boundary extends Component<Props & { onError: () => void }, State> {
+class Boundary extends Component<BoundaryProps, State> {
   state: State = { hasFailed: false };
 
   static getDerivedStateFromError(): State {
@@ -49,9 +54,14 @@ class Boundary extends Component<Props & { onError: () => void }, State> {
     this.props.onError();
   }
 
+  private readonly retry = () => {
+    this.props.onRetry();
+    this.setState({ hasFailed: false });
+  };
+
   render() {
     const { fallback, children } = this.props;
-    return this.state.hasFailed ? fallback(() => this.setState({ hasFailed: false })) : children;
+    return this.state.hasFailed ? fallback(this.retry) : children;
   }
 }
 
@@ -69,7 +79,7 @@ export function BrokenPage({ name, isMine, onRetry }: PageProps) {
     <ListNote name={name}>
       <Message title={`${name} could not be shown`} text={TEXT}>
         <Retry canFocus={shell.isActive} onClick={onRetry} />
-        {isMine ? <Reload /> : <GoToMine />}
+        {!isMine && <GoToMine />}
       </Message>
     </ListNote>
   );
@@ -153,7 +163,7 @@ function Reload() {
   const [error, setError] = useState<string>();
   async function reload() {
     setError(undefined);
-    // Saving can take a while, and what the user types or opens meanwhile would be lost.
+    // Saving can take a while, and going on meanwhile could lose something new.
     document.body.toggleAttribute("inert", true);
     try {
       await unfinished.flushAll();

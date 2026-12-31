@@ -7,7 +7,7 @@ export function parseSaved<T>(saved: string | null, isValid: (value: T) => boole
   try {
     const value: T = JSON.parse(saved);
     // It can be anything, so `isValid` can throw as well.
-    return typeof value === "object" && isValid(value) ? value : undefined;
+    return value && typeof value === "object" && isValid(value) ? value : undefined;
   } catch {
     return;
   }
