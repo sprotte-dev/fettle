@@ -7,6 +7,7 @@ use fettle_core::demo;
 use fettle_core::store::{Store, StoreError};
 use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
+mod autostart;
 mod commands;
 #[cfg(target_os = "macos")]
 mod mac_menu;
@@ -123,6 +124,10 @@ pub fn run() {
             cache.remove_unfinished();
             notifications::listen(app.handle());
             window::listen(app.handle())?;
+            // `tauri.conf.json` hides it, because only now it is known who has opened Fettle.
+            if !autostart::was_used() {
+                window::show(app.handle());
+            }
             #[cfg(debug_assertions)]
             if demo::is_active() {
                 app.state::<sync::Background>().show_demo();
@@ -231,6 +236,8 @@ pub fn run() {
             setup::log_in,
             setup::log_out,
             setup::about,
+            autostart::read_autostart,
+            autostart::set_autostart,
             updates::find_update,
             updates::download_update,
             updates::install_update,

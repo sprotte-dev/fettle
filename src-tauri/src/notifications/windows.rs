@@ -43,6 +43,21 @@ const BADGES: [Image; 10] = [
     include_image!("icons/badges/9-plus.png"),
 ];
 
+/// The icon next to the clock without and with these numbers.
+const TRAY_ICONS: [Image; 11] = [
+    include_image!("icons/32x32.png"),
+    include_image!("icons/tray/1.png"),
+    include_image!("icons/tray/2.png"),
+    include_image!("icons/tray/3.png"),
+    include_image!("icons/tray/4.png"),
+    include_image!("icons/tray/5.png"),
+    include_image!("icons/tray/6.png"),
+    include_image!("icons/tray/7.png"),
+    include_image!("icons/tray/8.png"),
+    include_image!("icons/tray/9.png"),
+    include_image!("icons/tray/9-plus.png"),
+];
+
 /// What Windows shows, by tag. A click only arrives for as long as they are kept.
 static SHOWN: LazyLock<Mutex<HashMap<String, ToastNotification>>> = LazyLock::new(Mutex::default);
 
@@ -131,14 +146,15 @@ pub fn remove_all() {
     }
 }
 
-/// On the button in the taskbar, and as text on the icon next to the clock, which stays when the
-/// window is closed.
+/// On the button in the taskbar, and on the icon next to the clock, which stays when the window is
+/// closed.
 pub fn set_badge(app: &AppHandle, count: i64) {
     let badge = usize::try_from(count).unwrap_or_default().min(BADGES.len());
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_overlay_icon(badge.checked_sub(1).map(|index| BADGES[index].clone()));
     }
     if let Some(tray) = app.tray_by_id(TRAY) {
+        let _ = tray.set_icon(Some(TRAY_ICONS[badge].clone()));
         let _ = tray.set_tooltip(Some(match count {
             0 => "Fettle".into(),
             _ => format!("Fettle: {count} unread"),

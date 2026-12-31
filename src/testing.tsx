@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
   Attachment,
+  Autostart,
   Board,
   Changes,
   Click,
@@ -268,6 +269,11 @@ const freshBackend = () => ({
   /** Pages opened in the browser. */
   opened: [] as string[],
   canUpdate: false,
+  autostart: null as Autostart,
+  /** Runs after `read_autostart` has read it, which waits for a promise. */
+  onReadAutostart: (): unknown => undefined,
+  /** What `set_autostart` leads to, or why it fails. */
+  onSetAutostart: (isOn: boolean): Autostart => (isOn ? "on" : "off"),
   /** What GitHub has, or why it cannot be reached. */
   newVersion: null as NewVersion | null | Error,
   updateChecks: 0,
@@ -546,6 +552,7 @@ type Payload = Record<string, string> & {
   isChosen: boolean;
   ids: string[];
   isRead: boolean;
+  isOn: boolean;
   onProgress: Channel<number>;
   view: FilterView;
   release: NewRelease;
@@ -753,6 +760,13 @@ async function answer(command: string, payload: Payload) {
       return emit("session");
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
+    case "read_autostart": {
+      const { autostart } = backend;
+      await backend.onReadAutostart();
+      return autostart;
+    }
+    case "set_autostart":
+      return (backend.autostart = backend.onSetAutostart(payload.isOn));
     case "find_update":
       backend.updateChecks++;
       if (backend.newVersion instanceof Error) throw backend.newVersion.message;

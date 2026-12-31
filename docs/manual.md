@@ -89,7 +89,9 @@ Opening an issue marks it as read, and the top of the issue says what is new. It
 
 For mentions, new assignments and being added to a field for people, macOS shows a notification unless you are looking at Fettle. A click on it opens the issue, at the comment if it is about one. Closing the window keeps Fettle running for that, and a click on the Dock icon brings the window back as you left it. Cmd+Q quits Fettle, and then nothing arrives. macOS asks for permission when you have the first unread issue. Without it, the Dock icon shows no number either.
 
-On Windows, the number is on the button in the taskbar. After you close the window, Fettle stays in the notification area next to the clock: a click on its icon brings the window back, and a right click offers "Quit Fettle".
+On Windows, the number is on the button in the taskbar. After you close the window, Fettle stays in the notification area next to the clock, and its icon there shows the number as well: a click on it brings the window back, and a right click offers "Quit Fettle". Windows puts new icons behind the arrow next to the clock. Drag the one of Fettle onto the taskbar to always see it.
+
+Fettle can open on its own when you log in to your computer, so that you miss nothing after a restart. Turn on "Open Fettle when you log in" in the settings. It then waits in the Dock or next to the clock, without its window. If you turn it off in the settings of macOS or Windows instead, you can only turn it on again there.
 
 ## Writing
 
