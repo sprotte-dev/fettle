@@ -154,6 +154,24 @@ pub struct JiraClient {
     known_parents: Arc<Mutex<HashMap<String, Option<String>>>>,
 }
 
+/// Sends the request and logs how it went. Every request has to go through here. Only addresses
+/// that Fettle has made itself are ours.
+async fn execute(request: RequestBuilder, is_ours: bool) -> reqwest::Result<Response> {
+    let (http, request) = request.build_split();
+    let request = request?;
+    let (method, url) = (request.method().clone(), request.url().clone());
+    let started = Instant::now();
+    let result = http.execute(request).await;
+    let status = result.as_ref().map(|response| response.status().as_u16());
+    log::answered(
+        &method,
+        is_ours.then_some(&url),
+        started.elapsed(),
+        status.map_err(Into::into),
+    );
+    result
+}
+
 impl JiraClient {
     /// The site can be its name, its address or a link to any of its pages.
     pub fn new(credentials: &Credentials) -> Result<Self, JiraError> {
@@ -352,35 +370,13 @@ impl JiraClient {
             Ok(body) => serde_json::from_str(&body).map_err(JiraError::from),
             Err(error) => Err(self.network_error(error)),
         };
-        answer.inspect_err(|error| log::unreadable(self.own(&url), error))
+        answer.inspect_err(|error| log::unreadable(&url, error))
     }
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
-        let response = self.execute(request).await;
+        let response = execute(request, true).await;
         self.check(response.map_err(|e| self.network_error(e))?)
             .await
-    }
-
-    /// Sends the request and logs how it went. Every request has to go through here.
-    async fn execute(&self, request: RequestBuilder) -> reqwest::Result<Response> {
-        let (http, request) = request.build_split();
-        let request = request?;
-        let (method, url) = (request.method().clone(), request.url().clone());
-        let started = Instant::now();
-        let result = http.execute(request).await;
-        let status = result.as_ref().map(|response| response.status().as_u16());
-        log::answered(
-            &method,
-            self.own(&url),
-            started.elapsed(),
-            status.map_err(Into::into),
-        );
-        result
-    }
-
-    /// The address if it belongs to the site of the user.
-    fn own<'a>(&self, url: &'a Url) -> Option<&'a Url> {
-        (url.origin() == self.site.origin()).then_some(url)
     }
 
     async fn check(&self, response: Response) -> Result<Response, JiraError> {

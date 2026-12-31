@@ -131,12 +131,13 @@ async fn nothing_that_people_wrote_gets_into_the_log() {
     jira.assignable_people("HUSH").await.unwrap_err();
     let store = Store::open(&folder.path().join("fettle.db")).unwrap();
     let mut syncer = Syncer::new(&login(server.uri()), store).unwrap();
-    log::failed("A sync", &syncer.sync().await.unwrap_err());
+    let failure = syncer.sync().await.err();
+    log::ended("A sync", Duration::from_millis(34), failure.as_ref());
     // Nothing listens there.
     let offline = JiraClient::new(&login("http://127.0.0.1:1".into())).unwrap();
     offline.current_user().await.unwrap_err();
     log_errors(folder.path());
-    log::finished("A sync", Duration::from_millis(12));
+    log::ended("A sync", Duration::from_millis(12), None::<&SyncError>);
 
     let report = log::report(&log);
     assert!(!report.to_lowercase().contains(&SECRET.to_lowercase()));
@@ -169,7 +170,7 @@ async fn nothing_that_people_wrote_gets_into_the_log() {
             "! GET /rest/api/3/user/assignable/search 429 _ ms)",
             "  GET /rest/api/3/myself 200 _ ms)",
             "! The answer of /rest/api/3/myself could not be read: no valid JSON",
-            "! A sync failed: no valid JSON",
+            "! A sync failed after _ ms: no valid JSON",
             &format!(
                 "  GET /rest/api/3/myself failed: no connection, ConnectionRefused, code {refused} _ ms)"
             ),

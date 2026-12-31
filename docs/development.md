@@ -73,7 +73,7 @@ Never withdraw a published release: installed versions do not go back. Publish a
 People publish the log when they report a problem (`crates/fettle-core/src/log.rs`). It therefore takes only fixed texts, numbers and the known parts of an address, never a text that is cleaned afterwards:
 
 - An error gets in as a `Cause`, which has no text. A new kind of error needs a `From` for it. Never put the message of an error, a path or an ID into the log.
-- Requests to Jira go through `JiraClient::execute`, which logs them. A part of an address that is not in `KNOWN_PARTS` appears as `*`, so add the new ones of an endpoint there.
+- Requests to Jira go through `execute` in `jira.rs`, which logs them. An address that comes from Jira, such as the one of a file, is not ours and does not get in at all. A part of an address that is not in `KNOWN_PARTS` appears as `*`, so add the new ones of an endpoint there.
 - The window sends the kind of an error and the places in its own files (`src/shared/errors.ts`), and Rust checks both once more.
 
 `crates/fettle-core/tests/log.rs` lets everything fail with secrets in it and compares every line.

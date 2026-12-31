@@ -27,14 +27,16 @@ export function logAllErrors() {
 function describe(part: WindowError["part"], thrown: unknown): WindowError {
   // An error of the browser does not have to be an `Error`.
   const { name, message, stack } = Object(thrown) as Partial<Record<keyof Error, unknown>>;
-  const react = /^Minified React error #(\d{1,4});/.exec(String(message));
+  const react = /^Minified React error #(\d{1,4});/.exec(text(message));
   return {
     part,
-    name: typeof name === "string" ? name : "",
+    name: text(name),
     react: react && Number(react[1]),
-    places: placesIn(String(stack)),
+    places: placesIn(text(stack)),
   };
 }
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
 
 /** Lines of a stack end with the address of a file in `assets`, its line and its column. */
 const placesIn = (stack: string): WindowError["places"] =>

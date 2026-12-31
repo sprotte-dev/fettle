@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    ErrorBody, JiraClient, JiraError,
+    ErrorBody, JiraClient, JiraError, execute,
     fields::{FieldMeta, sort_form, write},
     hint,
     raw::RawKind,
@@ -91,7 +91,7 @@ impl JiraClient {
                 "fields": fields(new, user_id),
                 "properties": [{ "key": ISSUE_MARK, "value": { "id": attempt.mark } }],
             }));
-        let response = match self.execute(request).await {
+        let response = match execute(request, true).await {
             Ok(response) => response,
             Err(error) if error.is_connect() => return Err(self.network_error(error)),
             Err(error) => return Ok(Sent::Unknown(self.network_error(error))),

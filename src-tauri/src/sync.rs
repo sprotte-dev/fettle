@@ -512,10 +512,7 @@ fn retry_deadline(now: Instant, error: &SyncError, failures: u32) -> Instant {
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
     let started = Instant::now();
     let result = syncer.sync().await;
-    match &result {
-        Ok(()) => log::finished("A sync", started.elapsed()),
-        Err(error) => log::failed("A sync", error),
-    }
+    log::ended("A sync", started.elapsed(), result.as_ref().err());
     if result.is_ok() {
         let background = app.state::<Background>();
         // The first sync with a login can have switched the account. The window has to know before

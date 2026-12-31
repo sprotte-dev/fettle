@@ -49,7 +49,7 @@ order@https://example.com/tea.js:1:2`;
 
 test("takes everything that can be thrown", () => {
   const nothing = { part: "issue", name: "", react: null, places: [] };
-  for (const error of ["Order tea", undefined, null, 7, {}]) {
+  for (const error of ["Order tea", undefined, null, 7, { message: Object.create(null) }]) {
     now += 60_000;
     logError("issue", error);
     expect(logWindowError).toHaveBeenLastCalledWith(nothing);

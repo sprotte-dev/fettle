@@ -14,7 +14,7 @@ use tokio::{
     io::{self, AsyncReadExt},
 };
 
-use super::{JiraClient, JiraError, TIMEOUT, unless_refused};
+use super::{JiraClient, JiraError, TIMEOUT, execute, unless_refused};
 use crate::files::{FileError, Size};
 
 /// Jira needs one, the others are reserve.
@@ -88,7 +88,7 @@ impl JiraClient {
                     ("fallbackToDefault", "false"),
                 ]),
         };
-        let response = self.execute(request).await;
+        let response = execute(request, true).await;
         let response = response.map_err(|e| self.network_error(e))?;
         if response.status().is_redirection() {
             return Ok(response);
@@ -118,7 +118,7 @@ impl JiraClient {
     async fn fetch(&self, url: Url, size: u64) -> Result<Response, JiraError> {
         let host = url.host_str().unwrap_or_default().to_owned();
         let request = self.http.get(url).timeout(patience(size));
-        let response = self.execute(request).await;
+        let response = execute(request, false).await;
         response.map_err(|source| JiraError::Unreachable { host, source })
     }
 

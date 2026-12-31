@@ -34,8 +34,8 @@ use crate::{
 
 /// Of one file, in bytes. There are two: the current one and the one before.
 const MOST_BYTES: u64 = 500_000;
-/// More lines at once are lost.
-const MOST_WAITING: usize = 1_000;
+/// More lines at once are lost. All of them together fit into one file.
+const MOST_WAITING: usize = 500;
 /// How long a panic or a report waits for the disk.
 const PATIENCE: Duration = Duration::from_millis(500);
 /// An issue on GitHub has space for 65,536 characters, and the user wants to write something too.
@@ -156,11 +156,16 @@ pub fn started(system: &System) {
     write(false, &format!("Fettle {version} started on {system}"));
 }
 
-pub fn finished(what: &'static str, duration: Duration) {
-    write(
-        false,
-        &format!("{what} finished after {} ms", duration.as_millis()),
-    );
+/// Something that takes a while.
+pub fn ended(what: &'static str, duration: Duration, failure: Option<impl Into<Cause>>) {
+    let duration = duration.as_millis();
+    match failure.map(Into::into) {
+        None => write(false, &format!("{what} finished after {duration} ms")),
+        Some(cause) => write(
+            cause.is_problem(),
+            &format!("{what} failed after {duration} ms: {cause}"),
+        ),
+    }
 }
 
 pub fn failed(what: &'static str, cause: impl Into<Cause>) {
@@ -168,14 +173,15 @@ pub fn failed(what: &'static str, cause: impl Into<Cause>) {
     write(cause.is_problem(), &format!("{what} failed: {cause}"));
 }
 
-/// A request to Jira. `address` is `None` for all other servers, whose addresses can say anything.
+/// A request. `address` is `None` for files whose address comes from Jira, because it can say
+/// anything.
 pub(crate) fn answered(
     method: &Method,
     address: Option<&Url>,
     duration: Duration,
     result: Result<u16, Cause>,
 ) {
-    let path = pattern(address);
+    let path = address.map_or("(a file)".into(), pattern);
     let duration = duration.as_millis();
     let (is_problem, result) = match result {
         // Fettle often asks for something that can be gone.
@@ -189,7 +195,7 @@ pub(crate) fn answered(
 }
 
 /// An answer that did not arrive completely or that Fettle does not understand.
-pub(crate) fn unreadable(address: Option<&Url>, cause: impl Into<Cause>) {
+pub(crate) fn unreadable(address: &Url, cause: impl Into<Cause>) {
     let cause = cause.into();
     let path = pattern(address);
     write(
@@ -198,11 +204,11 @@ pub(crate) fn unreadable(address: Option<&Url>, cause: impl Into<Cause>) {
     );
 }
 
-fn pattern(address: Option<&Url>) -> String {
-    let Some(parts) = address.and_then(Url::path_segments) else {
-        return "(another server)".into();
-    };
+fn pattern(address: &Url) -> String {
+    let parts = address.path_segments();
     parts
+        .into_iter()
+        .flatten()
         .enumerate()
         .fold(String::new(), |mut path, (index, part)| {
             // Anywhere else, a number is an ID.
@@ -405,7 +411,9 @@ impl From<&JiraError> for Cause {
             JiraError::RateLimited { .. } => Self::new("too many requests"),
             JiraError::IssueLimited { .. } => Self::new("too many changes of an issue"),
             JiraError::RequestFailed { status, .. } => Self::with_code("refused by Jira", *status),
-            JiraError::Unreachable { source, .. } | JiraError::TimedOut(source) => source.into(),
+            JiraError::Unreachable { source, .. } => source.into(),
+            // Also when Jira itself says so.
+            JiraError::TimedOut(_) => Self::new(TIMEOUT),
             JiraError::FilterGone => Self::new("filter gone"),
             JiraError::IncompleteResults => Self::new("incomplete list"),
             JiraError::Unconfirmed => Self::new("change not confirmed"),
@@ -483,7 +491,7 @@ mod tests {
 
     #[test]
     fn keeps_only_known_parts_of_an_address() {
-        let pattern = |address: &str| pattern(Some(&address.parse().unwrap()));
+        let pattern = |address: &str| pattern(&address.parse().unwrap());
         assert_eq!(
             pattern("https://secret.atlassian.net/rest/api/3/issue/TEA-1/comment/7?jql=secret#x"),
             "/rest/api/3/issue/*/comment/*"
@@ -493,7 +501,6 @@ mod tests {
             "/rest/agile/1.0/board/*"
         );
         assert_eq!(pattern("https://me:secret@example.com/a%20b/é"), "/*/*");
-        assert_eq!(super::pattern(None), "(another server)");
     }
 
     #[test]
