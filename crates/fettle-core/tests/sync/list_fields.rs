@@ -333,19 +333,15 @@ async fn flags_arrive_in_a_database_that_was_filled_without_them() {
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
     let changed = load_all(&mut syncer, None).await;
-    assert_eq!(is_flagged(&setup), [true, true, false]);
+    // Jira leaves out the last one by mistake, so Fettle asks for it alone.
+    assert_eq!(is_flagged(&setup), [true; 3]);
+    assert_eq!(setup.store().inbox().unwrap().len(), 1);
     // Its page may be open, and had the value already.
     assert!(changed.issues.contains("1"));
 
-    // Jira had left out the last one by mistake, which must not remove its news.
-    setup.change(|jira| jira.missing_details = None);
-    sync(&mut syncer).await;
-    load_all(&mut syncer, None).await;
-    assert_eq!(is_flagged(&setup), [true; 3]);
-    assert_eq!(setup.store().inbox().unwrap().len(), 1);
-
     // Nobody hears about a removed flag, but the inbox shows it.
     setup.change(|jira| {
+        jira.missing_details = None;
         jira.issues[2].fields = json!({ FLAG: null });
         jira.issues[2].version += 1;
         jira.issues[2].changed = true;

@@ -728,24 +728,36 @@ async fn notices_a_mention_that_an_edit_has_added_after_the_answer() {
 #[tokio::test]
 async fn catches_up_after_the_clock_was_ahead() {
     let (setup, mut syncer) = started(FakeJira {
-        issues: vec![mine(1)],
+        issues: vec![mine(1), mine(2)],
         ..Default::default()
     })
     .await;
-    let ahead = json!(Timestamp::now() + SignedDuration::from_hours(48)).to_string();
-    let sql = "UPDATE settings SET value = ?1 WHERE name = 'inbox'";
-    assert_eq!(setup.connection().execute(sql, [ahead]).unwrap(), 1);
-
     setup.change(|jira| {
-        jira.issues[0].changed = true;
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
         jira.issues[0].comments = vec![
             comment("5", SAM, 60 * 24 * 8, mention()),
             comment("6", SAM, 60 * 24 * 2, mention()),
         ];
+        // Fettle reads these older comments already while the clock is wrong.
+        jira.issues[1].comments = (100..125)
+            .map(|id| comment(&id.to_string(), SAM, 60 * 24 * 20, text("Tea")))
+            .collect();
+        jira.issues[1].comments[2] = edited("102", 60 * 24 * 20, 60 * 24 * 2);
     });
     next_round(&mut syncer).await;
-    assert_eq!(only(&setup), [event("comment:6", true)]);
-    assert_eq!(syncer.take_alerts().len(), 1);
+    let ahead = json!(Timestamp::now() + SignedDuration::from_hours(48)).to_string();
+    let sql = "UPDATE settings SET value = ?1 WHERE name = 'inbox'";
+    assert_eq!(setup.connection().execute(sql, [ahead]).unwrap(), 1);
+
+    next_round(&mut syncer).await;
+    let mut alerts: Vec<_> = syncer.take_alerts();
+    alerts.sort_by(|a, b| a.issue_id.cmp(&b.issue_id));
+    let alerts: Vec<_> = alerts.iter().map(|alert| alert.event.id.as_str()).collect();
+    assert_eq!(alerts, ["comment:6", "edited:102"]);
+    let events = inbox(&setup).into_iter().flat_map(|item| item.events);
+    assert_eq!(events.count(), 2);
 }
 
 /// Two issues of the user with an unread comment each.
@@ -792,7 +804,16 @@ async fn an_issue_that_is_gone_leaves_the_inbox_but_not_what_is_unsent() {
         checks
     );
 
-    next_round(&mut setup.syncer()).await;
+    // The search still finds it, even with something new.
+    setup.change(|jira| {
+        let mut outdated = mine(2);
+        outdated.changed = true;
+        outdated.comments = vec![comment("3", SAM, 1, mention())];
+        jira.outdated = Some(vec![outdated]);
+    });
+    let mut syncer = setup.syncer();
+    next_round(&mut syncer).await;
+    assert!(syncer.take_alerts().is_empty());
     assert_eq!(only(&setup), [event("comment:1", true)]);
     assert_eq!(setup.store().unread_issues().unwrap(), 1);
     let kept = setup.store().draft("2", DraftField::Comment).unwrap();

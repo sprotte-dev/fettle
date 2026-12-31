@@ -70,7 +70,11 @@ impl Syncer {
             Some(checked) if checked <= started => checked.max(started - LONGEST_LOOK),
             // The clock of the Mac was ahead, and nobody knows since when. Looking back further than
             // the first time would bring news from before that.
-            _ => started - FIRST_LOOK,
+            Some(_) => {
+                self.older_comments_read.clear();
+                started - FIRST_LOOK
+            }
+            None => started - FIRST_LOOK,
         };
         let minutes = minutes_since(since, started);
 
@@ -225,15 +229,17 @@ impl Syncer {
         let mut gone = Vec::new();
         for id in missing.iter().take(MOST_CONFIRMED) {
             match self.jira.issue(id).await {
+                Ok(details) => self.changed.extend(self.store.save_issues(&[details])?),
                 Err(JiraError::RequestFailed { status: 404, .. }) => gone.push(*id),
                 Err(error) if !concerns_only_the_request(&error) => return Err(error.into()),
-                _ => {}
+                Err(_) => {}
             }
         }
         if !gone.is_empty() {
             // Without a valid login, Jira answers as if no issue existed.
             self.jira.current_user().await?;
             self.changed.extend(self.store.forget_events(&gone)?);
+            self.alerts.retain(|alert| !gone.contains(&&alert.issue_id));
         }
         if is_due && missing.len() <= MOST_CONFIRMED {
             self.lists.checked.insert(ListId::Inbox, Instant::now());
