@@ -1071,6 +1071,35 @@ async fn a_new_issue_that_jira_never_sends_does_not_hold_up_other_news() {
 }
 
 #[tokio::test]
+async fn new_issues_that_the_first_look_could_not_load_count_as_read() {
+    let old = FakeIssue {
+        fields: json!({ "created": minutes_ago(120).to_string() }),
+        changed: true,
+        ..someone_elses(2)
+    };
+    let changed = FakeIssue {
+        changed: true,
+        ..mine(1)
+    };
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![changed, old],
+        failing: Some(("changelog/bulkfetch", 500)),
+        ..Default::default()
+    })
+    .await;
+    assert!(state(&setup, &ListId::Inbox).synced.is_none());
+    let project = PROJECT.to_string();
+    setup.store().choose_project(&project, true).unwrap();
+
+    setup.jira().failing = Some(("issue/bulkfetch", 503));
+    next_round(&mut syncer).await;
+    setup.jira().failing = None;
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("created:2", false)]);
+    assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+#[tokio::test]
 async fn a_new_issue_that_jira_could_not_send_is_still_new_when_the_user_gets_it() {
     let (setup, mut syncer) = with_unsent_issue().await;
 

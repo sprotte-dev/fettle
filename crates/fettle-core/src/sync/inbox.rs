@@ -66,7 +66,8 @@ impl Syncer {
             return Ok(());
         };
         let started = Timestamp::now();
-        let since = match self.store.inbox_checked()? {
+        let last_checked = self.store.inbox_checked()?;
+        let since = match last_checked {
             Some(checked) if checked <= started => checked.max(started - LONGEST_LOOK),
             // The clock of the Mac was ahead, and nobody knows since when. Looking back further than
             // the first time would bring news from before that.
@@ -173,8 +174,9 @@ impl Syncer {
         new.extend(unsent);
         let new: Vec<String> = new.into_iter().filter(|id| !ids.contains(id)).collect();
         let new = match load_blocks(&self.jira, &new, &self.lists.fields, false).await {
-            // The next check tries them again. The news about the others must not wait for that.
-            Err(error) if concerns_only_the_request(&error) => Loaded {
+            // The next check tries them again. The news about the others must not wait for that. Only
+            // the first look has to be complete, because what comes after it is unread.
+            Err(error) if last_checked.is_some() && concerns_only_the_request(&error) => Loaded {
                 issues: Vec::new(),
                 failed: new,
             },
