@@ -17,7 +17,10 @@ useBackend();
 
 // React reports every error that it catches.
 beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** No component expects this, so showing it fails. */
 const BROKEN = null as never;
@@ -152,6 +155,8 @@ test("an error outside of the pages keeps the tabs, unless the user leaves them"
 });
 
 test("does not reload while a text is only in this window", async () => {
+  const reload = vi.fn();
+  vi.stubGlobal("location", { reload });
   const user = await openIssue();
   backend.draftError = "The disk is full";
   await user.click(screen.getByRole("textbox", { name: "Add a comment" }));
@@ -164,6 +169,13 @@ test("does not reload while a text is only in this window", async () => {
   const alert = screen.getByRole("alert");
   await within(alert).findByText(/unfinished comment could not be saved: The disk is full/);
   expect(document.body.hasAttribute("inert")).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+
+  backend.draftError = undefined;
+  await user.click(screen.getByRole("button", { name: "Reload Fettle" }));
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  // The real one brings a new document.
+  document.body.toggleAttribute("inert", false);
 
   backend.projects = [PROJECT];
   await user.click(retry());
@@ -178,4 +190,11 @@ test("tries a broken window again only when the user asks", async () => {
   const { length } = backend.read;
   await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(backend.read).toHaveLength(length);
+});
+
+test("everything is read again when the sync cannot say what it has changed", async () => {
+  await renderApp();
+  backend.issues = ISSUES.map((issue) => ({ ...issue, summary: `${issue.summary} again` }));
+  await finishSync({ changed: null });
+  expect(await screen.findAllByRole("option", { name: / again/ })).toHaveLength(4);
 });

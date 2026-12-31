@@ -44,8 +44,8 @@ pub struct SyncStatus {
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     status: SyncStatus,
-    /// What the window has to load again.
-    changed: Changed,
+    /// What the window has to load again. Everything without it.
+    changed: Option<Changed>,
 }
 
 /// The login that Fettle uses, without the token.
@@ -271,7 +271,9 @@ fn show_panic(app: &AppHandle) {
         status.error =
             Some("The sync stopped because of an error in Fettle. It starts again soon.".into());
     });
-    emit(app, Changed::default());
+    // What the sync had already saved can be anything.
+    emit_event(app, None);
+    notifications::update_badge(app);
     // Without this, the window would keep waiting for the login.
     change_session(app, |session| {
         if session.login == LoginState::Unknown {
@@ -607,13 +609,17 @@ fn emit_session(app: &AppHandle) {
 
 fn emit(app: &AppHandle, changed: Changed) {
     let has_news = changed.lists.contains(&ListId::Inbox);
-    let status = app.state::<Background>().status.borrow().clone();
-    app.emit("sync", SyncEvent { status, changed })
-        .expect("the event is valid JSON");
+    emit_event(app, Some(changed));
     // The window comes first, because this waits for the system.
     if has_news {
         notifications::update_badge(app);
     }
+}
+
+fn emit_event(app: &AppHandle, changed: Option<Changed>) {
+    let status = app.state::<Background>().status.borrow().clone();
+    app.emit("sync", SyncEvent { status, changed })
+        .expect("the event is valid JSON");
 }
 
 #[cfg(test)]
