@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     fs::File,
     io, mem,
     time::{Duration, Instant},
@@ -54,6 +54,8 @@ pub struct Syncer {
     lists: Lists,
     /// Issues whose changes have to wait, and until when. A restart forgets it.
     held: HashMap<String, Instant>,
+    /// Issues that only a change or draft needs and that did not load with the first sync.
+    missing: BTreeSet<String>,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
     /// The version of every issue whose older comments the inbox has read, by ID.
@@ -79,6 +81,7 @@ impl Syncer {
             alerts: Vec::new(),
             lists: Lists::default(),
             held: HashMap::new(),
+            missing: BTreeSet::new(),
             sprint_field: None,
             older_comments_read: HashMap::new(),
         })

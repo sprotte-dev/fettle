@@ -224,7 +224,6 @@ async fn uncertain_internal_comments_cannot_authorize_another_write() {
 
 #[tokio::test]
 async fn a_repeated_page_cannot_authorize_another_write() {
-    let server = MockServer::start().await;
     let page: Vec<_> = (0..100)
         .map(|index| {
             let mut comment = internal(&index.to_string());
@@ -232,10 +231,14 @@ async fn a_repeated_page_cannot_authorize_another_write() {
             comment
         })
         .collect();
-    comments(&server, 0, 101, page.clone()).await;
-    comments(&server, 90, 101, page).await;
-    let result = client(server.uri())
-        .find_comment("1", "mark", "me", &"Tea".into())
-        .await;
-    assert!(matches!(result, Err(JiraError::IncompleteResults)));
+    // Jira can also count differently on the second page.
+    for total in [101, 100] {
+        let server = MockServer::start().await;
+        comments(&server, 0, 101, page.clone()).await;
+        comments(&server, 90, total, page.clone()).await;
+        let result = client(server.uri())
+            .find_comment("1", "mark", "me", &"Tea".into())
+            .await;
+        assert!(matches!(result, Err(JiraError::IncompleteResults)));
+    }
 }

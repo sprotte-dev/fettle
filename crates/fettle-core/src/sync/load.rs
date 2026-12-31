@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use jiff::{SignedDuration, Timestamp};
 
-use super::{SyncError, Syncer};
+use super::{SyncError, Syncer, lists::concerns_only_the_request};
 use crate::{
     issue::Person,
     jira::{JiraError, unless_refused},
@@ -66,7 +66,7 @@ impl Syncer {
             Default::default()
         };
         known.extend(issues.iter().map(|details| details.issue.id.clone()));
-        let mut unknown: BTreeSet<String> = mine
+        let unknown: BTreeSet<String> = mine
             .iter()
             .chain(&in_sprint)
             .filter(|id| !known.contains(*id))
@@ -84,14 +84,31 @@ impl Syncer {
         // issues directly, along with any drafts and changes from a previous login.
         if previous.is_none() {
             self.lists.needs_choices = true;
-            unknown.extend(self.store.missing_issue_ids(&account)?);
+            self.missing.extend(self.store.missing_issue_ids(&account)?);
         }
+        self.missing
+            .retain(|id| !unknown.contains(id) && !known.contains(id));
         for id in unknown {
             if !known.contains(&id)
                 && let Some(details) = self.jira.find_issue(&id).await?
             {
                 known.insert(id);
                 issues.push(details);
+            }
+        }
+        for id in self.missing.clone() {
+            // Its change has just failed, which can take until the timeout.
+            if self.held.contains_key(&id) {
+                continue;
+            }
+            match self.jira.find_issue(&id).await {
+                Ok(found) => {
+                    issues.extend(found);
+                    self.missing.remove(&id);
+                }
+                // The lists do not need it, so it must not keep them from loading.
+                Err(error) if concerns_only_the_request(&error) => {}
+                Err(error) => return Err(error.into()),
             }
         }
         // Membership would make an old copy kept by a draft count as current next time.

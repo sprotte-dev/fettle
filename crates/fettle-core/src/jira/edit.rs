@@ -196,6 +196,7 @@ impl JiraClient {
         let mut candidate = None;
         let mut seen = HashSet::new();
         let mut start = 0;
+        let mut total = 0;
         loop {
             let request = self
                 .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
@@ -210,6 +211,7 @@ impl JiraClient {
                 return Err(JiraError::IncompleteResults);
             }
             let next = page.next_start(start);
+            total = total.max(page.total as usize);
             for found in page.comments {
                 let comment = Comment::from(found.comment);
                 if comment.id.is_empty() {
@@ -251,7 +253,7 @@ impl JiraClient {
             }
             let Some(next) = next else {
                 // Overlapping pages can repeat IDs, even when Jira ignores startAt entirely.
-                if saw_unreadable || seen.len() < page.total as usize {
+                if saw_unreadable || seen.len() < total {
                     return Err(JiraError::IncompleteResults);
                 }
                 return Ok(candidate.or(saw_marker.then_some(Sent::Ambiguous)));

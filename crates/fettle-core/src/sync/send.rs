@@ -141,6 +141,8 @@ impl Syncer {
                         current: None,
                     },
                     _ => {
+                        // Even if loading fails as well, it is the turn of others next time.
+                        self.hold(&change.issue_id, backoff(change.attempts + 1));
                         waiting.insert(change.issue_id.clone());
                         let rejection = arrival.explain(error);
                         failures.push(FailedChange { change, rejection });
@@ -172,15 +174,16 @@ impl Syncer {
     /// attempts of a change.
     pub(super) fn count_failures(&mut self, failures: Vec<FailedChange>) -> Result<(), SyncError> {
         for FailedChange { change, rejection } in failures {
-            let attempts = change.attempts + 1;
-            if attempts >= MOST_FAILURES {
+            if change.attempts + 1 >= MOST_FAILURES {
                 let outcome = Outcome::Rejected {
                     rejection,
                     current: None,
                 };
                 self.changed.extend(self.store.settle(&change, outcome)?);
-            } else if self.store.count_failure(&change)? {
-                self.hold(&change.issue_id, backoff(attempts));
+                self.held.remove(&change.issue_id);
+            } else if !self.store.count_failure(&change)? {
+                // The user has replaced it, and the new one can go at once.
+                self.held.remove(&change.issue_id);
             }
         }
         Ok(())

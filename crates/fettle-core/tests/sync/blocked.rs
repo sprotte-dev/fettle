@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use fettle_core::{
-    change::{Audience, Changes, Edit, NewComment, RejectedChange},
+    change::{Audience, Changes, DraftField, Edit, NewComment, RejectedChange},
     jira::JiraError,
     sync::{SyncError, Syncer},
 };
@@ -159,6 +159,52 @@ async fn many_failing_changes_do_not_delay_the_news_for_long() {
 }
 
 #[tokio::test]
+async fn failing_changes_let_others_through_even_if_loading_fails() {
+    let (setup, mut syncer) = synced(4).await;
+    for issue in ["1", "2", "3", "4"] {
+        change(&setup, issue, finish());
+    }
+    setup.change(|jira| {
+        jira.breaks_below = 4;
+        jira.fails_to_search = true;
+    });
+    for _ in 0..2 {
+        assert!(syncer.sync().await.is_err());
+    }
+    assert_eq!(setup.jira().issues[3].status, "3");
+}
+
+#[tokio::test]
+async fn an_issue_that_only_a_change_or_draft_needs_does_not_keep_the_news_away() {
+    let (setup, _) = synced(3).await;
+    change(&setup, "1", finish());
+    setup
+        .store()
+        .save_draft("2", DraftField::Comment, Some(&crate::setup::draft()))
+        .unwrap();
+    setup.change(|jira| jira.user = Some(SAM));
+    restart_and_sync(&setup).await;
+
+    setup.change(|jira| {
+        jira.user = None;
+        jira.issues[0].assignee = None;
+        jira.issues[1].assignee = None;
+        jira.breaks_below = 3;
+    });
+    let mut syncer = setup.syncer();
+    syncer.sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["3"]);
+    assert_eq!(changes(&setup).waiting, 1);
+
+    // The draft is back without waiting for the next full sync.
+    setup.change(|jira| jira.breaks_below = 0);
+    syncer.sync().await.unwrap();
+    assert_eq!(setup.saved_ids(), ["2", "3"]);
+    restart_and_sync(&setup).await;
+    assert_eq!(setup.jira().issues[0].status, "3");
+}
+
+#[tokio::test]
 async fn a_rejected_login_and_a_general_limit_still_stop_everything() {
     for (status_code, is_expected) in [
         (
@@ -306,15 +352,11 @@ async fn a_comment_whose_answers_get_lost_every_time_is_never_offered_as_a_new_o
 
 #[tokio::test]
 async fn success_from_something_else_than_jira_does_not_count() {
-    let (setup, mut syncer) = synced(1).await;
+    let (setup, mut syncer) = synced(3).await;
     setup.change(|jira| jira.intercepts_changes = Some("<html>Welcome</html>"));
-    for edit in [
-        finish(),
-        Edit::Assignee(None),
-        Edit::Summary("Kettle is silent".into()),
-    ] {
-        change(&setup, "1", edit);
-    }
+    change(&setup, "1", finish());
+    change(&setup, "2", Edit::Assignee(None));
+    change(&setup, "3", Edit::Summary("Kettle is silent".into()));
     syncer.sync().await.unwrap();
     assert_eq!(changes(&setup).waiting, 3);
 
@@ -322,8 +364,8 @@ async fn success_from_something_else_than_jira_does_not_count() {
     restart_and_sync(&setup).await;
     let jira = setup.jira();
     assert_eq!(jira.issues[0].status, "3");
-    assert_eq!(jira.issues[0].assignee, None);
-    assert_eq!(jira.issues[0].fields["summary"], "Kettle is silent");
+    assert_eq!(jira.issues[1].assignee, None);
+    assert_eq!(jira.issues[2].fields["summary"], "Kettle is silent");
 }
 
 #[tokio::test]
