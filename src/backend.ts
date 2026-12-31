@@ -632,7 +632,10 @@ export interface RejectedChange {
   isConflict: boolean;
   /** Jira only accepts this status together with a resolution or fields, see `Transition`. */
   isIncomplete: boolean;
-  /** Jira has the comment already, but without its formatting. Another one would repeat it. */
+  /**
+   * Jira has the comment already, but without its formatting, or may have it. Another one could
+   * repeat it.
+   */
   hasArrived: boolean;
 }
 

@@ -431,6 +431,8 @@ pub struct Change {
     pub attempts: u32,
     /// A write has started and Jira may have it already.
     pub may_have_arrived: bool,
+    /// Jira has the comment for certain, but not its formatting.
+    pub has_arrived: bool,
     pub created: Timestamp,
 }
 
@@ -456,7 +458,8 @@ pub struct Rejection {
     /// Jira requires more for this status than the user has filled in.
     #[serde(default, alias = "needsResolution")]
     pub is_incomplete: bool,
-    /// Jira has the comment already, but without its formatting. Another one would repeat it.
+    /// Jira has the comment already, but without its formatting, or may have it. Another one could
+    /// repeat it.
     #[serde(default)]
     pub has_arrived: bool,
 }

@@ -181,6 +181,8 @@ A new issue shows the fields that Jira offers for its project and type. Its desc
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, fill in what Jira asks for, or dismiss the message.
 
+If Jira does not answer a change properly, Fettle tries it again a few times over about 15 minutes. Meanwhile, only later changes to the same issue wait for it. After that, Fettle tells you and leaves the decision to you. If Fettle cannot tell whether a comment has arrived, it asks you before sending it again. One exception: an internal comment can arrive twice if the connection breaks while it is sent and someone rewrites or deletes it in Jira right after that.
+
 ## If something goes wrong
 
 If Fettle cannot show a list, a board or an issue because of an error of its own, it says so in that place. Everything else keeps working. "Try again" loads the place once more, without filters that are not saved, and the message is gone as soon as you go somewhere else. If the error affects the whole window, you can also go to "My issues", which closes the other tabs, or reload Fettle. Unsent texts are saved before that, and Fettle does not reload while it cannot save one.

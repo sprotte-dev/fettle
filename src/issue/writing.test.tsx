@@ -323,14 +323,14 @@ test("reads unfinished texts of older versions, which had no formatting", async 
   expect(backend.before).toEqual([undefined, before]);
 });
 
-test("offers no second comment when only the formatting is missing", async () => {
+test("offers no second comment when Jira has or may have the first one", async () => {
   const edit: Edit = { field: "comment", value: { body: doc(p(text("b"))), audience: "team" } };
   const rejected = { id: 7, issueId: "2", issueKey: "DEMO-2", edit, before: null, reason: "No" };
   const kind = { isConflict: false, isIncomplete: false, hasArrived: true };
   backend.changes = { waiting: 0, rejected: [{ ...rejected, ...kind }] };
   await renderApp();
 
-  await screen.findByText('DEMO-2: Comment not formatted: "b".');
+  await screen.findByText('DEMO-2: Check this comment in Jira: "b".');
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   screen.getByRole("button", { name: "Try again" });
 });

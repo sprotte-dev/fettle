@@ -174,7 +174,7 @@ async fn a_list_issue_keeps_sent_comments_when_loading_details_fails() {
             .store()
             .change("2", Edit::Comment(text.into()))
             .unwrap();
-        assert!(syncer.sync().await.is_err());
+        syncer.sync().await.unwrap();
 
         assert_eq!(setup.store().changes().unwrap().waiting, 0);
         let details = setup.details("2");

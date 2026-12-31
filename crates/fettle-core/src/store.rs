@@ -883,7 +883,10 @@ mod tests {
             db.execute("DELETE FROM changes WHERE id = 1", []).unwrap();
             for _ in 0..2 {
                 let store = Store::open(&path).unwrap();
-                let pending = store.next_change("me example").unwrap().unwrap();
+                let pending = store
+                    .next_change("me example", &Default::default())
+                    .unwrap()
+                    .unwrap();
                 assert!(pending.may_have_arrived);
                 assert_eq!(pending.attempts, attempts - 1);
                 assert_eq!(pending.edit, Edit::Comment("Green tea".into()));
@@ -899,21 +902,37 @@ mod tests {
     fn a_failed_preflight_does_not_count_against_a_replacement() {
         let (_folder, path) = version_4();
         let mut store = Store::open(&path).unwrap();
-        let original = store.next_change("me example").unwrap().unwrap();
+        let original = store
+            .next_change("me example", &Default::default())
+            .unwrap()
+            .unwrap();
         let mut status = store.issue("1").unwrap().unwrap().issue.status;
         status.id = "3".into();
         store
             .change("1", crate::change::Edit::Status(status.into()))
             .unwrap();
-        let latest = store.next_change("me example").unwrap().unwrap();
+        let latest = store
+            .next_change("me example", &Default::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(latest.id, original.id);
         assert_ne!(latest.revision, original.revision);
 
         store.count_failure(&original).unwrap();
-        assert_eq!(store.next_change("me example").unwrap().unwrap(), latest);
+        assert_eq!(
+            store
+                .next_change("me example", &Default::default())
+                .unwrap()
+                .unwrap(),
+            latest
+        );
         store.count_failure(&latest).unwrap();
         assert_eq!(
-            store.next_change("me example").unwrap().unwrap().attempts,
+            store
+                .next_change("me example", &Default::default())
+                .unwrap()
+                .unwrap()
+                .attempts,
             1
         );
     }
@@ -964,14 +983,20 @@ mod tests {
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (1, 1));
         store.retry_change(2).unwrap();
-        let change = store.next_change("me example").unwrap().unwrap();
+        let change = store
+            .next_change("me example", &Default::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(change.id, 1);
         assert!(store.begin_attempt(&change).unwrap());
         store
             .settle(&change, queue::Outcome::Applied(None))
             .unwrap();
         assert_eq!(store.changes().unwrap().waiting, 1);
-        let remaining = store.next_change("me example").unwrap().unwrap();
+        let remaining = store
+            .next_change("me example", &Default::default())
+            .unwrap()
+            .unwrap();
         assert_eq!(remaining.id, 2);
         assert_eq!(remaining.edit, Edit::Comment("Green tea".into()));
     }

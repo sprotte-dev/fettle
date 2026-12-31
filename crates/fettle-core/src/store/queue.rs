@@ -1,6 +1,8 @@
 //! The queue of changes that Jira does not have yet. It is part of the database, so it survives
 //! a restart.
 
+use std::collections::HashSet;
+
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -81,7 +83,8 @@ impl Store {
             // It keeps its mark, in case Jira has it after all.
             Some(change) if matches!(change.edit, Edit::Comment(_)) => {
                 transaction.execute(
-                    "UPDATE changes SET rejection = NULL, attempts = 0, may_have_arrived = 1
+                    "UPDATE changes SET rejection = NULL, attempts = 0,
+                        may_have_arrived = MAX(may_have_arrived, 1)
                      WHERE id = ?1",
                     [id],
                 )?;
@@ -141,13 +144,20 @@ impl Store {
 
     /// The oldest change that still has to be sent with this login. Changes made with another
     /// login wait until the user returns to it.
-    pub(crate) fn next_change(&self, account: &str) -> Result<Option<Change>, StoreError> {
+    ///
+    /// Leaves out these issues with all their changes, because those have to keep their order.
+    pub(crate) fn next_change(
+        &self,
+        account: &str,
+        except: &HashSet<String>,
+    ) -> Result<Option<Change>, StoreError> {
         let change = self
             .db
             .query_row(
                 "SELECT * FROM changes WHERE rejection IS NULL AND account = ?1
+                 AND issue_id NOT IN (SELECT value FROM json_each(?2))
                  ORDER BY id LIMIT 1",
-                [account],
+                params![account, json(except)],
                 read_change,
             )
             .optional()?;
@@ -164,13 +174,23 @@ impl Store {
         Ok(rows > 0)
     }
 
-    /// Counts a failure that may be caused by the change itself.
-    pub(crate) fn count_failure(&self, change: &Change) -> Result<(), StoreError> {
+    /// Notes that Jira has the comment for certain, although sending it is not complete.
+    pub(crate) fn note_arrival(&self, change: &Change) -> Result<(), StoreError> {
         self.db.execute(
-            "UPDATE changes SET attempts = attempts + 1 WHERE id = ?1 AND revision = ?2",
+            "UPDATE changes SET may_have_arrived = 2 WHERE id = ?1 AND revision = ?2",
             [change.id, change.revision],
         )?;
         Ok(())
+    }
+
+    /// Counts a failure that may be caused by the change itself. Returns `false` when the user has
+    /// replaced or withdrawn it in the meantime.
+    pub(crate) fn count_failure(&self, change: &Change) -> Result<bool, StoreError> {
+        let rows = self.db.execute(
+            "UPDATE changes SET attempts = attempts + 1 WHERE id = ?1 AND revision = ?2",
+            [change.id, change.revision],
+        )?;
+        Ok(rows > 0)
     }
 
     /// Takes a sent change out of the queue and moves it to the saved issue, so that it stays
@@ -354,6 +374,7 @@ fn add(
         revision: 0,
         attempts: 0,
         may_have_arrived: false,
+        has_arrived: false,
         created: Timestamp::now(),
     };
 
@@ -429,6 +450,7 @@ fn read_change(row: &Row) -> rusqlite::Result<Change> {
         revision: row.get("revision")?,
         attempts: row.get("attempts")?,
         may_have_arrived: row.get("may_have_arrived")?,
+        has_arrived: row.get::<_, i64>("may_have_arrived")? == 2,
         created: read_time(row, "created_ms")?,
     })
 }

@@ -65,6 +65,9 @@ const COMMENTS_PER_REQUEST: usize = 1000;
 /// Also what a team has added. The work log can be long, and Fettle does not show it.
 const ALL_FIELDS: &str = "*all,-worklog";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Why Jira limits requests, and the reason that only concerns changes to a single issue.
+const LIMIT_REASON: &str = "RateLimit-Reason";
+const ISSUE_LIMIT: &str = "jira-per-issue-on-write";
 /// The longest part that a web address can have between two dots.
 const LONGEST_NAME: usize = 63;
 
@@ -81,6 +84,8 @@ pub enum JiraError {
     SiteNotFound(String),
     #[error("Jira is limiting requests. {}", retry_hint(*.retry_after))]
     RateLimited { retry_after: Option<Duration> },
+    #[error("Jira is limiting changes to this issue. {}", retry_hint(*.retry_after))]
+    IssueLimited { retry_after: Option<Duration> },
     #[error("Jira could not process the request (HTTP {status}). {message}")]
     RequestFailed { status: u16, message: String },
     #[error("Could not reach {host}. Check your internet connection and the site address.")]
@@ -92,8 +97,10 @@ pub enum JiraError {
     TimedOut(#[source] reqwest::Error),
     #[error("This filter was deleted, or it is not shared with you any more.")]
     FilterGone,
-    #[error("Jira did not send the complete list of issues. Try again in a moment.")]
+    #[error("Jira did not send a complete list. Try again in a moment.")]
     IncompleteResults,
+    #[error("Jira did not confirm the change. Something in between may have answered instead.")]
+    Unconfirmed,
     #[error("Attachments are turned off on this Jira site.")]
     AttachmentsOff,
     #[error("This Jira site only accepts files of up to {}.", file_limit(*.limit))]
@@ -115,6 +122,11 @@ impl JiraError {
                 ..
             }
         )
+    }
+
+    /// Whether every other request would fail as well, or must not be sent.
+    pub(crate) fn stops_everything(&self) -> bool {
+        matches!(self, Self::LoginRejected | Self::RateLimited { .. })
     }
 }
 
@@ -354,9 +366,18 @@ impl JiraClient {
             StatusCode::REQUEST_TIMEOUT => {
                 JiraError::TimedOut(response.error_for_status_ref().expect_err("HTTP 408"))
             }
-            StatusCode::TOO_MANY_REQUESTS => JiraError::RateLimited {
-                retry_after: retry_after(response.headers()),
-            },
+            StatusCode::TOO_MANY_REQUESTS => {
+                let headers = response.headers();
+                let retry_after = retry_after(headers);
+                if headers
+                    .get(LIMIT_REASON)
+                    .is_some_and(|reason| reason == ISSUE_LIMIT)
+                {
+                    JiraError::IssueLimited { retry_after }
+                } else {
+                    JiraError::RateLimited { retry_after }
+                }
+            }
             _ => match (reason(response).await, status) {
                 // A site that exists explains what else it could not find.
                 (None, StatusCode::NOT_FOUND) => JiraError::SiteNotFound(self.host()),

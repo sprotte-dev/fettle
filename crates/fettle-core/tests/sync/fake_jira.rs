@@ -96,8 +96,18 @@ pub struct FakeJira {
     pub failing: Option<(&'static str, u16)>,
     /// Changes arrive, but Fettle does not learn about it.
     pub loses_responses: bool,
+    /// Something in between answers changes with this body and success. Jira never gets them.
+    pub intercepts_changes: Option<&'static str>,
+    /// Changes arrive, but something in between replaces Jira's empty answer.
+    pub replaces_answers: bool,
+    /// An issue with too many changes, and how many seconds Jira wants to wait.
+    pub busy: Option<(u64, u64)>,
+    /// Comments that Jira counts but does not send.
+    pub hidden_comments: usize,
     /// An issue that Jira cannot show or change because of an error of its own.
     pub breaks_at: Option<u64>,
+    /// The same for every issue with a smaller ID.
+    pub breaks_below: u64,
     /// Changes arrive and are confirmed, but Jira cannot show the issue after that.
     pub breaks_after_change: bool,
     /// Finishing an issue requires a resolution.
@@ -154,6 +164,8 @@ pub struct FakeJira {
     pub has_no_requests: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
+    /// The next request for the formatting gets no answer. Turns `false` when it arrives.
+    pub hangs_at_formatting: bool,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
     /// The one of the custom fields that flags an issue. Its name is in the user's language.

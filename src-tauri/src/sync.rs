@@ -487,8 +487,11 @@ async fn sync_until_login_ends(
             sleep(SHORTEST_WAIT).await;
             signals.focus.changed().await
         };
+        // While Jira does not work at all, single changes have to wait as well.
+        let next_attempt = syncer.next_attempt().filter(|_| failures == 0);
+        let next_sync = next_attempt.map_or(next_round, |attempt| attempt.min(next_round));
         tokio::select! {
-            () = sleep_until(next_round.into()) => {}
+            () = sleep_until(next_sync.into()) => {}
             _ = next_focus => next_round = Instant::now(),
             _ = signals.edits.changed() => {}
             _ = signals.comparisons.changed() => next_round = Instant::now(),

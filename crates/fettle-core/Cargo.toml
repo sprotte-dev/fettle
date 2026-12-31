@@ -14,7 +14,7 @@ rusqlite = { version = "0.44", features = ["bundled", "serde_json"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = "2"
-tokio = { workspace = true, features = ["fs", "io-util"] }
+tokio = { workspace = true, features = ["fs", "io-util", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "1", features = ["process"] }
@@ -31,4 +31,5 @@ windows-sys = { version = "0.61", features = [
 [dev-dependencies]
 flate2 = "1"
 tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 wiremock = { workspace = true }

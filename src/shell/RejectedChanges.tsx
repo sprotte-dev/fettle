@@ -175,7 +175,7 @@ function describe({ edit, hasArrived }: RejectedChange) {
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
     case "comment":
-      return `Comment not ${hasArrived ? "formatted" : "added"}: "${toText(edit.value.body)}".`;
+      return `${hasArrived ? "Check this comment in Jira" : "Comment not added"}: "${toText(edit.value.body)}".`;
     case "summary":
       return `Summary not changed to "${edit.value}".`;
     case "description":

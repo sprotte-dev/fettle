@@ -477,7 +477,8 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 - The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
 - Loading is slow for full issues (1 to 3 seconds per 100) and fast for list fields: 400 issues in four parallel blocks took 0.9 seconds. Page tokens only allow one page after the other, blocks of IDs load in parallel.
 - API tokens with scopes do not work with the address of the site (JRACLOUD-94545), so the login asks for one without them.
-- API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
+- API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds). The header `RateLimit-Reason: jira-per-issue-on-write` marks the limit per issue, and [everything else may go on](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/).
+- Jira answers changes of fields, the assignee and the status with 204 and no content. Any other success does not come from Jira, so Fettle looks at the issue. Checked against a real Jira.
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 - Jira's own emojis, such as the check mark, come without a character: `text` is only the name, `:check_mark:`, and the ID begins with `atlassian-`. [The whole set](https://api-private.atlassian.com/emoji/atlassian) is public, but this address is not documented.
@@ -568,3 +569,4 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 | 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |
 | 2026-12-30 | Optional fields of a status only appear on request when Jira requires nothing or only a resolution | Changing a status has to stay one step, and an unfinished form still opens by itself, so nothing gets lost |
 | 2026-12-31 | Fettle asks macOS (`SMAppService`) and Windows (`StartupTask`) itself to open it after the login, without the plugin of Tauri | Both show Fettle in their own settings that way, and the plugin does not know apps from the Microsoft Store |
+| 2026-12-31 | A change that does not get through only holds up later changes of the same issue. Timeouts count as failures too, but no failure counts while Jira does not work at all. | One change must not stop all others and the news, and an outage must not use up the attempts |

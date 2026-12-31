@@ -2,7 +2,8 @@
 
 use std::collections::HashSet;
 
-use reqwest::{Method, Response};
+use jiff::{SignedDuration, Timestamp};
+use reqwest::{Method, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -23,6 +24,8 @@ use crate::{
 const COMMENT_MARK: &str = "dev.sprotte.fettle";
 /// The property with which Jira Service Management hides a comment from customers.
 const VISIBILITY: &str = "sd.public.comment";
+/// How far the clocks of the computer and of Jira may be apart.
+const CLOCK_TOLERANCE: SignedDuration = SignedDuration::from_mins(5);
 
 /// A comment from Fettle that has arrived in Jira.
 pub(crate) enum Sent {
@@ -55,16 +58,14 @@ impl JiraClient {
         for FilledField { field, value } in &new.fields {
             body["fields"][&field.id] = fields::write(field.kind, Some(value));
         }
-        self.change(Method::POST, issue_id, "/transitions", &body)
-            .await?;
-        Ok(())
+        self.change_without_answer(Method::POST, issue_id, "/transitions", &body)
+            .await
     }
 
     pub async fn assign(&self, issue_id: &str, assignee: Option<&Person>) -> Result<(), JiraError> {
         let body = json!({ "accountId": assignee.map(|person| &person.id) });
-        self.change(Method::PUT, issue_id, "/assignee", &body)
-            .await?;
-        Ok(())
+        self.change_without_answer(Method::PUT, issue_id, "/assignee", &body)
+            .await
     }
 
     /// Changes one of the fields. The status and comments have requests of their own.
@@ -99,8 +100,8 @@ impl JiraClient {
                 unreachable!("these have requests of their own")
             }
         };
-        self.change(Method::PUT, issue_id, "", &body).await?;
-        Ok(())
+        self.change_without_answer(Method::PUT, issue_id, "", &body)
+            .await
     }
 
     /// Adds a comment that customers of a service project can see. `find_comment` finds it again
@@ -132,7 +133,7 @@ impl JiraClient {
         body: &Value,
         mark: &str,
     ) -> Result<String, JiraError> {
-        let text = internal_text(plain_text(body), mark);
+        let text = internal_text(&plain_text(body), mark);
         self.note_change(issue_id);
         let path = format!("/rest/servicedeskapi/request/{issue_id}/comment");
         let request = self
@@ -177,25 +178,28 @@ impl JiraClient {
     }
 
     /// Jira documents the properties for other requests only. If it stopped sending them, this
-    /// would fail instead of missing the comment.
+    /// would fail instead of missing the comment. The same goes for a comment that Fettle cannot
+    /// read, unless it finds the right one elsewhere.
+    ///
+    /// A comment from before `written` can have the same text by chance.
     pub(crate) async fn find_comment(
         &self,
         issue_id: &str,
         mark: &str,
         user_id: &str,
         sent: &NewComment,
+        written: Timestamp,
     ) -> Result<Option<Sent>, JiraError> {
-        let expected = (sent.audience != Some(Audience::Customers)).then(|| {
-            [
-                internal_text(plain_text(&sent.body), mark),
-                internal_text(legacy_plain_text(&sent.body), mark),
-            ]
-        });
+        let texts = [plain_text(&sent.body), legacy_plain_text(&sent.body)];
+        let expected = (sent.audience != Some(Audience::Customers))
+            .then(|| texts.each_ref().map(|text| internal_text(text, mark)));
         let marker = format!("(Fettle {mark})");
-        let mut saw_marker = false;
+        let mut may_be_there = false;
+        let mut saw_unreadable = false;
         let mut candidate = None;
         let mut seen = HashSet::new();
         let mut start = 0;
+        let mut total = 0;
         loop {
             let request = self
                 .get(&format!("/rest/api/3/issue/{issue_id}/comment"))
@@ -210,6 +214,7 @@ impl JiraClient {
                 return Err(JiraError::IncompleteResults);
             }
             let next = page.next_start(start);
+            total = total.max(page.total as usize);
             for found in page.comments {
                 let comment = Comment::from(found.comment);
                 if comment.id.is_empty() {
@@ -219,9 +224,8 @@ impl JiraClient {
                 let mut marks = found.properties.iter().filter(|p| p.key == COMMENT_MARK);
                 if let Some(property) = marks.next() {
                     if marks.next().is_some() || !property.value["id"].is_string() {
-                        return Err(JiraError::IncompleteResults);
-                    }
-                    if property.value["id"] == mark {
+                        saw_unreadable = true;
+                    } else if property.value["id"] == mark {
                         return Ok(Some(Sent::Complete(comment)));
                     }
                     continue;
@@ -229,19 +233,21 @@ impl JiraClient {
                 // A later comment can quote the mark. Prefer a property on any page and
                 // only format a unique copy of the plain text we sent to the service desk.
                 let Some(expected) = &expected else { continue };
-                let Some(text) = unformatted_text(&comment.body) else {
-                    saw_marker |= plain_text(&comment.body).contains(&marker)
-                        || comment.body.to_string().contains(&marker);
-                    continue;
-                };
-                saw_marker |= text.contains(&marker);
-                if comment.is_internal
+                let is_own = comment.is_internal
                     && !user_id.is_empty()
                     && comment
                         .author
                         .as_ref()
-                        .is_some_and(|user| user.id == user_id)
-                    && expected.contains(&text)
+                        .is_some_and(|user| user.id == user_id);
+                let shown = plain_text(&comment.body);
+                may_be_there |= shown.contains(&marker)
+                    || comment.body.to_string().contains(&marker)
+                    // Someone may have removed the mark from the text in Jira.
+                    || is_own
+                        && comment.created >= written - CLOCK_TOLERANCE
+                        && texts.iter().any(|text| text.trim() == shown.trim());
+                if is_own
+                    && unformatted_text(&comment.body).is_some_and(|text| expected.contains(&text))
                 {
                     match &candidate {
                         None => candidate = Some(Sent::Unformatted(comment.id)),
@@ -252,12 +258,29 @@ impl JiraClient {
             }
             let Some(next) = next else {
                 // Overlapping pages can repeat IDs, even when Jira ignores startAt entirely.
-                if seen.len() < page.total as usize {
+                if saw_unreadable || seen.len() < total {
                     return Err(JiraError::IncompleteResults);
                 }
-                return Ok(candidate.or(saw_marker.then_some(Sent::Ambiguous)));
+                return Ok(candidate.or(may_be_there.then_some(Sent::Ambiguous)));
             };
             start = next;
+        }
+    }
+
+    /// For changes that Jira confirms without an answer. Any other success is not from Jira, or
+    /// not about this change.
+    async fn change_without_answer(
+        &self,
+        method: Method,
+        issue_id: &str,
+        what: &str,
+        body: &Value,
+    ) -> Result<(), JiraError> {
+        let response = self.change(method, issue_id, what, body).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            Ok(())
+        } else {
+            Err(JiraError::Unconfirmed)
         }
     }
 
@@ -288,7 +311,7 @@ fn marked(mark: &str) -> Value {
     json!({ "key": COMMENT_MARK, "value": { "id": mark } })
 }
 
-fn internal_text(text: String, mark: &str) -> String {
+fn internal_text(text: &str, mark: &str) -> String {
     format!("{text}\n\n(Fettle {mark})")
 }
 

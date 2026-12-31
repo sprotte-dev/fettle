@@ -132,7 +132,7 @@ async fn an_older_property_wins_over_a_newer_copy_of_the_text() {
     comments(&server, 1, 2, vec![original]).await;
 
     let found = client(server.uri())
-        .find_comment("1", "mark", "me", &"Tea".into())
+        .find_comment("1", "mark", "me", &"Tea".into(), Timestamp::UNIX_EPOCH)
         .await
         .unwrap();
     assert!(matches!(found, Some(Sent::Complete(comment)) if comment.id == "original"));
@@ -163,7 +163,7 @@ async fn recovers_only_the_authors_own_internal_text_without_quotes() {
         .."Tea".into()
     };
     let found = client(server.uri())
-        .find_comment("1", "mark", "me", &sent)
+        .find_comment("1", "mark", "me", &sent, Timestamp::UNIX_EPOCH)
         .await
         .unwrap();
     assert!(matches!(found, Some(Sent::Unformatted(id)) if id == "original"));
@@ -178,7 +178,7 @@ async fn a_customer_comment_cannot_trigger_formatting_of_an_internal_one() {
         .."Tea".into()
     };
     let found = client(server.uri())
-        .find_comment("1", "mark", "me", &sent)
+        .find_comment("1", "mark", "me", &sent, Timestamp::UNIX_EPOCH)
         .await
         .unwrap();
     assert!(found.is_none());
@@ -192,7 +192,7 @@ async fn missing_properties_on_a_later_page_cannot_authorize_another_write() {
     incomplete.as_object_mut().unwrap().remove("properties");
     comments(&server, 1, 2, vec![incomplete]).await;
     let result = client(server.uri())
-        .find_comment("1", "mark", "me", &"Tea".into())
+        .find_comment("1", "mark", "me", &"Tea".into(), Timestamp::UNIX_EPOCH)
         .await;
     assert!(matches!(result, Err(JiraError::UnexpectedResponse(_))));
 }
@@ -211,11 +211,19 @@ async fn uncertain_internal_comments_cannot_authorize_another_write() {
     let mut malformed = internal("4");
     malformed["body"]["content"][0]["content"][0] =
         json!({"type": "unknown", "attrs": {"text": "Tea"}});
-    for comment in [unknown_visibility, unknown_author, normalized, malformed] {
+    let mut without_mark = internal("5");
+    without_mark["body"] = document("Tea");
+    for comment in [
+        unknown_visibility,
+        unknown_author,
+        normalized,
+        malformed,
+        without_mark,
+    ] {
         let server = MockServer::start().await;
         comments(&server, 0, 1, vec![comment]).await;
         let found = client(server.uri())
-            .find_comment("1", "mark", "me", &"Tea".into())
+            .find_comment("1", "mark", "me", &"Tea".into(), Timestamp::UNIX_EPOCH)
             .await
             .unwrap();
         assert!(matches!(found, Some(Sent::Ambiguous)));
@@ -223,8 +231,20 @@ async fn uncertain_internal_comments_cannot_authorize_another_write() {
 }
 
 #[tokio::test]
-async fn a_repeated_page_cannot_authorize_another_write() {
+async fn an_older_comment_with_the_same_text_does_not_block_a_new_one() {
     let server = MockServer::start().await;
+    let mut older = internal("1");
+    older["body"] = document("Tea");
+    comments(&server, 0, 1, vec![older]).await;
+    let found = client(server.uri())
+        .find_comment("1", "mark", "me", &"Tea".into(), Timestamp::now())
+        .await
+        .unwrap();
+    assert!(found.is_none());
+}
+
+#[tokio::test]
+async fn a_repeated_page_cannot_authorize_another_write() {
     let page: Vec<_> = (0..100)
         .map(|index| {
             let mut comment = internal(&index.to_string());
@@ -232,10 +252,14 @@ async fn a_repeated_page_cannot_authorize_another_write() {
             comment
         })
         .collect();
-    comments(&server, 0, 101, page.clone()).await;
-    comments(&server, 90, 101, page).await;
-    let result = client(server.uri())
-        .find_comment("1", "mark", "me", &"Tea".into())
-        .await;
-    assert!(matches!(result, Err(JiraError::IncompleteResults)));
+    // Jira can also count differently on the second page.
+    for total in [101, 100] {
+        let server = MockServer::start().await;
+        comments(&server, 0, 101, page.clone()).await;
+        comments(&server, 90, total, page.clone()).await;
+        let result = client(server.uri())
+            .find_comment("1", "mark", "me", &"Tea".into(), Timestamp::UNIX_EPOCH)
+            .await;
+        assert!(matches!(result, Err(JiraError::IncompleteResults)));
+    }
 }
