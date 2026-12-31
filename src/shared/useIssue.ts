@@ -54,8 +54,8 @@ export function useIssue(id: string, { withForm = false } = {}) {
   }, [missing, hasFailed]);
 
   // Nothing on the page is missing without it, so nobody has to know when this fails.
-  const form = details?.content?.form;
-  const needsForm = withForm && details && !isMissing && (!form || form.isGeneral);
+  const { form, rights } = details?.content ?? {};
+  const needsForm = withForm && details && !isMissing && (!form || form.isGeneral || !rights);
   useEffect(() => {
     if (!needsForm) return;
     const timer = setTimeout(async () => {

@@ -2,8 +2,11 @@ use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::fields::{
-    FieldTab, FieldValue, FilledField, Form, FormField, ListValues, Options, read_values,
+use crate::{
+    change::CommentText,
+    fields::{
+        FieldTab, FieldValue, FilledField, Form, FormField, ListValues, Options, read_values,
+    },
 };
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
@@ -114,10 +117,54 @@ pub struct IssueDetails {
     pub comments: Vec<Comment>,
     /// The number of all comments, including those that are not in `comments`.
     pub comment_count: u32,
+    /// Only filled when the store shows the issue.
+    pub own_comments: OwnComments,
     /// `None` when it is not loaded, which is not the same as empty.
     pub content: Option<Content>,
     /// The first one also has all fields that are in none of them. `None` when they are not loaded.
     pub tabs: Option<Vec<FieldTab>>,
+}
+
+impl IssueDetails {
+    pub(crate) fn change_comment(
+        &mut self,
+        CommentText { id, body, .. }: &CommentText,
+        now: Timestamp,
+    ) {
+        match body {
+            Some(body) => {
+                if let Some(comment) = self.comments.iter_mut().find(|comment| comment.id == *id) {
+                    comment.body.clone_from(body);
+                    comment.updated = Some(now);
+                }
+            }
+            None => {
+                self.comments.retain(|comment| comment.id != *id);
+                self.comment_count = self.comment_count.saturating_sub(1);
+            }
+        }
+    }
+}
+
+/// What the user can do with their own comments, and what they have already done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnComments {
+    /// The author to look for.
+    pub user_id: String,
+    #[serde(flatten)]
+    pub rights: CommentRights,
+    /// What Jira does not have yet. `comments` has it already, but those that are not in there do
+    /// not.
+    pub edits: Vec<CommentText>,
+}
+
+/// What Jira allows the user to do with their own comments.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentRights {
+    pub can_edit: bool,
+    pub can_delete: bool,
 }
 
 /// Everything on the page of an issue that is not text.
@@ -133,6 +180,8 @@ pub struct Content {
     /// What the user can change of these fields, and whether of the reporter. `None` when it is not
     /// loaded, because Jira only says so about single issues.
     pub form: Option<Form>,
+    /// `None` when they are not loaded, because that takes a request of its own.
+    pub rights: Option<CommentRights>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

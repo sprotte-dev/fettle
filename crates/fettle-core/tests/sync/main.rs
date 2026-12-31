@@ -10,6 +10,7 @@ mod filters;
 mod inbox;
 mod list_fields;
 mod lists;
+mod own_comments;
 mod releases;
 mod setup;
 mod status;

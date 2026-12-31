@@ -79,6 +79,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "description",
       "comment",
       "reply",
+      "editComment",
       "send",
       "switchActivity",
       "attach",

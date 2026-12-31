@@ -45,6 +45,7 @@ import {
   PRIORITIES,
   PROJECTS,
   RELEASES,
+  RIGHTS,
   STATUSES,
 } from "./data";
 
@@ -166,14 +167,21 @@ function save(id: string, edit: Edit) {
   if (edit.field === "comment") {
     const comment: Comment = {
       id: `new ${updated}`,
-      parentId: null,
+      parentId: edit.value.parentId ?? null,
       author: ME,
       created: updated,
+      updated,
       body: edit.value.body,
       isWaiting: true,
       isInternal: false,
     };
     change(id, { comments: [...issue.comments, comment], commentCount: issue.commentCount + 1 });
+  } else if (edit.field === "commentText") {
+    const { id: changed, body } = edit.value;
+    const comments = issue.comments.flatMap((comment) =>
+      comment.id !== changed ? comment : body ? { ...comment, body, updated } : [],
+    );
+    change(id, { comments, commentCount: comments.length });
   } else if (edit.field === "labels") {
     const { added, removed } = edit.value;
     const labels = issue.labels.filter((label) => !removed.includes(label));
@@ -252,7 +260,15 @@ function create({ project, kind, ...fields }: NewIssue) {
       transitions: issues[0].transitions,
       comments: [],
       commentCount: 0,
-      content: { attachments: [], links: [], subtasks: [], fields: [], form: FORM_OF_ISSUE },
+      content: {
+        attachments: [],
+        links: [],
+        subtasks: [],
+        fields: [],
+        form: FORM_OF_ISSUE,
+        rights: RIGHTS,
+      },
+      ownComments: { userId: ME.id, ...RIGHTS, edits: [] },
       tabs: null,
     },
     ...issues,

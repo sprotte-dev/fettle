@@ -53,6 +53,18 @@ export const isReply = (field: DraftField) => field.startsWith(REPLY);
 export const repliedTo = (field: DraftField) =>
   isReply(field) ? field.slice(REPLY.length) : undefined;
 
+const EDIT = "edit:";
+
+/** Names the unfinished change of a comment. */
+export const editOf = (commentId: string): DraftField => EDIT + commentId;
+/** The ID of that comment. `undefined` for all other texts. */
+export const editedIn = (field: DraftField) =>
+  field.startsWith(EDIT) ? field.slice(EDIT.length) : undefined;
+
+/** What to call an unfinished text of a comment. `undefined` for all other texts. */
+export const commentDraftName = (field: DraftField) =>
+  isReply(field) ? "reply" : editedIn(field) !== undefined ? "edited comment" : undefined;
+
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
 /** Knows the latest texts of one account at once and brings them to the database shortly after. */
@@ -189,7 +201,7 @@ export class Drafts {
     const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
     if (!unsaved) return;
     const { field } = unsaved;
-    const name = isStatusForm(field) ? "status change" : isReply(field) ? "reply" : field;
+    const name = isStatusForm(field) ? "status change" : (commentDraftName(field) ?? field);
     throw `An unfinished ${name} could not be saved: ${unsaved.state.error}`;
   }
 

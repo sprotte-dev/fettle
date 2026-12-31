@@ -22,8 +22,8 @@ use crate::{
     change::{Audience, Change, Edit},
     fields::Options,
     issue::{
-        Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
-        Transition,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, OwnComments,
+        Person, Search, Transition,
     },
     list::ListId,
 };
@@ -270,11 +270,17 @@ impl Store {
                         },
                     });
                 }
+                Edit::CommentText(text) => {
+                    details.change_comment(text, change.created);
+                    details.own_comments.edits.push(text.clone());
+                }
                 // `show_changes` has only applied what lists show as well.
                 edit => edit.apply_to_details(&mut details),
             }
         }
+        details.own_comments.user_id = state.user.id.clone();
         if let Some(content) = &mut details.content {
+            details.own_comments.rights = content.rights.unwrap_or_default();
             show_saved(&snapshot, &unsent, &state.user, content)?;
             if content.form.is_none() {
                 content.form = shared_form(&snapshot, &details.issue)?;
@@ -658,7 +664,7 @@ fn add_known_content(
     new: &Content,
 ) -> Result<Content, StoreError> {
     let mut new = new.clone();
-    if new.attachments.is_empty() && new.form.is_some() {
+    if new.attachments.is_empty() && new.form.is_some() && new.rights.is_some() {
         return Ok(new);
     }
     let known = content(db, issue_id)?.unwrap_or_default();
@@ -673,6 +679,8 @@ fn add_known_content(
             .take()
             .or_else(|| media_ids.remove(&attachment.id));
     }
+    // Jira still has the last word when the user makes use of them.
+    new.rights = new.rights.or(known.rights);
     // A change can have moved the issue to another project or type, or finished it.
     if new.form.is_none() {
         let mut same_version = db.prepare_cached(
@@ -741,6 +749,7 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
                     comment_count: row.get("comment_count")?,
                     content: read_json(row, "content")?,
                     tabs: None,
+                    own_comments: OwnComments::default(),
                 })
             },
         )

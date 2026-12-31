@@ -12,8 +12,8 @@ use crate::{
     files::is_image,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
-        LinkedIssue, Parent, Person, Priority, Project, Resolution, Status, StatusCategory,
-        Transition,
+        LinkedIssue, OwnComments, Parent, Person, Priority, Project, Resolution, Status,
+        StatusCategory, Transition,
     },
 };
 
@@ -392,6 +392,7 @@ impl RawIssue {
             subtasks: convert(mem::take(&mut fields.subtasks)),
             fields: Some(names.read(mem::take(&mut fields.others))),
             form: self.editmeta.take().map(EditMeta::read),
+            rights: None,
         };
         let mut details = IssueDetails::from(self);
         details.content = Some(content);
@@ -468,6 +469,7 @@ impl From<RawIssue> for IssueDetails {
                 .collect(),
             content: None,
             tabs: None,
+            own_comments: OwnComments::default(),
         }
     }
 }

@@ -496,6 +496,7 @@ const comment = (id: string, author: Person, hours: number, ...content: AdfNode[
   parentId: null,
   author,
   created: hoursAgo(hours),
+  updated: hoursAgo(hours),
   body: document(...content),
   isWaiting: false,
   isInternal: false,
@@ -667,6 +668,8 @@ const PICTURES: Record<string, Attachment[]> = {
   ],
 };
 
+export const RIGHTS = { canEdit: true, canDelete: true };
+
 export function contentOf(issue: Issue): Content {
   const linked = (key: string) => {
     const { id, summary, status } = ISSUES[Number(idOf(key)) - 1];
@@ -683,6 +686,7 @@ export function contentOf(issue: Issue): Content {
         : [],
     fields: [],
     form: FORM_OF_ISSUE,
+    rights: RIGHTS,
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(
       ({ key }) => linked(key),
     ),
@@ -711,6 +715,7 @@ export function detailsOf(issue: Issue): IssueDetails {
     comments,
     commentCount: comments.length,
     content: contentOf(issue),
+    ownComments: { userId: ME.id, ...RIGHTS, edits: [] },
     tabs: null,
   };
 }

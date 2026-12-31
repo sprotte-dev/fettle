@@ -1,4 +1,4 @@
-import type { Comment } from "../backend";
+import type { Comment, OwnComments } from "../backend";
 
 export interface Thread {
   /** The ID of the first comment. */
@@ -11,6 +11,10 @@ export interface Thread {
 /** The thread to which a reply to the comment goes. `undefined` until Jira has the thread. */
 export const threadIdOf = ({ id, parentId, isWaiting }: Comment) =>
   parentId ?? (isWaiting ? undefined : id);
+
+/** Whether the user can edit or delete the comment. That has to wait until Jira has it. */
+export const isOwn = ({ author, isWaiting }: Comment, { userId }: OwnComments) =>
+  !isWaiting && author?.id === userId;
 
 /** Takes the oldest comment first. A thread is where its first comment is, or else its first reply. */
 export function inThreads(comments: Comment[]): Thread[] {

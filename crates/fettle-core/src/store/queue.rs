@@ -90,11 +90,25 @@ impl Store {
                     [id],
                 )?;
             }
-            Some(change) => {
+            Some(mut change) => {
+                let in_jira: Option<Edit> = transaction.query_row(
+                    "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
+                    [id],
+                    |row| read_json(row, "in_jira"),
+                )?;
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                let before = change
-                    .before
-                    .filter(|_| matches!(change.edit, Edit::Status(_)));
+                // The user knows by now who can read it.
+                if let (Edit::CommentText(new), Some(Edit::CommentText(known))) =
+                    (&mut change.edit, &in_jira)
+                {
+                    new.is_internal = known.is_internal;
+                }
+                let before = match change.edit {
+                    Edit::Status(_) => change.before,
+                    // Without an answer from Jira, nobody else has changed it.
+                    Edit::CommentText(_) => in_jira.or(change.before),
+                    _ => None,
+                };
                 add(&transaction, &change.issue_id, change.edit, before)?;
             }
             None => {}
@@ -268,6 +282,9 @@ fn apply(
         return Ok(());
     };
     change.edit.apply_to_details(&mut details);
+    if let Edit::CommentText(text) = &change.edit {
+        details.change_comment(text, change.created);
+    }
     if matches!(change.edit, Edit::Status(_)) {
         details.transitions = None;
     }
@@ -409,9 +426,10 @@ fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change
 fn add(
     db: &Connection,
     issue_id: &str,
-    edit: Edit,
+    mut edit: Edit,
     before: Option<Edit>,
 ) -> Result<(), StoreError> {
+    stay_internal(&mut edit, before.as_ref());
     let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
     else {
@@ -459,6 +477,9 @@ fn add(
     // Jira never sees this one, only the new edit.
     let replaced = waiting.pop_if(|change| !change.may_have_arrived);
     let earlier = waiting.pop();
+    for queued in replaced.iter().chain(&earlier) {
+        stay_internal(&mut new.edit, Some(&queued.edit));
+    }
     // What the user knows about a status can be out of date, above all after a rejection. So it is
     // only left out if the issue gets it anyway.
     let is_needless = |edit: &Edit, before: Option<&Edit>| {
@@ -510,6 +531,13 @@ fn add(
         ],
     )?;
     Ok(())
+}
+
+/// A text that was begun for the team stays one until the user knows that customers can read it.
+fn stay_internal(new: &mut Edit, known: Option<&Edit>) {
+    if let (Edit::CommentText(new), Some(Edit::CommentText(known))) = (new, known) {
+        new.is_internal |= known.is_internal;
+    }
 }
 
 fn read_change(row: &Row) -> rusqlite::Result<Change> {

@@ -104,6 +104,8 @@ pub struct FakeJira {
     pub busy: Option<(u64, u64)>,
     /// Jira does not care that a reply should be internal.
     pub publishes_replies: bool,
+    /// The user is not allowed to delete comments, not even their own.
+    pub keeps_comments: bool,
     /// Comments that Jira counts but does not send.
     pub hidden_comments: usize,
     /// An issue that Jira cannot show or change because of an error of its own.
@@ -295,6 +297,15 @@ impl FakeJira {
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
+            "mypermissions" => {
+                let rights = param(request, "permissions").unwrap();
+                let rights = rights.split(',').map(|name| {
+                    let has = !name.contains("_ALL_")
+                        && !(self.keeps_comments && name.starts_with("DELETE"));
+                    (name.to_owned(), json!({ "havePermission": has }))
+                });
+                ok(json!({ "permissions": rights.collect::<serde_json::Map<_, _>>() }))
+            }
             "comment/list" => ok(issue::listed_comments(&self.issues, request)),
             "issue/bulkfetch" => self.bulk(request),
             "changelog/bulkfetch" => ok(self.history(request)),

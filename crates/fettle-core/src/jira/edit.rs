@@ -1,6 +1,6 @@
 //! Everything that changes issues.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use jiff::{SignedDuration, Timestamp};
 use reqwest::{Method, Response, StatusCode};
@@ -17,7 +17,7 @@ use crate::{
         legacy_plain_text, plain_text,
     },
     fields::{Choice, FilledField},
-    issue::{Comment, Person, Resolution},
+    issue::{Comment, CommentRights, Person, Resolution},
 };
 
 /// The property that marks comments from Fettle.
@@ -33,6 +33,17 @@ pub(crate) enum Sent {
     /// The ID of an internal comment that still needs its formatting.
     Unformatted(String),
     Ambiguous,
+}
+
+#[derive(Deserialize)]
+struct RawPermissions {
+    permissions: HashMap<String, RawPermission>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawPermission {
+    have_permission: bool,
 }
 
 /// Leaves everything else in the field as it is.
@@ -108,7 +119,7 @@ impl JiraClient {
                 let changes = additions(added, removed, entry);
                 json!({ "update": { (field.id.as_str()): changes } })
             }
-            Edit::Status(_) | Edit::Comment(_) => {
+            Edit::Status(_) | Edit::Comment(_) | Edit::CommentText(_) => {
                 unreachable!("these have requests of their own")
             }
         };
@@ -197,9 +208,55 @@ impl JiraClient {
         comment_id: &str,
     ) -> Result<(), JiraError> {
         self.note_change(issue_id);
-        let path = format!("/rest/api/3/issue/{issue_id}/comment/{comment_id}");
-        let response = self.respond(self.request(Method::DELETE, &path)).await?;
+        let request = self.request(Method::DELETE, &comment_path(issue_id, comment_id));
+        let response = self.respond(request).await?;
         confirmed(&response)
+    }
+
+    /// `None` when the comment is gone, or the whole issue.
+    pub(crate) async fn comment(
+        &self,
+        issue_id: &str,
+        comment_id: &str,
+    ) -> Result<Option<Comment>, JiraError> {
+        let request = self.get(&comment_path(issue_id, comment_id));
+        match self.send::<RawComment>(request).await {
+            Ok(comment) => Ok(Some(comment.into())),
+            Err(JiraError::RequestFailed { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Changes only the text. Jira keeps the thread, who can see the comment and the mark.
+    pub(crate) async fn change_comment(
+        &self,
+        issue_id: &str,
+        comment_id: &str,
+        body: &Value,
+    ) -> Result<(), JiraError> {
+        let what = format!("/comment/{comment_id}");
+        let body = json!({ "body": body });
+        let response = self.change(Method::PUT, issue_id, &what, &body).await?;
+        let _: RawComment = self.read(response).await?;
+        Ok(())
+    }
+
+    /// What the user can do with their own comments on an issue.
+    pub(crate) async fn comment_rights(&self, issue_id: &str) -> Result<CommentRights, JiraError> {
+        let names = ["EDIT_OWN", "EDIT_ALL", "DELETE_OWN", "DELETE_ALL"];
+        let names = names.map(|name| format!("{name}_COMMENTS"));
+        let request = self
+            .get("/rest/api/3/mypermissions")
+            .query(&[("issueId", issue_id), ("permissions", &names.join(","))]);
+        let RawPermissions { permissions } = self.send(request).await?;
+        let [edit_own, edit_all, delete_own, delete_all] = names.map(|name| {
+            let permission = permissions.get(&name);
+            permission.is_some_and(|permission| permission.have_permission)
+        });
+        Ok(CommentRights {
+            can_edit: edit_own || edit_all,
+            can_delete: delete_own || delete_all,
+        })
     }
 
     /// Whether customers can see the issues of a project.
@@ -336,6 +393,10 @@ fn confirmed(response: &Response) -> Result<(), JiraError> {
     } else {
         Err(JiraError::Unconfirmed)
     }
+}
+
+fn comment_path(issue_id: &str, comment_id: &str) -> String {
+    format!("/rest/api/3/issue/{issue_id}/comment/{comment_id}")
 }
 
 fn internal(body: &Value, mark: &str) -> Value {

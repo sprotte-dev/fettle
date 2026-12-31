@@ -24,6 +24,7 @@ pub enum Edit {
     /// `None` removes the assignee.
     Assignee(Option<Person>),
     Comment(NewComment),
+    CommentText(CommentText),
     Summary(String),
     /// Rich text in the Atlassian Document Format.
     Description(Option<Value>),
@@ -193,6 +194,18 @@ pub struct NewComment {
     pub parent_id: Option<String>,
 }
 
+/// What becomes of a comment that Jira has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentText {
+    pub id: String,
+    /// Rich text in the Atlassian Document Format. `None` deletes the comment.
+    pub body: Option<Value>,
+    /// Whether the text was written for the team. It never changes who can read the comment, but
+    /// must not go into one that has become public.
+    pub is_internal: bool,
+}
+
 /// Who can read a comment in a service project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -301,6 +314,8 @@ impl Edit {
                 field: field.clone(),
                 value: details.value_of(&field.id),
             }),
+            // The saved issue does not have all comments, so only a request for this one can tell.
+            Self::CommentText(_) => return None,
             Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
         })
     }
@@ -311,6 +326,9 @@ impl Edit {
             Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => false,
             Self::Field(edit) => {
                 matches!(other, Self::Field(other) if edit.field.id == other.field.id)
+            }
+            Self::CommentText(text) => {
+                matches!(other, Self::CommentText(other) if text.id == other.id)
             }
             _ => discriminant(self) == discriminant(other),
         }
@@ -341,6 +359,9 @@ impl Edit {
             (Self::Summary(a), Some(Self::Summary(b))) => a == b,
             (Self::Description(a), Some(Self::Description(b))) => {
                 a.as_ref().map(essence) == b.as_ref().map(essence)
+            }
+            (Self::CommentText(a), Some(Self::CommentText(b))) => {
+                a.id == b.id && a.body.as_ref().map(essence) == b.body.as_ref().map(essence)
             }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
             (Self::Field(a), Some(Self::Field(b))) => {
@@ -377,6 +398,7 @@ impl Edit {
     pub(crate) fn would_get_lost(&self, newer: &Self, in_jira: Option<&IssueDetails>) -> bool {
         match (self, newer) {
             (Self::Summary(_) | Self::Description(_) | Self::Comment(_), _) => true,
+            (Self::CommentText(text), _) => text.body.is_some(),
             (Self::Field(edit), _) => edit.value.as_ref().is_some_and(FieldValue::is_text),
             (Self::Status(old), Self::Status(new)) => {
                 old.fields.iter().any(|FilledField { field, value }| {
@@ -430,7 +452,7 @@ impl Edit {
                     *known = edit.apply_to(known.as_ref());
                 }
             }
-            Self::Comment(_) | Self::Description(_) => {}
+            Self::Comment(_) | Self::CommentText(_) | Self::Description(_) => {}
         }
     }
 
@@ -574,6 +596,10 @@ pub struct Rejection {
     /// repeat it.
     #[serde(default)]
     pub has_arrived: bool,
+    /// What Jira had instead when someone else changed or deleted a comment. The saved issue does
+    /// not have all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_jira: Option<Box<Edit>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -252,8 +252,10 @@ async fn loads_all_pages_of_a_search() {
                         }]),
                     }]),
                     form: None,
+                    rights: None,
                 }),
                 tabs: None,
+                own_comments: Default::default(),
             },
             IssueDetails {
                 issue: Issue {
@@ -281,6 +283,7 @@ async fn loads_all_pages_of_a_search() {
                     ..Default::default()
                 }),
                 tabs: None,
+                own_comments: Default::default(),
             },
             IssueDetails {
                 issue: Issue {
@@ -308,6 +311,7 @@ async fn loads_all_pages_of_a_search() {
                     ..Default::default()
                 }),
                 tabs: None,
+                own_comments: Default::default(),
             },
         ]
     );
