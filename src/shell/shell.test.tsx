@@ -576,7 +576,10 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   screen.getByRole("button", { name: "Reviewer: Robin" });
 });
 
-test("an unfinished form knows its own fields better than the rejected status", async () => {
+test.each([
+  ["only the form has", false],
+  ["both have", true],
+])("an unfinished form knows a field better that %s", async (_, isInBoth) => {
   const text = (id: string, name: string, content: string): FilledField => ({
     id,
     name,
@@ -584,7 +587,9 @@ test("an unfinished form knows its own fields better than the rejected status", 
     value: { kind: "text", content },
   });
   const status = (...fields: FilledField[]) => ({ ...STATUSES[2], fields });
-  const edit: Edit = { field: "status", value: status(text("11", "Notes", "Ok")) };
+  const given = [text("11", "Notes", "Ok")];
+  if (isInBoth) given.push(text("12", "Remark", "Old"));
+  const edit: Edit = { field: "status", value: status(...given) };
   const before: Edit = { field: "status", value: status(text("12", "Remark", "Older")) };
   backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "No"), before }] };
   backend.transitions = [];

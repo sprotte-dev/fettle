@@ -116,14 +116,23 @@ function continued(draft: Draft, start: Filled, props: FormProps): Filled {
  * the one that the user has just seen, but the form does not show what others have filled in since
  * it was first opened. Jira only asks for empty fields.
  */
-function baseOf({ issue, given, before, kept: { draft } }: FormProps): NewStatus {
+function baseOf(props: FormProps): NewStatus {
+  const { issue, given, before } = props;
+  const { draft } = props.kept;
   const { fields = [], ...status }: NewStatus =
     before?.field === "status" ? before.value : issue.status;
   if (draft && isContinued(draft, given)) return { ...status, fields: draft.base ?? fields };
-  // Each part only knows its own fields. The rejected change can have an older value of the others.
+  // Each field comes from where `continued` takes its value. The other one can be out of date.
+  const own = draft?.base ? stillAsked(draft.status ?? {}, props).fields : [];
+  const isOwn = ({ id }: FilledField) => !!valueOf(own, id);
   const isGiven = ({ id }: FilledField) => !!valueOf(given?.fields ?? [], id);
-  const others = (draft?.base ?? []).filter((field) => !isGiven(field));
-  return { ...status, fields: [...fields.filter(isGiven), ...others] };
+  return {
+    ...status,
+    fields: [
+      ...fields.filter((field) => isGiven(field) && !isOwn(field)),
+      ...(draft?.base ?? []).filter(isOwn),
+    ],
+  };
 }
 
 const startedWith = (given: NewStatus | undefined): Edit | null =>
