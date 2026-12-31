@@ -1,6 +1,10 @@
 //! Changes the user makes in Fettle, from the key press until Jira has them.
 
-use std::{collections::BTreeSet, mem::discriminant, ops::Deref};
+use std::{
+    collections::BTreeSet,
+    mem::{self, discriminant},
+    ops::Deref,
+};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -79,6 +83,66 @@ impl NewStatus {
             .iter()
             .find(|filled| filled.field.id == field_id)?;
         Some(&filled.value)
+    }
+
+    fn set(&mut self, field: &Field, value: Option<FieldValue>) {
+        self.fields.retain(|filled| filled.field.id != field.id);
+        self.fields.extend(value.map(|value| FilledField {
+            field: field.clone(),
+            value,
+        }));
+    }
+
+    /// What the user knows about the issue once this change is in Jira.
+    pub(crate) fn add_to(&self, before: &mut Self) {
+        before.status = self.status.clone();
+        for FilledField { field, value } in &self.fields {
+            before.set(field, Some(value.clone()));
+        }
+    }
+
+    /// What the user knows about the issue once Jira has refused this change. That includes what
+    /// has arrived nevertheless and the one change of someone else that a conflict names, but
+    /// no others, so that trying again does not silently replace them.
+    pub(crate) fn after_refusal(
+        &self,
+        before: &mut Self,
+        in_jira: &IssueDetails,
+        is_conflict: bool,
+    ) {
+        let status = &in_jira.issue.status;
+        let mut is_unnamed = is_conflict;
+        if status.id == self.id {
+            before.status = status.clone();
+        } else if is_unnamed && status.id != before.id {
+            before.status = status.clone();
+            is_unnamed = false;
+        }
+        for FilledField { field, value } in &self.fields {
+            let now = in_jira.value_of(&field.id);
+            let is_known = is_same_content(now.as_ref(), before.value_of(&field.id));
+            if is_same_content(now.as_ref(), Some(value))
+                || (!is_known && mem::take(&mut is_unnamed))
+            {
+                before.set(field, now);
+            }
+        }
+    }
+
+    /// What Jira had before this change and a later one, by what each of them started with. The
+    /// later one can have started with the values of this one, which are not from Jira.
+    pub(crate) fn before_both(&self, own: Option<Edit>, later: Option<Edit>) -> Option<Edit> {
+        match (own, later) {
+            (Some(Edit::Status(mut before)), Some(Edit::Status(mut later))) => {
+                let is_own = |filled: &FilledField| self.value_of(&filled.field.id).is_some();
+                // What the user has seen first is only about the fields that this one replaces.
+                before.fields.retain(is_own);
+                later.fields.retain(|filled| !is_own(filled));
+                before.keep(later.fields);
+                Some(Edit::Status(before))
+            }
+            (own, _) => own,
+        }
     }
 }
 
@@ -275,12 +339,28 @@ impl Edit {
         }
     }
 
-    /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
-    pub(crate) fn is_text(&self) -> bool {
-        match self {
-            Self::Summary(_) | Self::Description(_) | Self::Comment(_) => true,
-            Self::Field(edit) => edit.value.as_ref().is_some_and(FieldValue::is_text),
-            Self::Status(new) => new.fields.iter().any(|filled| filled.value.is_text()),
+    /// Whether a rejected edit contains something that neither the issue in Jira nor the `newer`
+    /// edit of the same field has. Such an edit is only thrown away when the user says so.
+    /// `in_jira` is `None` when nobody knows what Jira has. Outdated details do not count either.
+    pub(crate) fn would_get_lost(&self, newer: &Self, in_jira: Option<&IssueDetails>) -> bool {
+        match (self, newer) {
+            (Self::Summary(_) | Self::Description(_) | Self::Comment(_), _) => true,
+            (Self::Field(edit), _) => edit.value.as_ref().is_some_and(FieldValue::is_text),
+            (Self::Status(old), Self::Status(new)) => {
+                old.fields.iter().any(|FilledField { field, value }| {
+                    let is_known = |issue: &&IssueDetails| {
+                        let is_in_details =
+                            field.id == "description" || issue.other_value(&field.id).is_some();
+                        issue.is_current() || !is_in_details
+                    };
+                    let saved = in_jira
+                        .filter(is_known)
+                        .and_then(|issue| issue.value_of(&field.id));
+                    let has_arrived = is_same_content(saved.as_ref(), Some(value));
+                    let is_replaced = !value.is_text() && new.value_of(&field.id).is_some();
+                    !has_arrived && !is_replaced
+                })
+            }
             _ => false,
         }
     }
@@ -504,6 +584,10 @@ pub struct Draft {
     /// Only for the form of a status, which has no text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<NewStatus>,
+    /// What the issue had in the fields of this form when the user first opened it. `None` when an
+    /// older version of Fettle has saved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Vec<FilledField>>,
     /// What the field contained when the user began to write. `None` for a comment. For the form of
     /// a status, the rejected change that it started with.
     pub before: Option<Edit>,
@@ -648,6 +732,27 @@ mod tests {
         let field = DraftField::Field("customfield_106".into());
         assert_eq!(read(r#""customfield_106""#), field);
         assert_eq!(serde_json::to_value(field).unwrap(), "customfield_106");
+    }
+
+    #[test]
+    fn an_earlier_change_only_knows_the_fields_that_it_replaces() {
+        let status = |fields: Value| -> NewStatus {
+            let status = json!({ "id": "3", "name": "Done", "category": "done", "fields": fields });
+            serde_json::from_value(status).unwrap()
+        };
+        let filled = |id: &str, text: &str| {
+            let value = json!({ "kind": "text", "content": text });
+            json!({ "id": id, "name": id, "type": "text", "value": value })
+        };
+        let earlier = status(json!([filled("notes", "Works")]));
+        let own = status(json!([filled("notes", "Old"), filled("reviewer", "Sam")]));
+        // The newer form has shown an empty reviewer.
+        let both = earlier.before_both(
+            Some(Edit::Status(own)),
+            Some(Edit::Status(status(json!([])))),
+        );
+        let expected = status(json!([filled("notes", "Old")]));
+        assert_eq!(both, Some(Edit::Status(expected)));
     }
 
     #[test]

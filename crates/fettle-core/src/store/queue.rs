@@ -68,7 +68,8 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
-    /// Tries a rejected change once more, now on top of what Jira has.
+    /// Tries a rejected change once more, now on top of what Jira has. A status with fields only
+    /// replaces what the user knows about.
     pub fn retry_change(&mut self, id: i64) -> Result<(), StoreError> {
         let transaction = self.write()?;
         let change = transaction
@@ -91,7 +92,10 @@ impl Store {
             }
             Some(change) => {
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                add(&transaction, &change.issue_id, change.edit, None)?;
+                let before = change
+                    .before
+                    .filter(|_| matches!(change.edit, Edit::Status(_)));
+                add(&transaction, &change.issue_id, change.edit, before)?;
             }
             None => {}
         }
@@ -216,20 +220,28 @@ impl Store {
         let releases = touched_by(&transaction, &change.edit)?;
         match outcome {
             Outcome::Rejected { rejection, current } => {
-                if let Some(current) = current.filter(|_| user.is_some()) {
-                    save_issue(&transaction, &current)?;
+                // The reason is about `current`, even if a newer version is saved by now.
+                let mut in_jira = current;
+                if user.is_some() {
+                    if let Some(current) = &in_jira {
+                        save_issue(&transaction, current)?;
+                    } else {
+                        in_jira = issue_in_jira(&transaction, &change.issue_id)?.map(Box::new);
+                    }
                 }
-                reject(&transaction, change, &rejection)?;
+                reject(&transaction, change, &rejection, in_jira.as_deref())?;
             }
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
                     save_applied(&transaction, &current, user)?;
+                    tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
             Outcome::Applied(comment) => {
                 if let Some(user) = remove()? {
                     apply(&transaction, change, comment, user)?;
+                    tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
@@ -310,26 +322,66 @@ fn save_applied(db: &Connection, details: &IssueDetails, user: &Person) -> Resul
     Ok(())
 }
 
-fn reject(db: &Connection, change: &Change, rejection: &Rejection) -> Result<(), StoreError> {
+/// The status that the user has set now is no change of someone else for those that were rejected.
+fn tell_rejected(db: &Connection, change: &Change) -> Result<(), StoreError> {
+    let Edit::Status(new) = &change.edit else {
+        return Ok(());
+    };
+    for mut other in rejected(db, &change.account, &change.issue_id)? {
+        if let Some(Edit::Status(before)) = &mut other.before {
+            new.add_to(before);
+            db.execute(
+                "UPDATE changes SET before = ?2 WHERE id = ?1",
+                params![other.id, json(&other.before)],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn reject(
+    db: &Connection,
+    change: &Change,
+    rejection: &Rejection,
+    in_jira: Option<&IssueDetails>,
+) -> Result<(), StoreError> {
     // The user may have picked something else already, so only that still matters. It now builds
     // on what the rejected change was meant to replace.
     let later = unsent(db, &change.account)?
         .into_iter()
         .find(|later| later.id > change.id && later.is_about_the_same(change));
+    let known = |is_conflict| {
+        let mut before = change.before.clone();
+        if let (Edit::Status(new), Some(Edit::Status(before)), Some(in_jira)) =
+            (&change.edit, &mut before, in_jira)
+        {
+            new.after_refusal(before, in_jira, is_conflict);
+        }
+        before
+    };
     if let Some(later) = later {
+        let before = match &change.edit {
+            Edit::Status(new) => new.before_both(known(false), later.before),
+            _ => change.before.clone(),
+        };
         db.execute(
             "UPDATE changes SET before = ?2 WHERE id = ?1",
-            params![later.id, change.before.as_ref().map(json)],
+            params![later.id, before.as_ref().map(json)],
         )?;
-        if !change.edit.is_text() {
+        if !change.edit.would_get_lost(&later.edit, in_jira) {
             db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
             return Ok(());
         }
     }
     // An edit the user has replaced in the meantime gets its own attempt.
     db.execute(
-        "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND revision = ?2",
-        params![change.id, change.revision, json(rejection)],
+        "UPDATE changes SET rejection = ?3, before = ?4 WHERE id = ?1 AND revision = ?2",
+        params![
+            change.id,
+            change.revision,
+            json(rejection),
+            known(rejection.is_conflict).as_ref().map(json),
+        ],
     )?;
     Ok(())
 }
@@ -340,6 +392,16 @@ pub(super) fn unsent(db: &Connection, account: &str) -> Result<Vec<Change>, Stor
         db.prepare("SELECT * FROM changes WHERE rejection IS NULL AND account = ?1 ORDER BY id")?;
     let changes = query
         .query_map([account], read_change)?
+        .collect::<Result<_, _>>()?;
+    Ok(changes)
+}
+
+fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change>, StoreError> {
+    let mut query = db.prepare(
+        "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
+    )?;
+    let changes = query
+        .query_map([account, issue_id], read_change)?
         .collect::<Result<_, _>>()?;
     Ok(changes)
 }
@@ -368,8 +430,8 @@ fn add(
         id: 0,
         before: before.or_else(|| edit.current(&shown)),
         account,
-        issue_id: details.issue.id,
-        issue_key: details.issue.key,
+        issue_id: details.issue.id.clone(),
+        issue_key: details.issue.key.clone(),
         edit,
         revision: 0,
         attempts: 0,
@@ -378,50 +440,61 @@ fn add(
         created: Timestamp::now(),
     };
 
-    // A new decision replaces an earlier one that did not work out, but never a text.
-    let mut query = db.prepare(
-        "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
-    )?;
-    let rejected: Vec<Change> = query
-        .query_map([&new.account, &new.issue_id], read_change)?
-        .collect::<Result<_, _>>()?;
-    let is_replaced = |change: &&Change| change.is_about_the_same(&new) && !change.edit.is_text();
-    for change in rejected.iter().filter(is_replaced) {
+    // A new decision replaces an earlier one that did not work out, but never a text or what was
+    // filled in for a status.
+    let is_replaced = |change: &&Change| {
+        change.is_about_the_same(&new) && !change.edit.would_get_lost(&new.edit, Some(&details))
+    };
+    for change in rejected(db, &new.account, &new.issue_id)?
+        .iter()
+        .filter(is_replaced)
+    {
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
-    let earlier = unsent
+    let mut waiting: Vec<_> = unsent
         .into_iter()
-        .rfind(|change| change.is_about_the_same(&new));
-    let before = match earlier {
-        // Jira never sees the earlier edit, only the latest one.
-        Some(earlier) if !earlier.may_have_arrived => {
-            // What the user has filled in for the earlier status still belongs into the issue.
-            if let (Edit::Status(new), Edit::Status(earlier)) = (&mut new.edit, earlier.edit) {
-                new.keep(earlier.fields);
+        .filter(|change| change.is_about_the_same(&new))
+        .collect();
+    // Jira never sees this one, only the new edit.
+    let replaced = waiting.pop_if(|change| !change.may_have_arrived);
+    let earlier = waiting.pop();
+    // What the user knows about a status can be out of date, above all after a rejection. So it is
+    // only left out if the issue gets it anyway.
+    let is_needless = |edit: &Edit, before: Option<&Edit>| {
+        let comes_anyway = match (edit, &earlier) {
+            (Edit::Status(_), Some(earlier)) => edit.is_same_value(Some(&earlier.edit)),
+            (Edit::Status(new), None) => {
+                edit.is_in(&details) && (new.fields.is_empty() || details.is_current())
             }
-            let before = match (earlier.before, new.before) {
-                (Some(Edit::Status(mut earlier)), Some(Edit::Status(new))) => {
-                    earlier.keep(new.fields);
-                    Some(Edit::Status(earlier))
-                }
-                (earlier, _) => earlier,
-            };
-            if new.edit.is_same_value(before.as_ref()) {
-                db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
-            } else {
-                db.execute(
-                    "UPDATE changes SET edit = ?2, before = ?3, revision = revision + 1, attempts = 0
-                     WHERE id = ?1",
-                    params![earlier.id, json(&new.edit), before.as_ref().map(json)],
-                )?;
-            }
-            return Ok(());
+            _ => true,
+        };
+        comes_anyway && edit.is_same_value(before)
+    };
+    if let Some(replaced) = replaced {
+        let mut before = replaced.before;
+        // What the user has filled in for the earlier status still belongs into the issue.
+        if let (Edit::Status(latest), Edit::Status(replaced)) = (&mut new.edit, replaced.edit) {
+            before = replaced.before_both(before, new.before);
+            latest.keep(replaced.fields);
         }
-        Some(earlier) => Some(earlier.edit),
+        if is_needless(&new.edit, before.as_ref()) {
+            db.execute("DELETE FROM changes WHERE id = ?1", [replaced.id])?;
+        } else {
+            db.execute(
+                "UPDATE changes SET edit = ?2, before = ?3, revision = revision + 1, attempts = 0
+                 WHERE id = ?1",
+                params![replaced.id, json(&new.edit), before.as_ref().map(json)],
+            )?;
+        }
+        return Ok(());
+    }
+    let before = match earlier.as_ref().map(|earlier| &earlier.edit) {
+        Some(edit @ Edit::Status(status)) => status.before_both(Some(edit.clone()), new.before),
+        Some(edit) => Some(edit.clone()),
         None => new.before,
     };
-    if new.edit.is_same_value(before.as_ref()) {
+    if is_needless(&new.edit, before.as_ref()) {
         return Ok(());
     }
     db.execute(

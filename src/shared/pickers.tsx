@@ -17,6 +17,10 @@ import type { Anchor } from "./Popover";
 import { saveEdit, useAccount, useSaved } from "./saved";
 
 export interface PickerProps {
+  /**
+   * As it was when the picker opened. A sync can bring the value of someone else after that, which
+   * must not be replaced unnoticed.
+   */
   issue: Issue;
   anchor?: Anchor;
   onClose: () => void;
@@ -58,7 +62,14 @@ export function PersonPicker({ issue, anchor, onClose }: PickerProps) {
       onQuery={clearError}
       isBusy={isBusy}
       onChoose={(person) =>
-        run(() => saveEdit(account, issue.id, { field: "assignee", value: person }))
+        run(() =>
+          saveEdit(
+            account,
+            issue.id,
+            { field: "assignee", value: person },
+            { field: "assignee", value: issue.assignee },
+          ),
+        )
       }
       onClose={onClose}
     />
@@ -84,7 +95,14 @@ export function PriorityPicker({ issue, anchor, onClose }: PickerProps) {
       onQuery={clearError}
       isBusy={isBusy}
       onChoose={(priority) =>
-        run(() => saveEdit(account, issue.id, { field: "priority", value: priority }))
+        run(() =>
+          saveEdit(
+            account,
+            issue.id,
+            { field: "priority", value: priority },
+            { field: "priority", value: issue.priority },
+          ),
+        )
       }
       onClose={onClose}
     />
@@ -180,7 +198,16 @@ export function DuePicker({ issue, anchor, onClose }: PickerProps) {
       value={issue.due}
       anchor={anchor}
       error={error}
-      onChoose={(day) => run(() => saveEdit(account, issue.id, { field: "due", value: day }))}
+      onChoose={(day) =>
+        run(() =>
+          saveEdit(
+            account,
+            issue.id,
+            { field: "due", value: day },
+            { field: "due", value: issue.due },
+          ),
+        )
+      }
       onClose={onClose}
     />
   );
@@ -203,7 +230,14 @@ export function ParentPicker({ issue, anchor, onClose }: PickerProps) {
       isBusy={isBusy}
       onChoose={(parent) => {
         const value = parent && { id: parent.id, key: parent.key, summary: parent.summary };
-        void run(() => saveEdit(account, issue.id, { field: "parent", value }));
+        void run(() =>
+          saveEdit(
+            account,
+            issue.id,
+            { field: "parent", value },
+            { field: "parent", value: issue.parent },
+          ),
+        );
       }}
       onClose={onClose}
     />

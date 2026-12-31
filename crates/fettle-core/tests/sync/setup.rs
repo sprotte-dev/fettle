@@ -63,6 +63,7 @@ pub(super) fn draft() -> Draft {
         document: None,
         audience: None,
         status: None,
+        base: None,
         before: None,
     }
 }

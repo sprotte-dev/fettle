@@ -127,6 +127,11 @@ impl IssueDetails {
         }
     }
 
+    /// Whether the description and all fields without a place of their own are from this version.
+    pub(crate) fn is_current(&self) -> bool {
+        self.details_from >= Some(self.issue.updated)
+    }
+
     /// What is in a field that has no place of its own.
     pub(crate) fn other_value(&self, field_id: &str) -> Option<&FieldValue> {
         let fields = self.content.as_ref()?.fields.as_ref()?;

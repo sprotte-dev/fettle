@@ -1,6 +1,15 @@
 // Texts and forms the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
-import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
+import {
+  readDraft,
+  readIssue,
+  saveDraft,
+  unfinishedFields,
+  type Draft,
+  type DraftField,
+  type Edit,
+} from "../backend";
+import { changedIn, valueAfter, withValue } from "./filled";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -100,6 +109,34 @@ export class Drafts {
     await this.read(issueId, field);
     const entry = this.entries.get(keyOf(issueId, field))!;
     if (entry.state.draft !== null) this.replace(entry, null);
+  }
+
+  /**
+   * Notes in the unfinished forms of the issue what the user has changed elsewhere. Otherwise it
+   * would look like the change of someone else. Never fails, because that is all that can happen.
+   */
+  async follow(issueId: string, edit: Edit) {
+    const changed = changedIn(edit);
+    if (changed.length === 0) return;
+    try {
+      const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
+      if (forms.length === 0) return;
+      await Promise.all(forms.map((field) => this.read(issueId, field)));
+      const issue = await readIssue(issueId);
+      for (const field of forms) {
+        const entry = this.entries.get(keyOf(issueId, field));
+        const draft = entry?.state.draft;
+        const own = draft?.status?.fields?.filter(({ id }) => changed.includes(id));
+        if (!entry || !draft || !issue || !own?.length) continue;
+        const base = own.reduce(
+          (known, field) => withValue(known, field, valueAfter(edit, known, field, issue)),
+          draft.base ?? [],
+        );
+        this.replace(entry, { ...draft, base });
+      }
+    } catch {
+      // The form still works.
+    }
   }
 
   private replace(entry: Entry, draft: Draft | null) {

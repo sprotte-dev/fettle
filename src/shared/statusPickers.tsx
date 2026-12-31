@@ -4,6 +4,7 @@ import {
   loadIssue,
   openInJira,
   readIssue,
+  type Edit,
   type Issue,
   type NewStatus,
   type Resolution,
@@ -44,10 +45,10 @@ export function StatusPicker(props: StatusProps) {
 
   async function choose(transition: Transition, withMore: boolean, isOpen: () => boolean) {
     const known = await completeTransition(issue.id, transition, withMore);
-    const mustAsk = withMore || (await needsAnswers(drafts, issue.id, known));
+    const mustAsk = await needsAnswers(drafts, issue.id, known);
     if (!isOpen()) return;
-    if (known.needsInput || !mustAsk) return applyTransition(account, issue, known);
-    if (!hasQuestions(known) && !known.optional?.length) {
+    if (known.needsInput || !(mustAsk || withMore)) return applyTransition(account, issue, known);
+    if (!mustAsk && !known.optional?.length) {
       throw `There is nothing to fill in for ${known.to.name}.`;
     }
     setChosen({ transition: known, withMore });
@@ -101,23 +102,35 @@ const mayHaveMore = ({ needsInput, fields, optional, hasUnknownForm }: Transitio
  * well, because it would get lost.
  */
 export async function needsAnswers(drafts: Drafts, issueId: string, transition: Transition) {
-  if (transition.needsInput || !transition.optional?.length) return hasQuestions(transition);
+  if (transition.needsInput) return false;
   await drafts.read(issueId, statusForm(transition.to.id));
   return hasQuestions(transition) || isUnfinished(drafts, issueId, transition);
 }
 
-/** Only knows it once the draft is read. One that cannot be read counts, and the form says so. */
-const isUnfinished = (drafts: Drafts, issueId: string, { to, optional }: Transition) =>
-  !!optional?.length && drafts.state(issueId, statusForm(to.id)).draft !== null;
+/**
+ * Only knows it once the draft is read. One that cannot be read counts, and the form says so. Its
+ * fields count even if Jira asks for none, because someone else can have filled them in.
+ */
+function isUnfinished(drafts: Drafts, issueId: string, { to, optional }: Transition) {
+  const { draft } = drafts.state(issueId, statusForm(to.id));
+  if (!draft) return draft === undefined;
+  return !!optional?.length || !!draft.status?.fields?.length;
+}
 
 /** Changes the status, or opens Jira when it needs to know more. */
-export const applyTransition = (account: string, { id }: Issue, { to, needsInput }: Transition) =>
-  needsInput ? openInJira(id) : saveEdit(account, id, { field: "status", value: to });
+export const applyTransition = (account: string, issue: Issue, { to, needsInput }: Transition) =>
+  needsInput
+    ? openInJira(issue.id)
+    : saveEdit(account, issue.id, { field: "status", value: to }, statusOf(issue));
+
+const statusOf = ({ status }: Issue): Edit => ({ field: "status", value: status });
 
 interface QuestionProps extends PickerProps {
   transition: Transition;
   /** What the user has filled in before. */
   given?: NewStatus;
+  /** What the user knew about the issue then. */
+  before?: Edit | null;
   /** Runs once the change is safe. */
   onSaved?: () => Promise<unknown>;
 }
@@ -150,6 +163,7 @@ export function TransitionQuestions({
 
 function ResolutionPicker({
   issue,
+  before,
   transition: { to, resolutions, optional },
   anchor,
   onSaved,
@@ -173,7 +187,8 @@ function ResolutionPicker({
       isBusy={isBusy}
       onChoose={(resolution) =>
         run(async () => {
-          await saveEdit(account, issue.id, { field: "status", value: { ...to, resolution } });
+          const edit: Edit = { field: "status", value: { ...to, resolution } };
+          await saveEdit(account, issue.id, edit, before ?? statusOf(issue));
           await onSaved?.();
         })
       }

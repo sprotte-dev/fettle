@@ -291,6 +291,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   useDraftSaving(unfinished);
   useEdited((issueId, edit) => {
     if (edit.field === "status") void drafts.forget(issueId, statusForm(edit.value.id));
+    void drafts.follow(issueId, edit);
   });
   useDropGuard();
   useEffect(() => {

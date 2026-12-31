@@ -69,6 +69,7 @@ export function useText(
         }
         // Before the page shows the new text, the old one would flash up.
         await announce("all");
+        void drafts.follow(issueId, edit);
         return settle(edit);
       } catch (error) {
         setSaveError(String(error));

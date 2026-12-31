@@ -8,6 +8,7 @@ import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "..
 import { App } from "./App";
 import {
   backend,
+  EMPTY_CONTENT,
   finishSync,
   issue,
   ISSUES,
@@ -525,6 +526,10 @@ test("lets the user change what was filled in for a status that Jira has refused
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
   const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
+  // The user has not heard of what is in Jira now.
+  const before: Edit = { field: "status", value: STATUSES[0] };
+  backend.changes.rejected[0].before = before;
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
   // Someone else has finished the issue already.
   backend.transitions = [];
   const user = await renderApp();
@@ -540,6 +545,7 @@ test("lets the user change what was filled in for a status that Jira has refused
     ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
     ["discard_change", 7],
   ]);
+  expect(backend.before).toEqual([{ ...before, value: { ...STATUSES[0], fields: [] } }]);
 });
 
 test("keeps what a rejected status contains when there is an unfinished form as well", async () => {
@@ -568,6 +574,38 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   await user.click(await screen.findByRole("button", { name: "Edit" }));
   await screen.findByRole("button", { name: "Notes: Tested" });
   screen.getByRole("button", { name: "Reviewer: Robin" });
+});
+
+test.each([
+  ["only the form has", false],
+  ["both have", true],
+])("an unfinished form knows a field better that %s", async (_, isInBoth) => {
+  const text = (id: string, name: string, content: string): FilledField => ({
+    id,
+    name,
+    type: "text",
+    value: { kind: "text", content },
+  });
+  const status = (...fields: FilledField[]) => ({ ...STATUSES[2], fields });
+  const given = [text("11", "Notes", "Ok")];
+  if (isInBoth) given.push(text("12", "Remark", "Old"));
+  const edit: Edit = { field: "status", value: status(...given) };
+  const before: Edit = { field: "status", value: status(text("12", "Remark", "Older")) };
+  backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "No"), before }] };
+  backend.transitions = [];
+  const base = [text("12", "Remark", "Newer")];
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: base };
+  backend.drafts[`status:${STATUSES[2].id} 2`] = {
+    text: "",
+    status: status(text("12", "Remark", "Mine")),
+    before: null,
+    base,
+  };
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Remark: Mine" });
+  await user.click(screen.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.before).toEqual([{ ...before, value: status(...base) }]));
 });
 
 test("leaves out what Jira does not ask for any more after a rejected status", async () => {

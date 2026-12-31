@@ -1,17 +1,18 @@
 //! Status changes together with the fields that Jira requires for them.
 
 use fettle_core::{
-    change::{Edit, FieldEdit, NewStatus},
+    change::{Edit, FieldEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
     issue::Person,
     sync::Syncer,
 };
+use jiff::SignedDuration;
 use serde_json::{Value, json};
 
 use crate::{
     fake_jira::{FakeIssue, FakeJira, ME, SAM, Setup, me, mine, sam, status},
     lists::load_all,
-    sync,
+    restart_and_sync, sync,
 };
 
 /// Jira requires a reviewer and notes for "Done".
@@ -272,4 +273,284 @@ async fn asks_again_for_optional_fields_that_an_older_version_has_not_saved() {
     load_all(&mut syncer, None).await;
     assert_eq!(done(&setup).optional, Some(Vec::new()));
     assert_eq!(done(&setup).fields.len(), 2);
+}
+
+/// Fettle has begun to send the first change, but Jira never got it.
+fn lose_attempt(setup: &Setup) {
+    let attempt = "UPDATE changes SET may_have_arrived = 1";
+    setup.connection().execute(attempt, []).unwrap();
+}
+
+#[tokio::test]
+async fn a_newer_status_does_not_hide_that_the_fields_of_a_refused_one_are_missing() {
+    let (setup, mut syncer) = setup().await;
+    change(&setup, to("3", vec![reviewer(sam())]));
+    lose_attempt(&setup);
+    change(&setup, to("2", vec![]));
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    sync(&mut syncer).await;
+
+    let rejected = setup.store().changes().unwrap().rejected;
+    let edits: Vec<_> = rejected.iter().map(|change| &change.edit).collect();
+    assert_eq!(
+        edits,
+        [&to("3", vec![reviewer(sam())]), &to("2", vec![])],
+        "{rejected:?}"
+    );
+    assert_eq!(rejected[0].before, Some(to("1", vec![])));
+
+    // Another decision about the status does not replace the reviewer either.
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, to("2", vec![]));
+    sync(&mut syncer).await;
+    assert_eq!(in_jira(&setup), ("2".into(), Value::Null, Value::Null));
+    let rejected = setup.store().changes().unwrap().rejected;
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].edit, to("3", vec![reviewer(sam())]));
+
+    // One with another reviewer does.
+    change(&setup, to("3", vec![reviewer(me()), notes("Works")]));
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+}
+
+#[tokio::test]
+async fn fields_that_have_arrived_are_no_conflict_for_a_newer_status() {
+    let (setup, mut syncer) = setup().await;
+    let first = to("3", vec![reviewer(sam()), notes("Works")]);
+    change(&setup, first.clone());
+    setup.change(|jira| jira.loses_responses = true);
+    restart_and_sync(&setup).await;
+    setup.change(|jira| jira.loses_responses = false);
+    change(&setup, to("2", vec![]));
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("2".into(), json!(SAM), json!("Works")));
+
+    // Something in Jira has moved the issue on in the meantime.
+    meanwhile(&setup, |issue| {
+        issue.status = "1".into();
+        issue.fields = json!({});
+    });
+    sync(&mut syncer).await;
+    change(&setup, first);
+    setup.change(|jira| jira.loses_responses = true);
+    restart_and_sync(&setup).await;
+    setup.change(|jira| jira.loses_responses = false);
+    change(&setup, to("1", vec![]));
+    meanwhile(&setup, |issue| issue.status = "2".into());
+    sync(&mut syncer).await;
+    let rejected = setup.store().changes().unwrap().rejected;
+    let edits: Vec<_> = rejected.iter().map(|change| &change.edit).collect();
+    assert_eq!(edits, [&to("1", vec![])]);
+}
+
+#[tokio::test]
+async fn a_newer_status_keeps_what_its_own_fields_contained() {
+    let (setup, mut syncer) = setup().await;
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Old");
+    });
+    sync(&mut syncer).await;
+    change(&setup, to("3", vec![reviewer(sam())]));
+    lose_attempt(&setup);
+    // The form was opened while the first change was still on the screen.
+    let before = to("3", vec![reviewer(sam()), notes("Old")]);
+    let newer = to("2", vec![reviewer(me()), notes("New")]);
+    setup.store().change_from("1", newer, Some(before)).unwrap();
+    setup.change(|jira| jira.forbidden_status = Some("3"));
+    sync(&mut syncer).await;
+
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("2".into(), json!(me().id), json!("New")));
+}
+
+#[tokio::test]
+async fn trying_again_only_replaces_what_the_user_knows_about() {
+    let (setup, mut syncer) = setup().await;
+    let rejected = |setup: &Setup| setup.store().changes().unwrap().rejected.remove(0);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, to("3", vec![reviewer(me()), notes("Works")]));
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    // The message says nothing about this.
+    meanwhile(&setup, |issue| {
+        issue.status = "2".into();
+        issue.fields["customfield_7"] = json!({ "accountId": SAM, "displayName": "Sam Potter" });
+        issue.fields["customfield_8"] = json!("Leaks");
+    });
+    sync(&mut syncer).await;
+
+    for news in [
+        "Someone else changed the status to In Progress.",
+        "Someone else changed Reviewer to Sam Potter.",
+        "Someone else changed Notes to Leaks.",
+    ] {
+        setup.store().retry_change(rejected(&setup).id).unwrap();
+        sync(&mut syncer).await;
+        assert_eq!(rejected(&setup).rejection.reason, news);
+        assert_eq!(in_jira(&setup), ("2".into(), json!(SAM), json!("Leaks")));
+    }
+    setup.store().retry_change(rejected(&setup).id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    let own = ("3".into(), json!(me().id), json!("Works"));
+    assert_eq!(in_jira(&setup), own);
+}
+
+#[tokio::test]
+async fn a_rejected_status_knows_what_the_user_has_done_since() {
+    let (setup, mut syncer) = setup().await;
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, to("3", vec![reviewer(sam()), notes("Works")]));
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, to("2", vec![reviewer(me())]));
+    sync(&mut syncer).await;
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("3".into(), json!(SAM), json!("Works")));
+}
+
+#[tokio::test]
+async fn a_conflict_only_covers_the_value_that_it_names() {
+    let (setup, mut syncer) = setup().await;
+    let mut newer = setup.store().issue("1").unwrap().unwrap();
+    change(&setup, to("3", vec![reviewer(me())]));
+    let review_by = |id: &str, name: &str| {
+        meanwhile(&setup, |issue| {
+            issue.fields["customfield_7"] = json!({ "accountId": id, "displayName": name });
+        });
+    };
+    review_by(SAM, "Sam Potter");
+    // Another load has already saved what comes after that.
+    newer.issue.updated += SignedDuration::from_hours(1);
+    let kim = Person {
+        id: "kim".into(),
+        name: "Kim Lee".into(),
+        ..sam()
+    };
+    newer.content.as_mut().unwrap().fields = Some(vec![reviewer(kim)]);
+    setup.store().save_issues(&[newer]).unwrap();
+    sync(&mut syncer).await;
+
+    let rejected = || setup.store().changes().unwrap().rejected.remove(0);
+    let news = "Someone else changed Reviewer to Sam Potter.";
+    assert_eq!(rejected().rejection.reason, news);
+    review_by("kim", "Kim Lee");
+    setup.store().retry_change(rejected().id).unwrap();
+    sync(&mut syncer).await;
+    let news = "Someone else changed Reviewer to Kim Lee.";
+    assert_eq!(rejected().rejection.reason, news);
+}
+
+#[tokio::test]
+async fn trying_again_does_not_vanish_after_the_user_has_done_it_by_hand() {
+    let (setup, mut syncer) = setup().await;
+    let rejected = |setup: &Setup| setup.store().changes().unwrap().rejected.remove(0);
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    let id = rejected(&setup).id;
+    // The user does the same by hand. The rejection stays, because it contains a text.
+    change(&setup, works());
+    sync(&mut syncer).await;
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Leaks")
+    });
+    sync(&mut syncer).await;
+
+    // "Edit" sends the same with what the user knows, like the form does.
+    let RejectedChange { edit, before, .. } = rejected(&setup);
+    setup.store().change_from("1", edit, before).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    let undo = "DELETE FROM changes WHERE rejection IS NULL";
+    setup.connection().execute(undo, []).unwrap();
+
+    setup.store().retry_change(id).unwrap();
+    sync(&mut syncer).await;
+    let news = "Someone else changed Notes to Leaks.";
+    assert_eq!(rejected(&setup).rejection.reason, news);
+}
+
+#[tokio::test]
+async fn outdated_details_do_not_tell_what_jira_has() {
+    let (setup, mut syncer) = setup().await;
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, works());
+    sync(&mut syncer).await;
+    // A list only brings the row of the issue.
+    let mut row = setup.store().issue("1").unwrap().unwrap();
+    row.issue.updated += SignedDuration::from_hours(1);
+    row.details_from = None;
+    setup.store().save_issues(&[row]).unwrap();
+
+    change(&setup, to("2", vec![]));
+    let changes = setup.store().changes().unwrap();
+    assert_eq!((changes.waiting, changes.rejected.len()), (1, 1));
+    let undo = "DELETE FROM changes WHERE rejection IS NULL";
+    setup.connection().execute(undo, []).unwrap();
+    setup.store().retry_change(changes.rejected[0].id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+}
+
+#[tokio::test]
+async fn trying_again_does_not_vanish_behind_another_attempt() {
+    let (setup, mut syncer) = setup().await;
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, works());
+    sync(&mut syncer).await;
+    meanwhile(&setup, |issue| {
+        issue.status = "1".into();
+        issue.fields["customfield_8"] = json!("Leaks");
+    });
+    sync(&mut syncer).await;
+    change(&setup, to("3", vec![]));
+    lose_attempt(&setup);
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 2);
+}
+
+#[tokio::test]
+async fn trying_a_status_without_fields_again_does_not_vanish() {
+    let (setup, _) = setup().await;
+    setup.store().change("1", to("2", vec![])).unwrap();
+    // It had arrived, but Fettle has given it up. Then someone else has moved the issue back.
+    let given_up = "UPDATE changes SET before = edit, rejection = ?1";
+    let rejection = json!({ "reason": "No answer", "isConflict": false }).to_string();
+    setup.connection().execute(given_up, [rejection]).unwrap();
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    // Another choice and back again is no undo, because Jira never had it.
+    let pick = |id: &str, seen: &str| {
+        let before = Some(to(seen, vec![]));
+        let edit = to(id, vec![]);
+        setup.store().change_from("1", edit, before).unwrap();
+    };
+    pick("1", "2");
+    pick("2", "1");
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    // Taking back what is not sent yet still leaves nothing to do.
+    let undo = "DELETE FROM changes";
+    setup.connection().execute(undo, []).unwrap();
+    pick("2", "1");
+    pick("1", "2");
+    assert!(is_settled(&setup));
 }
