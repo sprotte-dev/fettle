@@ -46,7 +46,7 @@ async function openBoard() {
 
 test("nothing comes from what is damaged or has another form", () => {
   const isNamed = ({ name }: { name: string }) => isText(name);
-  for (const saved of [null, "", '{"name":', "null", "5", "[null]", "{}"]) {
+  for (const saved of [null, "", '{"name":', "[null]", "{}"]) {
     expect(parseSaved(saved, isNamed)).toBeUndefined();
   }
   for (const saved of ["5", "null"]) expect(parseSaved(saved, () => true)).toBeUndefined();

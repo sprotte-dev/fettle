@@ -18,12 +18,13 @@ interface Props {
 export function Rescue(props: Props) {
   const unfinished = use(UnfinishedContext);
   const memory = use(MemoryContext);
-  function forget() {
-    // Otherwise, the next try could fail with the same content, filter or place.
+  function onError() {
+    void unfinished.flush();
+    // Otherwise, coming back would fail with the same content, even if it is fine by now.
     memory.lists.clear();
-    memory.places.clear();
   }
-  return <Boundary {...props} onError={() => void unfinished.flush()} onRetry={forget} />;
+  // The filter or the place could be the cause as well.
+  return <Boundary {...props} onError={onError} onRetry={() => memory.places.clear()} />;
 }
 
 interface BoundaryProps extends Props {

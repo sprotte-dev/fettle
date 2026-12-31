@@ -71,6 +71,11 @@ test("leads from another list to My issues", async () => {
   await finishSync({ changed: { lists: [{ kind: "mine" }] } });
   await user.click(screen.getByRole("button", { name: /^Go to My issues/ }));
   expect(await screen.findAllByRole("option")).toHaveLength(4);
+
+  // The sync has repaired the other list as well.
+  await user.keyboard("{Meta>}2{/Meta}");
+  await screen.findByRole("heading", { name: "Current sprint" });
+  expect(await screen.findAllByRole("option")).toHaveLength(1);
 });
 
 test("an issue that fails leaves its list alone, and the next one works", async () => {
