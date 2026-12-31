@@ -275,17 +275,21 @@ async fn load_older_comments(
         let mentioning = jira.issue_ids(&jql).await?;
         unread.retain(|details| has_new(details) || mentioning.contains(&details.issue.id));
     }
+    let mut read = Vec::new();
     for block in unread.chunks_mut(REQUESTS_AT_ONCE) {
-        let requests = block.iter().map(|details| jira.comments(&details.issue.id));
+        let requests = block.iter().map(async |details| {
+            // The issue can be gone by now, which must not hide the news about the others.
+            unless_refused(jira.comments(&details.issue.id).await)
+        });
         let loaded = try_join_all(requests).await?;
         for (details, comments) in block.iter_mut().zip(loaded) {
-            details.comments = comments;
+            if let Some(comments) = comments {
+                details.comments = comments;
+                read.push((details.issue.id.clone(), details.issue.updated));
+            }
         }
     }
-    let read = unread.iter().map(|details| &details.issue);
-    Ok(read
-        .map(|issue| (issue.id.clone(), issue.updated))
-        .collect())
+    Ok(read)
 }
 
 /// The condition for issues that the user follows, and those of them with recent changes.

@@ -804,11 +804,14 @@ async fn an_issue_that_is_gone_leaves_the_inbox_but_not_what_is_unsent() {
         checks
     );
 
-    // The search still finds it, even with something new.
+    // The search still finds it, even with something new and more comments than it sends.
     setup.change(|jira| {
         let mut outdated = mine(2);
         outdated.changed = true;
-        outdated.comments = vec![comment("3", SAM, 1, mention())];
+        outdated.comments = (100..125)
+            .map(|id| comment(&id.to_string(), SAM, 60 * 24 * 20, text("Tea")))
+            .chain([comment("3", SAM, 1, mention())])
+            .collect();
         jira.outdated = Some(vec![outdated]);
     });
     let mut syncer = setup.syncer();
