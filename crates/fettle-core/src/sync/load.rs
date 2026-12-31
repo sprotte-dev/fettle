@@ -105,7 +105,13 @@ impl Syncer {
                     Ok(found) => issues.extend(found),
                     Err(error) if error.stops_everything() => return Err(error.into()),
                     // No list needs it, so it must not keep them from loading.
-                    Err(_) => restore_at = Some(Instant::now() + LONGEST_WAIT),
+                    Err(error) => {
+                        restore_at = Some(Instant::now() + LONGEST_WAIT);
+                        // The next ones would probably take until the timeout as well.
+                        if matches!(error, JiraError::TimedOut(_)) {
+                            break;
+                        }
+                    }
                 }
             }
         }

@@ -164,6 +164,8 @@ pub struct FakeJira {
     pub has_no_requests: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
+    /// The next request for the formatting gets no answer. Turns `false` when it arrives.
+    pub hangs_at_formatting: bool,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
     /// The one of the custom fields that flags an issue. Its name is in the user's language.

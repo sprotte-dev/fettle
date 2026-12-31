@@ -130,7 +130,7 @@ impl JiraClient {
         body: &Value,
         mark: &str,
     ) -> Result<String, JiraError> {
-        let text = internal_text(plain_text(body), mark);
+        let text = internal_text(&plain_text(body), mark);
         self.note_change(issue_id);
         let path = format!("/rest/servicedeskapi/request/{issue_id}/comment");
         let request = self
@@ -184,14 +184,11 @@ impl JiraClient {
         user_id: &str,
         sent: &NewComment,
     ) -> Result<Option<Sent>, JiraError> {
-        let expected = (sent.audience != Some(Audience::Customers)).then(|| {
-            [
-                internal_text(plain_text(&sent.body), mark),
-                internal_text(legacy_plain_text(&sent.body), mark),
-            ]
-        });
+        let texts = [plain_text(&sent.body), legacy_plain_text(&sent.body)];
+        let expected = (sent.audience != Some(Audience::Customers))
+            .then(|| texts.each_ref().map(|text| internal_text(text, mark)));
         let marker = format!("(Fettle {mark})");
-        let mut saw_marker = false;
+        let mut may_be_there = false;
         let mut saw_unreadable = false;
         let mut candidate = None;
         let mut seen = HashSet::new();
@@ -230,19 +227,19 @@ impl JiraClient {
                 // A later comment can quote the mark. Prefer a property on any page and
                 // only format a unique copy of the plain text we sent to the service desk.
                 let Some(expected) = &expected else { continue };
-                let Some(text) = unformatted_text(&comment.body) else {
-                    saw_marker |= plain_text(&comment.body).contains(&marker)
-                        || comment.body.to_string().contains(&marker);
-                    continue;
-                };
-                saw_marker |= text.contains(&marker);
-                if comment.is_internal
+                let is_own = comment.is_internal
                     && !user_id.is_empty()
                     && comment
                         .author
                         .as_ref()
-                        .is_some_and(|user| user.id == user_id)
-                    && expected.contains(&text)
+                        .is_some_and(|user| user.id == user_id);
+                let shown = plain_text(&comment.body);
+                may_be_there |= shown.contains(&marker)
+                    || comment.body.to_string().contains(&marker)
+                    // Someone may have removed the mark from the text in Jira.
+                    || is_own && texts.iter().any(|text| text.trim() == shown.trim());
+                if is_own
+                    && unformatted_text(&comment.body).is_some_and(|text| expected.contains(&text))
                 {
                     match &candidate {
                         None => candidate = Some(Sent::Unformatted(comment.id)),
@@ -256,7 +253,7 @@ impl JiraClient {
                 if saw_unreadable || seen.len() < total {
                     return Err(JiraError::IncompleteResults);
                 }
-                return Ok(candidate.or(saw_marker.then_some(Sent::Ambiguous)));
+                return Ok(candidate.or(may_be_there.then_some(Sent::Ambiguous)));
             };
             start = next;
         }
@@ -306,7 +303,7 @@ fn marked(mark: &str) -> Value {
     json!({ "key": COMMENT_MARK, "value": { "id": mark } })
 }
 
-fn internal_text(text: String, mark: &str) -> String {
+fn internal_text(text: &str, mark: &str) -> String {
     format!("{text}\n\n(Fettle {mark})")
 }
 

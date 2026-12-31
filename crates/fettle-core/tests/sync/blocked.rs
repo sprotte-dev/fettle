@@ -8,7 +8,7 @@ use fettle_core::{
     sync::{SyncError, Syncer},
 };
 use serde_json::json;
-use tokio::time::{advance, pause, resume};
+use tokio::time::{advance, pause, resume, sleep};
 
 use crate::{
     fake_jira::{FakeJira, SAM, Setup, mine, status},
@@ -377,6 +377,33 @@ async fn an_internal_comment_that_someone_has_edited_in_jira_is_not_sent_again()
     restart_and_sync(&setup).await;
     assert_eq!(setup.jira().issues[0].comments.len(), 2);
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn remembers_an_internal_comment_when_the_sync_is_cut_off() {
+    let (setup, mut syncer) = synced(1).await;
+    let comment = Edit::Comment(NewComment {
+        audience: Some(Audience::Team),
+        ..NewComment::from("Only once")
+    });
+    change(&setup, "1", comment);
+    setup.change(|jira| jira.hangs_at_formatting = true);
+    let is_formatting = async {
+        while setup.jira().hangs_at_formatting {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = syncer.sync() => panic!("the formatting hangs"),
+        () = is_formatting => {}
+    }
+    setup.change(|jira| {
+        jira.issues[0].comments[0]["body"] = NewComment::from("Something else").body;
+    });
+    restart_and_sync(&setup).await;
+
+    assert!(only_rejection(&setup).rejection.has_arrived);
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
 }
 
 #[tokio::test]

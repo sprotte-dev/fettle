@@ -198,7 +198,7 @@ impl Syncer {
         self.held.insert(issue_id.to_owned(), until);
     }
 
-    /// Returns `None` when the change is no longer in the queue.
+    /// Returns `None` when the change no longer waits in the queue.
     async fn send_comment(
         &mut self,
         change: &Change,
@@ -227,11 +227,14 @@ impl Syncer {
                 // It was there, so someone has changed or deleted it in Jira. Only the user can
                 // decide to send it again, and then this attempt counts as an uncertain one.
                 None if change.has_arrived => {
-                    self.store.begin_attempt(change)?;
-                    return Ok(Some(Outcome::Rejected {
+                    let outcome = Outcome::Rejected {
                         rejection: arrived(MAY_HAVE_ARRIVED.to_owned()),
                         current: None,
-                    }));
+                    };
+                    // In this order. If Fettle quits in between, the user is asked once more.
+                    self.changed.extend(self.store.settle(change, outcome)?);
+                    self.store.begin_attempt(change)?;
+                    return Ok(None);
                 }
                 None => {}
             }
@@ -275,20 +278,16 @@ impl Syncer {
         comment_id: &str,
         body: &Value,
     ) -> Result<Outcome, Failure> {
-        let formatted = self
-            .jira
+        // Before the request, because a quit or another login can cut it off.
+        self.store.note_arrival(change)?;
+        self.jira
             .format_internal_comment(&change.issue_id, comment_id, body, &change.mark())
-            .await;
-        match formatted {
-            Ok(comment) => Ok(Outcome::Applied(Some(comment))),
-            Err(error) => {
-                self.store.note_arrival(change)?;
-                Err(Failure {
-                    error: error.into(),
-                    arrival: Arrival::Unformatted,
-                })
-            }
-        }
+            .await
+            .map(|comment| Outcome::Applied(Some(comment)))
+            .map_err(|error| Failure {
+                error: error.into(),
+                arrival: Arrival::Unformatted,
+            })
     }
 
     /// Asks Jira itself, because the issue may have moved to another project.

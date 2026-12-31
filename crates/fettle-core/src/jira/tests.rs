@@ -211,7 +211,15 @@ async fn uncertain_internal_comments_cannot_authorize_another_write() {
     let mut malformed = internal("4");
     malformed["body"]["content"][0]["content"][0] =
         json!({"type": "unknown", "attrs": {"text": "Tea"}});
-    for comment in [unknown_visibility, unknown_author, normalized, malformed] {
+    let mut without_mark = internal("5");
+    without_mark["body"] = document("Tea");
+    for comment in [
+        unknown_visibility,
+        unknown_author,
+        normalized,
+        malformed,
+        without_mark,
+    ] {
         let server = MockServer::start().await;
         comments(&server, 0, 1, vec![comment]).await;
         let found = client(server.uri())

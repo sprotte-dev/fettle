@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use wiremock::{Request, ResponseTemplate};
 
@@ -144,6 +146,9 @@ impl FakeJira {
                     ResponseTemplate::new(201).set_body_json(json!({ "id": id, "public": false }));
             }
             Write::Format(index) => {
+                if std::mem::take(&mut self.hangs_at_formatting) {
+                    return ResponseTemplate::new(500).set_delay(Duration::from_secs(60));
+                }
                 if let Some(status) = self.formatting_error {
                     return ResponseTemplate::new(status)
                         .set_body_json(json!({ "errorMessages": ["Not allowed"] }));
