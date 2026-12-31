@@ -1012,10 +1012,12 @@ interface Finished {
   changed?: Partial<SyncEvent["changed"]>;
 }
 
-export const finishSync = ({ status = backend.status, changed }: Finished) =>
-  act(() =>
-    emit("sync", { status, changed: { issues: [], lists: [], projects: false, ...changed } }),
+export function finishSync({ status = backend.status, changed }: Finished) {
+  const nothing = { issues: [], lists: [], projects: false };
+  return act(() =>
+    emit("sync", { status, changed: changed === null ? null : { ...nothing, ...changed } }),
   );
+}
 
 /** Tells the window that the login is different now. */
 export function changeSession(change: Partial<Session>) {

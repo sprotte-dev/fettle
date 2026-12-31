@@ -3,14 +3,18 @@ import { entriesIn, nothingIn, orderIn } from "../shared/listFields";
 import type { IssueGroup } from "./IssueList";
 import { statusKey } from "./statusOrder";
 
+const SORTS = ["opened", "jira", "updated", "priority", "key", "due"] as const;
+const GROUPINGS = ["status", "assignee", "priority", "none"] as const;
+const LANE_GROUPINGS = ["assignee", "priority", "none", "epic", "jira"] as const;
+
 /**
  * "opened" is the order in which the user has opened the issues, "jira" the one of a board or of a
  * filter that is saved in Jira.
  */
-export type Sort = "opened" | "jira" | "updated" | "priority" | "key" | "due" | ByField;
-export type Grouping = "status" | "assignee" | "priority" | "none" | ByField;
+export type Sort = (typeof SORTS)[number] | ByField;
+export type Grouping = (typeof GROUPINGS)[number] | ByField;
 /** How a board is divided into lanes. "jira" is what Jira does. */
-export type LaneGrouping = Exclude<Grouping, "status"> | "epic" | "jira";
+export type LaneGrouping = (typeof LANE_GROUPINGS)[number] | ByField;
 /** By a field that the user has chosen for lists, with its ID. */
 export type ByField = `field:${string}`;
 
@@ -62,6 +66,15 @@ export const isSameArrangement = (a: Arrangement | undefined, b: Arrangement | u
 
 export const isByField = (by: Sort | LaneGrouping | Grouping): by is ByField =>
   by.startsWith("field:");
+
+const isOneOf = (known: readonly string[], by: unknown) =>
+  typeof by === "string" && (by.startsWith("field:") || known.includes(by));
+
+/** A newer version can have saved one that this version does not know. */
+export const isArrangement = ({ sort, group, isBoard = false }: Arrangement) =>
+  isOneOf(SORTS, sort) && isOneOf(GROUPINGS, group) && typeof isBoard === "boolean";
+export const isLaneGrouping = (by: string | null): by is LaneGrouping =>
+  isOneOf(LANE_GROUPINGS, by);
 
 /** Whether the list comes in this order already. */
 const isGiven = (sort: Sort): sort is "opened" | "jira" => sort === "opened" || sort === "jira";

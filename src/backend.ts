@@ -708,7 +708,7 @@ export interface SyncStatus {
 
 export interface SyncEvent {
   status: SyncStatus;
-  /** What is different in the database now. */
+  /** What is different in the database now. `null` when it could be anything. */
   changed: {
     /** The IDs of issues that are new, different, or no longer saved. */
     issues: string[];
@@ -716,7 +716,7 @@ export interface SyncEvent {
     lists: ListId[];
     /** Whether the projects, boards, releases, filters or fields to choose from are different. */
     projects: boolean;
-  };
+  } | null;
 }
 
 /**

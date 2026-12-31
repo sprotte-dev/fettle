@@ -1,6 +1,7 @@
 // The fields that an issue shows below its title when the others have no space next to its texts. The
 // user chooses them, apart from those of the lists: a list loads every field for all of its issues.
 import type { Field, FieldType } from "../backend";
+import { isTexts, parseSaved } from "./parseSaved";
 import { useStored } from "./saved";
 
 const own = (id: string, name: string, type: FieldType): Field => ({ id, name, type });
@@ -30,7 +31,7 @@ export const PARENT = "parent";
 /** Their IDs, in the order in which the user has chosen them. */
 export function useMainFields() {
   const [stored, store] = useStored("mainFields");
-  const chosen: string[] | undefined = stored ? JSON.parse(stored) : undefined;
+  const chosen = parseSaved<string[]>(stored, isTexts);
   const ids = chosen ?? STANDARD;
   return {
     ids,

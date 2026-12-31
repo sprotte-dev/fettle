@@ -169,7 +169,10 @@ interface Options<T> {
 
 /** After an error, the last value stays. */
 export function useSaved<T>({ key, read, isAffected, cache }: Options<T>) {
-  const [result, setResult] = useState<{ key: string; value?: T; error?: string }>();
+  // It stays here even when the cache is emptied.
+  const [result, setResult] = useState<{ key: string; value?: T; error?: string } | undefined>(() =>
+    cache?.has(key) ? { key, value: cache.get(key)!.value as T } : undefined,
+  );
   const latestRequest = useRef(0);
   const current =
     result?.key === key ? result : { key, value: cache?.get(key)?.value as T | undefined };

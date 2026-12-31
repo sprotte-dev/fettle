@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { Issue, ListField, ListId, Swimlanes } from "../backend";
-import type { LaneGrouping, Rank } from "../lists/arrange";
+import { isLaneGrouping, type LaneGrouping, type Rank } from "../lists/arrange";
 import { useCollapsed } from "../lists/useCollapsed";
 import { listKey, useStored } from "../shared/saved";
 import type { FilledColumn } from "./columns";
@@ -20,7 +20,7 @@ export function useLanes(
   { swimlanes, issues, rank, fields }: Content,
 ) {
   const [chosen, store] = useStored(`lanes:${listKey(list)}`);
-  const by = knownGrouping((chosen ?? "jira") as LaneGrouping, { swimlanes, fields });
+  const by = knownGrouping(isLaneGrouping(chosen) ? chosen : "jira", { swimlanes, fields });
   const [collapsed, setCollapsed] = useCollapsed(list, by);
   const lanes = useMemo(
     () => fillLanes(columns, by, { swimlanes, issues, rank, fields }),
