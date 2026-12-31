@@ -10,8 +10,8 @@ use fettle_core::{
     change::{Draft, DraftField, Edit, NewStatus},
     fields::{Field, FieldType, FieldValue, Form, FormField},
     issue::{
-        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
-        Person, Priority, Project, Status, StatusCategory,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue,
+        OwnComments, Parent, Person, Priority, Project, Status, StatusCategory,
     },
     list::{Board, BoardKind, Column, ListId, ListState},
     store::{Changed, Store, StoreError, SyncState, Update},
@@ -44,6 +44,10 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
         comment_count: 0,
         content: None,
         tabs: None,
+        own_comments: OwnComments {
+            user_id: "me".into(),
+            ..OwnComments::default()
+        },
     }
 }
 

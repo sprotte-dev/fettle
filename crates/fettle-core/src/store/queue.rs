@@ -91,10 +91,18 @@ impl Store {
                 )?;
             }
             Some(change) => {
+                let in_jira: Option<Edit> = transaction.query_row(
+                    "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
+                    [id],
+                    |row| read_json(row, "in_jira"),
+                )?;
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                let before = change
-                    .before
-                    .filter(|_| matches!(change.edit, Edit::Status(_)));
+                let before = match change.edit {
+                    Edit::Status(_) => change.before,
+                    // Without an answer from Jira, nobody else has changed it.
+                    Edit::CommentText(_) => in_jira.or(change.before),
+                    _ => None,
+                };
                 add(&transaction, &change.issue_id, change.edit, before)?;
             }
             None => {}
@@ -268,6 +276,9 @@ fn apply(
         return Ok(());
     };
     change.edit.apply_to_details(&mut details);
+    if let Edit::CommentText(text) = &change.edit {
+        details.change_comment(text, change.created);
+    }
     if matches!(change.edit, Edit::Status(_)) {
         details.transitions = None;
     }

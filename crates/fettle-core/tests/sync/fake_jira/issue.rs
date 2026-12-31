@@ -13,6 +13,7 @@ enum Write {
     Transition,
     Comment,
     InternalComment,
+    /// Also changes only the text.
     Format(usize),
     Delete(usize),
 }
@@ -47,6 +48,12 @@ impl FakeJira {
                     issue.comments.drain(..issue.comments.len().min(5));
                 }
                 return ok(page);
+            }
+            if let Some(id) = suffix.strip_prefix("/comment/") {
+                return match place(issue, id) {
+                    Some(index) => ok(comments(issue, false)["comments"][index].clone()),
+                    None => no_comment(),
+                };
             }
             assert_eq!(suffix, "");
             assert!(expands(request, "transitions"));
@@ -87,11 +94,15 @@ impl FakeJira {
             ("POST", "/transitions") => Write::Transition,
             ("POST", "/comment") => Write::Comment,
             ("POST", "internal comment") => Write::InternalComment,
-            ("PUT", path) if let Some(index) = path.strip_prefix("/comment/c") => {
-                Write::Format(index.parse().unwrap())
-            }
-            ("DELETE", path) if let Some(index) = path.strip_prefix("/comment/c") => {
-                Write::Delete(index.parse().unwrap())
+            (_, path) if let Some(id) = path.strip_prefix("/comment/") => {
+                let Some(index) = place(issue, id) else {
+                    return no_comment();
+                };
+                match method {
+                    "PUT" => Write::Format(index),
+                    "DELETE" => Write::Delete(index),
+                    _ => panic!("unexpected {method}"),
+                }
             }
             _ => panic!("unexpected {method} issue/{id}{suffix}"),
         };
@@ -180,11 +191,13 @@ impl FakeJira {
                 }
                 let comment = &mut issue.comments[index];
                 comment["body"] = body["body"].take();
-                comment["properties"] = body["properties"].take();
+                if body.get("properties").is_some() {
+                    comment["properties"] = body["properties"].take();
+                }
                 answer = ok(comments(issue, false)["comments"][index].clone());
             }
             Write::Delete(index) => {
-                issue.comments.remove(index);
+                issue.delete_comment(index);
             }
             Write::Edit => {
                 assert!(body["fields"].is_object() || body["update"].is_object());
@@ -364,6 +377,30 @@ fn comments(issue: &FakeIssue, with_properties: bool) -> Value {
         })
         .collect();
     json!({ "total": comments.len(), "comments": comments })
+}
+
+/// Where the comment is in the issue.
+fn place(issue: &FakeIssue, id: &str) -> Option<usize> {
+    let comments = comments(issue, false);
+    let mut comments = comments["comments"].as_array().unwrap().iter();
+    comments.position(|comment| comment["id"] == id)
+}
+
+fn no_comment() -> ResponseTemplate {
+    ResponseTemplate::new(404)
+        .set_body_json(json!({ "errorMessages": ["No such comment"], "errors": {} }))
+}
+
+impl FakeIssue {
+    pub fn delete_comment(&mut self, index: usize) {
+        for (index, comment) in self.comments.iter_mut().enumerate() {
+            // The others keep the ID that they got from their place.
+            if comment.get("id").is_none() {
+                comment["id"] = format!("c{index}").into();
+            }
+        }
+        self.comments.remove(index);
+    }
 }
 
 fn internal() -> Value {

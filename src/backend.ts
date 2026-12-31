@@ -113,6 +113,7 @@ export interface IssueDetails extends Issue {
   comments: Comment[];
   /** The number of all comments, including those that are not in `comments`. See `allComments`. */
   commentCount: number;
+  ownComments: OwnComments;
   /** `null` when it is not loaded, which is not the same as empty. `loadIssue` loads it. */
   content: Content | null;
   /**
@@ -141,6 +142,8 @@ export interface Content {
    * loaded, because only `loadIssue` asks.
    */
   form: Form | null;
+  /** `null` when they are not loaded, because only `loadIssue` asks. See `OwnComments`. */
+  rights: CommentRights | null;
 }
 
 /** A field that Fettle only knows by its type, such as one that a team has added. */
@@ -295,11 +298,36 @@ export interface Comment {
   parentId: string | null;
   author: Person | null;
   created: string;
+  /** `null` until Jira has it. */
+  updated: string | null;
   body: AdfNode;
   /** Jira does not have it yet. */
   isWaiting: boolean;
   /** Only the team can read it, and not the customers of the service project. */
   isInternal: boolean;
+}
+
+/** What Jira allows the user to do with their own comments. */
+export interface CommentRights {
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface OwnComments extends CommentRights {
+  /** The author to look for. */
+  userId: string;
+  /**
+   * What Jira does not have yet. `comments` has it already, but those that `allComments` returns do
+   * not.
+   */
+  edits: CommentText[];
+}
+
+/** What becomes of a comment that Jira has. */
+export interface CommentText {
+  id: string;
+  /** `null` deletes the comment. */
+  body: AdfNode | null;
 }
 
 /** Everything that someone has changed at once. */
@@ -345,6 +373,7 @@ export type Edit =
   | { field: "status"; value: NewStatus }
   | { field: "assignee"; value: Person | null }
   | { field: "comment"; value: NewComment }
+  | { field: "commentText"; value: CommentText }
   | { field: "summary"; value: string }
   | { field: "description"; value: AdfNode | null }
   | { field: "priority"; value: Priority | null }
@@ -358,8 +387,8 @@ export type Edit =
   | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
 /**
- * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm` or
- * `replyTo` in `drafts.ts` returns.
+ * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm`,
+ * `replyTo` or `editOf` in `drafts.ts` returns.
  */
 export type DraftField = string;
 
@@ -379,7 +408,7 @@ export interface Draft {
    */
   base?: FilledField[];
   /**
-   * What the field contained when the user began to write. `null` for a comment. For the form of a
+   * What the field contained when the user began to write. `null` for a new comment. For the form of a
    * status, the rejected change that it started with.
    */
   before: Edit | null;
@@ -644,6 +673,8 @@ export interface RejectedChange {
    * repeat it.
    */
   hasArrived: boolean;
+  /** What someone else has made of the comment that the user wanted to change. */
+  inJira?: Extract<Edit, { field: "commentText" }>;
 }
 
 export interface Changes {

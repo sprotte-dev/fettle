@@ -8,12 +8,15 @@ import {
   backend,
   finishSync,
   ISSUES,
+  ME,
   openIssue,
   plain,
   renderApp,
   SAM,
   useBackend,
 } from "../testing";
+
+const CREATED = "2026-12-01T10:00:00Z";
 
 useBackend();
 
@@ -285,7 +288,13 @@ test("remembers who can see an unfinished comment", async () => {
 });
 
 test("marks comments that only the team can read", async () => {
-  const about = { parentId: null, author: SAM, created: "2026-12-01T10:00:00Z", isWaiting: false };
+  const about = {
+    parentId: null,
+    author: SAM,
+    created: CREATED,
+    updated: CREATED,
+    isWaiting: false,
+  };
   backend.comments["2"] = [
     { ...about, id: "1", body: plain("Secret"), isInternal: true },
     { ...about, id: "2", body: plain("Hello"), isInternal: false },
@@ -390,7 +399,7 @@ test("keeps the meaning when only the text around a mention changes", async () =
 });
 
 describe("a reply", () => {
-  const about = { author: SAM, created: "2026-12-01T10:00:00Z", isWaiting: false };
+  const about = { author: SAM, created: CREATED, updated: CREATED, isWaiting: false };
   const first = { ...about, id: "5", parentId: null, body: plain("Which kettle?") };
   const answer = { ...about, id: "6", parentId: "5", body: plain("The blue one") };
   const field = () => screen.getByRole("textbox", { name: "Write a reply" });
@@ -513,5 +522,191 @@ describe("a reply", () => {
     await user.click(screen.getByRole("button", { name: "Edit" }));
     await waitFor(() => expect(field().textContent).toBe("Thanks"));
     expect(thread().contains(field())).toBe(true);
+  });
+});
+
+describe("an own comment", () => {
+  const about = { parentId: null, created: CREATED, isWaiting: false, isInternal: false };
+  const own = { ...about, id: "8", author: ME, updated: CREATED, body: plain("Teh kettle") };
+  const others = { ...about, id: "9", author: SAM, updated: CREATED, body: plain("Which one?") };
+  const field = () => screen.getByRole("textbox", { name: "Edit comment" });
+  const noField = () => expect(screen.queryByRole("textbox", { name: "Edit comment" })).toBeNull();
+  const button = (name: string | RegExp) => screen.getByRole("button", { name });
+  const edited = (body: AdfNode | null): Edit => ({
+    field: "commentText",
+    value: { id: "8", body },
+  });
+  const draftOf = (text: string) => ({ text, document: plain(text) });
+  const selectAll = "{Meta>}a{/Meta}";
+
+  beforeEach(() => {
+    backend.comments["2"] = [own, others];
+  });
+
+  test("changes in the same editor and says so", async () => {
+    const user = await openIssue();
+    expect(screen.queryByText("Edited")).toBeNull();
+    // There is one for each of the own comments, and none for those of others.
+    await user.click(button("Edit comment"));
+    expect(document.activeElement).toBe(field());
+    await user.keyboard(`${selectAll}The kettle`);
+    await user.click(button(/^Save/));
+
+    await waitFor(noField);
+    expect(backend.requests).toEqual([["2", edited(plain("The kettle"))]]);
+    expect(backend.before).toEqual([edited(plain("Teh kettle"))]);
+    const article = screen.getByText("The kettle").closest("article")!;
+    within(article).getByText("Edited");
+    expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+  });
+
+  test("cannot become empty, which would delete it", async () => {
+    const user = await openIssue();
+    await user.click(button("Edit comment"));
+    await user.keyboard(`${selectAll}{Backspace}`);
+    expect(button(/^Save/)).toHaveProperty("disabled", true);
+    await send(user);
+    expect(backend.requests).toEqual([]);
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(backend.drafts).toEqual({}));
+    screen.getByText("Teh kettle");
+  });
+
+  test("goes away after a question, together with its unfinished change", async () => {
+    backend.drafts = { "edit:8 2": { ...draftOf("Half"), before: edited(own.body) } };
+    const user = await openIssue();
+    await screen.findByText("Half");
+    await user.click(button("Delete comment"));
+    const dialog = screen.getByRole("dialog", { name: "Delete your comment?" });
+    expect(backend.requests).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(screen.queryByText("Teh kettle")).toBeNull());
+    expect(backend.requests).toEqual([["2", edited(null)]]);
+    expect(backend.before).toEqual([edited(own.body)]);
+    await waitFor(() => expect(backend.drafts).toEqual({}));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+  });
+
+  test("is there for the keyboard", async () => {
+    const user = await openIssue();
+    await user.keyboard("{Shift>}m{/Shift}");
+    const picker = await screen.findByRole("dialog", { name: "Edit comment" });
+    expect(within(picker).getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(field());
+    await user.keyboard("{Escape}");
+    await user.keyboard("{Meta>}k{/Meta}Delete a comment{Enter}");
+    await screen.findByRole("dialog", { name: "Delete comment" });
+    await user.keyboard("{Enter}");
+    screen.getByRole("dialog", { name: "Delete your comment?" });
+  });
+
+  test("stays as it is where Jira does not allow more", async () => {
+    backend.commentRights = { canEdit: false, canDelete: false };
+    backend.comments["2"].push({ ...own, id: "waiting-1", isWaiting: true });
+    await openIssue();
+    expect(screen.queryByRole("button", { name: "Edit comment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+    cleanup();
+
+    backend.commentRights = { canEdit: true, canDelete: true };
+    backend.comments["2"].splice(0, 1);
+    await openIssue();
+    expect(screen.queryByRole("button", { name: "Edit comment" })).toBeNull();
+  });
+
+  test("keeps every unfinished change on its own, also without the comment", async () => {
+    backend.comments["2"].push({ ...own, id: "10", body: plain("Second") });
+    backend.drafts = {
+      "edit:8 2": { ...draftOf("First half"), before: edited(own.body) },
+      "edit:7 2": {
+        ...draftOf("Lost half"),
+        before: { field: "commentText", value: { id: "7", body: plain("Lost") } },
+      },
+    };
+    const user = await openIssue();
+    const lost = (await screen.findByText("Your change to an earlier comment")).closest("article")!;
+    within(lost).getByText("Lost half");
+    within(lost).getByText("Lost");
+    await user.click(screen.getAllByRole("button", { name: "Edit comment" })[1]);
+    await user.keyboard(`${selectAll}Second half`);
+    await waitFor(() => expect(Object.keys(backend.drafts)).toHaveLength(3));
+
+    await user.click(within(lost).getByRole("button", { name: "Continue" }));
+    const before = field();
+    expect(before.textContent).toBe("Lost half");
+    expect(lost.contains(before)).toBe(true);
+    screen.getByText("First half");
+    screen.getByText("Second half");
+
+    // The user goes on writing in the same field when the comment arrives.
+    backend.comments["2"].unshift({ ...own, id: "7", body: plain("Lost") });
+    await finishSync({ changed: { issues: ["2"] } });
+    await waitFor(() => expect(screen.getAllByText("Lost")).toHaveLength(1));
+    expect(document.activeElement).toBe(before);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("Your change to an earlier comment")).toBeNull());
+    screen.getByText("Lost half");
+  });
+
+  test("shows a change to an older one until Jira's answer has it", async () => {
+    const older = { ...own, id: "1", created: "2026-11-01T10:00:00Z", body: plain("Old") };
+    backend.olderComments["2"] = [older];
+    backend.waitingEdits["2"] = [{ id: "1", body: plain("New") }];
+    const user = await openIssue();
+    await user.click(await screen.findByRole("button", { name: /^Show 1 older/ }));
+    await screen.findByText("New");
+    expect(screen.queryByText("Old")).toBeNull();
+
+    // Jira refuses it.
+    backend.waitingEdits["2"] = [];
+    await finishSync({ changed: { issues: ["2"] } });
+    await screen.findByText("Old");
+  });
+
+  describe("that someone else has", () => {
+    const rejected = (edit: Edit, inJira: AdfNode | null) => {
+      const change = { id: 7, issueId: "2", issueKey: "DEMO-2", before: edited(own.body) };
+      const kind = { isConflict: true, isIncomplete: false, hasArrived: false, reason: "Someone" };
+      const other = edited(inJira) as Extract<Edit, { field: "commentText" }>;
+      backend.changes = { waiting: 0, rejected: [{ ...change, ...kind, edit, inJira: other }] };
+    };
+
+    test("changed asks and keeps the text", async () => {
+      rejected(edited(plain("Mine")), plain("Theirs"));
+      const user = await renderApp();
+      await screen.findByText('DEMO-2: Comment not changed to "Mine".');
+      button("Change anyway");
+      await user.click(button("Edit"));
+      await waitFor(() =>
+        expect(backend.drafts["edit:8 2"]).toMatchObject({
+          text: "Mine",
+          before: edited(own.body),
+        }),
+      );
+      await screen.findByText("Not saved:");
+    });
+
+    test("deleted offers the text for a new comment", async () => {
+      rejected(edited(plain("Mine")), null);
+      const user = await renderApp();
+      await screen.findByText('DEMO-2: Comment not changed to "Mine".');
+      expect(screen.queryByRole("button", { name: "Change anyway" })).toBeNull();
+      await user.click(button("Use as new comment"));
+      await waitFor(() => expect(comment().textContent).toBe("Mine"));
+      expect(backend.drafts["comment 2"]).toMatchObject({ before: null });
+    });
+
+    test("changed is only deleted after a question", async () => {
+      rejected(edited(null), plain("Theirs"));
+      const user = await renderApp();
+      await screen.findByText("DEMO-2: Comment not deleted.");
+      expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+      await user.click(button("Delete anyway"));
+      await waitFor(() => expect(backend.requests).toEqual([["retry_change", 7]]));
+    });
   });
 });

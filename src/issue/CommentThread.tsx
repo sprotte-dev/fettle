@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
-import type { Comment } from "../backend";
+import type { Comment, OwnComments } from "../backend";
 import { PersonName } from "../shared/Avatar";
 import { fullDate } from "../shared/dates";
 import { RichText } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
-import { threadIdOf, type Thread } from "./threads";
+import { isOwn, threadIdOf, type Thread } from "./threads";
+
+/** Fettle adds the formatting of an internal comment right after sending it, see `send.rs`. */
+const FORMATTING = 10_000;
 
 interface EntryProps {
   /** The IDs of the comments that the user has not seen before. */
@@ -15,6 +18,12 @@ interface EntryProps {
   onSeen: () => void;
   /** Called with the ID of the thread. */
   onReply: (threadId: string) => void;
+  own: OwnComments;
+  /** Called with the ID of the comment. */
+  onEdit: (id: string) => void;
+  onDelete: (comment: Comment) => void;
+  /** Takes the place of a text that the user is changing. */
+  editForm: (comment: Comment) => ReactNode;
 }
 
 interface Props extends EntryProps {
@@ -46,8 +55,9 @@ export function CommentThread({ thread, children, ...props }: Props) {
 }
 
 function Entry(props: { comment: Comment } & EntryProps) {
-  const { comment, fresh, wantedId, onSeen, onReply } = props;
+  const { comment, fresh, wantedId, onSeen, onReply, own, onEdit, onDelete, editForm } = props;
   const threadId = threadIdOf(comment);
+  const canChange = isOwn(comment, own);
   return (
     <article
       data-comment={comment.id}
@@ -61,6 +71,11 @@ function Entry(props: { comment: Comment } & EntryProps) {
         <span className="muted">
           {comment.isWaiting ? "Not sent yet" : fullDate(comment.created)}
         </span>
+        {isEdited(comment) && (
+          <span className="muted edited" {...tip(`Edited ${fullDate(comment.updated)}`)}>
+            Edited
+          </span>
+        )}
         {comment.isInternal && <span className="internal">Only your team</span>}
         {fresh.has(comment.id) && <span className="is-new">New</span>}
       </p>
@@ -74,11 +89,34 @@ function Entry(props: { comment: Comment } & EntryProps) {
           >
             Reply
           </button>
+          {canChange && own.canEdit && (
+            <button
+              type="button"
+              aria-label="Edit comment"
+              {...tip("Edit", "editComment")}
+              onClick={() => onEdit(comment.id)}
+            >
+              Edit
+            </button>
+          )}
+          {canChange && own.canDelete && (
+            <button type="button" aria-label="Delete comment" onClick={() => onDelete(comment)}>
+              Delete
+            </button>
+          )}
         </div>
       )}
-      <div className="rich-text">
-        <RichText node={comment.body} />
-      </div>
+      {editForm(comment) || (
+        <div className="rich-text">
+          <RichText node={comment.body} />
+        </div>
+      )}
     </article>
   );
+}
+
+function isEdited(comment: Comment): comment is Comment & { updated: string } {
+  const { created, updated, isInternal } = comment;
+  if (updated === null) return false;
+  return Date.parse(updated) - Date.parse(created) > (isInternal ? FORMATTING : 0);
 }

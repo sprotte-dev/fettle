@@ -21,8 +21,8 @@ use crate::{
     fields::{Choice, FieldValue, FilledField, ListValues},
     files::Cache,
     issue::{
-        Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
-        Resolution, Status, StatusCategory, Transition,
+        Comment, Content, Fields, Issue, IssueDetails, Kind, OwnComments, Parent, Person, Priority,
+        Project, Resolution, Status, StatusCategory, Transition,
     },
     jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint, Swimlane, Swimlanes},
@@ -325,6 +325,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         is_conflict: true,
         is_incomplete: false,
         has_arrived: false,
+        in_jira: None,
     };
     let current = None;
     store.settle(&change, Outcome::Rejected { rejection, current })?;
@@ -428,6 +429,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         },
         content: is_mine.then(|| content::content(number, updated)),
         tabs: None,
+        own_comments: OwnComments::default(),
     }
 }
 
@@ -473,9 +475,11 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         content: Some(Content {
             fields: Some(others),
             form: Some(form),
+            rights: Some(content::ALL_RIGHTS),
             ..Default::default()
         }),
         tabs: None,
+        own_comments: OwnComments::default(),
         description: new.description,
         transitions: Some(transitions(number)),
         resolution: None,
@@ -627,9 +631,13 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
         .map(|(index, text)| Comment {
             id: format!("{number}-{index}"),
             parent_id: (index == 1).then(|| format!("{number}-0")),
-            author: Some(people()[(number + index) % 3].clone()),
+            // The user can only change their own.
+            author: Some(match (number % 2, index) {
+                (0, 2) => me(),
+                _ => people()[(number + index) % 3].clone(),
+            }),
             created: updated - SignedDuration::from_hours(3 - index as i64),
-            updated: None,
+            updated: (index == 0).then_some(updated),
             body: if (number, index) == (inbox::MENTIONED, 2) {
                 inbox::mention()
             } else {

@@ -23,7 +23,10 @@ interface LongTextProps extends Props {
   draft: DraftField;
   text: AdfNode | null;
   toEdit: (text: AdfNode | null) => Edit;
+  /** Whether a click on the text opens the editor. */
   canEdit: boolean;
+  /** Set when it must not become empty. */
+  isRequired?: boolean;
   /** Shown instead of an empty text. */
   empty?: ReactNode;
 }
@@ -65,6 +68,7 @@ export function Description({ isLoading, ...props }: Props & { isLoading: boolea
 export function LongText(props: LongTextProps) {
   const { details, people, isEditing, onEdit, onLeave, field, label, draft, toEdit, canEdit } =
     props;
+  const { isRequired } = props;
   const actions = useActions();
   const [clicked, setClicked] = useState<{ x: number; y: number }>();
   const written = useText(details.id, draft, {
@@ -77,7 +81,10 @@ export function LongText(props: LongTextProps) {
     onLeave();
   }
 
+  const isRefused = isRequired && isBlank(written.document);
+
   async function save() {
+    if (isRefused) return;
     const editor = field.current;
     if (written.isChanged && !(await written.save(toEdit(written.document)))) return;
     if (field.current === editor) leave();
@@ -107,7 +114,7 @@ export function LongText(props: LongTextProps) {
           }
         >
           {written.error !== undefined && <p role="alert">{written.error}</p>}
-          <button type="button" onClick={save}>
+          <button type="button" disabled={isRefused} onClick={save}>
             Save <kbd>{actionKey(ACTIONS.send)}</kbd>
           </button>
           <button type="button" onClick={leave}>

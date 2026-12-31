@@ -12,6 +12,7 @@ import type {
   Changes,
   Click,
   Comment,
+  CommentText,
   Content,
   CreateForm,
   CreateType,
@@ -193,6 +194,9 @@ const freshBackend = () => ({
   nextComment: 1,
   /** Those that only `all_comments` returns, or why it fails, by issue ID. */
   olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
+  commentRights: { canEdit: true, canDelete: true },
+  /** The changes to `olderComments` that Jira does not have yet, by issue ID. */
+  waitingEdits: {} as Record<string, CommentText[]>,
   /** What `issue_history` returns, or why it fails, by issue ID. */
   history: {} as Record<string, HistoryEntry[] | Promise<HistoryEntry[]> | Error>,
   /** By issue ID. All others have nothing. */
@@ -319,6 +323,11 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
     transitions: isLoaded ? backend.transitions : null,
     comments: [...comments],
     commentCount: comments.length + (Array.isArray(older) ? older.length : 1),
+    ownComments: {
+      userId: ME.id,
+      ...backend.commentRights,
+      edits: backend.waitingEdits[id] ?? NO_EDITS,
+    },
     content: isLoaded ? contentOf(id) : null,
     tabs: isLoaded ? backend.tabs : null,
   };
@@ -330,7 +339,10 @@ export const EMPTY_CONTENT: Content = {
   subtasks: [],
   fields: [],
   form: { fields: [], canEdit: true, isGeneral: false },
+  rights: { canEdit: true, canDelete: true },
 };
+
+const NO_EDITS: CommentText[] = [];
 
 const contentOf = (id: string): Content => backend.contents[id] ?? EMPTY_CONTENT;
 
@@ -492,7 +504,8 @@ async function save(id: string, edit: Edit) {
       (backend.lists[`release:${release.id}`] ??= []).push(id);
   }
   backend.issues = (backend.issues as Issue[]).map((issue) => {
-    if (issue.id !== id || ["comment", "description"].includes(edit.field)) return { ...issue };
+    if (issue.id !== id || ["comment", "commentText", "description"].includes(edit.field))
+      return { ...issue };
     if (reporter) return { ...issue, ...reporter };
     if (edit.field === "field" || edit.field === "entries") {
       const { id: fieldId } = edit.value;
@@ -519,6 +532,13 @@ async function save(id: string, edit: Edit) {
     const fields = value ? [...others, { id: fieldId, name, type, value }] : others;
     backend.contents[id] = { ...content, fields };
   }
+  if (edit.field === "commentText") {
+    const { id: commentId, body } = edit.value;
+    backend.comments[id] = (backend.comments[id] ?? []).flatMap((comment) => {
+      if (comment.id !== commentId) return comment;
+      return body ? { ...comment, body, updated: "2026-12-31T10:00:00Z" } : [];
+    });
+  }
   if (edit.field === "comment") {
     const created = "2026-12-01T10:00:00Z";
     (backend.comments[id] ??= []).push({
@@ -526,6 +546,7 @@ async function save(id: string, edit: Edit) {
       parentId: edit.value.parentId ?? null,
       author: ME,
       created,
+      updated: null,
       body: edit.value.body,
       isWaiting: true,
       isInternal: edit.value.audience === "team",

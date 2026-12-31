@@ -21,7 +21,7 @@ import type { EditorHandle } from "../editor/Editor";
 import { useNews } from "../inbox/useNews";
 import { WhatIsNew } from "../inbox/WhatIsNew";
 import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
-import { isReply, repliedTo, useUnsent } from "../shared/drafts";
+import { commentDraftName, editedIn, editOf, repliedTo, useUnsent } from "../shared/drafts";
 import { FlagIcon } from "../shared/FlagIcon";
 import {
   CloseIcon,
@@ -35,15 +35,16 @@ import {
 import { hasNoFocus, isForTab } from "../shared/keys";
 import { FilesContext, type ShownImage } from "../shared/Media";
 import { keepOpened, MemoryContext } from "../shared/saved";
+import type { AdfNode } from "../shared/RichText";
 import { ActionButton, tip } from "../shared/Tooltip";
 import type { IssueLink } from "../shared/urls";
 import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
 import type { Spot } from "../shell/history";
-import { Activity } from "./Activity";
+import { Activity, type CommentAction } from "./Activity";
 import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
-import { Description, isCurrent } from "./Description";
+import { Description, isCurrent, LongText } from "./Description";
 import { Fields } from "./Fields";
 import { FileViewer } from "./FileViewer";
 import { IssueLinks } from "./IssueLinks";
@@ -52,7 +53,7 @@ import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
 import { FieldRows, LongField, longTextsOf, tabOf, tabsOf } from "./MoreFields";
 import { Summary } from "./Summary";
-import { threadIdOf } from "./threads";
+import { isOwn, threadIdOf } from "./threads";
 import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
 import { useActivityView } from "./useActivityView";
@@ -91,7 +92,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   const scroller = useRef<HTMLElement>(null);
   const facts = useRef<HTMLDivElement>(null);
   const summaryField = useRef<HTMLTextAreaElement>(null);
-  /** Of the description or another long text. Only one of them is open. */
+  /** Of the description, another long text or a comment. Only one of them is open. */
   const longTextField = useRef<EditorHandle>(null);
   const commentField = useRef<EditorHandle>(null);
   const replyField = useRef<EditorHandle>(null);
@@ -137,7 +138,8 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     setEditing(undefined);
     // The comment stays open alongside either editor. Saving takes a while, and the user can have gone
     // to the other half.
-    if (shell.isActive() && !document.activeElement?.closest(".activity")) focusPage();
+    const other = editedComment === undefined ? ".activity" : ".activity form";
+    if (shell.isActive() && !document.activeElement?.closest(other)) focusPage();
   }
 
   const content = details?.content;
@@ -147,7 +149,10 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   const tabs = tabsOf(details);
   /** By name, so that it stays when the user moves on to an issue of another type. */
   const [chosenTab, setChosenTab] = useState<string>();
-  const openText = editing?.field === "summary" ? undefined : editing?.field;
+  /** The ID of the comment whose text is open. */
+  const editedComment = editing && editedIn(editing.field);
+  const openText =
+    editing?.field === "summary" || editedComment !== undefined ? undefined : editing?.field;
   /** `undefined` for the first one. A text that is open decides, even if its tab is new. */
   const tab = openText ? tabOf(tabs, openText) : tabs.find(({ name }) => name === chosenTab);
   function showTab(name: string | undefined) {
@@ -160,7 +165,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
       tabOf(tabs, id) === tab && (text !== null || openText === id || unsent.includes(id)),
   );
   const nameOf = (field: DraftField) =>
-    isReply(field) ? "reply" : (longTexts.find(({ id }) => id === field)?.name ?? field);
+    commentDraftName(field) ?? longTexts.find(({ id }) => id === field)?.name ?? field;
   const unsentNames = [...new Set(unsent.map(nameOf))];
   const [first] = unsent;
   const activity = useActivityView(wanted);
@@ -188,8 +193,23 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     setReplying((current) => (current?.to === to ? undefined : current));
     focusPage();
   }
+  function editComment(commentId: string) {
+    // The history hides it.
+    if (activity.view === "history") flushSync(() => activity.show("comments"));
+    edit(editOf(commentId));
+  }
+  const edits = new Map(
+    editedComment === undefined ? [] : [[editedComment, null as AdfNode | null]],
+  );
+  for (const [field, { before }] of drafts) {
+    const commentId = editedIn(field);
+    if (commentId === undefined) continue;
+    edits.set(commentId, before?.field === "commentText" ? before.value.body : null);
+  }
   function continueText(field: DraftField) {
     if (field === "comment") return comment;
+    const commentId = editedIn(field);
+    if (commentId !== undefined) return () => editComment(commentId);
     const to = repliedTo(field);
     return () => (to === undefined ? edit(field) : reply(to));
   }
@@ -220,7 +240,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   /** What lies on top of the page. */
   const [cover, setCover] = useState<{
     id: string;
-    shows: ShownImage | Attachment | "linkPicker" | "replyPicker";
+    shows: ShownImage | Attachment | "linkPicker" | CommentAction;
   }>();
   if (cover && cover.id !== id) setCover(undefined);
   const closeCover = () => setCover(undefined);
@@ -236,9 +256,14 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   });
   const attach = details ? () => fileInput.current?.click() : undefined;
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
-  const chooseComment = details?.comments.some((comment) => threadIdOf(comment) !== undefined)
-    ? () => setCover({ id, shows: "replyPicker" })
-    : undefined;
+  const own = details?.ownComments;
+  // The older ones are not here yet.
+  const hasOwn =
+    !!details &&
+    (details.commentCount > details.comments.length ||
+      details.comments.some((comment) => isOwn(comment, details.ownComments)));
+  const choose = (action: CommentAction, isPossible: boolean | undefined) =>
+    isPossible ? () => setCover({ id, shows: action }) : undefined;
 
   const parent = issue?.parent;
   const openParent = parent ? (inTab?: boolean) => shell.tell(openOther(parent, inTab)) : undefined;
@@ -254,7 +279,12 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
-    reply: chooseComment,
+    reply: choose(
+      "reply",
+      details?.comments.some((comment) => threadIdOf(comment) !== undefined),
+    ),
+    editComment: choose("edit", hasOwn && own?.canEdit),
+    deleteComment: choose("delete", hasOwn && own?.canDelete),
     switchActivity: details ? switchActivity : undefined,
     editField: details && isCurrent(details) ? edit : undefined,
     continueText: first === undefined ? undefined : continueText(first),
@@ -492,7 +522,34 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                     onLeave={focusPage}
                     replyingTo={new Set([...unsentReplies, ...(replying ? [replying.to] : [])])}
                     onReply={reply}
-                    onChooseNone={cover?.shows === "replyPicker" ? closeCover : undefined}
+                    edits={edits}
+                    editing={editedComment}
+                    onEdit={editComment}
+                    editForm={(commentId, body, isOpen) => (
+                      <LongText
+                        details={details}
+                        people={people}
+                        label="Edit comment"
+                        draft={editOf(commentId)}
+                        text={body}
+                        toEdit={(body) => ({
+                          field: "commentText",
+                          value: { id: commentId, body },
+                        })}
+                        canEdit={false}
+                        isRequired
+                        isEditing={isOpen}
+                        onEdit={() => editComment(commentId)}
+                        onLeave={leaveText}
+                        field={longTextField}
+                      />
+                    )}
+                    choosing={
+                      typeof cover?.shows === "string" && cover.shows !== "linkPicker"
+                        ? cover.shows
+                        : undefined
+                    }
+                    onChosen={closeCover}
                     replyForm={(thread) => (
                       <CommentForm
                         details={details}

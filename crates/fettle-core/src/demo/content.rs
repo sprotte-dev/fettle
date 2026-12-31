@@ -11,7 +11,7 @@ use super::{
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
-    issue::{Attachment, Comment, Content, Link, LinkType, LinkedIssue},
+    issue::{Attachment, Comment, CommentRights, Content, Link, LinkType, LinkedIssue},
     store::{Changed, Store, StoreError},
 };
 
@@ -40,6 +40,11 @@ const FILES: [(&str, &str); 11] = [
 ];
 const PICTURE: (usize, usize) = (640, 400);
 
+pub(super) const ALL_RIGHTS: CommentRights = CommentRights {
+    can_edit: true,
+    can_delete: true,
+};
+
 pub(super) fn content(number: usize, updated: Timestamp) -> Content {
     let link = |id: &str, relation: &str, issue: LinkedIssue| Link {
         id: format!("{number}-{id}"),
@@ -55,6 +60,7 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
             },
             fields: Some(fields::filled(number, updated)),
             form: Some(fields::form(&project_of(number))),
+            rights: Some(ALL_RIGHTS),
             ..Default::default()
         };
     }
@@ -87,6 +93,7 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
         subtasks: vec![linked(3), linked(5), linked(9)],
         fields: Some(fields::filled(number, updated)),
         form: Some(fields::form(&project_of(number))),
+        rights: Some(ALL_RIGHTS),
     }
 }
 

@@ -37,9 +37,14 @@ impl Login {
     /// Loads everything about an issue, by its ID or key.
     pub async fn issue(&self, id_or_key: &str) -> Result<Loaded, LookupError> {
         let issue = self.jira.find_issue(id_or_key).await?;
+        let mut issue = issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?;
+        if let Some(content) = &mut issue.content {
+            // The page also works without it, and asks again the next time.
+            content.rights = self.jira.comment_rights(&issue.issue.id).await.ok();
+        }
         Ok(Loaded {
             account: self.account.clone(),
-            issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
+            issue,
         })
     }
 

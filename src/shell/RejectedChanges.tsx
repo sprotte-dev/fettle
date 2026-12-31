@@ -6,14 +6,13 @@ import {
   retryChange,
   type Draft,
   type DraftField,
-  type Edit,
   type IssueDetails,
   type NewStatus,
   type RejectedChange,
   type Transition,
 } from "../backend";
 import { useActions } from "../shared/actions";
-import { DraftsContext, repliedTo, replyTo, statusForm } from "../shared/drafts";
+import { DraftsContext, editedIn, editOf, repliedTo, replyTo, statusForm } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
@@ -45,7 +44,10 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }>();
   const [openInJiraReason, setOpenInJiraReason] = useState<string>();
   // A new comment would be the second one.
-  const written = change.hasArrived ? undefined : writtenIn(edit);
+  const written = change.hasArrived ? undefined : writtenIn(change);
+  /** There is nothing left to change, but the user can still add the text as a new comment. */
+  const isLost = edit.field === "commentText" && change.inJira?.value.body === null;
+  const isDeletion = edit.field === "commentText" && edit.value.body === null;
   const status = edit.field === "status" ? edit.value : undefined;
 
   const run = (work: Promise<unknown>) =>
@@ -102,12 +104,13 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     await drafts.read(issueId, field);
     if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${name} first.`;
     // Not what Jira has now. Otherwise, sending it would silently replace what someone else wrote.
-    drafts.change(issueId, field, { ...written, before: change.before });
+    const before = field === "comment" ? null : change.before;
+    drafts.change(issueId, field, { ...written, before });
     await drafts.flush();
     // Until it is saved there, the rejected change is the only safe copy.
     const { error } = drafts.state(issueId, field);
     if (error !== undefined) throw error;
-    shell.open(issue, true, repliedTo(field));
+    shell.open(issue, true, repliedTo(field) ?? editedIn(field));
     await dismiss();
   }
 
@@ -121,13 +124,17 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
           {error ?? openInJiraReason ?? change.reason}
         </p>
         {count > 1 && <span className="muted">1 of {count}</span>}
-        {written && <button onClick={() => run(editAgain(written))}>Edit</button>}
+        {written && (
+          <button onClick={() => run(editAgain(written))}>
+            {isLost ? "Use as new comment" : "Edit"}
+          </button>
+        )}
         {!!status?.fields?.length && !change.isIncomplete && (
           <button onClick={(event) => run(editFields(status, event.currentTarget))}>Edit</button>
         )}
-        {!status || !change.isIncomplete ? (
+        {isLost ? null : !status || !change.isIncomplete ? (
           <button onClick={() => run(retry())}>
-            {change.isConflict ? "Change anyway" : "Try again"}
+            {!change.isConflict ? "Try again" : isDeletion ? "Delete anyway" : "Change anyway"}
           </button>
         ) : openInJiraReason ? (
           <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
@@ -154,7 +161,7 @@ interface Written extends Omit<Draft, "before"> {
   name?: string;
 }
 
-function writtenIn(edit: Edit): Written | undefined {
+function writtenIn({ edit, inJira }: RejectedChange): Written | undefined {
   switch (edit.field) {
     case "summary":
       return { field: edit.field, text: edit.value };
@@ -163,6 +170,13 @@ function writtenIn(edit: Edit): Written | undefined {
       const text = { text: toText(body), document: body, audience };
       if (parentId === undefined) return { field: edit.field, ...text };
       return { field: replyTo(parentId), name: "reply", ...text };
+    }
+    case "commentText": {
+      const { id, body } = edit.value;
+      if (!body) return;
+      const text = { text: toText(body), document: body };
+      if (inJira?.value.body === null) return { field: "comment", ...text };
+      return { field: editOf(id), name: "change to the comment", ...text };
     }
     case "description":
       return { field: edit.field, text: toText(edit.value), document: edit.value };
@@ -191,6 +205,10 @@ function describe({ edit, hasArrived }: RejectedChange) {
       const name = parentId === undefined ? "Comment" : "Reply";
       const problem = hasArrived ? `Check this ${name.toLowerCase()} in Jira` : `${name} not added`;
       return `${problem}: "${toText(body)}".`;
+    }
+    case "commentText": {
+      const { body } = edit.value;
+      return body ? `Comment not changed to "${toText(body)}".` : "Comment not deleted.";
     }
     case "summary":
       return `Summary not changed to "${edit.value}".`;

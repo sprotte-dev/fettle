@@ -178,6 +178,9 @@ export interface Panel {
   comment?: () => void;
   /** Asks which comment the user wants to reply to. */
   reply?: () => void;
+  /** Both ask which of their own comments the user means. */
+  editComment?: () => void;
+  deleteComment?: () => void;
   /** Opens the editor for a field with a long text, by its ID. */
   editField?: (id: string) => void;
   /** Goes back to a text that is not sent yet. */
@@ -423,6 +426,8 @@ const ALL = {
   description: onPage("Edit description", "editDescription", "shift+e"),
   comment: onPage("Comment", "comment", "c"),
   reply: onPage("Reply to a comment", "reply", "shift+c"),
+  editComment: onPage("Edit a comment", "editComment", "shift+m"),
+  deleteComment: onPage("Delete a comment", "deleteComment"),
   attach: onPage("Attach files", "attach", "shift+a"),
   link: onPage("Link an issue", "link", "shift+l"),
   switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),

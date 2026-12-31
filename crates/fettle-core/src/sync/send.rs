@@ -8,7 +8,8 @@ use tokio::time::Instant;
 use super::{LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer, backoff};
 use crate::{
     change::{
-        Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection, is_same_content,
+        Audience, Change, CommentText, Edit, FieldEdit, NewComment, NewStatus, Rejection,
+        is_same_content,
     },
     fields::{Field, FieldType, FilledField},
     issue::{Comment, IssueDetails, Transition},
@@ -125,6 +126,7 @@ impl Syncer {
             };
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
+                Edit::CommentText(text) => self.send_comment_text(&change, text).await,
                 _ => self.send_field(&change).await,
             };
             let outcome = match result {
@@ -356,6 +358,46 @@ impl Syncer {
     }
 
     /// Returns `None` when the user has replaced the change in the meantime.
+    async fn send_comment_text(
+        &mut self,
+        change: &Change,
+        text: &CommentText,
+    ) -> Result<Option<Outcome>, Failure> {
+        let id = &change.issue_id;
+        let comment = self.jira.comment(id, &text.id).await?;
+        let is_gone = comment.is_none();
+        let in_jira = Edit::CommentText(CommentText {
+            id: text.id.clone(),
+            body: comment.map(|comment| comment.body),
+        });
+        let is_done = change.edit.is_same_value(Some(&in_jira));
+        if is_done || is_gone || !in_jira.is_same_value(change.before.as_ref()) {
+            // Fails when the comment is only missing because the user cannot see the issue.
+            let current = Box::new(self.jira.issue(id).await?);
+            return Ok(Some(if is_done {
+                Outcome::Confirmed(current)
+            } else {
+                Outcome::Rejected {
+                    rejection: Rejection {
+                        is_conflict: true,
+                        in_jira: Some(Box::new(in_jira.clone())),
+                        ..refusal(conflict(&in_jira))
+                    },
+                    current: Some(current),
+                }
+            }));
+        }
+        if !self.store.begin_attempt(change)? {
+            return Ok(None);
+        }
+        match &text.body {
+            Some(body) => self.jira.change_comment(id, &text.id, body).await?,
+            None => self.jira.delete_comment(id, &text.id).await?,
+        }
+        Ok(Some(Outcome::Applied(None)))
+    }
+
+    /// Returns `None` when the user has replaced the change in the meantime.
     async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, Failure> {
         let id = &change.issue_id;
         let current = self.jira.issue(id).await?;
@@ -455,6 +497,7 @@ fn refusal(reason: String) -> Rejection {
         is_conflict: false,
         is_incomplete: false,
         has_arrived: false,
+        in_jira: None,
     }
 }
 
@@ -559,6 +602,8 @@ fn conflict(current: &Edit) -> String {
         Edit::Assignee(None) => "removed the assignee".to_owned(),
         Edit::Summary(summary) => format!("changed the summary to \"{summary}\""),
         Edit::Description(_) => "changed the description".to_owned(),
+        Edit::CommentText(CommentText { body: Some(_), .. }) => "changed the comment".to_owned(),
+        Edit::CommentText(CommentText { body: None, .. }) => "deleted the comment".to_owned(),
         Edit::Priority(Some(priority)) => format!("changed the priority to {}", priority.name),
         Edit::Priority(None) => "removed the priority".to_owned(),
         Edit::Due(Some(due)) => format!("changed the due date to {due}"),

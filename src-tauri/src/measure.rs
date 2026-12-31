@@ -210,6 +210,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
         comment_count: 20,
         content: Some(Content::default()),
         tabs: None,
+        own_comments: Default::default(),
     }
 }
 

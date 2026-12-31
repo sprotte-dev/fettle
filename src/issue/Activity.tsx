@@ -1,4 +1,5 @@
 import {
+  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -6,15 +7,28 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { allComments, type Comment, type HistoryEntry, type IssueDetails } from "../backend";
+import { flushSync } from "react-dom";
+import {
+  allComments,
+  changeIssue,
+  type Comment,
+  type CommentText,
+  type HistoryEntry,
+  type IssueDetails,
+} from "../backend";
 import { useActions } from "../shared/actions";
+import { Confirm } from "../shared/Confirm";
+import { DraftsContext, editOf } from "../shared/drafts";
+import { hasNoFocus } from "../shared/keys";
+import type { AdfNode } from "../shared/RichText";
+import { announce, useAccount } from "../shared/saved";
 import { SETTLED } from "../shared/useIssue";
 import { tip } from "../shared/Tooltip";
 import type { Spot } from "../shell/history";
 import { Change } from "./Change";
+import { CommentPicker } from "./CommentPicker";
 import { CommentThread } from "./CommentThread";
-import { ReplyPicker } from "./ReplyPicker";
-import { inThreads, type Thread } from "./threads";
+import { inThreads, isOwn, threadIdOf, type Thread } from "./threads";
 import { VIEWS, type ActivityView } from "./useActivityView";
 import { useHistory } from "./useHistory";
 import "../shared/Switch.css";
@@ -24,8 +38,15 @@ const NAMES: Record<ActivityView, string> = {
   comments: "Comments",
   history: "History",
 };
+const LABELS: Record<CommentAction, string> = {
+  reply: "Reply to",
+  edit: "Edit comment",
+  delete: "Delete comment",
+};
 /** How many entries there are at first, unless they are only comments. */
 const LATEST = 20;
+
+export type CommentAction = "reply" | "edit" | "delete";
 
 interface Props {
   view: ActivityView;
@@ -44,8 +65,18 @@ interface Props {
   replyingTo: ReadonlySet<string>;
   onReply: (threadId: string) => void;
   replyForm: (thread: Thread) => ReactNode;
-  /** Called when the user has not chosen a comment. Missing while they are not asked for one. */
-  onChooseNone?: () => void;
+  /**
+   * What the user has changed in comments without saving it, by the ID of the comment, and the one
+   * they are in. Each has the text of the comment from before, if there is a draft that knows it.
+   */
+  edits: ReadonlyMap<string, AdfNode | null>;
+  /** The ID of the comment with an open editor. */
+  editing: string | undefined;
+  onEdit: (commentId: string) => void;
+  editForm: (commentId: string, body: AdfNode | null, isOpen: boolean) => ReactNode;
+  /** What the user is asked to choose a comment for. */
+  choosing?: CommentAction;
+  onChosen: () => void;
   /** Where the user writes a new one. */
   children: ReactNode;
 }
@@ -57,9 +88,12 @@ interface Props {
  */
 export function Activity(props: Props) {
   const { view, onShow, details, isCurrent, fresh, wanted, spot, onLeave, children } = props;
-  const { replyingTo, onReply, replyForm, onChooseNone } = props;
+  const { replyingTo, onReply, replyForm, edits, editing, onEdit, editForm } = props;
+  const { choosing, onChosen } = props;
   const { tell } = useActions().shell;
-  const { commentCount, comments: latest } = details;
+  const account = useAccount();
+  const drafts = use(DraftsContext);
+  const { commentCount, comments: latest, ownComments: own } = details;
   const hasComments = view !== "history";
   const hasChanges = view !== "comments";
   const { older, isComplete, error, isLoading, load, isExpanded, expand, keepPlace, section } =
@@ -104,15 +138,51 @@ export function Activity(props: Props) {
   const all = inOrder(threads, changes);
   const isWhole = !hasChanges || isExpanded || (hasComments && wanted !== undefined);
   const start = isWhole ? 0 : countOlder(all);
-  const shown = all.filter(
-    ({ thread }, index) => index >= start || (thread && replyingTo.has(thread.id)),
-  );
+  const isInUse = ({ id, first, replies }: Thread) =>
+    replyingTo.has(id) || [first, ...replies].some((comment) => comment && edits.has(comment.id));
+  const shown = all.filter(({ thread }, index) => index >= start || (thread && isInUse(thread)));
   const hidden = all.length - shown.length;
   const isBusy = hasComments && isLoading;
   // What the user has written must not depend on a comment that is not loaded or no longer there.
   const lost = [...(hasComments ? replyingTo : [])]
     .filter((id) => !threads.some((thread) => thread.id === id))
     .map((id): Item => ({ thread: { id, replies: [] } }));
+
+  /** What the open editor belongs to. Without its comment, it stands on its own until it closes. */
+  const [open, setOpen] = useState<{ id: string; body: AdfNode | null; isAlone: boolean }>();
+  const isHere = (id: string) => comments.some((comment) => comment.id === id);
+  if (open?.id !== editing) {
+    const comment = comments.find(({ id }) => id === editing);
+    const body = comment?.body ?? edits.get(editing!) ?? null;
+    setOpen(editing === undefined ? undefined : { id: editing, body, isAlone: !comment });
+  } else if (open && !open.isAlone && !isHere(open.id)) {
+    setOpen({ ...open, isAlone: true });
+  }
+  const alone = open?.isAlone ? open : undefined;
+  const lostEdits = [...(hasComments ? edits : [])].filter(
+    ([id]) => id === alone?.id || !isHere(id),
+  );
+
+  const [deleting, setDeleting] = useState<Comment>();
+  async function remove({ id, body }: Comment) {
+    const toEdit = (body: AdfNode | null) => ({
+      field: "commentText" as const,
+      value: { id, body },
+    });
+    await changeIssue(account, details.id, toEdit(null), toEdit(body));
+    void drafts.forget(details.id, editOf(id));
+    await announce("all");
+  }
+
+  const choices = comments.filter((comment) =>
+    choosing === "reply" ? threadIdOf(comment) !== undefined : isOwn(comment, own),
+  );
+  function choose(comment: Comment) {
+    onChosen();
+    if (choosing === "reply") onReply(threadIdOf(comment)!);
+    else if (choosing === "edit") onEdit(comment.id);
+    else setDeleting(comment);
+  }
 
   function showOlder() {
     // Without a connection, this still shows what is here already.
@@ -173,6 +243,12 @@ export function Activity(props: Props) {
             wantedId={sought?.id}
             onSeen={() => setDone(sought)}
             onReply={onReply}
+            own={own}
+            onEdit={onEdit}
+            onDelete={setDeleting}
+            editForm={({ id, body }) =>
+              edits.has(id) && id !== alone?.id && editForm(id, body, id === editing)
+            }
           >
             {replyingTo.has(thread.id) && replyForm(thread)}
           </CommentThread>
@@ -180,10 +256,35 @@ export function Activity(props: Props) {
           <Change key={`change ${change.id}`} entry={change} />
         ),
       )}
+      {lostEdits.map(([id, body]) => (
+        <article key={`edit ${id}`}>
+          <p className="muted">Your change to an earlier comment</p>
+          {editForm(id, id === alone?.id ? alone.body : body, id === editing)}
+        </article>
+      ))}
       {/* A text that is not sent yet stays in there. */}
       <div hidden={!hasComments}>{children}</div>
-      {onChooseNone && (
-        <ReplyPicker comments={comments} onChoose={onReply} onClose={onChooseNone} />
+      {choosing && (
+        <CommentPicker
+          label={LABELS[choosing]}
+          comments={choices}
+          empty={missing > 0 ? "Show the older comments to choose one" : "No comments"}
+          onChoose={choose}
+          onClose={onChosen}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title="Delete your comment?"
+          text="Nobody can bring it back, not even in Jira. Replies to it stay."
+          action="Delete"
+          onConfirm={() => remove(deleting)}
+          onClose={() => {
+            flushSync(() => setDeleting(undefined));
+            // The button that opened the dialog is gone with the comment.
+            if (hasNoFocus()) onLeave();
+          }}
+        />
       )}
     </section>
   );
@@ -227,7 +328,9 @@ function countOlder(items: Item[]) {
   return items.findIndex((item) => item === first || endOf(item) >= start);
 }
 
-function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLeave: () => void) {
+function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
+  const { id, comments, detailsFrom, updated } = details;
+  const { edits } = details.ownComments;
   const section = useRef<HTMLElement>(null);
   const [loaded, setLoaded] = useState<Comment[]>();
   /** The version of the issue that `loaded` belongs to. */
@@ -237,6 +340,19 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   /** Whether the user wants to see more than the latest changes. */
   const [isExpanded, setExpanded] = useState(spot.hasOlderChanges ?? false);
   const latestRequest = useRef(0);
+  /**
+   * The changes that are no longer waiting. Until `loaded` is loaded again, they stay visible.
+   * `count` is another one after each of them.
+   */
+  const [settled, setSettled] = useState({ from: edits, edits: [] as CommentText[], count: 0 });
+  if (settled.from !== edits) {
+    const gone = settled.from.filter((edit) => !edits.some(({ id }) => id === edit.id));
+    setSettled({
+      from: edits,
+      edits: [...settled.edits, ...gone],
+      count: settled.count + gone.length,
+    });
+  }
   /** What the user was looking at when something arrived. */
   const place = useRef<{ kept?: Element; top: number; hadFocus: boolean }>(undefined);
 
@@ -274,6 +390,7 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
       keepPlace();
       setLoaded(all);
       setLoadedFrom(detailsFrom);
+      setSettled((settled) => ({ ...settled, edits: [] }));
       return { all };
     } catch (error) {
       return isLatest() ? { error: String(error) } : {};
@@ -305,7 +422,7 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   const reload = useEffectEvent(() => loaded && request());
   useEffect(() => {
     void reload();
-  }, [detailsFrom]);
+  }, [detailsFrom, settled.count]);
 
   // Nothing may move away from under the eyes of the user.
   useLayoutEffect(() => {
@@ -320,9 +437,14 @@ function useOlder({ id, comments, detailsFrom }: IssueDetails, spot: Spot, onLea
   // What the issue came with is newer. Something deleted there must not come back from here.
   const known = new Set(comments.map(({ id }) => id));
   const first = comments[0] ? Date.parse(comments[0].created) : Infinity;
-  const older = (loaded ?? []).filter(
-    ({ id, created }) => !known.has(id) && Date.parse(created) <= first,
-  );
+  const changed = new Map([...settled.edits, ...edits].map(({ id, body }) => [id, body]));
+  const older = (loaded ?? [])
+    .filter(({ id, created }) => !known.has(id) && Date.parse(created) <= first)
+    .flatMap((comment) => {
+      const body = changed.get(comment.id);
+      if (body === undefined) return comment;
+      return body === null ? [] : { ...comment, body, updated };
+    });
   const isComplete = loadedFrom === detailsFrom;
   return { section, older, isComplete, error, isLoading, load, isExpanded, expand, keepPlace };
 }
