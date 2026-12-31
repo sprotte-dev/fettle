@@ -191,9 +191,19 @@ impl FakeJira {
                 }
                 let comment = &mut issue.comments[index];
                 comment["body"] = body["body"].take();
-                if body.get("properties").is_some() {
-                    comment["properties"] = body["properties"].take();
+                let mut properties = comment["properties"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if self.publishes_before_edits {
+                    properties.retain(|property| *property != internal());
                 }
+                // Jira keeps those that are not in the request.
+                for new in body["properties"].as_array().into_iter().flatten() {
+                    properties.retain(|property| property["key"] != new["key"]);
+                    properties.push(new.clone());
+                }
+                comment["properties"] = properties.into();
                 answer = ok(comments(issue, false)["comments"][index].clone());
             }
             Write::Delete(index) => {

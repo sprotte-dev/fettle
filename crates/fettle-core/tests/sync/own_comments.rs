@@ -164,6 +164,23 @@ async fn asks_before_a_text_for_the_team_goes_into_a_public_comment() {
     syncer.sync().await.unwrap();
     assert_eq!(waiting(&setup), 0);
     assert_eq!(in_jira(&setup), [body("Secret tea"), body("Milk")]);
+    // The user knows that customers read it, and does not take it away from them.
+    assert!(!setup.details("1").comments[0].is_internal);
+}
+
+#[tokio::test]
+async fn a_text_for_the_team_stays_internal_when_someone_publishes_the_comment_meanwhile() {
+    let (setup, mut syncer) = with_comments().await;
+    change(&setup, "c0", "Tea", Some("Secret tea"));
+    change(&setup, "c1", "Milk", Some("Oat milk"));
+    setup.change(|jira| jira.publishes_before_edits = true);
+    syncer.sync().await.unwrap();
+
+    assert_eq!(waiting(&setup), 0);
+    assert_eq!(in_jira(&setup), [body("Secret tea"), body("Oat milk")]);
+    let comments = setup.details("1").comments;
+    let is_internal: Vec<_> = comments.iter().map(|comment| comment.is_internal).collect();
+    assert_eq!(is_internal, [true, false]);
 }
 
 #[tokio::test]

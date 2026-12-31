@@ -120,8 +120,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
         <p>
           <strong>
             {change.issueKey}: {describe(change)}
-          </strong>{" "}
-          {error ?? openInJiraReason ?? change.reason}
+          </strong>
+          <span>{error ?? openInJiraReason ?? change.reason}</span>
         </p>
         {count > 1 && <span className="muted">1 of {count}</span>}
         {written && (

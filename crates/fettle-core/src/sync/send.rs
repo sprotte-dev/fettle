@@ -405,7 +405,12 @@ impl Syncer {
             return Ok(None);
         }
         match &text.body {
-            Some(body) => self.jira.change_comment(id, &text.id, body).await?,
+            Some(body) => {
+                let changed = self
+                    .jira
+                    .change_comment(id, &text.id, body, text.is_internal);
+                changed.await?;
+            }
             None => self.jira.delete_comment(id, &text.id).await?,
         }
         Ok(Some(Outcome::Applied(None)))
