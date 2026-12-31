@@ -107,6 +107,9 @@ pub struct IssueDetails {
     pub description: Option<Value>,
     /// The status changes Jira allows. `None` when they are not loaded.
     pub transitions: Option<Vec<Transition>>,
+    /// What Jira has for a finished issue, to compare it with changes. `None` in saved issues.
+    #[serde(skip)]
+    pub resolution: Option<Resolution>,
     /// The latest comments, oldest first. Jira's search sends at most 20.
     pub comments: Vec<Comment>,
     /// The number of all comments, including those that are not in `comments`.

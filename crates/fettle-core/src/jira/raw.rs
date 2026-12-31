@@ -382,6 +382,9 @@ impl RawIssue {
     /// For an answer that was asked for everything. What is missing in it is empty.
     pub(super) fn with_details(mut self, names: &FieldNames) -> IssueDetails {
         let fields = &mut self.fields;
+        // It stays with the others, because the page of the issue shows it there.
+        let resolution = fields.others.get("resolution");
+        let resolution = resolution.and_then(|value| Resolution::deserialize(value).ok());
         let links = mem::take(&mut fields.issuelinks).into_iter();
         let content = Content {
             attachments: convert(mem::take(&mut fields.attachment)),
@@ -392,6 +395,7 @@ impl RawIssue {
         };
         let mut details = IssueDetails::from(self);
         details.content = Some(content);
+        details.resolution = resolution;
         details.details_from = Some(details.issue.updated);
         details.transitions.get_or_insert_default();
         details
@@ -454,6 +458,7 @@ impl From<RawIssue> for IssueDetails {
             details_from: None,
             description: fields.description,
             transitions: raw.transitions.map(transitions),
+            resolution: None,
             comment_count: fields.comment.as_ref().map_or(0, |page| page.total),
             comments: fields
                 .comment

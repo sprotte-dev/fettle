@@ -93,9 +93,16 @@ impl NewStatus {
         }));
     }
 
+    pub(crate) fn has_resolution(&self, resolution: &Resolution) -> bool {
+        self.resolution
+            .as_ref()
+            .is_some_and(|own| own.id == resolution.id)
+    }
+
     /// What the user knows about the issue once this change is in Jira.
     pub(crate) fn add_to(&self, before: &mut Self) {
         before.status = self.status.clone();
+        before.resolution = self.resolution.clone();
         for FilledField { field, value } in &self.fields {
             before.set(field, Some(value.clone()));
         }
@@ -114,6 +121,13 @@ impl NewStatus {
         let mut is_unnamed = is_conflict;
         if status.id == self.id {
             before.status = status.clone();
+            if let Some(now) = &in_jira.resolution
+                && self.resolution.is_some()
+                && !before.has_resolution(now)
+                && (self.has_resolution(now) || mem::take(&mut is_unnamed))
+            {
+                before.resolution = Some(now.clone());
+            }
         } else if is_unnamed && status.id != before.id {
             before.status = status.clone();
             is_unnamed = false;
@@ -258,8 +272,9 @@ impl Edit {
                     })
                 });
                 Self::Status(NewStatus {
+                    status: issue.status.clone(),
+                    resolution: details.resolution.clone(),
                     fields: fields.collect(),
-                    ..issue.status.clone().into()
                 })
             }
             Self::Assignee(_) => Self::Assignee(issue.assignee.clone()),
@@ -293,6 +308,9 @@ impl Edit {
             (Self::Status(a), Some(Self::Status(b))) => {
                 let mut fields = a.fields.iter();
                 a.id == b.id
+                    && a.resolution
+                        .as_ref()
+                        .is_none_or(|own| b.has_resolution(own))
                     && fields.all(|FilledField { field, value }| {
                         is_same_content(Some(value), b.value_of(&field.id))
                     })

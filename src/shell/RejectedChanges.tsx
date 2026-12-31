@@ -76,9 +76,16 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 
   /** For what the user has filled in, even if the status does not need it any more. */
   async function editFields(status: NewStatus, anchor: Element) {
+    const { resolution } = status;
     const transition = await findTransition(issueId, status.id);
+    // Looking for the transition can have brought in a new version of the issue.
+    const issue = await readIssue(issueId);
     const isUsable = transition && !transition.needsInput;
-    return ask(isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status }, anchor);
+    const way = isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status };
+    // An issue that has the status already can still get another resolution, whatever the way asks.
+    const isSentAlone = !isUsable || issue?.status.id === status.id;
+    const isHidden = isSentAlone && way.resolutions.length === 0;
+    return ask(isHidden && resolution ? { ...way, resolutions: [resolution] } : way, anchor);
   }
 
   async function ask(transition: Transition, anchor: Element) {
@@ -168,10 +175,12 @@ function writtenIn(edit: Edit): Written | undefined {
 function describe({ edit, hasArrived }: RejectedChange) {
   switch (edit.field) {
     case "status": {
-      const { name, fields = [] } = edit.value;
-      if (fields.length === 0) return `Status not changed to ${name}.`;
+      const { name, resolution, fields = [] } = edit.value;
+      const filled = fields.map(({ name }) => name);
+      if (resolution) filled.unshift(`resolution ${resolution.name}`);
+      if (filled.length === 0) return `Status not changed to ${name}.`;
       // Jira may have the status already.
-      return `Status ${name} with ${fields.map(({ name }) => name).join(", ")} not saved.`;
+      return `Status ${name} with ${filled.join(", ")} not saved.`;
     }
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";

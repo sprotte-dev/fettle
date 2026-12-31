@@ -201,6 +201,7 @@ async fn loads_all_pages_of_a_search() {
                         has_unknown_form: true,
                     },
                 ]),
+                resolution: None,
                 comments: vec![Comment {
                     id: "7".into(),
                     parent_id: Some("6".into()),
@@ -272,6 +273,7 @@ async fn loads_all_pages_of_a_search() {
                 details_from: Some("2026-12-27T19:12:32.221Z".parse().unwrap()),
                 description: None,
                 transitions: Some(Vec::new()),
+                resolution: None,
                 comments: Vec::new(),
                 comment_count: 0,
                 content: Some(Content {
@@ -298,6 +300,7 @@ async fn loads_all_pages_of_a_search() {
                 details_from: Some("2026-07-01T07:00:00Z".parse().unwrap()),
                 description: None,
                 transitions: Some(Vec::new()),
+                resolution: None,
                 comments: Vec::new(),
                 comment_count: 0,
                 content: Some(Content {

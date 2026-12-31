@@ -736,6 +736,7 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
                     details_from: read_optional_time(row, "details_ms")?,
                     description: row.get("description")?,
                     transitions: read_json(row, "transitions")?,
+                    resolution: None,
                     comments: read_json(row, "comments")?,
                     comment_count: row.get("comment_count")?,
                     content: read_json(row, "content")?,

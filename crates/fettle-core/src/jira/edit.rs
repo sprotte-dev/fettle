@@ -17,7 +17,7 @@ use crate::{
         legacy_plain_text, plain_text,
     },
     fields::{Choice, FilledField},
-    issue::{Comment, Person},
+    issue::{Comment, Person, Resolution},
 };
 
 /// The property that marks comments from Fettle.
@@ -59,6 +59,18 @@ impl JiraClient {
             body["fields"][&field.id] = fields::write(field.kind, Some(value));
         }
         self.change_without_answer(Method::POST, issue_id, "/transitions", &body)
+            .await
+    }
+
+    /// For an issue that has the status already. `editmeta` never names the resolution, so only the
+    /// answer says whether this is possible.
+    pub(crate) async fn change_resolution(
+        &self,
+        issue_id: &str,
+        resolution: &Resolution,
+    ) -> Result<(), JiraError> {
+        let body = json!({ "fields": { "resolution": { "id": resolution.id } } });
+        self.change_without_answer(Method::PUT, issue_id, "", &body)
             .await
     }
 

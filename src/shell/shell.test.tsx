@@ -4,7 +4,14 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as commands from "../backend";
 import * as pictures from "../shared/Avatar";
-import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "../backend";
+import type {
+  Edit,
+  FilledField,
+  Issue,
+  ProjectChoice,
+  RejectedChange,
+  Transition,
+} from "../backend";
 import { App } from "./App";
 import {
   backend,
@@ -521,20 +528,39 @@ test("asks again for what Jira still misses and keeps what was filled in", async
   ]);
 });
 
-test("lets the user change what was filled in for a status that Jira has refused", async () => {
+/** Like the ones that some workflows have from every status. */
+const ASKS_FOR_NOTHING: Transition = {
+  to: STATUSES[2],
+  needsInput: false,
+  resolutions: [],
+  fields: [],
+  optional: [],
+  hasUnknownForm: false,
+};
+
+test.each([
+  ["no way", []],
+  ["a way without a resolution", [ASKS_FOR_NOTHING]],
+])("a finished issue with %s to its status keeps what was filled in", async (_, transitions) => {
   const notes = { id: "11", name: "Notes", type: "text" } as const;
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
-  const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
+  const resolution = { id: "12", name: "Duplicate" };
+  const edit: Edit = { field: "status", value: { ...STATUSES[2], resolution, fields: [given] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
   // The user has not heard of what is in Jira now.
   const before: Edit = { field: "status", value: STATUSES[0] };
   backend.changes.rejected[0].before = before;
   backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
-  // Someone else has finished the issue already.
-  backend.transitions = [];
+  // Someone else has finished the issue already, which only the next answer tells.
+  backend.onLoad = () => {
+    backend.issues = ISSUES.map((issue) =>
+      issue.id === "2" ? { ...issue, status: STATUSES[2] } : issue,
+    );
+  };
+  backend.transitions = transitions;
   const user = await renderApp();
 
-  await screen.findByText(/Status Done with Notes not saved/);
+  await screen.findByText(/Status Done with resolution Duplicate, Notes not saved/);
   await user.click(screen.getByRole("button", { name: "Edit" }));
   await user.click(await screen.findByRole("button", { name: "Notes: Ok" }));
   await user.keyboard("Tested{Enter}");
@@ -542,7 +568,10 @@ test("lets the user change what was filled in for a status that Jira has refused
 
   await waitFor(() => expect(backend.requests).toHaveLength(2));
   expect(backend.requests).toMatchObject([
-    ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
+    [
+      "2",
+      { value: { id: STATUSES[2].id, resolution, fields: [{ value: { content: "Tested" } }] } },
+    ],
     ["discard_change", 7],
   ]);
   expect(backend.before).toEqual([{ ...before, value: { ...STATUSES[0], fields: [] } }]);

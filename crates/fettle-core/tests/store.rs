@@ -39,6 +39,7 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
         details_from: Some(updated.parse().unwrap()),
         description: None,
         transitions: Some(Vec::new()),
+        resolution: None,
         comments: Vec::new(),
         comment_count: 0,
         content: None,
