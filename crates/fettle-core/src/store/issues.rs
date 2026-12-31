@@ -577,7 +577,7 @@ fn add_chosen_fields<'a>(
     let issue = &details.issue;
     let has_all = details.content.as_ref().is_some_and(|content| content.fields.is_some())
         // The page of an issue can be older than its row.
-        && details.details_from >= Some(issue.updated);
+        && details.is_current();
     if !has_all {
         return Ok(Cow::Borrowed(&issue.fields));
     }

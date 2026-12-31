@@ -477,3 +477,28 @@ async fn trying_again_does_not_vanish_after_the_user_has_done_it_by_hand() {
     let news = "Someone else changed Notes to Leaks.";
     assert_eq!(rejected(&setup).rejection.reason, news);
 }
+
+#[tokio::test]
+async fn outdated_details_do_not_tell_what_jira_has() {
+    let (setup, mut syncer) = setup().await;
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, works());
+    sync(&mut syncer).await;
+    // A list only brings the row of the issue.
+    let mut row = setup.store().issue("1").unwrap().unwrap();
+    row.issue.updated += SignedDuration::from_hours(1);
+    row.details_from = None;
+    setup.store().save_issues(&[row]).unwrap();
+
+    change(&setup, to("2", vec![]));
+    let changes = setup.store().changes().unwrap();
+    assert_eq!((changes.waiting, changes.rejected.len()), (1, 1));
+    let undo = "DELETE FROM changes WHERE rejection IS NULL";
+    setup.connection().execute(undo, []).unwrap();
+    setup.store().retry_change(changes.rejected[0].id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+}

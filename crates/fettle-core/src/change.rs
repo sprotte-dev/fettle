@@ -341,14 +341,21 @@ impl Edit {
 
     /// Whether a rejected edit contains something that neither the issue in Jira nor the `newer`
     /// edit of the same field has. Such an edit is only thrown away when the user says so.
-    /// `in_jira` is `None` when nobody knows what Jira has.
+    /// `in_jira` is `None` when nobody knows what Jira has. Outdated details do not count either.
     pub(crate) fn would_get_lost(&self, newer: &Self, in_jira: Option<&IssueDetails>) -> bool {
         match (self, newer) {
             (Self::Summary(_) | Self::Description(_) | Self::Comment(_), _) => true,
             (Self::Field(edit), _) => edit.value.as_ref().is_some_and(FieldValue::is_text),
             (Self::Status(old), Self::Status(new)) => {
                 old.fields.iter().any(|FilledField { field, value }| {
-                    let saved = in_jira.and_then(|issue| issue.value_of(&field.id));
+                    let is_known = |issue: &&IssueDetails| {
+                        let is_in_details =
+                            field.id == "description" || issue.other_value(&field.id).is_some();
+                        issue.is_current() || !is_in_details
+                    };
+                    let saved = in_jira
+                        .filter(is_known)
+                        .and_then(|issue| issue.value_of(&field.id));
                     let has_arrived = is_same_content(saved.as_ref(), Some(value));
                     let is_replaced = !value.is_text() && new.value_of(&field.id).is_some();
                     !has_arrived && !is_replaced

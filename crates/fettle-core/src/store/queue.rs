@@ -455,7 +455,8 @@ fn add(
     // Once a rejected status has been set by hand, the user knows all that it contains, but Jira can
     // have something else since then. Then the sync has to tell so.
     let would_vanish = |edit: &Edit| {
-        matches!(edit, Edit::Status(new) if !new.fields.is_empty()) && !edit.is_in(&details)
+        matches!(edit, Edit::Status(new) if !new.fields.is_empty())
+            && !(details.is_current() && edit.is_in(&details))
     };
     let earlier = unsent
         .into_iter()
