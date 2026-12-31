@@ -317,7 +317,9 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     inbox::fill(store, &issues, now)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
-    let change = store.next_change("demo")?.expect("it was just made");
+    let change = store
+        .next_change("demo", &Default::default())?
+        .expect("it was just made");
     let rejection = Rejection {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,

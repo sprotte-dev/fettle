@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use reqwest::{Method, Response};
+use reqwest::{Method, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -55,16 +55,14 @@ impl JiraClient {
         for FilledField { field, value } in &new.fields {
             body["fields"][&field.id] = fields::write(field.kind, Some(value));
         }
-        self.change(Method::POST, issue_id, "/transitions", &body)
-            .await?;
-        Ok(())
+        self.change_without_answer(Method::POST, issue_id, "/transitions", &body)
+            .await
     }
 
     pub async fn assign(&self, issue_id: &str, assignee: Option<&Person>) -> Result<(), JiraError> {
         let body = json!({ "accountId": assignee.map(|person| &person.id) });
-        self.change(Method::PUT, issue_id, "/assignee", &body)
-            .await?;
-        Ok(())
+        self.change_without_answer(Method::PUT, issue_id, "/assignee", &body)
+            .await
     }
 
     /// Changes one of the fields. The status and comments have requests of their own.
@@ -99,8 +97,8 @@ impl JiraClient {
                 unreachable!("these have requests of their own")
             }
         };
-        self.change(Method::PUT, issue_id, "", &body).await?;
-        Ok(())
+        self.change_without_answer(Method::PUT, issue_id, "", &body)
+            .await
     }
 
     /// Adds a comment that customers of a service project can see. `find_comment` finds it again
@@ -177,7 +175,8 @@ impl JiraClient {
     }
 
     /// Jira documents the properties for other requests only. If it stopped sending them, this
-    /// would fail instead of missing the comment.
+    /// would fail instead of missing the comment. The same goes for a comment that Fettle cannot
+    /// read, unless it finds the right one elsewhere.
     pub(crate) async fn find_comment(
         &self,
         issue_id: &str,
@@ -193,6 +192,7 @@ impl JiraClient {
         });
         let marker = format!("(Fettle {mark})");
         let mut saw_marker = false;
+        let mut saw_unreadable = false;
         let mut candidate = None;
         let mut seen = HashSet::new();
         let mut start = 0;
@@ -219,9 +219,8 @@ impl JiraClient {
                 let mut marks = found.properties.iter().filter(|p| p.key == COMMENT_MARK);
                 if let Some(property) = marks.next() {
                     if marks.next().is_some() || !property.value["id"].is_string() {
-                        return Err(JiraError::IncompleteResults);
-                    }
-                    if property.value["id"] == mark {
+                        saw_unreadable = true;
+                    } else if property.value["id"] == mark {
                         return Ok(Some(Sent::Complete(comment)));
                     }
                     continue;
@@ -252,12 +251,29 @@ impl JiraClient {
             }
             let Some(next) = next else {
                 // Overlapping pages can repeat IDs, even when Jira ignores startAt entirely.
-                if seen.len() < page.total as usize {
+                if saw_unreadable || seen.len() < page.total as usize {
                     return Err(JiraError::IncompleteResults);
                 }
                 return Ok(candidate.or(saw_marker.then_some(Sent::Ambiguous)));
             };
             start = next;
+        }
+    }
+
+    /// For changes that Jira confirms without an answer. Any other success is not from Jira, or
+    /// not about this change.
+    async fn change_without_answer(
+        &self,
+        method: Method,
+        issue_id: &str,
+        what: &str,
+        body: &Value,
+    ) -> Result<(), JiraError> {
+        let response = self.change(method, issue_id, what, body).await?;
+        if response.status() == StatusCode::NO_CONTENT {
+            Ok(())
+        } else {
+            Err(JiraError::Unconfirmed)
         }
     }
 

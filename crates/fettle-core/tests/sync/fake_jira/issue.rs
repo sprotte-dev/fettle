@@ -29,13 +29,15 @@ impl FakeJira {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
         };
-        if self.breaks_at == Some(issue.id) {
+        if self.breaks_at == Some(issue.id) || issue.id < self.breaks_below {
             return ResponseTemplate::new(500);
         }
         if method == "GET" {
             if suffix == "/comment" {
                 let newest_first = param(request, "orderBy").as_deref() == Some("-created");
-                let page = one_page(issue, request, newest_first);
+                let mut page = one_page(issue, request, newest_first);
+                let total = page["total"].as_u64().unwrap() as usize;
+                page["total"] = (total + self.hidden_comments).into();
                 if self.loses_comments && !newest_first {
                     issue.comments.drain(..issue.comments.len().min(5));
                 }
@@ -65,6 +67,14 @@ impl FakeJira {
                 body["editmeta"]["fields"] = json!({});
             }
             return ok(body);
+        }
+        if let Some((_, seconds)) = self.busy.filter(|(busy, _)| *busy == issue.id) {
+            return ResponseTemplate::new(429)
+                .insert_header("Retry-After", seconds.to_string())
+                .insert_header("RateLimit-Reason", "jira-per-issue-on-write");
+        }
+        if let Some(body) = self.intercepts_changes {
+            return ResponseTemplate::new(200).set_body_string(body);
         }
         let write = match (method, suffix) {
             ("PUT", "") => Write::Edit,
@@ -190,6 +200,8 @@ impl FakeJira {
         }
         if self.loses_responses {
             ResponseTemplate::new(504)
+        } else if self.replaces_answers {
+            ok(json!({}))
         } else {
             answer
         }

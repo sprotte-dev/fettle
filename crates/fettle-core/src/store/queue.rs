@@ -1,6 +1,8 @@
 //! The queue of changes that Jira does not have yet. It is part of the database, so it survives
 //! a restart.
 
+use std::collections::HashSet;
+
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -141,13 +143,20 @@ impl Store {
 
     /// The oldest change that still has to be sent with this login. Changes made with another
     /// login wait until the user returns to it.
-    pub(crate) fn next_change(&self, account: &str) -> Result<Option<Change>, StoreError> {
+    ///
+    /// Leaves out these issues with all their changes, because those have to keep their order.
+    pub(crate) fn next_change(
+        &self,
+        account: &str,
+        except: &HashSet<String>,
+    ) -> Result<Option<Change>, StoreError> {
         let change = self
             .db
             .query_row(
                 "SELECT * FROM changes WHERE rejection IS NULL AND account = ?1
+                 AND issue_id NOT IN (SELECT value FROM json_each(?2))
                  ORDER BY id LIMIT 1",
-                [account],
+                params![account, json(except)],
                 read_change,
             )
             .optional()?;
@@ -164,13 +173,14 @@ impl Store {
         Ok(rows > 0)
     }
 
-    /// Counts a failure that may be caused by the change itself.
-    pub(crate) fn count_failure(&self, change: &Change) -> Result<(), StoreError> {
-        self.db.execute(
+    /// Counts a failure that may be caused by the change itself. Returns `false` when the user has
+    /// replaced or withdrawn it in the meantime.
+    pub(crate) fn count_failure(&self, change: &Change) -> Result<bool, StoreError> {
+        let rows = self.db.execute(
             "UPDATE changes SET attempts = attempts + 1 WHERE id = ?1 AND revision = ?2",
             [change.id, change.revision],
         )?;
-        Ok(())
+        Ok(rows > 0)
     }
 
     /// Takes a sent change out of the queue and moves it to the saved issue, so that it stays

@@ -1,37 +1,121 @@
 //! Sends the user's changes to Jira.
 
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
+
 use serde_json::Value;
 
-use super::{SyncError, Syncer};
+use super::{LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer, backoff};
 use crate::{
     change::{
         Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection, is_same_content,
     },
     fields::{Field, FieldType, FilledField},
     issue::{IssueDetails, Transition},
-    jira::{JiraError, edit::Sent},
+    jira::{JiraClient, JiraError, edit::Sent},
     store::queue::Outcome,
 };
 
-/// A change that fails this often is given up, because it blocks everything behind it.
+/// A change that fails this often is given up, because it blocks later ones of the same issue.
 const MOST_FAILURES: u32 = 5;
+/// After this many in one sync, the rest waits for the next one. Each can take until the timeout,
+/// and loading comes after them.
+const MOST_FAILURES_AT_ONCE: usize = 3;
+/// Jira may want to be asked again at once, but every attempt is a whole sync.
+const SHORTEST_HOLD: Duration = Duration::from_secs(5);
+const MAY_HAVE_ARRIVED: &str =
+    "This comment may already be in Jira. Check it there before trying again.";
 
-fn last_failure(change: &Change) -> bool {
-    change.attempts >= MOST_FAILURES - 1
+/// An attempt that did not get through.
+struct Failure {
+    error: SyncError,
+    arrival: Arrival,
+}
+
+/// What Jira has of a comment after a failure. All other changes can be compared with the issue.
+enum Arrival {
+    Nothing,
+    Unknown,
+    /// The plain text of an internal comment.
+    Unformatted,
+}
+
+impl Failure {
+    fn unknown(error: JiraError) -> Self {
+        Self {
+            error: error.into(),
+            arrival: Arrival::Unknown,
+        }
+    }
+
+    /// For the request that adds a comment.
+    fn adding(error: JiraError) -> Self {
+        if error.is_refusal() {
+            error.into()
+        } else {
+            Self::unknown(error)
+        }
+    }
+}
+
+impl<E: Into<SyncError>> From<E> for Failure {
+    fn from(error: E) -> Self {
+        Self {
+            error: error.into(),
+            arrival: Arrival::Nothing,
+        }
+    }
+}
+
+impl Arrival {
+    /// What the user hears when there is no further attempt.
+    fn explain(&self, error: JiraError) -> Rejection {
+        match (self, error) {
+            (
+                Self::Nothing,
+                JiraError::RequestFailed {
+                    status: 400..=499,
+                    message,
+                },
+            ) => refusal(message),
+            (Self::Nothing, error) => refusal(error.to_string()),
+            (Self::Unknown, error) => arrived(format!("{MAY_HAVE_ARRIVED} {error}")),
+            (Self::Unformatted, error) => arrived(format!(
+                "Your team can already read this comment in Jira, but without its formatting and \
+                 mentions. {error}"
+            )),
+        }
+    }
+}
+
+/// A change that may get through later, and what the user hears otherwise.
+pub(super) struct FailedChange {
+    change: Change,
+    rejection: Rejection,
 }
 
 impl Syncer {
+    /// Returns the changes that have failed because of themselves or because Jira does not work.
+    /// Only loading shows which, see `count_failures`.
     pub(super) async fn send_changes(
         &mut self,
         account: &str,
         user_id: &str,
-    ) -> Result<(), SyncError> {
+    ) -> Result<Vec<FailedChange>, SyncError> {
         // After a switch to another account, the saved issues are still those of the old one.
         let is_saved_account = self
             .store
             .sync_state()?
             .is_some_and(|state| state.account == account);
-        while let Some(change) = self.store.next_change(account)? {
+        let now = Instant::now();
+        self.held.retain(|_, until| *until > now);
+        let mut waiting: HashSet<String> = self.held.keys().cloned().collect();
+        let mut failures = Vec::new();
+        while failures.len() < MOST_FAILURES_AT_ONCE
+            && let Some(change) = self.store.next_change(account, &waiting)?
+        {
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
                 _ => self.send_field(&change).await,
@@ -39,33 +123,75 @@ impl Syncer {
             let outcome = match result {
                 Ok(Some(outcome)) => outcome,
                 Ok(None) => continue,
-                // Jira refuses this change, so trying it again would not help.
-                Err(SyncError::Jira(JiraError::RequestFailed {
-                    status: 400..=499,
-                    message,
-                })) => rejected(message),
-                Err(SyncError::Jira(error)) if may_be_the_change(&error) => {
-                    if !last_failure(&change) {
-                        self.store.count_failure(&change)?;
+                Err(Failure {
+                    error: SyncError::Jira(error),
+                    arrival,
+                }) => match error {
+                    JiraError::LoginRejected | JiraError::RateLimited { .. } => {
                         return Err(error.into());
                     }
-                    rejected(error.to_string())
-                }
-                Err(error) => return Err(error),
+                    JiraError::IssueLimited { retry_after } => {
+                        self.hold(&change.issue_id, retry_after.unwrap_or(SYNC_INTERVAL));
+                        waiting.insert(change.issue_id);
+                        continue;
+                    }
+                    // Jira refuses this change, so trying it again would not help.
+                    _ if error.is_refusal() => Outcome::Rejected {
+                        rejection: arrival.explain(error),
+                        current: None,
+                    },
+                    _ => {
+                        waiting.insert(change.issue_id.clone());
+                        let rejection = arrival.explain(error);
+                        failures.push(FailedChange { change, rejection });
+                        continue;
+                    }
+                },
+                Err(Failure { error, .. }) => return Err(error),
             };
             let is_applied = matches!(outcome, Outcome::Applied(_));
             let changed = self.store.settle(&change, outcome)?;
             self.changed.extend(changed);
+            if !is_applied || !is_saved_account {
+                continue;
+            }
             // Jira may have changed other fields along with it, and other status changes are
             // possible now. If this fails, the change still counts as sent.
-            if is_applied
-                && is_saved_account
-                && let Some(issue) = self.jira.find_issue(&change.issue_id).await?
-            {
-                self.changed.extend(self.store.save_issues(&[issue])?);
+            match self.jira.find_issue(&change.issue_id).await {
+                Ok(Some(issue)) => self.changed.extend(self.store.save_issues(&[issue])?),
+                Err(error @ (JiraError::LoginRejected | JiraError::RateLimited { .. })) => {
+                    return Err(error.into());
+                }
+                Ok(None) | Err(_) => {}
+            }
+        }
+        Ok(failures)
+    }
+
+    /// Call this only after Jira has answered everything else. An outage must not use up the
+    /// attempts of a change.
+    pub(super) fn count_failures(&mut self, failures: Vec<FailedChange>) -> Result<(), SyncError> {
+        for FailedChange { change, rejection } in failures {
+            let attempts = change.attempts + 1;
+            if attempts >= MOST_FAILURES {
+                let outcome = Outcome::Rejected {
+                    rejection,
+                    current: None,
+                };
+                self.changed.extend(self.store.settle(&change, outcome)?);
+            } else if self.store.count_failure(&change)? {
+                self.hold(&change.issue_id, backoff(attempts));
             }
         }
         Ok(())
+    }
+
+    fn hold(&mut self, issue_id: &str, wait: Duration) {
+        let now = Instant::now();
+        let until = now
+            .checked_add(wait.max(SHORTEST_HOLD))
+            .unwrap_or(now + LONGEST_WAIT);
+        self.held.insert(issue_id.to_owned(), until);
     }
 
     /// Returns `None` when the change is no longer in the queue.
@@ -74,13 +200,14 @@ impl Syncer {
         change: &Change,
         comment: &NewComment,
         user_id: &str,
-    ) -> Result<Option<Outcome>, SyncError> {
+    ) -> Result<Option<Outcome>, Failure> {
         let id = &change.issue_id;
         let body = &comment.body;
         let mark = change.mark();
         // After a lost response, the comment may be there already.
         if change.may_have_arrived {
-            match self.jira.find_comment(id, &mark, user_id, comment).await? {
+            let found = self.jira.find_comment(id, &mark, user_id, comment).await;
+            match found.map_err(Failure::unknown)? {
                 Some(Sent::Complete(comment)) => {
                     return Ok(Some(Outcome::Applied(Some(comment))));
                 }
@@ -88,10 +215,10 @@ impl Syncer {
                     return self.format_comment(change, &sent, body).await.map(Some);
                 }
                 Some(Sent::Ambiguous) => {
-                    return Ok(Some(unformatted(
-                        "This comment may already be in Jira. Check it there before retrying."
-                            .to_owned(),
-                    )));
+                    return Ok(Some(Outcome::Rejected {
+                        rejection: arrived(MAY_HAVE_ARRIVED.to_owned()),
+                        current: None,
+                    }));
                 }
                 None => {}
             }
@@ -104,7 +231,8 @@ impl Syncer {
             return Ok(None);
         }
         if !is_internal {
-            let comment = self.jira.add_comment(id, body, &mark).await?;
+            let added = self.jira.add_comment(id, body, &mark).await;
+            let comment = added.map_err(Failure::adding)?;
             return Ok(Some(Outcome::Applied(Some(comment))));
         }
         match self.jira.add_internal_comment(id, body, &mark).await {
@@ -113,13 +241,17 @@ impl Syncer {
                 let sent = self
                     .jira
                     .add_internal_comment_without_request(id, body, &mark)
-                    .await?;
+                    .await
+                    .map_err(Failure::adding)?;
                 Ok(Some(Outcome::Applied(Some(sent))))
             }
-            Err(error) if error.is_refusal() => Ok(Some(rejected(format!(
-                "Jira did not accept this as an internal comment, so it was not sent. {error}"
-            )))),
-            Err(error) => Err(error.into()),
+            Err(error) if error.is_refusal() => Ok(Some(Outcome::Rejected {
+                rejection: refusal(format!(
+                    "Jira did not accept this as an internal comment, so it was not sent. {error}"
+                )),
+                current: None,
+            })),
+            Err(error) => Err(Failure::unknown(error)),
         }
     }
 
@@ -129,24 +261,18 @@ impl Syncer {
         change: &Change,
         comment_id: &str,
         body: &Value,
-    ) -> Result<Outcome, SyncError> {
+    ) -> Result<Outcome, Failure> {
         let formatted = self
             .jira
             .format_internal_comment(&change.issue_id, comment_id, body, &change.mark())
             .await;
-        let error = match formatted {
-            Ok(comment) => return Ok(Outcome::Applied(Some(comment))),
-            Err(error) => error,
-        };
-        let is_last = last_failure(change) && may_be_the_change(&error);
-        if !error.is_refusal() && !is_last {
-            return Err(error.into());
+        match formatted {
+            Ok(comment) => Ok(Outcome::Applied(Some(comment))),
+            Err(error) => Err(Failure {
+                error: error.into(),
+                arrival: Arrival::Unformatted,
+            }),
         }
-        let reason = format!(
-            "Your team can already read this comment in Jira, but without its formatting and \
-             mentions. {error}"
-        );
-        Ok(unformatted(reason))
     }
 
     /// Asks Jira itself, because the issue may have moved to another project.
@@ -160,7 +286,7 @@ impl Syncer {
     }
 
     /// Returns `None` when the user has replaced the change in the meantime.
-    async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, SyncError> {
+    async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, Failure> {
         let id = &change.issue_id;
         let current = self.jira.issue(id).await?;
         if change.edit.is_in(&current) {
@@ -179,7 +305,8 @@ impl Syncer {
             return Ok(None);
         }
         let Edit::Status(new) = &change.edit else {
-            self.jira.edit(id, &change.edit).await?;
+            let sent = self.jira.edit(id, &change.edit).await;
+            confirm(&self.jira, id, &change.edit, sent).await?;
             return Ok(Some(Outcome::Applied(None)));
         };
         // The user may have picked from an outdated list.
@@ -207,33 +334,40 @@ impl Syncer {
             .cloned()
             .partition(|filled| is_asked(&filled.field.id));
         for filled in &others {
-            self.jira.edit(id, &filled.into()).await?;
+            let edit = filled.into();
+            let sent = self.jira.edit(id, &edit).await;
+            confirm(&self.jira, id, &edit, sent).await?;
         }
         if let Some(transition) = transition {
             let new = NewStatus {
                 fields,
                 ..new.clone()
             };
-            self.jira.change_status(id, &transition.id, &new).await?;
+            let sent = self.jira.change_status(id, &transition.id, &new).await;
+            confirm(&self.jira, id, &change.edit, sent).await?;
         }
         Ok(Some(Outcome::Applied(None)))
     }
 }
 
-fn unformatted(reason: String) -> Outcome {
-    Outcome::Rejected {
-        rejection: Rejection {
-            has_arrived: true,
-            ..refusal(reason)
-        },
-        current: None,
+/// Asks Jira whether it has the edit when the answer to it does not say so.
+async fn confirm(
+    jira: &JiraClient,
+    issue_id: &str,
+    edit: &Edit,
+    sent: Result<(), JiraError>,
+) -> Result<(), JiraError> {
+    match sent {
+        Err(JiraError::Unconfirmed) if edit.is_in(&jira.issue(issue_id).await?) => Ok(()),
+        sent => sent,
     }
 }
 
-fn rejected(reason: String) -> Outcome {
-    Outcome::Rejected {
-        rejection: refusal(reason),
-        current: None,
+/// For a comment that must not become a second one.
+fn arrived(reason: String) -> Rejection {
+    Rejection {
+        has_arrived: true,
+        ..refusal(reason)
     }
 }
 
@@ -244,16 +378,6 @@ fn refusal(reason: String) -> Rejection {
         is_incomplete: false,
         has_arrived: false,
     }
-}
-
-/// Whether an error can be about the change, because the login has just worked.
-fn may_be_the_change(error: &JiraError) -> bool {
-    matches!(
-        error,
-        JiraError::RequestFailed { .. }
-            | JiraError::SiteNotFound(_)
-            | JiraError::UnexpectedResponse(_)
-    )
 }
 
 /// What someone else has changed since the user made the change.

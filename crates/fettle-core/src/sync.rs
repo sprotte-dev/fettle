@@ -1,4 +1,9 @@
-use std::{collections::HashMap, fs::File, io, mem, time::Duration};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io, mem,
+    time::{Duration, Instant},
+};
 
 use jiff::Timestamp;
 use tokio::task::spawn_blocking;
@@ -47,6 +52,8 @@ pub struct Syncer {
     changed: Changed,
     alerts: Vec<Alert>,
     lists: Lists,
+    /// Issues whose changes have to wait, and until when. A restart forgets it.
+    held: HashMap<String, Instant>,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
     /// The version of every issue whose older comments the inbox has read, by ID.
@@ -71,6 +78,7 @@ impl Syncer {
             changed: Changed::default(),
             alerts: Vec::new(),
             lists: Lists::default(),
+            held: HashMap::new(),
             sprint_field: None,
             older_comments_read: HashMap::new(),
         })
@@ -78,6 +86,9 @@ impl Syncer {
 
     /// Sends the user's changes and then loads those of others. A failed load leaves the previous
     /// inbound snapshot in place. Changes already sent can still appear in `take_changed`.
+    ///
+    /// A change that does not get through is no error of the sync. It stays in the queue, see
+    /// `next_attempt`.
     pub async fn sync(&mut self) -> Result<(), SyncError> {
         let _lock = wait_for(self.store.lock_sync()).await?;
         let saved = self.check_saved_account()?;
@@ -90,10 +101,10 @@ impl Syncer {
             return Err(SyncError::LoginChanged);
         }
         self.lists.set_account(&account);
-        self.send_changes(&account, &user.id).await?;
+        let failures = self.send_changes(&account, &user.id).await?;
         self.load_changes(account, user).await?;
         self.saved_account.clone_from(&self.lists.account);
-        Ok(())
+        self.count_failures(failures)
     }
 
     /// Once the account is known, check it under the sync lock before contacting Jira.
@@ -114,6 +125,11 @@ impl Syncer {
             jira: self.jira.clone(),
             account,
         })
+    }
+
+    /// When the first of the changes that did not get through can be tried again.
+    pub fn next_attempt(&self) -> Option<Instant> {
+        self.held.values().min().copied()
     }
 
     /// What is different since the last call, even if something failed meanwhile.
@@ -139,11 +155,15 @@ async fn wait_for(
     Ok(file.expect("waiting for the lock does not panic")?)
 }
 
+fn backoff(failures: u32) -> Duration {
+    SYNC_INTERVAL
+        .saturating_mul(2_u32.saturating_pow(failures.saturating_sub(1)))
+        .min(LONGEST_WAIT)
+}
+
 /// How long to wait after a failed sync. `failures` counts them, including this one.
 pub fn wait_before_next_sync(error: &SyncError, failures: u32) -> Duration {
-    let backoff = SYNC_INTERVAL
-        .saturating_mul(2_u32.saturating_pow(failures.saturating_sub(1)))
-        .min(LONGEST_WAIT);
+    let backoff = backoff(failures);
     match error {
         SyncError::Jira(JiraError::RateLimited {
             retry_after: Some(wait),
