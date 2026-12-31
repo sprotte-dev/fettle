@@ -193,7 +193,7 @@ A setting of the view that is damaged or comes from a newer version, such as the
 
 ### Report a problem
 
-"Report a problem" is at the end of the settings (Cmd+,) and on every message about an error in Fettle. It shows the diagnostics: the version of Fettle and of your system, the size of the database and the latest part of the log. "Copy diagnostics" copies exactly this text, and "Open GitHub" opens an empty form in the browser. Paste the text there and describe what happened. Fettle sends nothing on its own. Everyone can read a report, so leave out names, issues and everything else from your Jira, also in screenshots.
+"Report a problem" is at the end of the settings (Cmd+,) and on the message that appears when Fettle cannot show a list, a board, an issue or the whole window. It shows the diagnostics: the version of Fettle and of your system, the size of the database and the latest part of the log. "Copy diagnostics" copies exactly this text, and "Open GitHub" opens an empty form in the browser. Paste the text there and describe what happened. Fettle sends nothing on its own. Everyone can read a report, so leave out names, issues and everything else from your Jira, also in screenshots.
 
 The log only knows what Fettle itself does:
 
