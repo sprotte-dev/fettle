@@ -187,7 +187,9 @@ async fn a_customer_comment_cannot_trigger_formatting_of_an_internal_one() {
 #[tokio::test]
 async fn an_unmarked_copy_of_a_reply_is_neither_formatted_nor_repeated() {
     let server = MockServer::start().await;
-    comments(&server, 0, 1, vec![internal("copy")]).await;
+    let mut unmarked = internal("copy");
+    unmarked["body"] = document("Tea");
+    comments(&server, 0, 1, vec![unmarked]).await;
     let sent = NewComment {
         parent_id: Some("0".into()),
         .."Tea".into()
