@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use jiff::{SignedDuration, Timestamp};
 use reqwest::{Method, Response, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +24,8 @@ use crate::{
 const COMMENT_MARK: &str = "dev.sprotte.fettle";
 /// The property with which Jira Service Management hides a comment from customers.
 const VISIBILITY: &str = "sd.public.comment";
+/// How far the clocks of the computer and of Jira may be apart.
+const CLOCK_TOLERANCE: SignedDuration = SignedDuration::from_mins(5);
 
 /// A comment from Fettle that has arrived in Jira.
 pub(crate) enum Sent {
@@ -177,12 +180,15 @@ impl JiraClient {
     /// Jira documents the properties for other requests only. If it stopped sending them, this
     /// would fail instead of missing the comment. The same goes for a comment that Fettle cannot
     /// read, unless it finds the right one elsewhere.
+    ///
+    /// A comment from before `written` can have the same text by chance.
     pub(crate) async fn find_comment(
         &self,
         issue_id: &str,
         mark: &str,
         user_id: &str,
         sent: &NewComment,
+        written: Timestamp,
     ) -> Result<Option<Sent>, JiraError> {
         let texts = [plain_text(&sent.body), legacy_plain_text(&sent.body)];
         let expected = (sent.audience != Some(Audience::Customers))
@@ -237,7 +243,9 @@ impl JiraClient {
                 may_be_there |= shown.contains(&marker)
                     || comment.body.to_string().contains(&marker)
                     // Someone may have removed the mark from the text in Jira.
-                    || is_own && texts.iter().any(|text| text.trim() == shown.trim());
+                    || is_own
+                        && comment.created >= written - CLOCK_TOLERANCE
+                        && texts.iter().any(|text| text.trim() == shown.trim());
                 if is_own
                     && unformatted_text(&comment.body).is_some_and(|text| expected.contains(&text))
                 {

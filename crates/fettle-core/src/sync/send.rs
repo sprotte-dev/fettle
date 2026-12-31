@@ -210,7 +210,10 @@ impl Syncer {
         let mark = change.mark();
         // After a lost response, the comment may be there already.
         if change.may_have_arrived {
-            let found = self.jira.find_comment(id, &mark, user_id, comment).await;
+            let found = self
+                .jira
+                .find_comment(id, &mark, user_id, comment, change.created)
+                .await;
             match found.map_err(Failure::unknown)? {
                 Some(Sent::Complete(comment)) => {
                     return Ok(Some(Outcome::Applied(Some(comment))));
