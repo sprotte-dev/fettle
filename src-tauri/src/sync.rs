@@ -11,6 +11,7 @@ use fettle_core::{
     credentials::{Credentials, CredentialsError, Keychain},
     jira::{JiraClient, JiraError},
     list::ListId,
+    log,
     store::Changed,
     sync::{
         LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer,
@@ -267,6 +268,7 @@ async fn wait_after_panics(panics: u32, focus: &mut watch::Receiver<()>) {
 }
 
 fn show_panic(app: &AppHandle) {
+    log::note("The sync starts again soon");
     app.state::<Background>().status.send_modify(|status| {
         status.error =
             Some("The sync stopped because of an error in Fettle. It starts again soon.".into());
@@ -315,6 +317,7 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
     let last_sync = switched
         .await
         .expect("switching the login does not panic")
+        .inspect_err(|error| log::failed("Switching the login", error))
         .map_err(|error| error.to_string())?;
 
     background.status.send_replace(SyncStatus {
@@ -359,6 +362,7 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
             }
             Ok(None) => {}
             Err(error) => {
+                log::failed("Reading the login", &error);
                 publish(app, None, Changed::default(), Some(&error));
                 let login = match error {
                     SyncError::Credentials(
@@ -506,7 +510,9 @@ fn retry_deadline(now: Instant, error: &SyncError, failures: u32) -> Instant {
 }
 
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
+    let started = Instant::now();
     let result = syncer.sync().await;
+    log::ended("A sync", started.elapsed(), result.as_ref().err());
     if result.is_ok() {
         let background = app.state::<Background>();
         // The first sync with a login can have switched the account. The window has to know before
@@ -547,7 +553,10 @@ async fn load_lists(
         let result = syncer.load_next(&visible).await;
         match result {
             Ok(_) => notify(app, syncer.take_changed()),
-            Err(ref error) => publish(app, None, syncer.take_changed(), Some(error)),
+            Err(ref error) => {
+                log::failed("Loading the lists", error);
+                publish(app, None, syncer.take_changed(), Some(error));
+            }
         }
         let alerts = syncer.take_alerts();
         if !alerts.is_empty()

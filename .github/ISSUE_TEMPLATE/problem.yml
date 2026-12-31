@@ -1,0 +1,21 @@
+name: Report a problem
+description: Something in Fettle does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everyone can read this. Leave out names, issues, addresses and everything else from your Jira, also in screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you do, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: In Fettle, open the settings, choose "Report a problem" and then "Copy diagnostics". Paste them here.
+      render: text

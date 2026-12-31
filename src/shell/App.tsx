@@ -61,6 +61,7 @@ import { findRelease, ReleasesContext } from "../releases/release";
 import { ReleaseDialog } from "../releases/ReleaseDialog";
 import { ReleasesPage } from "../releases/ReleasesPage";
 import { LoginDialog, LoginPage, unsentText } from "../setup/LoginForm";
+import { ReportDialog } from "../setup/Report";
 import { Settings } from "../setup/Settings";
 import { UpdateDialog } from "../setup/UpdateDialog";
 import { Updates, UpdatesContext, useUpdates } from "../setup/updates";
@@ -178,6 +179,7 @@ type Dialog =
   | "login"
   | "renewLogin"
   | "logOut"
+  | "report"
   /** The one that the user decides about, even when Fettle finds another one meanwhile. */
   | NewVersion;
 
@@ -236,7 +238,7 @@ export function App() {
   useEffect(() => updates.start(), [updates]);
   return (
     <UpdatesContext value={updates}>
-      <Rescue fallback={(retry) => <BrokenWindow onRetry={retry} />}>
+      <Rescue part="window" fallback={(retry) => <BrokenWindow onRetry={retry} />}>
         <SessionWindow />
       </Rescue>
     </UpdatesContext>
@@ -312,7 +314,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Rescue fallback={brokenWindow}>
+              <Rescue part="window" fallback={brokenWindow}>
                 <Window {...{ savers, session, isNew }} />
               </Rescue>
             </UnfinishedContext>
@@ -929,6 +931,7 @@ function Window({ savers, session, isNew }: Props) {
           {place && (
             <main className="page" inert={isCovered}>
               <Rescue
+                part="list"
                 subject={[listKey(place), filterId, visit].join(" ")}
                 fallback={(retry) => (
                   <BrokenPage
@@ -948,6 +951,7 @@ function Window({ savers, session, isNew }: Props) {
           )}
           {open && (
             <Rescue
+              part="issue"
               subject={open.id}
               fallback={(retry) => (
                 <BrokenIssue issue={open} {...{ back, isFull, isAlone }} onRetry={retry} />
@@ -1070,9 +1074,11 @@ function Window({ savers, session, isNew }: Props) {
             actions.shell.chooseMainFields();
           }}
           onUpdate={() => setDialog(newVersion)}
+          onReport={() => setDialog("report")}
           onClose={closeDialog}
         />
       )}
+      {dialog === "report" && <ReportDialog onClose={closeDialog} />}
       {typeof dialog === "object" && <UpdateDialog found={dialog} onClose={closeDialog} />}
       {(dialog === "login" || dialog === "renewLogin") && (
         <LoginDialog session={session} isRenewal={dialog === "renewLogin"} onClose={closeDialog} />

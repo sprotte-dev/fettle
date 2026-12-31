@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Issue } from "../backend";
 import {
@@ -197,4 +197,30 @@ test("everything is read again when the sync cannot say what it has changed", as
   backend.issues = ISSUES.map((issue) => ({ ...issue, summary: `${issue.summary} again` }));
   await finishSync({ changed: null });
   expect(await screen.findAllByRole("option", { name: / again/ })).toHaveLength(4);
+});
+
+test("a problem can be reported from everything that has failed", async () => {
+  // The log does not take the same error twice in a minute.
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+  breakIssue("2");
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  await message("DEMO-2 could not be shown");
+  await breakList();
+  await message("My issues could not be shown");
+  expect(screen.getAllByRole("button", { name: "Report a problem" })).toHaveLength(2);
+
+  backend.projects = [{ ...PROJECT, releases: BROKEN }];
+  await finishSync({ changed: { projects: true } });
+  await message("Something in Fettle went wrong");
+  await user.click(screen.getByRole("button", { name: "Report a problem" }));
+  await screen.findByDisplayValue("Fettle 0.1.0 (development)");
+  expect(backend.windowErrors.map(({ part, name }) => [part, name])).toEqual([
+    ["issue", "TypeError"],
+    ["list", "TypeError"],
+    ["window", "TypeError"],
+  ]);
+  // What Esc does in a real browser.
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

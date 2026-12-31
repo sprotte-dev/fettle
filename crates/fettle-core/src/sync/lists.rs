@@ -24,6 +24,7 @@ use crate::{
         unless_refused,
     },
     list::{Board, BoardKind, ListId, ListState, Sprint},
+    log,
 };
 
 /// How often lists are checked that the user is not looking at.
@@ -240,6 +241,7 @@ impl Syncer {
         self.lists.needs_inbox = false;
         match self.load_inbox().await {
             Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
+                log::failed("Loading the inbox", &error);
                 let state = ListState {
                     error: Some(error.to_string()),
                     ..self.store.list_state(&ListId::Inbox)?
@@ -280,6 +282,7 @@ impl Syncer {
 
         match result {
             Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
+                log::failed("Loading a list", &error);
                 self.lists.loading.retain(|loading| loading.list != *list);
                 self.lists.checked.insert(list.clone(), Instant::now());
                 if self.store.list_state(list)? == state {

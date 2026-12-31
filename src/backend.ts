@@ -1145,6 +1145,27 @@ export const downloadUpdate = (version: string, onProgress: (percentage: number)
 /** Replaces Fettle with the downloaded version and restarts it. Only comes back if that fails. */
 export const installUpdate = (version: string) => invoke<void>("install_update", { version });
 
+/** What the user can add to a report about a problem: the version, the system and the log. */
+export const readDiagnostics = () => invoke<string>("read_diagnostics");
+
+/** Opens an empty form in the browser. */
+export const openReport = () =>
+  openUrl("https://github.com/sprotte-dev/fettle/issues/new?template=problem.yml");
+
+/** An error without its text, which could quote an issue. */
+export interface WindowError {
+  /** Where it has happened. "background" shows nothing. */
+  part: "list" | "issue" | "window" | "background";
+  /** The log only takes those that browsers use. */
+  name: string;
+  /** The number of an error that comes from React. */
+  react: number | null;
+  /** The file, line and column of the code. The log only takes files of Fettle. */
+  places: [string, number, number][];
+}
+
+export const logWindowError = (error: WindowError) => invoke<void>("log_window_error", { error });
+
 export const openDownloads = () => openUrl("https://github.com/sprotte-dev/fettle/releases/latest");
 
 /** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */

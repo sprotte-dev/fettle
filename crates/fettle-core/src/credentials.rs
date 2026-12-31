@@ -23,6 +23,10 @@ mod system {
         error.code() == ITEM_NOT_FOUND
     }
 
+    pub fn code(error: &Error) -> Option<i64> {
+        Some(error.code().into())
+    }
+
     pub fn load() -> Result<Vec<u8>, Error> {
         get_generic_password(app::ID, ACCOUNT)
     }
@@ -54,6 +58,11 @@ mod system {
         matches!(error, Error::NoEntry)
     }
 
+    /// Windows only gives a text.
+    pub fn code(_: &Error) -> Option<i64> {
+        None
+    }
+
     pub fn load() -> Result<Vec<u8>, Error> {
         entry()?.get_secret()
     }
@@ -66,6 +75,8 @@ mod system {
         entry()?.delete_credential()
     }
 }
+
+pub(crate) use system::code as error_code;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {

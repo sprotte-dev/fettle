@@ -42,12 +42,13 @@ interface Props {
   onFields: () => void;
   onMainFields: () => void;
   onUpdate: () => void;
+  onReport: () => void;
   onClose: () => void;
 }
 
 export function Settings(props: Props) {
   const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onMainFields } = props;
-  const { onUpdate, onClose } = props;
+  const { onUpdate, onReport, onClose } = props;
   const fields = useListFields();
   const { ids } = useMainFields();
   const known = [...OWN_FIELDS, ...(props.siteFields ?? [])];
@@ -103,6 +104,12 @@ export function Settings(props: Props) {
           <h2>{info ? `Fettle ${info.version}` : "Fettle"}</h2>
           {info?.canUpdate && <UpdateSettings onUpdate={onUpdate} />}
           <p className="path">{info && `Your data is in ${info.database}`}</p>
+          <div className="line">
+            <span>Something does not work?</span>
+            <button type="button" onClick={onReport}>
+              Report a problem
+            </button>
+          </div>
         </section>
       </div>
     </Popover>

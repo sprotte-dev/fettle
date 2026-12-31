@@ -17,6 +17,7 @@ use fettle_core::{
     files::{self, Cache, FileError, Preview, Size},
     issue::Attachment,
     jira::files::TransferError,
+    log,
     sync::files::known_media,
 };
 use tauri::{
@@ -271,10 +272,13 @@ async fn download(
             "picture",
         ),
     };
-    let path = downloaded.map_err(text).and_then(|()| {
-        let kept = cache.keep(&unfinished, login.account(), id, size, name);
-        kept.map_err(text)
-    });
+    let path = downloaded
+        .and_then(|()| {
+            let kept = cache.keep(&unfinished, login.account(), id, size, name);
+            kept.map_err(TransferError::from)
+        })
+        .inspect_err(|error| log::failed("Loading a file", error))
+        .map_err(text);
     if path.is_err() {
         // There may be nothing.
         let _ = fs::remove_file(unfinished);
@@ -362,7 +366,9 @@ pub async fn save_attachment(
 ) -> Result<String, String> {
     let (attachment, path) = find_and_fetch(&app, &account, &issue_id, &id).await?;
     let downloads = app.path().download_dir().map_err(text)?;
-    files::save_copy(&path, &downloads, &attachment.name).map_err(text)
+    files::save_copy(&path, &downloads, &attachment.name)
+        .inspect_err(|error| log::failed("Saving a file", error))
+        .map_err(text)
 }
 
 /// Prepares to receive a file from the window, which only knows its content and not where it is.
@@ -434,7 +440,7 @@ pub enum UploadOutcome {
 }
 
 fn upload_outcome(result: Result<(), TransferError>) -> Result<UploadOutcome, String> {
-    match result {
+    match result.inspect_err(|error| log::failed("Attaching a file", error)) {
         Ok(()) => Ok(UploadOutcome::Attached),
         Err(error @ TransferError::Unclear(_)) => Ok(UploadOutcome::Unconfirmed {
             reason: error.to_string(),
