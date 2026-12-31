@@ -1,13 +1,16 @@
 //! Filters that are saved in Jira, from a simulated one.
 
 use fettle_core::{
+    change::DraftField,
+    jira::JiraError,
     list::{FilterChoice, ListId, ListState},
-    sync::Syncer,
+    sync::{SyncError, Syncer},
 };
 
 use crate::{
     fake_jira::{FakeFilter, FakeJira, SAM, Setup, mine},
     lists::{ids, load_all, someone_elses, state},
+    setup::draft,
     sync,
 };
 
@@ -84,6 +87,52 @@ async fn a_chosen_filter_loads_in_its_own_order_and_stays_up_to_date() {
     assert_eq!(known(&setup), [("Later".to_owned(), true)]);
     assert_eq!(ids(&setup, &list(100)), ["2", "3"]);
     assert_eq!(setup.jira().loaded, ["3"]);
+}
+
+#[tokio::test]
+async fn an_issue_that_returns_to_a_filter_is_loaded_again() {
+    let (setup, mut syncer) = chosen(vec![filter(100, "Late", "", &[2, 3])]).await;
+    load_all(&mut syncer, None).await;
+    let draft = draft();
+    setup
+        .store()
+        .save_draft("2", DraftField::Comment, Some(&draft))
+        .unwrap();
+    setup.change(|jira| jira.filters[0].issues = vec![3]);
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&list(100))).await;
+    assert_eq!(setup.saved_ids(), ["1", "2", "3"]);
+
+    // Nobody changes the issue when the filter finds it again.
+    setup.change(|jira| {
+        jira.issues[1].summary = "Order more tea";
+        jira.issues[1].version += 1;
+        jira.filters[0].issues = vec![2, 3];
+        jira.failing = Some(("issue/bulkfetch", 429));
+    });
+    sync(&mut syncer).await;
+    let error = loop {
+        match syncer.load_next(&[list(100)]).await {
+            Ok(is_busy) => assert!(is_busy),
+            Err(error) => break error,
+        }
+    };
+    let is_limited = matches!(error, SyncError::Jira(JiraError::RateLimited { .. }));
+    assert!(is_limited, "{error}");
+    assert_eq!(ids(&setup, &list(100)), ["2", "3"]);
+
+    // Quitting meanwhile does not make the old copy a current one.
+    setup.change(|jira| jira.failing = None);
+    let mut restarted = setup.syncer();
+    sync(&mut restarted).await;
+    load_all(&mut restarted, Some(&list(100))).await;
+    assert_eq!(setup.details("2").issue.summary, "Order more tea");
+    assert_eq!(setup.jira().loaded, ["2"]);
+
+    setup.change(|_| {});
+    sync(&mut restarted).await;
+    load_all(&mut restarted, Some(&list(100))).await;
+    assert!(setup.jira().loaded.is_empty());
 }
 
 #[tokio::test]

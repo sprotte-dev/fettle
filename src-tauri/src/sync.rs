@@ -555,13 +555,14 @@ async fn load_lists(
         {
             notifications::show(app, login.account(), &alerts);
         }
-        if !result? {
-            people_result(syncer.load_people().await)?;
-            return Ok(true);
-        }
+        let is_done = !result?;
         // Only now, so that lists make progress even when every sync takes long.
-        if Instant::now() >= next_round {
-            return Ok(false);
+        if is_done || Instant::now() >= next_round {
+            let result = people_result(syncer.load_people().await);
+            if let Err(ref error) = result {
+                publish(app, None, syncer.take_changed(), Some(error));
+            }
+            return result.map(|()| is_done);
         }
     }
 }

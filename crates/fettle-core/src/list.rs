@@ -1,5 +1,7 @@
 //! What Fettle loads from Jira apart from the issues: lists, projects and boards.
 
+use std::collections::BTreeSet;
+
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -52,6 +54,10 @@ pub struct ListState {
     /// makes the sync drop an answer from before that.
     #[serde(default)]
     pub touched: Option<Timestamp>,
+    /// Issues that can be older than `synced` or missing, because they were saved before they joined
+    /// the list or because Jira could not send them.
+    #[serde(default)]
+    pub outdated: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

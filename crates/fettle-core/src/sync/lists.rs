@@ -2,7 +2,7 @@
 //! changes go out in between.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     time::{Duration, Instant},
 };
 
@@ -20,7 +20,7 @@ use crate::{
         JiraClient, JiraError, REQUESTS_AT_ONCE,
         board::{BoardEntry, BoardSetup, SprintEntry},
         filter::Filter,
-        search::{Found, IDS_PER_REQUEST},
+        search::{Found, IDS_PER_REQUEST, Loaded},
         unless_refused,
     },
     list::{Board, BoardKind, ListId, ListState, Sprint},
@@ -32,25 +32,47 @@ pub(super) const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
 
+/// What waits for the lists on the screen.
+#[derive(Clone, Copy)]
+enum Work {
+    Choices,
+    Inbox,
+    HiddenLists,
+    Forms,
+}
+
+/// In this order, unless a round ends too early. The inbox has to know all fields for people, or it
+/// would miss the news about a new one.
+const IN_BACKGROUND: [Work; 4] = [Work::Choices, Work::Inbox, Work::HiddenLists, Work::Forms];
+
 /// Which lists are loaded when.
 #[derive(Default)]
 pub(super) struct Lists {
     /// The account of the latest sync. Lists are only loaded for this one.
     pub(super) account: Option<String>,
-    /// Each round checks visible lists, retries pending choices and clears `forms_asked`.
+    /// Each round checks visible lists and retries pending choices and forms.
     round_started: Option<Instant>,
+    /// How many rounds have begun since nothing was left to do in the background.
+    rounds_waited: u32,
+    /// The position in `IN_BACKGROUND` that is next. Every part moves it on, also across rounds.
+    next_work: usize,
+    /// The latest part was for a list on the screen.
+    was_visible: bool,
     /// Projects, filters, fields, priorities and labels change rarely, so they come with every full sync.
     pub(super) needs_choices: bool,
     choices_tried: Option<Instant>,
     /// The inbox is loaded once in every round.
     needs_inbox: bool,
     pub(super) checked: HashMap<ListId, Instant>,
+    /// When a part of each list was last tried. The one that has waited longest comes first, so that
+    /// a list that always fails does not hold up the others.
+    tried: HashMap<ListId, Instant>,
     /// These continue where they stopped, even if another list comes in between.
     loading: Vec<Loading>,
     /// The fields that the user has chosen for lists, as far as they have to be loaded.
     pub(super) fields: Vec<String>,
-    /// Issues whose status changes were looked up in this round.
-    forms_asked: HashSet<String>,
+    /// When the status changes of these issues were last looked up.
+    forms_asked: HashMap<String, Instant>,
     /// Issues that were loaded for what their fields can contain, in any round.
     fields_asked: HashSet<String>,
 }
@@ -81,6 +103,7 @@ impl Lists {
             *self = Self {
                 account: Some(account.to_owned()),
                 round_started: self.round_started,
+                rounds_waited: self.rounds_waited,
                 needs_choices: true,
                 needs_inbox: self.needs_inbox,
                 ..Self::default()
@@ -115,12 +138,13 @@ impl Syncer {
     /// Makes `load_next` check the visible lists again.
     pub fn begin_round(&mut self) {
         self.lists.round_started = Some(Instant::now());
-        self.lists.forms_asked.clear();
         self.lists.needs_inbox = true;
+        self.lists.rounds_waited += 1;
     }
 
-    /// Loads the next part of the lists that are due, beginning with the visible ones. Returns
-    /// `false` when everything is up to date. Only useful after a sync.
+    /// Loads the next part of the lists that are due, beginning with the visible ones. When a round
+    /// is too short for the rest, they take turns with it from the next one on. Returns `false` when
+    /// everything is up to date. Only useful after a sync.
     pub async fn load_next(&mut self, visible: &[ListId]) -> Result<bool, SyncError> {
         // Keeps other Fettle processes from switching the account before the answers are saved.
         let _lock = wait_for(self.store.lock_sync()).await?;
@@ -130,7 +154,7 @@ impl Syncer {
         }
 
         self.update_fields()?;
-        let others = self.store.other_lists()?;
+        let mut others = self.store.other_lists()?;
         let mut first = Vec::new();
         for list in visible {
             let is_known = match list {
@@ -147,30 +171,53 @@ impl Syncer {
             .loading
             .retain(|loading| others.contains(&loading.list) || first.contains(&&loading.list));
 
-        for list in &first {
-            if self.load_part(list, true).await? {
+        others.retain(|list| !first.contains(&list));
+        first.sort_by_key(|list| self.lists.tried.get(list).copied());
+        others.sort_by_key(|list| self.lists.tried.get(list).copied());
+
+        let is_behind = self.lists.rounds_waited > 1;
+        if is_behind && self.lists.was_visible && self.load_in_background(&others).await? {
+            return Ok(true);
+        }
+        for list in first {
+            let result = self.load_part(list, true).await;
+            if !matches!(result, Ok(false)) {
+                self.lists.was_visible = true;
+                return result;
+            }
+        }
+        self.load_in_background(&others).await
+    }
+
+    /// Loads the next part of what is not on the screen. Returns `false` when nothing is left.
+    async fn load_in_background(&mut self, hidden: &[ListId]) -> Result<bool, SyncError> {
+        self.lists.was_visible = false;
+        for _ in IN_BACKGROUND {
+            let work = IN_BACKGROUND[self.lists.next_work];
+            // Even if this fails, something else is next.
+            self.lists.next_work = (self.lists.next_work + 1) % IN_BACKGROUND.len();
+            let is_busy = match work {
+                Work::Choices => self.load_choices().await?,
+                Work::Inbox => self.update_inbox().await?,
+                Work::HiddenLists => self.load_hidden(hidden).await?,
+                Work::Forms => self.load_forms().await?,
+            };
+            if is_busy {
                 return Ok(true);
             }
         }
-        if self.lists.needs_choices
-            && (self.lists.choices_tried.is_none()
-                || self.lists.choices_tried < self.lists.round_started)
-        {
-            self.load_choices().await?;
-            return Ok(true);
-        }
-        // It has to know all fields for people, or it would miss the news about a new one.
-        if self.lists.needs_inbox {
-            self.lists.needs_inbox = false;
-            self.update_inbox().await?;
-            return Ok(true);
-        }
-        for list in others.iter().filter(|list| !first.contains(list)) {
+        self.lists.next_work = 0;
+        self.lists.rounds_waited = 0;
+        Ok(false)
+    }
+
+    async fn load_hidden(&mut self, lists: &[ListId]) -> Result<bool, SyncError> {
+        for list in lists {
             if self.load_part(list, false).await? {
                 return Ok(true);
             }
         }
-        self.load_forms().await
+        Ok(false)
     }
 
     /// A field that the user has just chosen is missing in issues that nobody has changed.
@@ -185,8 +232,12 @@ impl Syncer {
         Ok(())
     }
 
-    /// The rest goes on when Jira cannot answer this.
-    async fn update_inbox(&mut self) -> Result<(), SyncError> {
+    /// The rest goes on when Jira cannot answer this. Returns `false` when the inbox is up to date.
+    async fn update_inbox(&mut self) -> Result<bool, SyncError> {
+        if !self.lists.needs_inbox {
+            return Ok(false);
+        }
+        self.lists.needs_inbox = false;
         match self.load_inbox().await {
             Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
                 let state = ListState {
@@ -195,9 +246,9 @@ impl Syncer {
                 };
                 self.changed
                     .extend(self.store.save_list_state(&ListId::Inbox, &state)?);
-                Ok(())
+                Ok(true)
             }
-            result => result,
+            result => result.map(|()| true),
         }
     }
 
@@ -225,6 +276,7 @@ impl Syncer {
         } else {
             self.begin_list(list, &state).await
         };
+        self.lists.tried.insert(list.clone(), Instant::now());
 
         match result {
             Err(SyncError::Jira(error)) if concerns_only_the_request(&error) => {
@@ -334,26 +386,42 @@ impl Syncer {
             self.changed
                 .extend(self.store.rename_filter(&filter.id, &filter.name)?);
         }
-        if *list != ListId::Recent {
-            self.changed
-                .extend(self.store.save_list(list, &contents.ids)?);
-        }
 
         let with_transitions = matches!(list, ListId::Board(_));
         let fields = &self.lists.fields;
         let saved = self
             .store
             .complete_ids(&contents.ids, fields, with_transitions)?;
+        // The search for changes only covers the time since the previous check. An issue that joins
+        // the list now can have changed before that, while only a draft kept it.
+        let listed: HashSet<_> = self.store.list_ids(list)?.into_iter().collect();
+        let outdated: BTreeSet<_> = contents
+            .ids
+            .iter()
+            .filter(|id| saved.contains(*id))
+            .filter(|id| !listed.contains(*id) || previous.outdated.contains(*id))
+            .cloned()
+            .collect();
+        let mut previous = previous.clone();
+        if previous.outdated != outdated {
+            previous.outdated = outdated;
+            // Once the list is saved, nothing else tells which ones are new, also after a restart.
+            self.changed
+                .extend(self.store.save_list_state(list, &previous)?);
+        }
+        if *list != ListId::Recent {
+            self.changed
+                .extend(self.store.save_list(list, &contents.ids)?);
+        }
         let (known, mut waiting): (Vec<_>, Vec<_>) =
             contents.ids.into_iter().partition(|id| saved.contains(id));
         waiting.extend(known.into_iter().filter(|id| match &updated {
-            Some(updated) => updated.contains(id),
+            Some(updated) => updated.contains(id) || previous.outdated.contains(id),
             None => true,
         }));
         self.lists.checked.insert(list.clone(), checked);
         self.lists.loading.push(Loading {
             list: list.clone(),
-            previous: previous.clone(),
             state: ListState {
                 synced: Some(started),
                 is_loading: false,
@@ -364,7 +432,9 @@ impl Syncer {
                     None => Some(started),
                 },
                 touched: previous.touched,
+                outdated: BTreeSet::new(),
             },
+            previous,
             waiting,
         });
         Ok(())
@@ -379,25 +449,30 @@ impl Syncer {
             .len()
             .min(REQUESTS_AT_ONCE * IDS_PER_REQUEST);
         let ids = &loading.waiting[..count];
-        let issues = load_blocks(&self.jira, ids, &self.lists.fields, with_transitions).await?;
+        let loaded = load_blocks(&self.jira, ids, &self.lists.fields, with_transitions).await?;
 
         // The user may have removed the list during the requests.
         if self.store.list_state(&loading.list)? != loading.previous {
             self.lists.loading.remove(index);
             return Ok(());
         }
-        if !issues.is_empty() {
-            self.changed.extend(self.store.save_issues(&issues)?);
+        if !loaded.issues.is_empty() {
+            self.changed.extend(self.store.save_issues(&loaded.issues)?);
         }
         if loading.list == ListId::Recent {
             // The others know from a search which issues still exist.
-            let missing = not_in(ids, &issues);
-            if !missing.is_empty() {
-                self.changed.extend(self.store.forget_opened(&missing)?);
+            let gone = loaded.gone(ids);
+            if !gone.is_empty() {
+                self.changed.extend(self.store.forget_opened(&gone)?);
             }
         }
         let loading = &mut self.lists.loading[index];
         loading.waiting.drain(..count);
+        if !loaded.failed.is_empty() {
+            // The next check tries them again. Until then, the others are up to date.
+            loading.state.error = Some(JiraError::IncompleteResults.to_string());
+            loading.state.outdated.extend(loaded.failed);
+        }
         if loading.waiting.is_empty() {
             let Loading { list, state, .. } = self.lists.loading.remove(index);
             self.changed
@@ -437,7 +512,13 @@ impl Syncer {
     }
 
     /// Loads what the user can choose from. What Jira refuses or cannot answer stays as it is.
-    async fn load_choices(&mut self) -> Result<(), SyncError> {
+    /// Returns `false` when this has to wait for the next round or a full sync.
+    async fn load_choices(&mut self) -> Result<bool, SyncError> {
+        let lists = &self.lists;
+        let was_tried = lists.choices_tried.is_some() && lists.choices_tried >= lists.round_started;
+        if !lists.needs_choices || was_tried {
+            return Ok(false);
+        }
         self.lists.choices_tried = Some(Instant::now());
         let mut has_failed = false;
         if let Some(projects) = unless_failed(self.jira.projects().await, &mut has_failed)? {
@@ -460,7 +541,7 @@ impl Syncer {
             self.changed.extend(changed);
         }
         self.lists.needs_choices = has_failed;
-        Ok(())
+        Ok(true)
     }
 
     /// Looks up what the status changes of the user's issues require and what their fields can
@@ -470,13 +551,21 @@ impl Syncer {
         let mut ids: Vec<_> = self.store.mine_with_unknown_forms()?;
         let asked = &self.lists.fields_asked;
         ids.extend(self.store.issues_with_unknown_fields(asked)?);
-        let mut known = self.lists.forms_asked.clone();
-        ids.retain(|id| known.insert(id.clone()));
+        let lists = &self.lists;
+        let asked = |id: &String| lists.forms_asked.get(id).copied();
+        let mut known = HashSet::new();
+        ids.retain(|id| {
+            let is_due = asked(id).is_none_or(|time| Some(time) < lists.round_started);
+            is_due && known.insert(id.clone())
+        });
+        ids.sort_by_key(asked);
         ids.truncate(REQUESTS_AT_ONCE);
         if ids.is_empty() {
             return Ok(false);
         }
-        self.lists.forms_asked.extend(ids.iter().cloned());
+        let now = Instant::now();
+        let asked = ids.iter().map(|id| (id.clone(), now));
+        self.lists.forms_asked.extend(asked);
         let jira = &self.jira;
         let requests = ids.iter().map(async |id| {
             // The next round tries again.
@@ -645,25 +734,36 @@ pub(super) fn concerns_only_the_request(error: &JiraError) -> bool {
     )
 }
 
-/// Loads any number of issues with what a list shows, which includes the chosen `fields`.
+/// Loads any number of issues with what a list shows, which includes the chosen `fields`. Asks a
+/// second time for those that Jira could not send.
 pub(super) async fn load_blocks(
     jira: &JiraClient,
     ids: &[String],
     fields: &[String],
     with_transitions: bool,
-) -> Result<Vec<IssueDetails>, JiraError> {
-    let mut issues = Vec::new();
-    for ids in ids.chunks(REQUESTS_AT_ONCE * IDS_PER_REQUEST) {
-        let blocks = ids
-            .chunks(IDS_PER_REQUEST)
-            .map(|block| jira.list_issues(block, fields, with_transitions));
-        issues.extend(try_join_all(blocks).await?.into_iter().flatten());
+) -> Result<Loaded, JiraError> {
+    let load = async |ids: &[String]| {
+        let mut all = Loaded::default();
+        for ids in ids.chunks(REQUESTS_AT_ONCE * IDS_PER_REQUEST) {
+            let blocks = ids
+                .chunks(IDS_PER_REQUEST)
+                .map(|block| jira.list_issues(block, fields, with_transitions));
+            for loaded in try_join_all(blocks).await? {
+                all.issues.extend(loaded.issues);
+                all.failed.extend(loaded.failed);
+            }
+        }
+        Ok::<_, JiraError>(all)
+    };
+    let mut loaded = load(ids).await?;
+    match load(&loaded.failed).await {
+        Ok(again) => {
+            loaded.issues.extend(again.issues);
+            loaded.failed = again.failed;
+        }
+        // The others have arrived.
+        Err(error) if concerns_only_the_request(&error) => {}
+        Err(error) => return Err(error),
     }
-    Ok(issues)
-}
-
-/// The IDs whose issues are missing.
-pub(super) fn not_in<'a>(ids: &'a [String], issues: &[IssueDetails]) -> Vec<&'a String> {
-    let found: HashSet<_> = issues.iter().map(|details| &details.issue.id).collect();
-    ids.iter().filter(|id| !found.contains(id)).collect()
+    Ok(loaded)
 }
