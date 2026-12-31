@@ -50,7 +50,7 @@ impl Store {
         before: Option<Edit>,
     ) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        add(&transaction, issue_id, edit, before, false)?;
+        add(&transaction, issue_id, edit, before)?;
         Ok(transaction.commit()?)
     }
 
@@ -64,7 +64,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        add(&transaction, issue_id, edit, before, false)?;
+        add(&transaction, issue_id, edit, before)?;
         Ok(transaction.commit()?)
     }
 
@@ -92,16 +92,10 @@ impl Store {
             }
             Some(change) => {
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                let is_status = matches!(change.edit, Edit::Status(_));
-                let before = change.before.filter(|_| is_status);
-                // What the user knows can be the same by now, although Jira has something else.
-                add(
-                    &transaction,
-                    &change.issue_id,
-                    change.edit,
-                    before,
-                    is_status,
-                )?;
+                let before = change
+                    .before
+                    .filter(|_| matches!(change.edit, Edit::Status(_)));
+                add(&transaction, &change.issue_id, change.edit, before)?;
             }
             None => {}
         }
@@ -412,13 +406,11 @@ fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change
     Ok(changes)
 }
 
-/// Leaves out an edit that changes nothing, unless it `must_be_sent`.
 fn add(
     db: &Connection,
     issue_id: &str,
     edit: Edit,
     before: Option<Edit>,
-    must_be_sent: bool,
 ) -> Result<(), StoreError> {
     let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
@@ -460,9 +452,15 @@ fn add(
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
+    // Once a rejected status has been set by hand, the user knows all that it contains, but Jira can
+    // have something else since then. Then the sync has to tell so.
+    let would_vanish = |edit: &Edit| {
+        matches!(edit, Edit::Status(new) if !new.fields.is_empty()) && !edit.is_in(&details)
+    };
     let earlier = unsent
         .into_iter()
         .rfind(|change| change.is_about_the_same(&new));
+    let is_waiting = earlier.is_some();
     let before = match earlier {
         // Jira never sees the earlier edit, only the latest one.
         Some(earlier) if !earlier.may_have_arrived => {
@@ -472,7 +470,7 @@ fn add(
                 before = earlier.before_both(before, new.before);
                 latest.keep(earlier.fields);
             }
-            if !must_be_sent && new.edit.is_same_value(before.as_ref()) {
+            if new.edit.is_same_value(before.as_ref()) && !would_vanish(&new.edit) {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
                 db.execute(
@@ -489,7 +487,7 @@ fn add(
         },
         None => new.before,
     };
-    if !must_be_sent && new.edit.is_same_value(before.as_ref()) {
+    if new.edit.is_same_value(before.as_ref()) && (is_waiting || !would_vanish(&new.edit)) {
         return Ok(());
     }
     db.execute(

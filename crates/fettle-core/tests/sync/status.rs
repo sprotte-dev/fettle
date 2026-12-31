@@ -1,7 +1,7 @@
 //! Status changes together with the fields that Jira requires for them.
 
 use fettle_core::{
-    change::{Edit, FieldEdit, NewStatus},
+    change::{Edit, FieldEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
     issue::Person,
     sync::Syncer,
@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::{
     fake_jira::{FakeIssue, FakeJira, ME, SAM, Setup, me, mine, sam, status},
     lists::load_all,
-    sync,
+    restart_and_sync, sync,
 };
 
 /// Jira requires a reviewer and notes for "Done".
@@ -320,7 +320,7 @@ async fn fields_that_have_arrived_are_no_conflict_for_a_newer_status() {
     let first = to("3", vec![reviewer(sam()), notes("Works")]);
     change(&setup, first.clone());
     setup.change(|jira| jira.loses_responses = true);
-    assert!(syncer.sync().await.is_err());
+    restart_and_sync(&setup).await;
     setup.change(|jira| jira.loses_responses = false);
     change(&setup, to("2", vec![]));
     sync(&mut syncer).await;
@@ -335,7 +335,7 @@ async fn fields_that_have_arrived_are_no_conflict_for_a_newer_status() {
     sync(&mut syncer).await;
     change(&setup, first);
     setup.change(|jira| jira.loses_responses = true);
-    assert!(syncer.sync().await.is_err());
+    restart_and_sync(&setup).await;
     setup.change(|jira| jira.loses_responses = false);
     change(&setup, to("1", vec![]));
     meanwhile(&setup, |issue| issue.status = "2".into());
@@ -464,6 +464,13 @@ async fn trying_again_does_not_vanish_after_the_user_has_done_it_by_hand() {
         issue.fields["customfield_8"] = json!("Leaks")
     });
     sync(&mut syncer).await;
+
+    // "Edit" sends the same with what the user knows, like the form does.
+    let RejectedChange { edit, before, .. } = rejected(&setup);
+    setup.store().change_from("1", edit, before).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    let undo = "DELETE FROM changes WHERE rejection IS NULL";
+    setup.connection().execute(undo, []).unwrap();
 
     setup.store().retry_change(id).unwrap();
     sync(&mut syncer).await;

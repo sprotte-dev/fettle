@@ -120,8 +120,10 @@ function baseOf({ issue, given, before, kept: { draft } }: FormProps): NewStatus
   const { fields = [], ...status }: NewStatus =
     before?.field === "status" ? before.value : issue.status;
   if (draft && isContinued(draft, given)) return { ...status, fields: draft.base ?? fields };
-  const others = (draft?.base ?? []).filter(({ id }) => !valueOf(given?.fields ?? [], id));
-  return { ...status, fields: [...fields, ...others] };
+  // Each part only knows its own fields. The rejected change can have an older value of the others.
+  const isGiven = ({ id }: FilledField) => !!valueOf(given?.fields ?? [], id);
+  const others = (draft?.base ?? []).filter((field) => !isGiven(field));
+  return { ...status, fields: [...fields.filter(isGiven), ...others] };
 }
 
 const startedWith = (given: NewStatus | undefined): Edit | null =>

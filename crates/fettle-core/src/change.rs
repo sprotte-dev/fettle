@@ -135,6 +135,8 @@ impl NewStatus {
         match (own, later) {
             (Some(Edit::Status(mut before)), Some(Edit::Status(mut later))) => {
                 let is_own = |filled: &FilledField| self.value_of(&filled.field.id).is_some();
+                // What the user has seen first is only about the fields that this one replaces.
+                before.fields.retain(is_own);
                 later.fields.retain(|filled| !is_own(filled));
                 before.keep(later.fields);
                 Some(Edit::Status(before))
@@ -723,6 +725,27 @@ mod tests {
         let field = DraftField::Field("customfield_106".into());
         assert_eq!(read(r#""customfield_106""#), field);
         assert_eq!(serde_json::to_value(field).unwrap(), "customfield_106");
+    }
+
+    #[test]
+    fn an_earlier_change_only_knows_the_fields_that_it_replaces() {
+        let status = |fields: Value| -> NewStatus {
+            let status = json!({ "id": "3", "name": "Done", "category": "done", "fields": fields });
+            serde_json::from_value(status).unwrap()
+        };
+        let filled = |id: &str, text: &str| {
+            let value = json!({ "kind": "text", "content": text });
+            json!({ "id": id, "name": id, "type": "text", "value": value })
+        };
+        let earlier = status(json!([filled("notes", "Works")]));
+        let own = status(json!([filled("notes", "Old"), filled("reviewer", "Sam")]));
+        // The newer form has shown an empty reviewer.
+        let both = earlier.before_both(
+            Some(Edit::Status(own)),
+            Some(Edit::Status(status(json!([])))),
+        );
+        let expected = status(json!([filled("notes", "Old")]));
+        assert_eq!(both, Some(Edit::Status(expected)));
     }
 
     #[test]

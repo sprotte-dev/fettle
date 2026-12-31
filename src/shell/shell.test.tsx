@@ -576,6 +576,33 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   screen.getByRole("button", { name: "Reviewer: Robin" });
 });
 
+test("an unfinished form knows its own fields better than the rejected status", async () => {
+  const text = (id: string, name: string, content: string): FilledField => ({
+    id,
+    name,
+    type: "text",
+    value: { kind: "text", content },
+  });
+  const status = (...fields: FilledField[]) => ({ ...STATUSES[2], fields });
+  const edit: Edit = { field: "status", value: status(text("11", "Notes", "Ok")) };
+  const before: Edit = { field: "status", value: status(text("12", "Remark", "Older")) };
+  backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "No"), before }] };
+  backend.transitions = [];
+  const base = [text("12", "Remark", "Newer")];
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: base };
+  backend.drafts[`status:${STATUSES[2].id} 2`] = {
+    text: "",
+    status: status(text("12", "Remark", "Mine")),
+    before: null,
+    base,
+  };
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Remark: Mine" });
+  await user.click(screen.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.before).toEqual([{ ...before, value: status(...base) }]));
+});
+
 test("leaves out what Jira does not ask for any more after a rejected status", async () => {
   const text = (id: string, name: string): FilledField => ({
     id,
