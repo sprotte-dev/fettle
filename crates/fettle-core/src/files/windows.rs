@@ -39,7 +39,9 @@ pub fn replace(file: &Path, place: &Path) -> io::Result<()> {
     }
     fs::rename(file, place)?;
     // For a few seconds, a new file gets the creation time of the one that had its name before.
-    fs::set_times(place, FileTimes::new().set_created(SystemTime::now()))
+    // The file is complete without this. Another download may even have removed it to make space.
+    let _ = fs::set_times(place, FileTimes::new().set_created(SystemTime::now()));
+    Ok(())
 }
 
 /// Windows keeps this next to the content, as part of the file.
