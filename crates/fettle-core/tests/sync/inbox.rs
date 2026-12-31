@@ -812,9 +812,11 @@ async fn an_issue_that_is_gone_leaves_the_inbox_but_not_what_is_unsent() {
         jira.outdated = Some(vec![outdated]);
     });
     let mut syncer = setup.syncer();
-    next_round(&mut syncer).await;
-    assert!(syncer.take_alerts().is_empty());
-    assert_eq!(only(&setup), [event("comment:1", true)]);
+    for _ in 0..2 {
+        next_round(&mut syncer).await;
+        assert!(syncer.take_alerts().is_empty());
+        assert_eq!(only(&setup), [event("comment:1", true)]);
+    }
     assert_eq!(setup.store().unread_issues().unwrap(), 1);
     let kept = setup.store().draft("2", DraftField::Comment).unwrap();
     assert_eq!(kept, Some(draft));

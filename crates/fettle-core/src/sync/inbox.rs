@@ -241,7 +241,8 @@ impl Syncer {
             self.changed.extend(self.store.forget_events(&gone)?);
             self.alerts.retain(|alert| !gone.contains(&&alert.issue_id));
         }
-        if is_due && missing.len() <= MOST_CONFIRMED {
+        // There can be more of them, and the search can bring them back for a while.
+        if is_due && gone.is_empty() {
             self.lists.checked.insert(ListId::Inbox, Instant::now());
         }
         Ok(())
