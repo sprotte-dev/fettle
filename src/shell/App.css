@@ -243,6 +243,12 @@ body:has(.split-edge:active) {
   user-select: text;
 }
 
+/* Together with the bar for lost uploads. Both have to fit. */
+.rejected:has(~ .rejected) p,
+.rejected ~ .rejected p {
+  max-height: calc(50vh - 60px);
+}
+
 /* It can contain a long text. The reason below must be visible without scrolling. */
 .rejected strong {
   max-height: 40px;
