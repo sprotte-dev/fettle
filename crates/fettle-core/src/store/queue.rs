@@ -429,10 +429,7 @@ fn add(
     mut edit: Edit,
     before: Option<Edit>,
 ) -> Result<(), StoreError> {
-    // A text that was begun for the team stays one, whatever it replaces.
-    if let (Edit::CommentText(new), Some(Edit::CommentText(seen))) = (&mut edit, &before) {
-        new.is_internal |= seen.is_internal;
-    }
+    stay_internal(&mut edit, before.as_ref());
     let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
     else {
@@ -480,6 +477,9 @@ fn add(
     // Jira never sees this one, only the new edit.
     let replaced = waiting.pop_if(|change| !change.may_have_arrived);
     let earlier = waiting.pop();
+    for queued in replaced.iter().chain(&earlier) {
+        stay_internal(&mut new.edit, Some(&queued.edit));
+    }
     // What the user knows about a status can be out of date, above all after a rejection. So it is
     // only left out if the issue gets it anyway.
     let is_needless = |edit: &Edit, before: Option<&Edit>| {
@@ -531,6 +531,13 @@ fn add(
         ],
     )?;
     Ok(())
+}
+
+/// A text that was begun for the team stays one until the user knows that customers can read it.
+fn stay_internal(new: &mut Edit, known: Option<&Edit>) {
+    if let (Edit::CommentText(new), Some(Edit::CommentText(known))) = (new, known) {
+        new.is_internal |= known.is_internal;
+    }
 }
 
 fn read_change(row: &Row) -> rusqlite::Result<Change> {

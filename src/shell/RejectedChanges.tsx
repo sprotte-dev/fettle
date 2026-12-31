@@ -104,7 +104,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     await drafts.read(issueId, field);
     if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${name} first.`;
     // Not what Jira has now. Otherwise, sending it would silently replace what someone else wrote.
-    const before = field === "comment" ? null : change.before;
+    const before = field === "comment" ? null : seenBefore(change);
     drafts.change(issueId, field, { ...written, before });
     await drafts.flush();
     // Until it is saved there, the rejected change is the only safe copy.
@@ -159,6 +159,13 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 interface Written extends Omit<Draft, "before"> {
   field: DraftField;
   name?: string;
+}
+
+/** What the user knows by now about who can read a comment also counts for the draft. */
+function seenBefore({ edit, before, inJira }: RejectedChange) {
+  if (edit.field !== "commentText" || before?.field !== "commentText") return before;
+  const { isInternal } = (inJira ?? edit).value;
+  return { ...before, value: { ...before.value, isInternal } };
 }
 
 function writtenIn({ edit, inJira }: RejectedChange): Written | undefined {

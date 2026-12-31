@@ -168,6 +168,7 @@ async fn asks_before_a_text_for_the_team_goes_into_a_public_comment() {
 
 #[tokio::test]
 async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
+    const REASON: &str = "Customers can read this comment now.";
     let public = |words: &str| {
         Edit::CommentText(CommentText {
             id: "c0".into(),
@@ -175,6 +176,18 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
             is_internal: false,
         })
     };
+    // In the queue it can also be the other way round.
+    let (setup, mut syncer) = with_comments().await;
+    change(&setup, "c0", "Tea", Some("Secret tea"));
+    setup.change(|jira| jira.issues[0].comments[0]["properties"] = json!([]));
+    setup
+        .store()
+        .change_from("1", public("Very secret tea"), Some(public("Secret tea")))
+        .unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(rejected(&setup).rejection.reason, REASON);
+    assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+
     for tries_again in [true, false] {
         let (setup, mut syncer) = with_comments().await;
         change(&setup, "c0", "Tea", Some("Secret tea"));
@@ -200,8 +213,7 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
         }
         syncer.sync().await.unwrap();
 
-        let reason = "Customers can read this comment now.";
-        assert_eq!(rejected(&setup).rejection.reason, reason);
+        assert_eq!(rejected(&setup).rejection.reason, REASON);
         assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
     }
 }
