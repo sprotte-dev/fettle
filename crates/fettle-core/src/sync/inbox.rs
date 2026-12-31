@@ -1,7 +1,7 @@
 //! Finds out what others have done with the issues that concern the user.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     iter,
     time::Instant,
 };
@@ -11,7 +11,7 @@ use jiff::{SignedDuration, Timestamp};
 
 use super::{
     SyncError, Syncer,
-    lists::{HIDDEN_INTERVAL, concerns_only_the_request, load_blocks, not_in},
+    lists::{HIDDEN_INTERVAL, concerns_only_the_request, load_blocks},
     load::minutes_since,
 };
 use crate::{
@@ -145,6 +145,12 @@ impl Syncer {
             chosen: &chosen,
             since: since - CLOCK_TOLERANCE,
         };
+        // New issues that Jira could not send before. By now, they can be too old for the search.
+        let unsent = self.store.list_state(&ListId::Inbox)?.outdated;
+        let late_reader = Reader {
+            since: started - LONGEST_LOOK,
+            ..reader
+        };
         let mut events = Vec::new();
         let mut answered = HashMap::new();
         for details in &issues {
@@ -152,7 +158,10 @@ impl Syncer {
             let history = history.get(id).map_or(&[][..], Vec::as_slice);
             let is_followed = followed.contains(id) || reader.is_in_chosen_field(details);
             let found = reader.events(details, history, is_followed);
-            events.extend(found.into_iter().map(|event| (id.clone(), event)));
+            let is_late = unsent.contains(id);
+            let created = is_late.then(|| late_reader.created(details, history));
+            let found = found.into_iter().chain(created.flatten());
+            events.extend(found.map(|event| (id.clone(), event)));
             let own = details.comments.iter();
             let own = own.filter(|comment| reader.is_user(comment.author.as_ref()));
             if let Some(time) = own.map(|comment| comment.created).max() {
@@ -160,13 +169,15 @@ impl Syncer {
             }
         }
 
+        let mut new: BTreeSet<String> = new.into_iter().collect();
+        new.extend(unsent);
         let new: Vec<String> = new.into_iter().filter(|id| !ids.contains(id)).collect();
         let new = load_blocks(&self.jira, &new, &self.lists.fields, false).await?;
-        for details in &new {
-            let event = reader.created(details, &[]);
+        for details in &new.issues {
+            let event = late_reader.created(details, &[]);
             events.extend(event.map(|event| (details.issue.id.clone(), event)));
         }
-        issues.extend(new);
+        issues.extend(new.issues);
         // Most of the issues that mention the user have no news, and nothing would keep them.
         let in_inbox = self.store.list_ids(&ListId::Inbox)?;
         let kept: HashSet<&String> = events.iter().map(|(id, _)| id).chain(&in_inbox).collect();
@@ -176,6 +187,7 @@ impl Syncer {
             issues,
             events,
             answered,
+            failed: new.failed.into_iter().collect(),
             checked: started,
             oldest: started - LONGEST_LOOK,
             oldest_unread: started - LONGEST_UNREAD,
@@ -221,11 +233,11 @@ impl Syncer {
         if ids.is_empty() {
             return Ok(());
         }
-        let issues = load_blocks(&self.jira, &ids, &self.lists.fields, false).await?;
-        self.changed.extend(self.store.save_issues(&issues)?);
+        let loaded = load_blocks(&self.jira, &ids, &self.lists.fields, false).await?;
+        self.changed.extend(self.store.save_issues(&loaded.issues)?);
 
         // Jira can also leave out issues that still exist, so only a clear answer counts.
-        let missing = not_in(&ids, &issues);
+        let missing = loaded.gone(&ids);
         let mut gone = Vec::new();
         for id in missing.iter().take(MOST_CONFIRMED) {
             match self.jira.issue(id).await {

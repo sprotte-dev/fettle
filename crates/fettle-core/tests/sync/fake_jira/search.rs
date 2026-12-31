@@ -192,7 +192,7 @@ impl FakeJira {
     }
 
     /// The fields of a list for single issues, which are never outdated.
-    pub(super) fn bulk(&mut self, request: &Request) -> Value {
+    pub(super) fn bulk(&mut self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
         let ids = body["issueIdsOrKeys"].as_array().unwrap();
         assert!(ids.len() <= 100);
@@ -205,6 +205,7 @@ impl FakeJira {
         let issues = self.issues.iter();
         let found: Vec<_> = issues
             .filter(|issue| !self.is_logged_out && self.missing_details != Some(issue.id))
+            .filter(|issue| self.breaks_at != Some(issue.id))
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
                 let mut body = for_list(issue, with_transitions, &self.form_of_done());
@@ -213,9 +214,18 @@ impl FakeJira {
                 body
             })
             .collect();
-        let mut answer = json!({ "issues": found });
+        let broken = self.breaks_at.map(|id| id.to_string());
+        if self.fails_to_retry && broken.as_ref().is_some_and(|id| *ids == [json!(id)]) {
+            return ResponseTemplate::new(503);
+        }
+        let errors: Vec<_> = broken
+            .filter(|id| ids.contains(&json!(id)))
+            .map(|id| json!({ "id": id, "errorMessage": "Try again." }))
+            .into_iter()
+            .collect();
+        let mut answer = json!({ "issues": found, "issueErrors": errors });
         self.describe_fields(expands, &mut answer);
-        answer
+        ok(answer)
     }
 }
 

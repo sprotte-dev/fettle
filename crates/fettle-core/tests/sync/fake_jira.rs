@@ -108,6 +108,8 @@ pub struct FakeJira {
     pub breaks_at: Option<u64>,
     /// The same for every issue with a smaller ID.
     pub breaks_below: u64,
+    /// The request for only this issue fails as a whole.
+    pub fails_to_retry: bool,
     /// Changes arrive and are confirmed, but Jira cannot show the issue after that.
     pub breaks_after_change: bool,
     /// Finishing an issue requires a resolution.
@@ -292,7 +294,7 @@ impl FakeJira {
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
             "comment/list" => ok(issue::listed_comments(&self.issues, request)),
-            "issue/bulkfetch" => ok(self.bulk(request)),
+            "issue/bulkfetch" => self.bulk(request),
             "changelog/bulkfetch" => ok(self.history(request)),
             "search/jql" if method == "GET" => self.answer_search(request),
             _ => panic!("unexpected {method} {path}"),

@@ -569,7 +569,7 @@ fn add_list(db: &Connection, id: &ListId) -> Result<i64, StoreError> {
     Ok(db.last_insert_rowid())
 }
 
-/// Returns whether the window shows anything different now. The time alone does not count.
+/// Returns whether the window shows anything different now. What only the sync needs does not count.
 pub(super) fn set_list_state(
     db: &Connection,
     id: &ListId,
@@ -581,6 +581,7 @@ pub(super) fn set_list_state(
                 synced: state.synced,
                 fully_synced: state.fully_synced,
                 touched: state.touched,
+                outdated: state.outdated.clone(),
                 ..previous
             } == *state
     });

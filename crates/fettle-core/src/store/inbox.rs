@@ -1,6 +1,6 @@
 //! What others have done, and whether the user has seen it.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -32,6 +32,8 @@ pub(crate) struct InboxUpdate {
     pub events: Vec<(String, Event)>,
     /// When the user has written the latest comment on an issue. They know what was before it.
     pub answered: HashMap<String, Timestamp>,
+    /// New issues that Jira could not send. The next look tries them again.
+    pub failed: BTreeSet<String>,
     pub checked: Timestamp,
     /// Read events from before this time are removed.
     pub oldest: Timestamp,
@@ -232,6 +234,7 @@ impl Store {
         )?;
         let state = ListState {
             synced: Some(update.checked),
+            outdated: update.failed.clone(),
             ..Default::default()
         };
         let has_other_issues = set_list(&transaction, &ListId::Inbox, &ids)?;
@@ -354,6 +357,7 @@ mod tests {
                     .map(|entry| ("1".into(), event(entry)))
                     .collect(),
                 answered: HashMap::new(),
+                failed: BTreeSet::new(),
                 checked: now,
                 oldest: days_ago(30),
                 oldest_unread: days_ago(90),

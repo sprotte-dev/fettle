@@ -1,7 +1,7 @@
 //! Finding issues, and everything that needs a search.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     mem,
     time::Duration,
 };
@@ -49,6 +49,24 @@ pub(crate) struct Found<T> {
     pub is_shortened: bool,
 }
 
+/// The answer to a request for single issues. Those that are neither here nor there do not exist, or
+/// the user is not allowed to see them.
+#[derive(Default)]
+pub(crate) struct Loaded {
+    pub issues: Vec<IssueDetails>,
+    /// The IDs of those that Jira has, but could not send this time.
+    pub failed: Vec<String>,
+}
+
+impl Loaded {
+    /// Those of the requested issues that Jira does not show the user any more.
+    pub(crate) fn gone<'a>(&self, ids: &'a [String]) -> Vec<&'a String> {
+        let found = self.issues.iter().map(|details| &details.issue.id);
+        let known: HashSet<_> = found.chain(&self.failed).collect();
+        ids.iter().filter(|id| !known.contains(id)).collect()
+    }
+}
+
 impl JiraClient {
     /// Loads all issues that match the JQL query.
     pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
@@ -86,14 +104,14 @@ impl JiraClient {
     }
 
     /// Loads what a list shows of these issues, at most `IDS_PER_REQUEST` at once. Unlike the
-    /// search, this never lags behind and leaves out issues that do not exist any more.
+    /// search, this never lags behind.
     /// `chosen` are the IDs of fields that the user wants to see as well.
     pub(crate) async fn list_issues(
         &self,
         ids: &[String],
         chosen: &[String],
         with_transitions: bool,
-    ) -> Result<Vec<IssueDetails>, JiraError> {
+    ) -> Result<Loaded, JiraError> {
         let chosen_ids = chosen.iter().map(String::as_str);
         let fields: Vec<&str> = LIST_FIELDS.into_iter().chain(chosen_ids).collect();
         let mut expand = Vec::new();
@@ -106,9 +124,14 @@ impl JiraClient {
         let request = self
             .request(Method::POST, "/rest/api/3/issue/bulkfetch")
             .json(&json!({ "issueIdsOrKeys": ids, "fields": fields, "expand": expand }));
-        let BulkAnswer { issues, names } = self.send(request).await?;
-        let issues = issues.into_iter();
-        Ok(issues.map(|issue| issue.for_list(&names, chosen)).collect())
+        let answer: BulkAnswer = self.send(request).await?;
+        let issues = answer.issues.into_iter();
+        Ok(Loaded {
+            issues: issues
+                .map(|issue| issue.for_list(&answer.names, chosen))
+                .collect(),
+            failed: answer.issue_errors.into_iter().map(|raw| raw.id).collect(),
+        })
     }
 
     /// Finds issues by words in any of their texts, the latest first. The last word may be
@@ -271,8 +294,12 @@ impl<T> SearchPage<T> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BulkAnswer {
     issues: Vec<RawIssue>,
+    /// Only errors that can go away. Jira just leaves out what the user cannot see.
+    #[serde(default)]
+    issue_errors: Vec<RawId>,
     #[serde(flatten)]
     names: FieldNames,
 }

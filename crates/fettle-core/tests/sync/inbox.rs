@@ -995,14 +995,75 @@ async fn remembers_what_is_read_also_after_another_account() {
     next_round(&mut setup.syncer()).await;
     assert!(inbox(&setup).iter().all(|item| item.events[0].is_read));
 
-    // One of the issues is gone when the user returns.
+    // Jira cannot send one of the issues when the user returns, and later it is gone.
     setup.change(|jira| {
         jira.user = None;
-        jira.issues.remove(1);
+        jira.issues[1].assignee = None;
+        jira.breaks_at = Some(2);
     });
+    let mut returned = setup.syncer();
+    next_round(&mut returned).await;
+    assert_eq!(only(&setup), [event("comment:c1", true)]);
+    setup.change(|jira| jira.breaks_at = None);
+    next_round(&mut returned).await;
+    assert_eq!(inbox(&setup).len(), 2);
+    setup.change(|jira| _ = jira.issues.remove(1));
+    setup
+        .connection()
+        .execute("DELETE FROM issues WHERE id = '2'", [])
+        .unwrap();
     next_round(&mut setup.syncer()).await;
     assert_eq!(only(&setup), [event("comment:c1", true)]);
     assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+/// Someone created the issue while Fettle was not running, and Jira could not send it yet.
+async fn with_unsent_issue() -> (Setup, Syncer) {
+    let (setup, mut syncer) = started(FakeJira::default()).await;
+    let project = PROJECT.to_string();
+    setup.store().choose_project(&project, true).unwrap();
+    load_all(&mut syncer, None).await;
+    setup.change(|jira| {
+        jira.issues.push(FakeIssue {
+            fields: json!({ "created": minutes_ago(120).to_string() }),
+            changed: true,
+            ..someone_elses(1)
+        });
+        jira.breaks_at = Some(1);
+    });
+    next_round(&mut syncer).await;
+    assert!(inbox(&setup).is_empty());
+    (setup, syncer)
+}
+
+#[tokio::test]
+async fn a_new_issue_that_jira_cannot_send_is_looked_for_again() {
+    let (setup, _) = with_unsent_issue().await;
+
+    // By now, a search for the latest issues does not find it any more.
+    setup.change(|jira| jira.breaks_at = None);
+    let mut restarted = setup.syncer();
+    next_round(&mut restarted).await;
+    assert_eq!(only(&setup), [event("created:1", false)]);
+    setup.change(|_| {});
+    next_round(&mut restarted).await;
+    assert!(setup.jira().loaded.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_issue_that_jira_could_not_send_is_still_new_when_the_user_gets_it() {
+    let (setup, mut syncer) = with_unsent_issue().await;
+
+    setup.change(|jira| {
+        jira.breaks_at = None;
+        let issue = &mut jira.issues[0];
+        issue.assignee = Some(ME.into());
+        issue.history = vec![change("7", SAM, 1, json!([new_assignee(None, Some(ME))]))];
+        issue.changed = true;
+    });
+    next_round(&mut syncer).await;
+    let events = [event("created:1", false), event("change:7:0", true)];
+    assert_eq!(only(&setup), events);
 }
 
 #[tokio::test]
