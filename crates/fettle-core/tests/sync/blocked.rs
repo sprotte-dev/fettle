@@ -123,7 +123,7 @@ async fn a_change_that_always_times_out_is_given_up() {
 
 #[tokio::test]
 async fn an_outage_uses_up_no_attempts() {
-    let (setup, _) = synced(2).await;
+    let (setup, mut syncer) = synced(2).await;
     change(&setup, "1", finish());
     change(&setup, "2", finish());
     setup.change(|jira| jira.fails_after_login = true);
@@ -132,8 +132,10 @@ async fn an_outage_uses_up_no_attempts() {
     }
     assert_eq!(changes(&setup).waiting, 2);
 
+    // Afterwards, they do not wait any longer.
+    assert!(syncer.sync().await.is_err());
     setup.change(|jira| jira.fails_after_login = false);
-    restart_and_sync(&setup).await;
+    syncer.sync().await.unwrap();
     assert_eq!(changes(&setup), Changes::default());
 }
 

@@ -91,7 +91,7 @@ async fn fetch() -> Result<(), Box<dyn Error>> {
     eprintln!("Issues saved: {}", store.issues()?.len());
     let waiting = store.changes()?.waiting;
     if waiting > 0 {
-        eprintln!("Changes that Jira does not have yet: {waiting}");
+        eprintln!("Changes still waiting: {waiting}");
     }
     Ok(())
 }

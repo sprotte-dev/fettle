@@ -105,7 +105,11 @@ impl Syncer {
         }
         self.lists.set_account(&account);
         let failures = self.send_changes(&account, &user.id).await?;
-        self.load_changes(account, user).await?;
+        let loaded = self.load_changes(account, user).await;
+        if loaded.is_err() {
+            self.end_waiting(&failures);
+        }
+        loaded?;
         self.saved_account.clone_from(&self.lists.account);
         self.count_failures(failures)
     }

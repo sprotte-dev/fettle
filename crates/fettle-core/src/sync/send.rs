@@ -190,6 +190,15 @@ impl Syncer {
         Ok(())
     }
 
+    /// When Jira does not work at all, the wait until the next sync is enough. They stay in `held`,
+    /// so that the changes of other issues still come first.
+    pub(super) fn end_waiting(&mut self, failures: &[FailedChange]) {
+        for failure in failures {
+            let id = failure.change.issue_id.clone();
+            self.held.insert(id, Instant::now());
+        }
+    }
+
     fn hold(&mut self, issue_id: &str, wait: Duration) {
         let now = Instant::now();
         let until = now
