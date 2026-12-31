@@ -273,3 +273,93 @@ async fn asks_again_for_optional_fields_that_an_older_version_has_not_saved() {
     assert_eq!(done(&setup).optional, Some(Vec::new()));
     assert_eq!(done(&setup).fields.len(), 2);
 }
+
+/// Fettle has begun to send the first change, but Jira never got it.
+fn lose_attempt(setup: &Setup) {
+    let attempt = "UPDATE changes SET may_have_arrived = 1";
+    setup.connection().execute(attempt, []).unwrap();
+}
+
+#[tokio::test]
+async fn a_newer_status_does_not_hide_that_the_fields_of_a_refused_one_are_missing() {
+    let (setup, mut syncer) = setup().await;
+    change(&setup, to("3", vec![reviewer(sam())]));
+    lose_attempt(&setup);
+    change(&setup, to("2", vec![]));
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    sync(&mut syncer).await;
+
+    let rejected = setup.store().changes().unwrap().rejected;
+    let edits: Vec<_> = rejected.iter().map(|change| &change.edit).collect();
+    assert_eq!(
+        edits,
+        [&to("3", vec![reviewer(sam())]), &to("2", vec![])],
+        "{rejected:?}"
+    );
+    assert_eq!(rejected[0].before, Some(to("1", vec![])));
+
+    // Another decision about the status does not replace the reviewer either.
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, to("2", vec![]));
+    sync(&mut syncer).await;
+    assert_eq!(in_jira(&setup), ("2".into(), Value::Null, Value::Null));
+    let rejected = setup.store().changes().unwrap().rejected;
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].edit, to("3", vec![reviewer(sam())]));
+
+    // One with another reviewer does.
+    change(&setup, to("3", vec![reviewer(me()), notes("Works")]));
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+}
+
+#[tokio::test]
+async fn fields_that_have_arrived_are_no_conflict_for_a_newer_status() {
+    let (setup, mut syncer) = setup().await;
+    let first = to("3", vec![reviewer(sam()), notes("Works")]);
+    change(&setup, first.clone());
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+    setup.change(|jira| jira.loses_responses = false);
+    change(&setup, to("2", vec![]));
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("2".into(), json!(SAM), json!("Works")));
+
+    // Something in Jira has moved the issue on in the meantime.
+    meanwhile(&setup, |issue| {
+        issue.status = "1".into();
+        issue.fields = json!({});
+    });
+    sync(&mut syncer).await;
+    change(&setup, first);
+    setup.change(|jira| jira.loses_responses = true);
+    assert!(syncer.sync().await.is_err());
+    setup.change(|jira| jira.loses_responses = false);
+    change(&setup, to("1", vec![]));
+    meanwhile(&setup, |issue| issue.status = "2".into());
+    sync(&mut syncer).await;
+    let rejected = setup.store().changes().unwrap().rejected;
+    let edits: Vec<_> = rejected.iter().map(|change| &change.edit).collect();
+    assert_eq!(edits, [&to("1", vec![])]);
+}
+
+#[tokio::test]
+async fn a_newer_status_keeps_what_its_own_fields_contained() {
+    let (setup, mut syncer) = setup().await;
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Old");
+    });
+    sync(&mut syncer).await;
+    change(&setup, to("3", vec![reviewer(sam())]));
+    lose_attempt(&setup);
+    // The form was opened while the first change was still on the screen.
+    let before = to("3", vec![reviewer(sam()), notes("Old")]);
+    let newer = to("2", vec![reviewer(me()), notes("New")]);
+    setup.store().change_from("1", newer, Some(before)).unwrap();
+    setup.change(|jira| jira.forbidden_status = Some("3"));
+    sync(&mut syncer).await;
+
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("2".into(), json!(me().id), json!("New")));
+}

@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Edit, FieldType, FieldValue, FormField } from "../backend";
-import { backend, ISSUES, renderApp, SAM, selected, STATUSES, useBackend } from "../testing";
+import type { Edit, FieldType, FieldValue, FilledField, FormField, Issue } from "../backend";
+import {
+  backend,
+  EMPTY_CONTENT,
+  ISSUES,
+  renderApp,
+  SAM,
+  selected,
+  STATUSES,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -331,6 +341,118 @@ test("leaves out what Jira does not ask for any more", async () => {
   const [[, edit]] = backend.requests as [string, Extract<Edit, { field: "status" }>][];
   expect(edit.value.resolution).toBeUndefined();
   expect(edit.value.fields).toMatchObject([{ id: "13", type: "longText" }]);
+});
+
+const REMARK: FormField = { ...field("15", "Remark", "text"), isRequired: false };
+const remark = (content: string): FilledField => {
+  const { id, name, type } = REMARK;
+  return { id, name, type, value: { kind: "text", content } };
+};
+const optionalOnly = { ...FORM, resolutions: [], fields: [], optional: [REMARK] };
+
+/** Someone else fills in the field and changes the status, and a sync brings it. */
+async function fillInMeanwhile(fields: FilledField[]) {
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "2" ? { ...issue, status: { ...STATUSES[1], id: "4", name: "Review" } } : issue,
+  );
+  await act(() =>
+    emit("sync", {
+      status: backend.status,
+      changed: { issues: ["2"], lists: [{ kind: "mine" }], projects: false },
+    }),
+  );
+}
+
+async function openOptional(user: Awaited<ReturnType<typeof renderApp>>) {
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  return within(await screen.findByRole("dialog", { name: /to Done$/ }));
+}
+
+test("a form tells what the issue had when it was opened, also after a restart", async () => {
+  backend.transitions = [optionalOnly];
+  let user = await renderApp();
+  let form = await openOptional(user);
+  await fillInMeanwhile([remark("From Sam")]);
+  await user.click(form.getByRole("button", { name: "Remark: not set" }));
+  await user.keyboard("Mine{Enter}");
+  closeForm();
+  await waitFor(() => expect(backend.drafts["status:3 2"]).toBeDefined());
+  expect(await screen.findAllByRole("img", { name: "Review" })).not.toHaveLength(0);
+
+  cleanup();
+  user = await renderApp();
+  await user.click(await screen.findByText("DEMO-2"));
+  // Jira does not ask for the field any more, because it has a value.
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  form.getByRole("button", { name: "Remark: Mine" });
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toMatchObject([["2", { value: { fields: [remark("Mine")] } }]]);
+  expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
+});
+
+test("a form of an older version does not replace what someone else has filled in", async () => {
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: { ...STATUSES[2], fields: [remark("Mine")] },
+    before: null,
+  };
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: [remark("From Sam")] };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toMatchObject([["2", { value: { fields: [remark("Mine")] } }]]);
+  expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
+});
+
+test("what the user changes elsewhere is nothing that someone else has done", async () => {
+  backend.transitions = [
+    optionalOnly,
+    { ...optionalOnly, to: STATUSES[0], optional: [] },
+    { ...optionalOnly, to: STATUSES[1], optional: [] },
+  ];
+  const user = await renderApp();
+  let form = await openOptional(user);
+  await user.click(form.getByRole("button", { name: "Remark: not set" }));
+  await user.keyboard("Mine{Enter}");
+  closeForm();
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "To Do" }));
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+
+  form = await openOptional(user);
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  expect(backend.before[1]).toEqual({ field: "status", value: { ...STATUSES[0], fields: [] } });
+});
+
+test("every picker tells what the field contained when it was opened", async () => {
+  const user = await renderApp();
+  const { status, assignee, priority } = ISSUES.find(({ id }) => id === "2")!;
+  const choose = async (keys: string, option: string | RegExp) => {
+    await user.keyboard(keys);
+    await user.click(await screen.findByRole("option", { name: option }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  await choose("s", "To Do");
+  await choose("p", "Low");
+  await choose("a", SAM.name);
+  expect(backend.before).toEqual([
+    { field: "status", value: status },
+    { field: "priority", value: priority },
+    { field: "assignee", value: assignee },
+  ]);
 });
 
 test("opens Jira for a status that needs more information", async () => {

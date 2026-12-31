@@ -1,6 +1,14 @@
 // Texts and forms the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
-import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
+import {
+  readDraft,
+  saveDraft,
+  unfinishedFields,
+  type Draft,
+  type DraftField,
+  type Edit,
+} from "../backend";
+import { withValue } from "./filled";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -100,6 +108,27 @@ export class Drafts {
     await this.read(issueId, field);
     const entry = this.entries.get(keyOf(issueId, field))!;
     if (entry.state.draft !== null) this.replace(entry, null);
+  }
+
+  /**
+   * Notes in the unfinished forms of the issue what the user has changed elsewhere. Otherwise it
+   * would look like the change of someone else.
+   */
+  async follow(issueId: string, edit: Edit) {
+    if (edit.field !== "status" && edit.field !== "field") return;
+    const changed = edit.field === "field" ? [edit.value] : (edit.value.fields ?? []);
+    const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
+    await Promise.all(forms.map((field) => this.read(issueId, field)));
+    for (const entry of this.entries.values()) {
+      const { draft } = entry.state;
+      if (entry.issueId !== issueId || !draft?.base) continue;
+      const status = edit.field === "status" ? edit.value : draft.base;
+      const fields = changed.reduce(
+        (known, field) => withValue(known, field, field.value),
+        draft.base.fields ?? [],
+      );
+      this.replace(entry, { ...draft, base: { ...status, fields } });
+    }
   }
 
   private replace(entry: Entry, draft: Draft | null) {

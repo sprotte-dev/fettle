@@ -372,6 +372,11 @@ export interface Draft {
   /** Only for the form of a status, which has no text. */
   status?: NewStatus;
   /**
+   * What the issue had when the user opened this form. Missing when an older version of Fettle has
+   * saved it.
+   */
+  base?: NewStatus;
+  /**
    * What the field contained when the user began to write. `null` for a comment. For the form of a
    * status, the rejected change that it started with.
    */

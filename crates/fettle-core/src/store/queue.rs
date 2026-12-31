@@ -216,10 +216,14 @@ impl Store {
         let releases = touched_by(&transaction, &change.edit)?;
         match outcome {
             Outcome::Rejected { rejection, current } => {
-                if let Some(current) = current.filter(|_| user.is_some()) {
-                    save_issue(&transaction, &current)?;
+                let mut in_jira = None;
+                if user.is_some() {
+                    if let Some(current) = current {
+                        save_issue(&transaction, &current)?;
+                    }
+                    in_jira = issue_in_jira(&transaction, &change.issue_id)?;
                 }
-                reject(&transaction, change, &rejection)?;
+                reject(&transaction, change, &rejection, in_jira.as_ref())?;
             }
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
@@ -310,18 +314,27 @@ fn save_applied(db: &Connection, details: &IssueDetails, user: &Person) -> Resul
     Ok(())
 }
 
-fn reject(db: &Connection, change: &Change, rejection: &Rejection) -> Result<(), StoreError> {
+fn reject(
+    db: &Connection,
+    change: &Change,
+    rejection: &Rejection,
+    in_jira: Option<&IssueDetails>,
+) -> Result<(), StoreError> {
     // The user may have picked something else already, so only that still matters. It now builds
     // on what the rejected change was meant to replace.
     let later = unsent(db, &change.account)?
         .into_iter()
         .find(|later| later.id > change.id && later.is_about_the_same(change));
     if let Some(later) = later {
+        let before = match &change.edit {
+            Edit::Status(new) => new.before_both(change.before.clone(), later.before),
+            _ => change.before.clone(),
+        };
         db.execute(
             "UPDATE changes SET before = ?2 WHERE id = ?1",
-            params![later.id, change.before.as_ref().map(json)],
+            params![later.id, before.as_ref().map(json)],
         )?;
-        if !change.edit.is_text() {
+        if !change.edit.would_get_lost(&later.edit, in_jira) {
             db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
             return Ok(());
         }
@@ -368,8 +381,8 @@ fn add(
         id: 0,
         before: before.or_else(|| edit.current(&shown)),
         account,
-        issue_id: details.issue.id,
-        issue_key: details.issue.key,
+        issue_id: details.issue.id.clone(),
+        issue_key: details.issue.key.clone(),
         edit,
         revision: 0,
         attempts: 0,
@@ -378,14 +391,17 @@ fn add(
         created: Timestamp::now(),
     };
 
-    // A new decision replaces an earlier one that did not work out, but never a text.
+    // A new decision replaces an earlier one that did not work out, but never a text or what was
+    // filled in for a status.
     let mut query = db.prepare(
         "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
     )?;
     let rejected: Vec<Change> = query
         .query_map([&new.account, &new.issue_id], read_change)?
         .collect::<Result<_, _>>()?;
-    let is_replaced = |change: &&Change| change.is_about_the_same(&new) && !change.edit.is_text();
+    let is_replaced = |change: &&Change| {
+        change.is_about_the_same(&new) && !change.edit.would_get_lost(&new.edit, Some(&details))
+    };
     for change in rejected.iter().filter(is_replaced) {
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
@@ -396,17 +412,12 @@ fn add(
     let before = match earlier {
         // Jira never sees the earlier edit, only the latest one.
         Some(earlier) if !earlier.may_have_arrived => {
+            let mut before = earlier.before;
             // What the user has filled in for the earlier status still belongs into the issue.
-            if let (Edit::Status(new), Edit::Status(earlier)) = (&mut new.edit, earlier.edit) {
-                new.keep(earlier.fields);
+            if let (Edit::Status(latest), Edit::Status(earlier)) = (&mut new.edit, earlier.edit) {
+                before = earlier.before_both(before, new.before);
+                latest.keep(earlier.fields);
             }
-            let before = match (earlier.before, new.before) {
-                (Some(Edit::Status(mut earlier)), Some(Edit::Status(new))) => {
-                    earlier.keep(new.fields);
-                    Some(Edit::Status(earlier))
-                }
-                (earlier, _) => earlier,
-            };
             if new.edit.is_same_value(before.as_ref()) {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
@@ -418,7 +429,10 @@ fn add(
             }
             return Ok(());
         }
-        Some(earlier) => Some(earlier.edit),
+        Some(earlier) => match &earlier.edit {
+            Edit::Status(status) => status.before_both(Some(earlier.edit.clone()), new.before),
+            _ => Some(earlier.edit),
+        },
         None => new.before,
     };
     if new.edit.is_same_value(before.as_ref()) {

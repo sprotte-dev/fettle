@@ -291,6 +291,8 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
   useDraftSaving(unfinished);
   useEdited((issueId, edit) => {
     if (edit.field === "status") void drafts.forget(issueId, statusForm(edit.value.id));
+    // A form that cannot be read says so itself.
+    drafts.follow(issueId, edit).catch(() => {});
   });
   useDropGuard();
   useEffect(() => {

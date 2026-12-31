@@ -1,11 +1,31 @@
 // The values that the user has filled in for the fields of a form.
-import type { Field, FieldValue, FilledField, FormField } from "../backend";
+import type { Field, FieldValue, FilledField, FormField, IssueDetails } from "../backend";
 import { trim } from "../editor/document";
+import { valueIn } from "./listFields";
 
 export const REQUIRED = "Jira requires this.";
 
 export const valueOf = (fields: FilledField[], id: string) =>
   fields.find((field) => field.id === id)?.value;
+
+/** What an issue has in a field that a form can ask for. */
+export function savedValue(issue: IssueDetails, id: string): FieldValue | null {
+  const { assignee, priority, labels, description, content } = issue;
+  switch (id) {
+    case "assignee":
+      return assignee && { kind: "people", content: [assignee] };
+    case "priority":
+      return priority && { kind: "choices", content: [priority] };
+    case "labels":
+      return labels.length > 0
+        ? { kind: "choices", content: labels.map((label) => ({ id: label, name: label })) }
+        : null;
+    case "description":
+      return description && { kind: "longText", content: description };
+    default:
+      return valueOf(content?.fields ?? [], id) ?? valueIn(issue, id) ?? null;
+  }
+}
 
 /** `null` empties the field. */
 export function withValue(

@@ -7,7 +7,7 @@ use std::{
 };
 
 use fettle_core::{
-    change::{Draft, DraftField, Edit},
+    change::{Draft, DraftField, Edit, NewStatus},
     fields::{Field, FieldType, FieldValue, Form, FormField},
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
@@ -330,6 +330,7 @@ fn an_issue_stays_as_long_as_something_needs_it() {
         document: None,
         audience: None,
         status: None,
+        base: None,
         before: None,
     };
     store
@@ -359,9 +360,11 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     let form = DraftField::Field("status:3".into());
     let status = json!({ "id": "3", "name": "Done", "category": "done",
         "resolution": { "id": "10", "name": "Fixed" } });
+    let status: NewStatus = serde_json::from_value(status).unwrap();
     let filled = Draft {
         text: String::new(),
-        status: Some(serde_json::from_value(status).unwrap()),
+        base: Some(status.clone()),
+        status: Some(status),
         ..draft.clone()
     };
     store.save_draft("2", form.clone(), Some(&filled)).unwrap();

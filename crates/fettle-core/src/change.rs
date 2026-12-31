@@ -80,6 +80,20 @@ impl NewStatus {
             .find(|filled| filled.field.id == field_id)?;
         Some(&filled.value)
     }
+
+    /// What Jira had before this change and a later one, by what each of them started with. The
+    /// later one can have started with the values of this one, which are not from Jira.
+    pub(crate) fn before_both(&self, own: Option<Edit>, later: Option<Edit>) -> Option<Edit> {
+        match (own, later) {
+            (Some(Edit::Status(mut before)), Some(Edit::Status(mut later))) => {
+                let is_own = |filled: &FilledField| self.value_of(&filled.field.id).is_some();
+                later.fields.retain(|filled| !is_own(filled));
+                before.keep(later.fields);
+                Some(Edit::Status(before))
+            }
+            (own, _) => own,
+        }
+    }
 }
 
 impl From<Status> for NewStatus {
@@ -275,12 +289,21 @@ impl Edit {
         }
     }
 
-    /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
-    pub(crate) fn is_text(&self) -> bool {
-        match self {
-            Self::Summary(_) | Self::Description(_) | Self::Comment(_) => true,
-            Self::Field(edit) => edit.value.as_ref().is_some_and(FieldValue::is_text),
-            Self::Status(new) => new.fields.iter().any(|filled| filled.value.is_text()),
+    /// Whether a rejected edit contains something that neither the issue in Jira nor the `newer`
+    /// edit of the same field has. Such an edit is only thrown away when the user says so.
+    /// `in_jira` is `None` when nobody knows what Jira has.
+    pub(crate) fn would_get_lost(&self, newer: &Self, in_jira: Option<&IssueDetails>) -> bool {
+        match (self, newer) {
+            (Self::Summary(_) | Self::Description(_) | Self::Comment(_), _) => true,
+            (Self::Field(edit), _) => edit.value.as_ref().is_some_and(FieldValue::is_text),
+            (Self::Status(old), Self::Status(new)) => {
+                old.fields.iter().any(|FilledField { field, value }| {
+                    let saved = in_jira.and_then(|issue| issue.value_of(&field.id));
+                    let has_arrived = is_same_content(saved.as_ref(), Some(value));
+                    let is_replaced = !value.is_text() && new.value_of(&field.id).is_some();
+                    !has_arrived && !is_replaced
+                })
+            }
             _ => false,
         }
     }
@@ -504,6 +527,10 @@ pub struct Draft {
     /// Only for the form of a status, which has no text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<NewStatus>,
+    /// What the issue had when the user opened this form. `None` when an older version of Fettle
+    /// has saved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<NewStatus>,
     /// What the field contained when the user began to write. `None` for a comment. For the form of
     /// a status, the rejected change that it started with.
     pub before: Option<Edit>,
