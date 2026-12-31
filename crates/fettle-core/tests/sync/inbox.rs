@@ -787,6 +787,7 @@ async fn an_issue_that_is_gone_leaves_the_inbox_but_not_what_is_unsent() {
         audience: None,
         status: None,
         before: None,
+        base: None,
     };
     let store = setup.store();
     store
