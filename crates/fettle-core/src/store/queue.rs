@@ -426,9 +426,13 @@ fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change
 fn add(
     db: &Connection,
     issue_id: &str,
-    edit: Edit,
+    mut edit: Edit,
     before: Option<Edit>,
 ) -> Result<(), StoreError> {
+    // A text that was begun for the team stays one, whatever it replaces.
+    if let (Edit::CommentText(new), Some(Edit::CommentText(seen))) = (&mut edit, &before) {
+        new.is_internal |= seen.is_internal;
+    }
     let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
     else {

@@ -201,8 +201,8 @@ pub struct CommentText {
     pub id: String,
     /// Rich text in the Atlassian Document Format. `None` deletes the comment.
     pub body: Option<Value>,
-    /// Whether customers cannot read it. Nothing changes that, but a text that was meant for the
-    /// team must not go into a comment that has become public.
+    /// Whether the text was written for the team. It never changes who can read the comment, but
+    /// must not go into one that has become public.
     pub is_internal: bool,
 }
 

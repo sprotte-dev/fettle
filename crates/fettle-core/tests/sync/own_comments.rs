@@ -168,15 +168,6 @@ async fn asks_before_a_text_for_the_team_goes_into_a_public_comment() {
 
 #[tokio::test]
 async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
-    let (setup, mut syncer) = with_comments().await;
-    change(&setup, "c0", "Tea", Some("Secret tea"));
-    setup.change(|jira| jira.refusal = Some("Not allowed"));
-    syncer.sync().await.unwrap();
-    let refused = rejected(&setup);
-    setup.change(|jira| {
-        jira.refusal = None;
-        jira.issues[0].comments[0]["properties"] = json!([]);
-    });
     let public = |words: &str| {
         Edit::CommentText(CommentText {
             id: "c0".into(),
@@ -184,17 +175,35 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
             is_internal: false,
         })
     };
-    let mut store = setup.store();
-    store
-        .change_from("1", public("Green tea"), Some(public("Tea")))
-        .unwrap();
+    for tries_again in [true, false] {
+        let (setup, mut syncer) = with_comments().await;
+        change(&setup, "c0", "Tea", Some("Secret tea"));
+        setup.change(|jira| jira.refusal = Some("Not allowed"));
+        syncer.sync().await.unwrap();
+        let refused = rejected(&setup);
+        setup.change(|jira| {
+            jira.refusal = None;
+            jira.issues[0].comments[0]["properties"] = json!([]);
+        });
+        let mut store = setup.store();
+        store
+            .change_from("1", public("Green tea"), Some(public("Tea")))
+            .unwrap();
 
-    store.retry_change(refused.id).unwrap();
-    syncer.sync().await.unwrap();
+        if tries_again {
+            store.retry_change(refused.id).unwrap();
+        } else {
+            // "Edit" makes it a draft, and the comment is public by now.
+            store.discard_change(refused.id).unwrap();
+            let seen = Some(text("c0", Some("Tea")));
+            store.change_from("1", public("Secret tea"), seen).unwrap();
+        }
+        syncer.sync().await.unwrap();
 
-    let reason = "Customers can read this comment now.";
-    assert_eq!(rejected(&setup).rejection.reason, reason);
-    assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+        let reason = "Customers can read this comment now.";
+        assert_eq!(rejected(&setup).rejection.reason, reason);
+        assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+    }
 }
 
 #[tokio::test]

@@ -379,10 +379,7 @@ impl Syncer {
             is_internal,
         });
         let is_done = change.edit.is_same_value(Some(&in_jira));
-        // The new text was only meant for the team. It can have replaced one that was not.
-        let was_internal = text.is_internal
-            || matches!(&change.before, Some(Edit::CommentText(before)) if before.is_internal);
-        let is_published = text.body.is_some() && was_internal && !is_internal;
+        let is_published = text.body.is_some() && text.is_internal && !is_internal;
         let has_changed = is_gone || !in_jira.is_same_value(change.before.as_ref());
         if is_done || has_changed || is_published {
             // Fails when the comment is only missing because the user cannot see the issue.

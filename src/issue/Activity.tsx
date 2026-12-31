@@ -367,7 +367,8 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
   });
   if (settled.from !== edits || settled.detailsFrom !== detailsFrom) {
     const gone = settled.from.filter((edit) => !edits.some(({ id }) => id === edit.id));
-    // Without a new version, the user has taken them back or Jira has refused them.
+    // Without a new version, the user has taken them back or Jira has refused them. A conflict
+    // brings one as well, so its text also stays until then.
     const hasArrived = settled.detailsFrom !== detailsFrom;
     setSettled({
       from: edits,
