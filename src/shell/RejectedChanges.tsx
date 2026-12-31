@@ -49,6 +49,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   const isLost = edit.field === "commentText" && change.inJira?.value.body === null;
   const isDeletion = edit.field === "commentText" && edit.value.body === null;
   const status = edit.field === "status" ? edit.value : undefined;
+  const problem = error ?? openInJiraReason;
 
   const run = (work: Promise<unknown>) =>
     work.then(
@@ -121,7 +122,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
           <strong>
             {change.issueKey}: {describe(change)}
           </strong>
-          <span>{error ?? openInJiraReason ?? change.reason}</span>
+          <span>{change.reason}</span>
+          {problem !== undefined && <span>{problem}</span>}
         </p>
         {count > 1 && <span className="muted">1 of {count}</span>}
         {written && (

@@ -236,8 +236,6 @@ body:has(.split-edge:active) {
   flex: 1;
   flex-wrap: wrap;
   column-gap: 4px;
-  max-height: 50vh;
-  overflow-y: auto;
   overflow-wrap: anywhere;
   user-select: text;
 }
