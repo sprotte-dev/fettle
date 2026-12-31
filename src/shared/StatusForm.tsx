@@ -79,16 +79,17 @@ const askedBy = ({ fields, optional }: Transition) => [...fields, ...(optional ?
 
 /**
  * Without what Jira does not ask for any more. The fields of a rejected change stay, and those that
- * someone else has filled in meanwhile: otherwise the value of the user would silently get lost.
+ * someone else can have filled in meanwhile: otherwise the value of the user would silently get lost.
  */
 function stillAsked({ fields = [], resolution }: Partial<Filled>, props: FormProps): Filled {
   const { transition, given } = props;
   const { saved } = props.kept;
   // Jira decides about the type, as long as it asks for the field.
   const known = [...askedBy(transition), ...(given?.fields ?? [])];
+  const isCurrent = saved?.content && saved.detailsFrom === saved.updated;
   const isAsked = ({ id, type }: FilledField) => {
     const field = known.find((field) => field.id === id);
-    return field ? field.type === type : !saved || savedValue(saved, id) !== null;
+    return field ? field.type === type : !isCurrent || savedValue(saved, id) !== null;
   };
   return {
     fields: fields.filter(isAsked),

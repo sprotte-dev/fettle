@@ -446,3 +446,27 @@ async fn a_conflict_only_covers_the_value_that_it_names() {
     let news = "Someone else changed Reviewer to Kim Lee.";
     assert_eq!(rejected().rejection.reason, news);
 }
+
+#[tokio::test]
+async fn trying_again_does_not_vanish_after_the_user_has_done_it_by_hand() {
+    let (setup, mut syncer) = setup().await;
+    let rejected = |setup: &Setup| setup.store().changes().unwrap().rejected.remove(0);
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    let id = rejected(&setup).id;
+    // The user does the same by hand. The rejection stays, because it contains a text.
+    change(&setup, works());
+    sync(&mut syncer).await;
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Leaks")
+    });
+    sync(&mut syncer).await;
+
+    setup.store().retry_change(id).unwrap();
+    sync(&mut syncer).await;
+    let news = "Someone else changed Notes to Leaks.";
+    assert_eq!(rejected(&setup).rejection.reason, news);
+}

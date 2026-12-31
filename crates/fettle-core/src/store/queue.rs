@@ -50,7 +50,7 @@ impl Store {
         before: Option<Edit>,
     ) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        add(&transaction, issue_id, edit, before)?;
+        add(&transaction, issue_id, edit, before, false)?;
         Ok(transaction.commit()?)
     }
 
@@ -64,7 +64,7 @@ impl Store {
     ) -> Result<(), StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        add(&transaction, issue_id, edit, before)?;
+        add(&transaction, issue_id, edit, before, false)?;
         Ok(transaction.commit()?)
     }
 
@@ -92,10 +92,16 @@ impl Store {
             }
             Some(change) => {
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                let before = change
-                    .before
-                    .filter(|_| matches!(change.edit, Edit::Status(_)));
-                add(&transaction, &change.issue_id, change.edit, before)?;
+                let is_status = matches!(change.edit, Edit::Status(_));
+                let before = change.before.filter(|_| is_status);
+                // What the user knows can be the same by now, although Jira has something else.
+                add(
+                    &transaction,
+                    &change.issue_id,
+                    change.edit,
+                    before,
+                    is_status,
+                )?;
             }
             None => {}
         }
@@ -406,11 +412,13 @@ fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change
     Ok(changes)
 }
 
+/// Leaves out an edit that changes nothing, unless it `must_be_sent`.
 fn add(
     db: &Connection,
     issue_id: &str,
     edit: Edit,
     before: Option<Edit>,
+    must_be_sent: bool,
 ) -> Result<(), StoreError> {
     let (Some(SyncState { account, .. }), Some(details)) =
         (sync_state(db)?, issue_in_jira(db, issue_id)?)
@@ -464,7 +472,7 @@ fn add(
                 before = earlier.before_both(before, new.before);
                 latest.keep(earlier.fields);
             }
-            if new.edit.is_same_value(before.as_ref()) {
+            if !must_be_sent && new.edit.is_same_value(before.as_ref()) {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
                 db.execute(
@@ -481,7 +489,7 @@ fn add(
         },
         None => new.before,
     };
-    if new.edit.is_same_value(before.as_ref()) {
+    if !must_be_sent && new.edit.is_same_value(before.as_ref()) {
         return Ok(());
     }
     db.execute(

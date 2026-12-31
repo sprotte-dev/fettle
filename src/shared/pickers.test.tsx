@@ -360,12 +360,10 @@ const optionalOnly = { ...FORM, resolutions: [], fields: [], optional: [REMARK] 
 
 const REVIEW: Status = { id: "4", name: "Review", category: "inProgress" };
 
-/** Someone else fills in the field and changes the status, and a sync brings it. */
-async function fillInMeanwhile(fields: FilledField[]) {
-  backend.contents["2"] = { ...EMPTY_CONTENT, fields };
-  backend.transitions = [{ ...optionalOnly, optional: [] }];
+/** Someone else changes the issue, and a sync brings it. */
+async function changeMeanwhile(change: Partial<Issue>) {
   backend.issues = (backend.issues as Issue[]).map((issue) =>
-    issue.id === "2" ? { ...issue, status: REVIEW } : issue,
+    issue.id === "2" ? { ...issue, ...change } : issue,
   );
   await act(() =>
     emit("sync", {
@@ -373,6 +371,13 @@ async function fillInMeanwhile(fields: FilledField[]) {
       changed: { issues: ["2"], lists: [{ kind: "mine" }], projects: false },
     }),
   );
+}
+
+/** Someone else fills in the field and changes the status. */
+async function fillInMeanwhile(fields: FilledField[]) {
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  await changeMeanwhile({ status: REVIEW });
 }
 
 async function openOptional(user: Awaited<ReturnType<typeof renderApp>>) {
@@ -426,6 +431,23 @@ test("a form of an older version does not replace what someone else has filled i
   expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
 });
 
+test("a form keeps what is filled in while the details of the issue are outdated", async () => {
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: { ...STATUSES[2], fields: [remark("Mine")] },
+    before: null,
+    base: [],
+  };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: "Done" });
+  backend.notLoaded.add("2");
+  await user.click(screen.getByRole("option", { name: "Done" }));
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  form.getByRole("button", { name: "Remark: Mine" });
+});
+
 test("what the user changes elsewhere is nothing that someone else has done", async () => {
   const priority: FormField = { ...field("priority", "Priority", "choice"), isRequired: false };
   backend.transitions = [{ ...optionalOnly, optional: [priority] }];
@@ -449,14 +471,16 @@ test("what the user changes elsewhere is nothing that someone else has done", as
 test("every picker tells what the field contained when it was opened", async () => {
   const user = await renderApp();
   const { status, assignee, priority } = ISSUES.find(({ id }) => id === "2")!;
-  const choose = async (keys: string, option: string | RegExp) => {
+  const choose = async (keys: string, option: string | RegExp, meanwhile: Partial<Issue>) => {
     await user.keyboard(keys);
-    await user.click(await screen.findByRole("option", { name: option }));
+    await screen.findByRole("option", { name: option });
+    await changeMeanwhile(meanwhile);
+    await user.click(screen.getByRole("option", { name: option }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   };
-  await choose("s", "To Do");
-  await choose("p", "Low");
-  await choose("a", SAM.name);
+  await choose("s", "To Do", { status: REVIEW });
+  await choose("p", "Low", { priority: backend.priorities[0] });
+  await choose("a", SAM.name, { assignee: { id: "kim", name: "Kim Lee" } });
   expect(backend.before).toEqual([
     { field: "status", value: status },
     { field: "priority", value: priority },
