@@ -198,8 +198,8 @@ impl JiraClient {
     ) -> Result<(), JiraError> {
         self.note_change(issue_id);
         let path = format!("/rest/api/3/issue/{issue_id}/comment/{comment_id}");
-        self.respond(self.request(Method::DELETE, &path)).await?;
-        Ok(())
+        let response = self.respond(self.request(Method::DELETE, &path)).await?;
+        confirmed(&response)
     }
 
     /// Whether customers can see the issues of a project.
@@ -311,11 +311,7 @@ impl JiraClient {
         body: &Value,
     ) -> Result<(), JiraError> {
         let response = self.change(method, issue_id, what, body).await?;
-        if response.status() == StatusCode::NO_CONTENT {
-            Ok(())
-        } else {
-            Err(JiraError::Unconfirmed)
-        }
+        confirmed(&response)
     }
 
     async fn change(
@@ -331,6 +327,14 @@ impl JiraClient {
             .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
             .json(body);
         self.respond(request).await
+    }
+}
+
+fn confirmed(response: &Response) -> Result<(), JiraError> {
+    if response.status() == StatusCode::NO_CONTENT {
+        Ok(())
+    } else {
+        Err(JiraError::Unconfirmed)
     }
 }
 

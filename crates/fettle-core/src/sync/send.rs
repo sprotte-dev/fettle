@@ -301,14 +301,17 @@ impl Syncer {
         let is_as_wanted = sent.parent_id.is_none()
             || sent.audience == Some(Audience::Customers)
             || reply.is_internal;
-        // Without customers, Jira calls every comment public.
-        let has_customers = self.has_customers(issue_id);
-        if is_as_wanted || !has_customers.await.map_err(Failure::unknown)? {
+        if is_as_wanted {
             return Ok(Outcome::Applied(Some(reply)));
         }
-        // Another attempt could publish it once more, so there is none on its own, not even if
-        // Fettle quits before it saves the rejection.
+        // Another attempt could publish it once more, so there is none on its own, not even if the
+        // next request fails or Fettle quits before it saves the rejection.
         self.store.note_arrival(change)?;
+        // Without customers, Jira calls every comment public.
+        let has_customers = self.has_customers(issue_id).await;
+        if !has_customers.map_err(Failure::unknown)? {
+            return Ok(Outcome::Applied(Some(reply)));
+        }
         let rejection = match self.jira.delete_comment(issue_id, &reply.id).await {
             Ok(()) => refusal(format!(
                 "{NOT_INTERNAL}, so Fettle has removed it again. Write it in Jira instead."

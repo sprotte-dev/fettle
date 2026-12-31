@@ -1136,6 +1136,27 @@ async fn removes_a_reply_that_jira_shows_to_customers_against_the_will_of_the_us
 }
 
 #[tokio::test]
+async fn does_not_repeat_a_public_reply_that_someone_has_deleted() {
+    let (setup, mut syncer) = with_internal_comment().await;
+    change(&setup, reply("Only for us", Some(Audience::Team)));
+    setup.change(|jira| {
+        jira.publishes_replies = true;
+        jira.failing = Some(("issue/1", 503));
+    });
+    syncer.sync().await.unwrap();
+    assert_eq!(setup.jira().issues[0].comments.len(), 2);
+    setup.change(|jira| {
+        jira.failing = None;
+        jira.issues[0].comments.truncate(1);
+    });
+
+    restart_and_sync(&setup).await;
+
+    assert!(changes(&setup).rejected[0].rejection.has_arrived);
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+}
+
+#[tokio::test]
 async fn keeps_a_reply_that_jira_refuses() {
     let (setup, mut syncer) = with_internal_comment().await;
     setup.change(|jira| {
