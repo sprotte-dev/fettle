@@ -14,6 +14,7 @@ enum Write {
     Comment,
     InternalComment,
     Format(usize),
+    Delete(usize),
 }
 
 impl FakeJira {
@@ -89,9 +90,15 @@ impl FakeJira {
             ("PUT", path) if let Some(index) = path.strip_prefix("/comment/c") => {
                 Write::Format(index.parse().unwrap())
             }
+            ("DELETE", path) if let Some(index) = path.strip_prefix("/comment/c") => {
+                Write::Delete(index.parse().unwrap())
+            }
             _ => panic!("unexpected {method} issue/{id}{suffix}"),
         };
-        let mut body: Value = serde_json::from_slice(&request.body).unwrap();
+        let mut body: Value = match write {
+            Write::Delete(_) => json!({}),
+            _ => serde_json::from_slice(&request.body).unwrap(),
+        };
         assert!(body.is_object());
         let internal_comment = matches!(write, Write::InternalComment);
         if let Some(refusal) = self.refusal {
@@ -126,6 +133,20 @@ impl FakeJira {
                 };
             }
             Write::Comment => {
+                if let Some(parent) = body["parentId"].as_str() {
+                    let index: usize = parent.strip_prefix('c').unwrap().parse().unwrap();
+                    let first = issue.comments.get(index);
+                    if first.is_none_or(|first| first.get("parentId").is_some()) {
+                        return ResponseTemplate::new(400)
+                            .set_body_json(json!({ "errors": { "comment": "Parent not found" } }));
+                    }
+                    if self.publishes_replies {
+                        body["properties"]
+                            .as_array_mut()
+                            .unwrap()
+                            .retain(|p| *p != internal());
+                    }
+                }
                 body["by"] = self.user.unwrap_or(ME).into();
                 issue.comments.push(body);
                 let comment = comments(issue, false)["comments"]
@@ -161,6 +182,9 @@ impl FakeJira {
                 comment["body"] = body["body"].take();
                 comment["properties"] = body["properties"].take();
                 answer = ok(comments(issue, false)["comments"][index].clone());
+            }
+            Write::Delete(index) => {
+                issue.comments.remove(index);
             }
             Write::Edit => {
                 assert!(body["fields"].is_object() || body["update"].is_object());

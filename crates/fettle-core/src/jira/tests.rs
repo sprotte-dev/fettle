@@ -185,6 +185,23 @@ async fn a_customer_comment_cannot_trigger_formatting_of_an_internal_one() {
 }
 
 #[tokio::test]
+async fn an_unmarked_copy_of_a_reply_is_neither_formatted_nor_repeated() {
+    let server = MockServer::start().await;
+    let mut unmarked = internal("copy");
+    unmarked["body"] = document("Tea");
+    comments(&server, 0, 1, vec![unmarked]).await;
+    let sent = NewComment {
+        parent_id: Some("0".into()),
+        .."Tea".into()
+    };
+    let found = client(server.uri())
+        .find_comment("1", "mark", "me", &sent, Timestamp::UNIX_EPOCH)
+        .await
+        .unwrap();
+    assert!(matches!(found, Some(Sent::Ambiguous)));
+}
+
+#[tokio::test]
 async fn missing_properties_on_a_later_page_cannot_authorize_another_write() {
     let server = MockServer::start().await;
     comments(&server, 0, 2, vec![internal("copy")]).await;

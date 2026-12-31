@@ -13,6 +13,7 @@ import { tip } from "../shared/Tooltip";
 import type { Spot } from "../shell/history";
 import { Change } from "./Change";
 import { CommentThread } from "./CommentThread";
+import { ReplyPicker } from "./ReplyPicker";
 import { inThreads, type Thread } from "./threads";
 import { VIEWS, type ActivityView } from "./useActivityView";
 import { useHistory } from "./useHistory";
@@ -39,6 +40,12 @@ interface Props {
   spot: Spot;
   /** Gives the focus back to the page when the button that had it is gone. */
   onLeave: () => void;
+  /** The IDs of the threads with a text field for a reply. */
+  replyingTo: ReadonlySet<string>;
+  onReply: (threadId: string) => void;
+  replyForm: (thread: Thread) => ReactNode;
+  /** Called when the user has not chosen a comment. Missing while they are not asked for one. */
+  onChooseNone?: () => void;
   /** Where the user writes a new one. */
   children: ReactNode;
 }
@@ -50,6 +57,7 @@ interface Props {
  */
 export function Activity(props: Props) {
   const { view, onShow, details, isCurrent, fresh, wanted, spot, onLeave, children } = props;
+  const { replyingTo, onReply, replyForm, onChooseNone } = props;
   const { tell } = useActions().shell;
   const { commentCount, comments: latest } = details;
   const hasComments = view !== "history";
@@ -92,10 +100,19 @@ export function Activity(props: Props) {
   const changes = hasChanges
     ? changesOf(details, history.entries).filter(({ created }) => Date.parse(created) >= since)
     : [];
-  const all = inOrder(hasComments ? inThreads(comments) : [], changes);
+  const threads = hasComments ? inThreads(comments) : [];
+  const all = inOrder(threads, changes);
   const isWhole = !hasChanges || isExpanded || (hasComments && wanted !== undefined);
-  const hidden = isWhole ? 0 : countOlder(all);
+  const start = isWhole ? 0 : countOlder(all);
+  const shown = all.filter(
+    ({ thread }, index) => index >= start || (thread && replyingTo.has(thread.id)),
+  );
+  const hidden = all.length - shown.length;
   const isBusy = hasComments && isLoading;
+  // What the user has written must not depend on a comment that is not loaded or no longer there.
+  const lost = [...(hasComments ? replyingTo : [])]
+    .filter((id) => !threads.some((thread) => thread.id === id))
+    .map((id): Item => ({ thread: { id, replies: [] } }));
 
   function showOlder() {
     // Without a connection, this still shows what is here already.
@@ -146,23 +163,28 @@ export function Activity(props: Props) {
           {olderName()}
         </button>
       )}
-      {all
-        .slice(hidden)
-        .map(({ thread, change }) =>
-          thread ? (
-            <CommentThread
-              key={thread.id}
-              thread={thread}
-              fresh={fresh}
-              wantedId={sought?.id}
-              onSeen={() => setDone(sought)}
-            />
-          ) : (
-            <Change key={`change ${change.id}`} entry={change} />
-          ),
-        )}
+      {/* In one list, so that the text field stays the same when its comment arrives. */}
+      {[...shown, ...lost].map(({ thread, change }) =>
+        thread ? (
+          <CommentThread
+            key={thread.id}
+            thread={thread}
+            fresh={fresh}
+            wantedId={sought?.id}
+            onSeen={() => setDone(sought)}
+            onReply={onReply}
+          >
+            {replyingTo.has(thread.id) && replyForm(thread)}
+          </CommentThread>
+        ) : (
+          <Change key={`change ${change.id}`} entry={change} />
+        ),
+      )}
       {/* A text that is not sent yet stays in there. */}
       <div hidden={!hasComments}>{children}</div>
+      {onChooseNone && (
+        <ReplyPicker comments={comments} onChoose={onReply} onClose={onChooseNone} />
+      )}
     </section>
   );
 }

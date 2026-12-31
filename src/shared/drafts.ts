@@ -44,6 +44,15 @@ const STATUS_FORM = "status:";
 export const statusForm = (statusId: string): DraftField => STATUS_FORM + statusId;
 const isStatusForm = (field: DraftField) => field.startsWith(STATUS_FORM);
 
+const REPLY = "reply:";
+
+/** Names the unfinished reply to a comment, the first one of its thread. */
+export const replyTo = (commentId: string): DraftField => REPLY + commentId;
+export const isReply = (field: DraftField) => field.startsWith(REPLY);
+/** The ID of that comment. `undefined` for all other texts. */
+export const repliedTo = (field: DraftField) =>
+  isReply(field) ? field.slice(REPLY.length) : undefined;
+
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
 /** Knows the latest texts of one account at once and brings them to the database shortly after. */
@@ -179,7 +188,8 @@ export class Drafts {
     await this.flush();
     const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
     if (!unsaved) return;
-    const name = isStatusForm(unsaved.field) ? "status change" : unsaved.field;
+    const { field } = unsaved;
+    const name = isStatusForm(field) ? "status change" : isReply(field) ? "reply" : field;
     throw `An unfinished ${name} could not be saved: ${unsaved.state.error}`;
   }
 

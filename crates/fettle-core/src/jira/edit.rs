@@ -121,14 +121,22 @@ impl JiraClient {
     pub(crate) async fn add_comment(
         &self,
         issue_id: &str,
-        body: &Value,
+        comment: &NewComment,
         mark: &str,
     ) -> Result<Comment, JiraError> {
-        let body = json!({ "body": body, "properties": [marked(mark)] });
-        self.post_comment(issue_id, body).await
+        let body = json!({ "body": comment.body, "properties": [marked(mark)] });
+        self.post_comment(issue_id, comment, body).await
     }
 
-    async fn post_comment(&self, issue_id: &str, body: Value) -> Result<Comment, JiraError> {
+    async fn post_comment(
+        &self,
+        issue_id: &str,
+        comment: &NewComment,
+        mut body: Value,
+    ) -> Result<Comment, JiraError> {
+        if let Some(parent) = &comment.parent_id {
+            body["parentId"] = parent.as_str().into();
+        }
         let response = self
             .change(Method::POST, issue_id, "/comment", &body)
             .await?;
@@ -170,16 +178,28 @@ impl JiraClient {
         Ok(comment.into())
     }
 
-    /// For an issue of a service project that is no request, so that customers never see it. Jira
-    /// refuses `add_internal_comment` there. The comment is still internal, in case the issue
-    /// becomes a request later.
-    pub(crate) async fn add_internal_comment_without_request(
+    /// For what `add_internal_comment` cannot do: replies, and comments on an issue of a service
+    /// project that is no request. Customers never see such an issue, but it can become a request
+    /// later. The comment is internal from the start, but Jira does not document that.
+    pub(crate) async fn add_internal_comment_at_once(
         &self,
         issue_id: &str,
-        body: &Value,
+        comment: &NewComment,
         mark: &str,
     ) -> Result<Comment, JiraError> {
-        self.post_comment(issue_id, internal(body, mark)).await
+        let body = internal(&comment.body, mark);
+        self.post_comment(issue_id, comment, body).await
+    }
+
+    pub(crate) async fn delete_comment(
+        &self,
+        issue_id: &str,
+        comment_id: &str,
+    ) -> Result<(), JiraError> {
+        self.note_change(issue_id);
+        let path = format!("/rest/api/3/issue/{issue_id}/comment/{comment_id}");
+        let response = self.respond(self.request(Method::DELETE, &path)).await?;
+        confirmed(&response)
     }
 
     /// Whether customers can see the issues of a project.
@@ -258,7 +278,9 @@ impl JiraClient {
                     || is_own
                         && comment.created >= written - CLOCK_TOLERANCE
                         && texts.iter().any(|text| text.trim() == shown.trim());
+                // A reply never starts as plain text, so there is nothing to format.
                 if is_own
+                    && sent.parent_id.is_none()
                     && unformatted_text(&comment.body).is_some_and(|text| expected.contains(&text))
                 {
                     match &candidate {
@@ -289,11 +311,7 @@ impl JiraClient {
         body: &Value,
     ) -> Result<(), JiraError> {
         let response = self.change(method, issue_id, what, body).await?;
-        if response.status() == StatusCode::NO_CONTENT {
-            Ok(())
-        } else {
-            Err(JiraError::Unconfirmed)
-        }
+        confirmed(&response)
     }
 
     async fn change(
@@ -309,6 +327,14 @@ impl JiraClient {
             .request(method, &format!("/rest/api/3/issue/{issue_id}{what}"))
             .json(body);
         self.respond(request).await
+    }
+}
+
+fn confirmed(response: &Response) -> Result<(), JiraError> {
+    if response.status() == StatusCode::NO_CONTENT {
+        Ok(())
+    } else {
+        Err(JiraError::Unconfirmed)
     }
 }
 

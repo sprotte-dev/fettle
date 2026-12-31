@@ -102,6 +102,8 @@ pub struct FakeJira {
     pub replaces_answers: bool,
     /// An issue with too many changes, and how many seconds Jira wants to wait.
     pub busy: Option<(u64, u64)>,
+    /// Jira does not care that a reply should be internal.
+    pub publishes_replies: bool,
     /// Comments that Jira counts but does not send.
     pub hidden_comments: usize,
     /// An issue that Jira cannot show or change because of an error of its own.
