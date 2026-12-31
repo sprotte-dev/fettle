@@ -1,13 +1,18 @@
 // What the window shows instead of a part that has failed. Without it, React would remove everything.
 import { Component, use, useEffect, useRef, useState, type ReactNode } from "react";
+import type { WindowError } from "../backend";
+import { ReportButton } from "../setup/Report";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
 import { UnfinishedContext } from "../shared/drafts";
+import { logError } from "../shared/errors";
 import { hasNoFocus } from "../shared/keys";
 import { Message } from "../shared/Page";
 import { MemoryContext } from "../shared/saved";
 import { IssueNote, ListNote, type IssueNoteProps } from "./Elsewhere";
 
 interface Props {
+  /** What the log calls it. */
+  part: WindowError["part"];
   /** What the children show. Something else gets a chance of its own. */
   subject?: string;
   fallback: (retry: () => void) => ReactNode;
@@ -18,7 +23,8 @@ interface Props {
 export function Rescue(props: Props) {
   const unfinished = use(UnfinishedContext);
   const memory = use(MemoryContext);
-  function onError() {
+  function onError(error: unknown) {
+    logError(props.part, error);
     void unfinished.flush();
     // Otherwise, coming back would fail with the same content, even if it is fine by now.
     memory.lists.clear();
@@ -28,7 +34,7 @@ export function Rescue(props: Props) {
 }
 
 interface BoundaryProps extends Props {
-  onError: () => void;
+  onError: (error: unknown) => void;
   onRetry: () => void;
 }
 
@@ -51,8 +57,8 @@ class Boundary extends Component<BoundaryProps, State> {
     return { hasFailed: state.subject === undefined, subject };
   }
 
-  componentDidCatch() {
-    this.props.onError();
+  componentDidCatch(error: unknown) {
+    this.props.onError(error);
   }
 
   private readonly retry = () => {
@@ -81,6 +87,7 @@ export function BrokenPage({ name, isMine, onRetry }: PageProps) {
       <Message title={`${name} could not be shown`} text={TEXT}>
         <Retry canFocus={shell.isActive} onClick={onRetry} />
         {!isMine && <GoToMine />}
+        <ReportButton />
       </Message>
     </ListNote>
   );
@@ -104,6 +111,7 @@ export function BrokenIssue({ onRetry, ...note }: IssueProps) {
               Close
             </button>
           )}
+          <ReportButton />
         </Message>
       )}
     </IssueNote>
@@ -131,6 +139,7 @@ export function BrokenWindow({ onRetry, onMine }: WindowProps) {
           </button>
         )}
         <Reload />
+        <ReportButton />
       </Message>
     </main>
   );

@@ -91,7 +91,7 @@ impl JiraClient {
                 "fields": fields(new, user_id),
                 "properties": [{ "key": ISSUE_MARK, "value": { "id": attempt.mark } }],
             }));
-        let response = match request.send().await {
+        let response = match self.execute(request).await {
             Ok(response) => response,
             Err(error) if error.is_connect() => return Err(self.network_error(error)),
             Err(error) => return Ok(Sent::Unknown(self.network_error(error))),

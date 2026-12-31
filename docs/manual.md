@@ -191,6 +191,21 @@ If the sync stops because of an error, the bottom right corner says so. It start
 
 A setting of the view that is damaged or comes from a newer version, such as the order of a list, goes back to the default.
 
+### Report a problem
+
+"Report a problem" is at the end of the settings (Cmd+,) and on every message about an error in Fettle. It shows the diagnostics: the version of Fettle and of your system, the size of the database and the latest part of the log. "Copy diagnostics" copies exactly this text, and "Open GitHub" opens an empty form in the browser. Paste the text there and describe what happened. Fettle sends nothing on its own. Everyone can read a report, so leave out names, issues and everything else from your Jira, also in screenshots.
+
+The log only knows what Fettle itself does:
+
+- when it was started, with its version and your system
+- every sync, with how long it took or what kind of error stopped it
+- every request to Jira, with its status and how long it took, but only the fixed parts of its address: `/rest/api/3/issue/*/comment`
+- errors of the database, of files, of the saved login and in the window: only their kind, their number and the place in the code of Fettle
+
+It never contains your login, the address of your site, names, keys of issues or anything that somebody has written, and neither do the messages of errors, because they can quote all of that. The times are in UTC.
+
+The log is the file `fettle.log`, next to the database whose place the settings show. When it reaches 500 kB, it becomes `fettle.old.log` and a new one begins, so both together never need more than 1 MB. They stay when you log out, and you can delete them at any time. If the log cannot be written, for example because the disk is full, Fettle works as before.
+
 ## Command-line program
 
 ```sh

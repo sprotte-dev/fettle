@@ -23,6 +23,7 @@ use self::{
 use crate::{
     credentials::Credentials,
     issue::{Comment, IssueDetails, Person},
+    log,
 };
 
 pub(crate) mod board;
@@ -346,13 +347,40 @@ impl JiraClient {
     }
 
     async fn read<T: DeserializeOwned>(&self, response: Response) -> Result<T, JiraError> {
-        let body = response.text().await.map_err(|e| self.network_error(e))?;
-        Ok(serde_json::from_str(&body)?)
+        let url = response.url().clone();
+        let answer = match response.text().await {
+            Ok(body) => serde_json::from_str(&body).map_err(JiraError::from),
+            Err(error) => Err(self.network_error(error)),
+        };
+        answer.inspect_err(|error| log::unreadable(self.own(&url), error))
     }
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
-        let response = request.send().await.map_err(|e| self.network_error(e))?;
-        self.check(response).await
+        let response = self.execute(request).await;
+        self.check(response.map_err(|e| self.network_error(e))?)
+            .await
+    }
+
+    /// Sends the request and logs how it went. Every request has to go through here.
+    async fn execute(&self, request: RequestBuilder) -> reqwest::Result<Response> {
+        let (http, request) = request.build_split();
+        let request = request?;
+        let (method, url) = (request.method().clone(), request.url().clone());
+        let started = Instant::now();
+        let result = http.execute(request).await;
+        let status = result.as_ref().map(|response| response.status().as_u16());
+        log::answered(
+            &method,
+            self.own(&url),
+            started.elapsed(),
+            status.map_err(Into::into),
+        );
+        result
+    }
+
+    /// The address if it belongs to the site of the user.
+    fn own<'a>(&self, url: &'a Url) -> Option<&'a Url> {
+        (url.origin() == self.site.origin()).then_some(url)
     }
 
     async fn check(&self, response: Response) -> Result<Response, JiraError> {

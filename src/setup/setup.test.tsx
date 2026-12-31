@@ -631,3 +631,37 @@ test("says where the system has turned off opening Fettle, and notices when that
   await waitFor(() => expect(choice.checked).toBe(true));
   expect(choice.disabled).toBe(false);
 });
+
+test("shows what a report contains, and only the user copies it", async () => {
+  backend.diagnostics = "Fettle 0.1.0 (download)\nA sync failed: timeout";
+  const user = await renderApp();
+  await navigator.clipboard.writeText("before");
+  const settings = await openSettings(user);
+  await user.click(within(settings).getByRole("button", { name: "Report a problem" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "Report a problem" });
+  const text = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Diagnostics" });
+  await waitFor(() => expect(text.value).toBe(backend.diagnostics));
+  await user.click(within(dialog).getByRole("button", { name: "Open GitHub" }));
+  // The address of a page can end up in the history of the browser and on other computers.
+  expect(backend.opened).toEqual([
+    "https://github.com/sprotte-dev/fettle/issues/new?template=problem.yml",
+  ]);
+  expect(await navigator.clipboard.readText()).toBe("before");
+
+  await user.click(within(dialog).getByRole("button", { name: "Copy diagnostics" }));
+  await within(dialog).findByText("Copied");
+  expect(await navigator.clipboard.readText()).toBe(backend.diagnostics);
+});
+
+test("a report is possible without diagnostics", async () => {
+  backend.diagnostics = new Error("Fettle does not answer");
+  const user = await renderApp();
+  const settings = await openSettings(user);
+  await user.click(within(settings).getByRole("button", { name: "Report a problem" }));
+  await screen.findByText("Fettle does not answer");
+  const copy = screen.getByRole<HTMLButtonElement>("button", { name: "Copy diagnostics" });
+  expect(copy.disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Open GitHub" }));
+  expect(backend.opened).toHaveLength(1);
+});

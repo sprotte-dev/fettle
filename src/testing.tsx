@@ -50,6 +50,7 @@ import type {
   SyncStatus,
   Transition,
   UploadOutcome,
+  WindowError,
 } from "./backend";
 import type { Draft as NewDraft } from "./create/newIssue";
 import type { AdfNode } from "./shared/RichText";
@@ -269,6 +270,10 @@ const freshBackend = () => ({
   /** Pages opened in the browser. */
   opened: [] as string[],
   canUpdate: false,
+  /** What `read_diagnostics` returns, or why it fails. */
+  diagnostics: "Fettle 0.1.0 (development)" as string | Error,
+  /** The errors that the window has sent to the log. */
+  windowErrors: [] as WindowError[],
   autostart: null as Autostart,
   /** Runs after `read_autostart` has read it, which waits for a promise. */
   onReadAutostart: (): unknown => undefined,
@@ -557,6 +562,7 @@ type Payload = Record<string, string> & {
   view: FilterView;
   release: NewRelease;
   change: ReleaseChange;
+  error: WindowError;
 };
 
 async function create(
@@ -618,6 +624,14 @@ async function answer(command: string, payload: Payload) {
     return;
   }
   if (command === "forget_login") return;
+  if (command === "log_window_error") {
+    backend.windowErrors.push(payload.error);
+    return;
+  }
+  if (command === "read_diagnostics") {
+    if (backend.diagnostics instanceof Error) throw backend.diagnostics.message;
+    return backend.diagnostics;
+  }
   if (command === "read_session") return backend.session;
   if (command === "take_click") {
     const { click } = backend;

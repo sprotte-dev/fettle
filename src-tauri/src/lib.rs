@@ -7,7 +7,10 @@ use std::{
 
 #[cfg(debug_assertions)]
 use fettle_core::demo;
-use fettle_core::store::{Store, StoreError};
+use fettle_core::{
+    log,
+    store::{Store, StoreError},
+};
 use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 mod autostart;
@@ -21,7 +24,7 @@ mod sync;
 mod window;
 
 use commands::{
-    board, create, files, filters, inbox, issue, links, lists, releases, setup, updates,
+    board, create, files, filters, inbox, issue, links, lists, releases, report, setup, updates,
 };
 
 /// What the user sees when Fettle itself is wrong.
@@ -46,7 +49,9 @@ impl LocalStore {
         };
         // Otherwise, the lock would refuse every later query. An open transaction is rolled back.
         match catch_unwind(AssertUnwindSafe(work)) {
-            Ok(result) => result.map_err(|error| error.to_string()),
+            Ok(result) => result
+                .inspect_err(|error| log::failed("A query", error))
+                .map_err(|error| error.to_string()),
             Err(_) => Err(UNEXPECTED.to_owned()),
         }
     }
@@ -105,6 +110,9 @@ fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if cfg!(not(feature = "measure")) {
+        report::start_log();
+    }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = mac_menu::add(builder);
@@ -133,6 +141,7 @@ pub fn run() {
             });
         })
         .setup(|app| {
+            log::started(&report::system());
             let cache = app.state::<files::Files>().cache();
             cache.remove_unfinished();
             notifications::listen(app.handle());
@@ -249,6 +258,8 @@ pub fn run() {
             setup::log_in,
             setup::log_out,
             setup::about,
+            report::read_diagnostics,
+            report::log_window_error,
             autostart::read_autostart,
             autostart::set_autostart,
             updates::find_update,

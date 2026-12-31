@@ -13,5 +13,6 @@ pub mod inbox;
 pub mod issue;
 pub mod jira;
 pub mod list;
+pub mod log;
 pub mod store;
 pub mod sync;
