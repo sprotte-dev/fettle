@@ -4,7 +4,14 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as commands from "../backend";
 import * as pictures from "../shared/Avatar";
-import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "../backend";
+import type {
+  Edit,
+  FilledField,
+  Issue,
+  ProjectChoice,
+  RejectedChange,
+  Transition,
+} from "../backend";
 import { App } from "./App";
 import {
   backend,
@@ -521,7 +528,20 @@ test("asks again for what Jira still misses and keeps what was filled in", async
   ]);
 });
 
-test("lets the user change what was filled in for a status that Jira has refused", async () => {
+/** Like the ones that some workflows have from every status. */
+const ASKS_FOR_NOTHING: Transition = {
+  to: STATUSES[2],
+  needsInput: false,
+  resolutions: [],
+  fields: [],
+  optional: [],
+  hasUnknownForm: false,
+};
+
+test.each([
+  ["no way", []],
+  ["a way without a resolution", [ASKS_FOR_NOTHING]],
+])("a finished issue with %s to its status keeps what was filled in", async (_, transitions) => {
   const notes = { id: "11", name: "Notes", type: "text" } as const;
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
   const resolution = { id: "12", name: "Duplicate" };
@@ -532,7 +552,10 @@ test("lets the user change what was filled in for a status that Jira has refused
   backend.changes.rejected[0].before = before;
   backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
   // Someone else has finished the issue already.
-  backend.transitions = [];
+  backend.issues = ISSUES.map((issue) =>
+    issue.id === "2" ? { ...issue, status: STATUSES[2] } : issue,
+  );
+  backend.transitions = transitions;
   const user = await renderApp();
 
   await screen.findByText(/Status Done with resolution Duplicate, Notes not saved/);

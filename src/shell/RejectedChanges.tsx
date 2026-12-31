@@ -76,11 +76,15 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 
   /** For what the user has filled in, even if the status does not need it any more. */
   async function editFields(status: NewStatus, anchor: Element) {
+    const { resolution } = status;
+    const issue = await readIssue(issueId);
     const transition = await findTransition(issueId, status.id);
     const isUsable = transition && !transition.needsInput;
-    // An issue that has the status already can still get another resolution.
-    const resolutions = status.resolution ? [status.resolution] : [];
-    return ask(isUsable ? transition : { ...ASKS_FOR_NOTHING, resolutions, to: status }, anchor);
+    const way = isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status };
+    // An issue that has the status already can still get another resolution, whatever the way asks.
+    const isSentAlone = !isUsable || issue?.status.id === status.id;
+    const isHidden = isSentAlone && way.resolutions.length === 0;
+    return ask(isHidden && resolution ? { ...way, resolutions: [resolution] } : way, anchor);
   }
 
   async function ask(transition: Transition, anchor: Element) {
