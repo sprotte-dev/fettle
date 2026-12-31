@@ -77,7 +77,8 @@ test("an issue that fails leaves its list alone, and the next one works", async 
   breakIssue("2");
   breakIssue("4");
   const user = await renderApp();
-  await user.keyboard("{Enter}");
+  // The list comes from memory after this.
+  await user.keyboard("{Meta>}2{/Meta}{Meta>}1{/Meta}{Enter}");
   await message("DEMO-2 could not be shown");
   expect(document.activeElement).toBe(retry());
   expect(screen.getAllByRole("option")).toHaveLength(4);
@@ -85,6 +86,7 @@ test("an issue that fails leaves its list alone, and the next one works", async 
   // The second one fails while the message of the first one is on the screen.
   await user.keyboard("{Escape}");
   expect(screen.queryByText(/could not be shown/)).toBeNull();
+  expect(screen.getAllByRole("option")).toHaveLength(4);
   await user.keyboard("{Enter}");
   await message("DEMO-2 could not be shown");
   await user.click(screen.getByRole("option", { name: /DEMO-4/ }));
@@ -156,6 +158,7 @@ test("does not reload while a text is only in this window", async () => {
   await user.click(screen.getByRole("button", { name: "Reload Fettle" }));
   const alert = screen.getByRole("alert");
   await within(alert).findByText(/unfinished comment could not be saved: The disk is full/);
+  expect(document.body.hasAttribute("inert")).toBe(false);
 
   backend.projects = [PROJECT];
   await user.click(retry());

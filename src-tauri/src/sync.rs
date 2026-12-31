@@ -207,7 +207,7 @@ pub fn start(app: AppHandle) {
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
-        if let Ok(last_sync) = crate::open_store().and_then(|store| store.last_sync()) {
+        if let Ok(last_sync) = app.state::<LocalStore>().with(|store| store.last_sync()) {
             background
                 .status
                 .send_modify(|status| status.last_sync = last_sync);
@@ -219,7 +219,7 @@ pub fn start(app: AppHandle) {
             if AssertUnwindSafe(work).catch_unwind().await.is_ok() {
                 panics = 0;
             } else {
-                panics += 1;
+                panics = panics.saturating_add(1);
                 show_panic(&app);
             }
         }
@@ -227,7 +227,7 @@ pub fn start(app: AppHandle) {
 }
 
 /// Syncs until the user changes the login, and changes it. `panics` counts how often this has failed
-/// in a row.
+/// since the last switch.
 async fn sync_until_switch(
     app: &AppHandle,
     switches: &mut mpsc::UnboundedReceiver<Switch>,
@@ -255,6 +255,7 @@ async fn wait_after_panics(panics: u32, focus: &mut watch::Receiver<()>) {
     if panics == 0 {
         return;
     }
+    focus.mark_unchanged();
     let next_focus = async {
         sleep(SHORTEST_WAIT).await;
         focus.changed().await
@@ -652,8 +653,14 @@ mod tests {
         assert_eq!(minutes(1, &mut focus).await, 1.0);
         assert_eq!(minutes(2, &mut focus).await, 2.0);
         assert_eq!(minutes(u32::MAX, &mut focus).await, 15.0);
+        // Only what the user does after the panic counts.
         user.send_replace(());
-        assert_eq!(minutes(2, &mut focus).await, 5.0 / 60.0);
+        assert_eq!(minutes(2, &mut focus).await, 2.0);
+        let (waited, ()) = tokio::join!(minutes(2, &mut focus), async {
+            sleep(Duration::from_secs(1)).await;
+            user.send_replace(());
+        });
+        assert_eq!(waited, 5.0 / 60.0);
     }
 
     #[test]

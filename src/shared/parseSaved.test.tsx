@@ -5,6 +5,7 @@ import type { Board } from "../backend";
 import type { Grouping } from "../lists/arrange";
 import { backend, openIssue, renderApp, SESSION, useBackend } from "../testing";
 import { NO_FILTER } from "./filter";
+import { isText, parseSaved } from "./parseSaved";
 
 useBackend();
 
@@ -43,9 +44,18 @@ async function openBoard() {
   await screen.findByRole("group", { name: "Open, 1" });
 }
 
-const DAMAGED = ['{"sort":', "null", "5", "[null]"];
+test("nothing comes from what is damaged or has another form", () => {
+  const isNamed = ({ name }: { name: string }) => isText(name);
+  for (const saved of [null, "", '{"name":', "null", "5", "[null]", "{}"]) {
+    expect(parseSaved(saved, isNamed)).toBeUndefined();
+  }
+  expect(parseSaved('{"name":"Tea"}', isNamed)).toEqual({ name: "Tea" });
+});
 
-test.each([...DAMAGED, '{"sort":"updated","group":"team"}', '{"sort":"updated"}'])(
+const DAMAGED = '{"sort":';
+const BOARD_AS_TEXT = '{"sort":"updated","group":"status","isBoard":"false"}';
+
+test.each([DAMAGED, '{"sort":"updated","group":"team"}', '{"sort":"updated"}', BOARD_AS_TEXT])(
   "a list with the arrangement %s starts as usual",
   async (saved) => {
     save("arrangement:mine", saved);
@@ -64,7 +74,7 @@ test("a saved filter with the arrangement of a newer version starts as usual", a
   await screen.findByRole("button", { name: /^In Progress/ });
 });
 
-test.each([...DAMAGED, '{"status":{"done":true}}'])(
+test.each([DAMAGED, '{"status":{"done":true}}'])(
   "a list with the collapsed groups %s shows all",
   async (saved) => {
     save("collapsed:mine", saved);
@@ -73,7 +83,7 @@ test.each([...DAMAGED, '{"status":{"done":true}}'])(
   },
 );
 
-test.each([...DAMAGED, "{}", '[{"name":"Open"}]'])(
+test.each([DAMAGED, '[{"name":"Open"}]'])(
   "a board with the hidden columns %s shows all",
   async (saved) => {
     save("hiddenColumns:board:1", saved);
@@ -88,29 +98,29 @@ test("a board with the lanes of a newer version has those from Jira", async () =
   expect(screen.getAllByRole("option")).toHaveLength(3);
 });
 
-test.each([...DAMAGED, "{}"])("an issue with the main fields %s shows the usual", async (saved) => {
+test.each([DAMAGED, "[5]"])("an issue with the main fields %s shows the usual", async (saved) => {
   save("mainFields", saved);
   await openIssue();
   screen.getByRole("button", { name: /^Priority/ });
 });
 
-test.each([...DAMAGED, "{}", '[{"name":"tea.png"}]'])(
-  "starts with the uploads %s",
+test.each([DAMAGED, '[{"name":"tea.png"}]'])("starts with the uploads %s", async (saved) => {
+  save("uploads", saved);
+  await renderApp();
+  expect(screen.getAllByRole("option")).toHaveLength(4);
+});
+
+test.each([DAMAGED, '{"checked":"today"}', '{"isOff":"false"}'])(
+  "looks for updates after %s",
   async (saved) => {
-    save("uploads", saved);
+    localStorage.setItem("updates", saved);
+    backend.canUpdate = true;
     await renderApp();
-    expect(screen.getAllByRole("option")).toHaveLength(4);
+    await waitFor(() => expect(backend.updateChecks).toBe(1));
   },
 );
 
-test.each([...DAMAGED, '{"checked":"today"}'])("looks for updates after %s", async (saved) => {
-  localStorage.setItem("updates", saved);
-  backend.canUpdate = true;
-  await renderApp();
-  await waitFor(() => expect(backend.updateChecks).toBe(1));
-});
-
-test.each(DAMAGED)("creates an issue after %s", async (saved) => {
+test.each([DAMAGED, "null"])("creates an issue after %s", async (saved) => {
   localStorage.setItem("create", saved);
   backend.projects = [PROJECT];
   const user = await renderApp();

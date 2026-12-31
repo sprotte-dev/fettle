@@ -23,7 +23,8 @@ interface State {
   found?: NewVersion;
 }
 
-const isSaved = ({ checked = 0 }: Saved) => typeof checked === "number";
+const isSaved = ({ isOff = false, checked = 0 }: Saved) =>
+  typeof isOff === "boolean" && typeof checked === "number";
 const saved = () => parseSaved(localStorage.getItem(KEY), isSaved) ?? {};
 const save = (change: Saved) =>
   localStorage.setItem(KEY, JSON.stringify({ ...saved(), ...change }));

@@ -153,10 +153,13 @@ function Reload() {
   const [error, setError] = useState<string>();
   async function reload() {
     setError(undefined);
+    // Saving can take a while, and what the user types or opens meanwhile would be lost.
+    document.body.toggleAttribute("inert", true);
     try {
       await unfinished.flushAll();
       location.reload();
     } catch (error) {
+      document.body.toggleAttribute("inert", false);
       setError(String(error));
     }
   }

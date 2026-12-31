@@ -71,8 +71,8 @@ const isOneOf = (known: readonly string[], by: unknown) =>
   typeof by === "string" && (by.startsWith("field:") || known.includes(by));
 
 /** A newer version can have saved one that this version does not know. */
-export const isArrangement = ({ sort, group }: Arrangement) =>
-  isOneOf(SORTS, sort) && isOneOf(GROUPINGS, group);
+export const isArrangement = ({ sort, group, isBoard = false }: Arrangement) =>
+  isOneOf(SORTS, sort) && isOneOf(GROUPINGS, group) && typeof isBoard === "boolean";
 export const isLaneGrouping = (by: string | null): by is LaneGrouping =>
   isOneOf(LANE_GROUPINGS, by);
 
