@@ -22,7 +22,7 @@ use crate::{
         JiraClient, JiraError, REQUESTS_AT_ONCE,
         fields::{CUSTOM_FIELD, name_in_search},
         history::{Entry, Item, without_brackets},
-        search::IDS_PER_REQUEST,
+        search::{IDS_PER_REQUEST, Loaded},
         unless_refused,
     },
     list::ListId,
@@ -172,7 +172,14 @@ impl Syncer {
         let mut new: BTreeSet<String> = new.into_iter().collect();
         new.extend(unsent);
         let new: Vec<String> = new.into_iter().filter(|id| !ids.contains(id)).collect();
-        let new = load_blocks(&self.jira, &new, &self.lists.fields, false).await?;
+        let new = match load_blocks(&self.jira, &new, &self.lists.fields, false).await {
+            // The next check tries them again. The news about the others must not wait for that.
+            Err(error) if concerns_only_the_request(&error) => Loaded {
+                issues: Vec::new(),
+                failed: new,
+            },
+            loaded => loaded?,
+        };
         for details in &new.issues {
             let event = late_reader.created(details, &[]);
             events.extend(event.map(|event| (details.issue.id.clone(), event)));

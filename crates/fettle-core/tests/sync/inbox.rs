@@ -1051,6 +1051,26 @@ async fn a_new_issue_that_jira_cannot_send_is_looked_for_again() {
 }
 
 #[tokio::test]
+async fn a_new_issue_that_jira_never_sends_does_not_hold_up_other_news() {
+    let (setup, mut syncer) = with_unsent_issue().await;
+
+    setup.change(|jira| {
+        jira.fails_to_retry = true;
+        jira.issues.push(FakeIssue {
+            changed: true,
+            comments: vec![comment("5", SAM, 1, text("Hello"))],
+            ..mine(2)
+        });
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("comment:5", true)]);
+
+    setup.change(|jira| jira.breaks_at = None);
+    next_round(&mut syncer).await;
+    assert_eq!(inbox(&setup).len(), 2);
+}
+
+#[tokio::test]
 async fn a_new_issue_that_jira_could_not_send_is_still_new_when_the_user_gets_it() {
     let (setup, mut syncer) = with_unsent_issue().await;
 
