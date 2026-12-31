@@ -502,3 +502,50 @@ async fn outdated_details_do_not_tell_what_jira_has() {
     setup.store().retry_change(changes.rejected[0].id).unwrap();
     assert_eq!(setup.store().changes().unwrap().waiting, 1);
 }
+
+#[tokio::test]
+async fn trying_again_does_not_vanish_behind_another_attempt() {
+    let (setup, mut syncer) = setup().await;
+    let works = || to("3", vec![reviewer(me()), notes("Works")]);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, works());
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, works());
+    sync(&mut syncer).await;
+    meanwhile(&setup, |issue| {
+        issue.status = "1".into();
+        issue.fields["customfield_8"] = json!("Leaks");
+    });
+    sync(&mut syncer).await;
+    change(&setup, to("3", vec![]));
+    lose_attempt(&setup);
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 2);
+}
+
+#[tokio::test]
+async fn trying_a_status_without_fields_again_does_not_vanish() {
+    let (setup, _) = setup().await;
+    setup.store().change("1", to("2", vec![])).unwrap();
+    // It had arrived, but Fettle has given it up. Then someone else has moved the issue back.
+    let given_up = "UPDATE changes SET before = edit, rejection = ?1";
+    let rejection = json!({ "reason": "No answer", "isConflict": false }).to_string();
+    setup.connection().execute(given_up, [rejection]).unwrap();
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    assert_eq!(setup.store().changes().unwrap().waiting, 1);
+    // Taking back what is not sent yet still leaves nothing to do.
+    let undo = "DELETE FROM changes";
+    setup.connection().execute(undo, []).unwrap();
+    change(&setup, to("2", vec![]));
+    let before = Some(to("2", vec![]));
+    setup
+        .store()
+        .change_from("1", to("1", vec![]), before)
+        .unwrap();
+    assert!(is_settled(&setup));
+}

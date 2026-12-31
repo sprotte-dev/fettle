@@ -86,7 +86,7 @@ function stillAsked({ fields = [], resolution }: Partial<Filled>, props: FormPro
   const { saved } = props.kept;
   // Jira decides about the type, as long as it asks for the field.
   const known = [...askedBy(transition), ...(given?.fields ?? [])];
-  const isCurrent = saved?.content && saved.detailsFrom === saved.updated;
+  const isCurrent = saved?.content?.fields && saved.detailsFrom === saved.updated;
   const isAsked = ({ id, type }: FilledField) => {
     const field = known.find((field) => field.id === id);
     return field ? field.type === type : !isCurrent || savedValue(saved, id) !== null;

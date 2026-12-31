@@ -431,7 +431,10 @@ test("a form of an older version does not replace what someone else has filled i
   expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
 });
 
-test("a form keeps what is filled in while the details of the issue are outdated", async () => {
+test.each([
+  ["details", () => backend.notLoaded.add("2")],
+  ["fields", () => (backend.contents["2"] = { ...EMPTY_CONTENT, fields: null })],
+])("a form keeps what is filled in while the %s are not loaded", async (_, unload) => {
   backend.drafts["status:3 2"] = {
     text: "",
     status: { ...STATUSES[2], fields: [remark("Mine")] },
@@ -442,7 +445,7 @@ test("a form keeps what is filled in while the details of the issue are outdated
   const user = await renderApp();
   await user.keyboard("s");
   await screen.findByRole("option", { name: "Done" });
-  backend.notLoaded.add("2");
+  unload();
   await user.click(screen.getByRole("option", { name: "Done" }));
   const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
   form.getByRole("button", { name: "Remark: Mine" });

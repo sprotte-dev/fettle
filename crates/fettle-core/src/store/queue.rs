@@ -452,16 +452,22 @@ fn add(
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
-    // Once a rejected status has been set by hand, the user knows all that it contains, but Jira can
-    // have something else since then. Then the sync has to tell so.
-    let would_vanish = |edit: &Edit| {
-        matches!(edit, Edit::Status(new) if !new.fields.is_empty())
-            && !(details.is_current() && edit.is_in(&details))
+    // What the user knows about a rejected status can be all that it contains, although Jira has
+    // something else by now. Then the sync has to tell so.
+    let is_needless = |edit: &Edit| match edit {
+        Edit::Status(new) => {
+            edit.is_in(&details) && (new.fields.is_empty() || details.is_current())
+        }
+        _ => true,
     };
+    // Nobody picks the status that they see, so this comes from a rejected change.
+    let is_again = new.edit.is_same_value(new.before.as_ref());
     let earlier = unsent
         .into_iter()
         .rfind(|change| change.is_about_the_same(&new));
-    let is_waiting = earlier.is_some();
+    let is_waiting = earlier
+        .as_ref()
+        .is_some_and(|earlier| new.edit.is_same_value(Some(&earlier.edit)));
     let before = match earlier {
         // Jira never sees the earlier edit, only the latest one.
         Some(earlier) if !earlier.may_have_arrived => {
@@ -471,7 +477,9 @@ fn add(
                 before = earlier.before_both(before, new.before);
                 latest.keep(earlier.fields);
             }
-            if new.edit.is_same_value(before.as_ref()) && !would_vanish(&new.edit) {
+            let is_undone =
+                !is_again && matches!(&new.edit, Edit::Status(new) if new.fields.is_empty());
+            if new.edit.is_same_value(before.as_ref()) && (is_undone || is_needless(&new.edit)) {
                 db.execute("DELETE FROM changes WHERE id = ?1", [earlier.id])?;
             } else {
                 db.execute(
@@ -488,7 +496,7 @@ fn add(
         },
         None => new.before,
     };
-    if new.edit.is_same_value(before.as_ref()) && (is_waiting || !would_vanish(&new.edit)) {
+    if new.edit.is_same_value(before.as_ref()) && (is_waiting || is_needless(&new.edit)) {
         return Ok(());
     }
     db.execute(
