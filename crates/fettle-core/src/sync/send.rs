@@ -366,22 +366,33 @@ impl Syncer {
         let id = &change.issue_id;
         let comment = self.jira.comment(id, &text.id).await?;
         let is_gone = comment.is_none();
+        let is_internal = comment.as_ref().is_none_or(|comment| comment.is_internal);
         let in_jira = Edit::CommentText(CommentText {
             id: text.id.clone(),
             body: comment.map(|comment| comment.body),
+            is_internal,
         });
         let is_done = change.edit.is_same_value(Some(&in_jira));
-        if is_done || is_gone || !in_jira.is_same_value(change.before.as_ref()) {
+        // The new text was only meant for the team.
+        let is_published = text.body.is_some()
+            && !is_internal
+            && matches!(&change.before, Some(Edit::CommentText(before)) if before.is_internal);
+        let has_changed = is_gone || !in_jira.is_same_value(change.before.as_ref());
+        if is_done || has_changed || is_published {
             // Fails when the comment is only missing because the user cannot see the issue.
             let current = Box::new(self.jira.issue(id).await?);
             return Ok(Some(if is_done {
                 Outcome::Confirmed(current)
             } else {
+                let reasons = [
+                    has_changed.then(|| conflict(&in_jira)),
+                    is_published.then(|| "Customers can read this comment now.".to_owned()),
+                ];
                 Outcome::Rejected {
                     rejection: Rejection {
                         is_conflict: true,
                         in_jira: Some(Box::new(in_jira.clone())),
-                        ..refusal(conflict(&in_jira))
+                        ..refusal(reasons.into_iter().flatten().collect::<Vec<_>>().join(" "))
                     },
                     current: Some(current),
                 }

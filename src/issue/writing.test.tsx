@@ -534,7 +534,7 @@ describe("an own comment", () => {
   const button = (name: string | RegExp) => screen.getByRole("button", { name });
   const edited = (body: AdfNode | null): Edit => ({
     field: "commentText",
-    value: { id: "8", body },
+    value: { id: "8", body, isInternal: false },
   });
   const draftOf = (text: string) => ({ text, document: plain(text) });
   const selectAll = "{Meta>}a{/Meta}";
@@ -597,11 +597,14 @@ describe("an own comment", () => {
     expect(within(picker).getAllByRole("option")).toHaveLength(1);
     await user.keyboard("{Enter}");
     expect(document.activeElement).toBe(field());
-    await user.keyboard("{Escape}");
+    // The open editor goes with its comment.
     await user.keyboard("{Meta>}k{/Meta}Delete a comment{Enter}");
     await screen.findByRole("dialog", { name: "Delete comment" });
     await user.keyboard("{Enter}");
     screen.getByRole("dialog", { name: "Delete your comment?" });
+    await user.click(button("Delete"));
+    await waitFor(() => expect(screen.queryByText("Teh kettle")).toBeNull());
+    noField();
   });
 
   test("stays as it is where Jira does not allow more", async () => {
@@ -624,7 +627,10 @@ describe("an own comment", () => {
       "edit:8 2": { ...draftOf("First half"), before: edited(own.body) },
       "edit:7 2": {
         ...draftOf("Lost half"),
-        before: { field: "commentText", value: { id: "7", body: plain("Lost") } },
+        before: {
+          field: "commentText",
+          value: { id: "7", body: plain("Lost"), isInternal: false },
+        },
       },
     };
     const user = await openIssue();
@@ -655,7 +661,7 @@ describe("an own comment", () => {
   test("shows a change to an older one until Jira's answer has it", async () => {
     const older = { ...own, id: "1", created: "2026-11-01T10:00:00Z", body: plain("Old") };
     backend.olderComments["2"] = [older];
-    backend.waitingEdits["2"] = [{ id: "1", body: plain("New") }];
+    backend.waitingEdits["2"] = [{ id: "1", body: plain("New"), isInternal: false }];
     const user = await openIssue();
     await user.click(await screen.findByRole("button", { name: /^Show 1 older/ }));
     await screen.findByText("New");
@@ -690,14 +696,19 @@ describe("an own comment", () => {
       await screen.findByText("Not saved:");
     });
 
-    test("deleted offers the text for a new comment", async () => {
+    test("deleted offers the text for a new comment, which is for the team", async () => {
+      isCustomerProject();
+      const user = await write();
+      await user.click(screen.getByRole("radio", { name: "Customers can see this" }));
       rejected(edited(plain("Mine")), null);
-      const user = await renderApp();
+      await finishSync({});
       await screen.findByText('DEMO-2: Comment not changed to "Mine".');
       expect(screen.queryByRole("button", { name: "Change anyway" })).toBeNull();
       await user.click(button("Use as new comment"));
       await waitFor(() => expect(comment().textContent).toBe("Mine"));
-      expect(backend.drafts["comment 2"]).toMatchObject({ before: null });
+      expect(backend.drafts["comment 2"]).toMatchObject({ before: null, audience: "team" });
+      const team = screen.getByRole<HTMLInputElement>("radio", { name: "Only your team" });
+      expect(team.checked).toBe(true);
     });
 
     test("changed is only deleted after a question", async () => {

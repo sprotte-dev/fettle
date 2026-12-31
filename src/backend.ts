@@ -328,6 +328,8 @@ export interface CommentText {
   id: string;
   /** `null` deletes the comment. */
   body: AdfNode | null;
+  /** Fettle asks before a text for the team goes into a comment that has become public. */
+  isInternal: boolean;
 }
 
 /** Everything that someone has changed at once. */

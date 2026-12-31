@@ -5,7 +5,7 @@ use fettle_core::{
     issue::CommentRights,
     sync::Syncer,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     fake_jira::{Setup, mine},
@@ -21,6 +21,7 @@ fn text(id: &str, text: Option<&str>) -> Edit {
     Edit::CommentText(CommentText {
         id: id.into(),
         body: text.map(body),
+        is_internal: id == "c0",
     })
 }
 
@@ -145,6 +146,24 @@ async fn asks_before_it_replaces_or_deletes_what_someone_else_has_written() {
         let expected = new.into_iter().chain(["Milk"]).map(body);
         assert_eq!(in_jira(&setup), expected.collect::<Vec<_>>());
     }
+}
+
+#[tokio::test]
+async fn asks_before_a_text_for_the_team_goes_into_a_public_comment() {
+    let (setup, mut syncer) = with_comments().await;
+    change(&setup, "c0", "Tea", Some("Secret tea"));
+    setup.change(|jira| jira.issues[0].comments[0]["properties"] = json!([]));
+    syncer.sync().await.unwrap();
+
+    let change = rejected(&setup);
+    let reason = "Customers can read this comment now.";
+    assert_eq!(change.rejection.reason, reason);
+    assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+
+    setup.store().retry_change(change.id).unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(waiting(&setup), 0);
+    assert_eq!(in_jira(&setup), [body("Secret tea"), body("Milk")]);
 }
 
 #[tokio::test]

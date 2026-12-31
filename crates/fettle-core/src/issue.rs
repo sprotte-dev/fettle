@@ -128,7 +128,7 @@ pub struct IssueDetails {
 impl IssueDetails {
     pub(crate) fn change_comment(
         &mut self,
-        CommentText { id, body }: &CommentText,
+        CommentText { id, body, .. }: &CommentText,
         now: Timestamp,
     ) {
         match body {

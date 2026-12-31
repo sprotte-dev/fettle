@@ -175,7 +175,7 @@ function writtenIn({ edit, inJira }: RejectedChange): Written | undefined {
       const { id, body } = edit.value;
       if (!body) return;
       const text = { text: toText(body), document: body };
-      if (inJira?.value.body === null) return { field: "comment", ...text };
+      if (inJira?.value.body === null) return { field: "comment", audience: "team", ...text };
       return { field: editOf(id), name: "change to the comment", ...text };
     }
     case "description":

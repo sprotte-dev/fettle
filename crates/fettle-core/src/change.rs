@@ -196,10 +196,14 @@ pub struct NewComment {
 
 /// What becomes of a comment that Jira has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommentText {
     pub id: String,
     /// Rich text in the Atlassian Document Format. `None` deletes the comment.
     pub body: Option<Value>,
+    /// Whether customers cannot read it. Nothing changes that, but a text that was meant for the
+    /// team must not go into a comment that has become public.
+    pub is_internal: bool,
 }
 
 /// Who can read a comment in a service project.

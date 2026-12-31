@@ -13,6 +13,7 @@ import {
   openIssue,
   readIssue,
   type Attachment,
+  type CommentText,
   type DraftField,
   type InboxItem,
   type Issue,
@@ -35,7 +36,6 @@ import {
 import { hasNoFocus, isForTab } from "../shared/keys";
 import { FilesContext, type ShownImage } from "../shared/Media";
 import { keepOpened, MemoryContext } from "../shared/saved";
-import type { AdfNode } from "../shared/RichText";
 import { ActionButton, tip } from "../shared/Tooltip";
 import type { IssueLink } from "../shared/urls";
 import { SETTLED, useIssue } from "../shared/useIssue";
@@ -198,13 +198,12 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     if (activity.view === "history") flushSync(() => activity.show("comments"));
     edit(editOf(commentId));
   }
-  const edits = new Map(
-    editedComment === undefined ? [] : [[editedComment, null as AdfNode | null]],
-  );
+  const edits = new Map<string, CommentText | undefined>();
+  if (editedComment !== undefined) edits.set(editedComment, undefined);
   for (const [field, { before }] of drafts) {
     const commentId = editedIn(field);
     if (commentId === undefined) continue;
-    edits.set(commentId, before?.field === "commentText" ? before.value.body : null);
+    edits.set(commentId, before?.field === "commentText" ? before.value : undefined);
   }
   function continueText(field: DraftField) {
     if (field === "comment") return comment;
@@ -525,21 +524,24 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                     edits={edits}
                     editing={editedComment}
                     onEdit={editComment}
-                    editForm={(commentId, body, isOpen) => (
+                    onDeleted={(commentId) => {
+                      if (commentId === editedComment) setEditing(undefined);
+                    }}
+                    editForm={(comment, isOpen) => (
                       <LongText
                         details={details}
                         people={people}
                         label="Edit comment"
-                        draft={editOf(commentId)}
-                        text={body}
+                        draft={editOf(comment.id)}
+                        text={comment.body}
                         toEdit={(body) => ({
                           field: "commentText",
-                          value: { id: commentId, body },
+                          value: { ...comment, body },
                         })}
                         canEdit={false}
                         isRequired
                         isEditing={isOpen}
-                        onEdit={() => editComment(commentId)}
+                        onEdit={() => editComment(comment.id)}
                         onLeave={leaveText}
                         field={longTextField}
                       />

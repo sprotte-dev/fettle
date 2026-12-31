@@ -20,7 +20,6 @@ import { useActions } from "../shared/actions";
 import { Confirm } from "../shared/Confirm";
 import { DraftsContext, editOf } from "../shared/drafts";
 import { hasNoFocus } from "../shared/keys";
-import type { AdfNode } from "../shared/RichText";
 import { announce, useAccount } from "../shared/saved";
 import { SETTLED } from "../shared/useIssue";
 import { tip } from "../shared/Tooltip";
@@ -66,14 +65,17 @@ interface Props {
   onReply: (threadId: string) => void;
   replyForm: (thread: Thread) => ReactNode;
   /**
-   * What the user has changed in comments without saving it, by the ID of the comment, and the one
-   * they are in. Each has the text of the comment from before, if there is a draft that knows it.
+   * The comments that the user has changed without saving it, and the one they are in, by ID. Each
+   * is as it was before, if there is a draft that knows it.
    */
-  edits: ReadonlyMap<string, AdfNode | null>;
+  edits: ReadonlyMap<string, CommentText | undefined>;
   /** The ID of the comment with an open editor. */
   editing: string | undefined;
   onEdit: (commentId: string) => void;
-  editForm: (commentId: string, body: AdfNode | null, isOpen: boolean) => ReactNode;
+  /** Called with the comment as it is without the change. */
+  editForm: (comment: CommentText, isOpen: boolean) => ReactNode;
+  /** Called with the ID of the comment. */
+  onDeleted: (commentId: string) => void;
   /** What the user is asked to choose a comment for. */
   choosing?: CommentAction;
   onChosen: () => void;
@@ -89,6 +91,7 @@ interface Props {
 export function Activity(props: Props) {
   const { view, onShow, details, isCurrent, fresh, wanted, spot, onLeave, children } = props;
   const { replyingTo, onReply, replyForm, edits, editing, onEdit, editForm } = props;
+  const { onDeleted } = props;
   const { choosing, onChosen } = props;
   const { tell } = useActions().shell;
   const account = useAccount();
@@ -149,28 +152,34 @@ export function Activity(props: Props) {
     .map((id): Item => ({ thread: { id, replies: [] } }));
 
   /** What the open editor belongs to. Without its comment, it stands on its own until it closes. */
-  const [open, setOpen] = useState<{ id: string; body: AdfNode | null; isAlone: boolean }>();
+  const [open, setOpen] = useState<CommentText & { isAlone: boolean }>();
   const isHere = (id: string) => comments.some((comment) => comment.id === id);
   if (open?.id !== editing) {
     const comment = comments.find(({ id }) => id === editing);
-    const body = comment?.body ?? edits.get(editing!) ?? null;
-    setOpen(editing === undefined ? undefined : { id: editing, body, isAlone: !comment });
+    const text = comment ?? edits.get(editing!);
+    if (text) setOpen({ ...asText(text), isAlone: !comment });
+    else if (open) setOpen(undefined);
   } else if (open && !open.isAlone && !isHere(open.id)) {
     setOpen({ ...open, isAlone: true });
   }
   const alone = open?.isAlone ? open : undefined;
-  const lostEdits = [...(hasComments ? edits : [])].filter(
-    ([id]) => id === alone?.id || !isHere(id),
+  const lostEdits = [...(hasComments ? edits.keys() : [])].flatMap((id) =>
+    id === alone?.id ? alone : isHere(id) ? [] : (edits.get(id) ?? []),
   );
 
   const [deleting, setDeleting] = useState<Comment>();
-  async function remove({ id, body }: Comment) {
-    const toEdit = (body: AdfNode | null) => ({
-      field: "commentText" as const,
-      value: { id, body },
-    });
-    await changeIssue(account, details.id, toEdit(null), toEdit(body));
-    void drafts.forget(details.id, editOf(id));
+  async function remove(comment: Comment) {
+    const { id } = comment;
+    const field = "commentText";
+    const before = asText(comment);
+    await changeIssue(
+      account,
+      details.id,
+      { field, value: { ...before, body: null } },
+      { field, value: before },
+    );
+    onDeleted(id);
+    await drafts.forget(details.id, editOf(id));
     await announce("all");
   }
 
@@ -246,8 +255,10 @@ export function Activity(props: Props) {
             own={own}
             onEdit={onEdit}
             onDelete={setDeleting}
-            editForm={({ id, body }) =>
-              edits.has(id) && id !== alone?.id && editForm(id, body, id === editing)
+            editForm={(comment) =>
+              edits.has(comment.id) &&
+              comment.id !== alone?.id &&
+              editForm(asText(comment), comment.id === editing)
             }
           >
             {replyingTo.has(thread.id) && replyForm(thread)}
@@ -256,10 +267,10 @@ export function Activity(props: Props) {
           <Change key={`change ${change.id}`} entry={change} />
         ),
       )}
-      {lostEdits.map(([id, body]) => (
-        <article key={`edit ${id}`}>
+      {lostEdits.map((text) => (
+        <article key={`edit ${text.id}`}>
           <p className="muted">Your change to an earlier comment</p>
-          {editForm(id, id === alone?.id ? alone.body : body, id === editing)}
+          {editForm(text, text.id === editing)}
         </article>
       ))}
       {/* A text that is not sent yet stays in there. */}
@@ -276,7 +287,9 @@ export function Activity(props: Props) {
       {deleting && (
         <Confirm
           title="Delete your comment?"
-          text="Nobody can bring it back, not even in Jira. Replies to it stay."
+          text={`Nobody can bring it back, not even in Jira. Replies to it stay.${
+            edits.has(deleting.id) ? " Your unsaved change to it goes as well." : ""
+          }`}
           action="Delete"
           onConfirm={() => remove(deleting)}
           onClose={() => {
@@ -289,6 +302,8 @@ export function Activity(props: Props) {
     </section>
   );
 }
+
+const asText = ({ id, body, isInternal }: CommentText): CommentText => ({ id, body, isInternal });
 
 /** Begins with the creation, which Jira does not count as a change. */
 function changesOf(
@@ -341,7 +356,7 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
   const [isExpanded, setExpanded] = useState(spot.hasOlderChanges ?? false);
   const latestRequest = useRef(0);
   /**
-   * The changes that are no longer waiting. Until `loaded` is loaded again, they stay visible.
+   * The changes that are no longer waiting. They stay visible while `loaded` is loaded again.
    * `count` is another one after each of them.
    */
   const [settled, setSettled] = useState({ from: edits, edits: [] as CommentText[], count: 0 });
@@ -393,7 +408,10 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
       setSettled((settled) => ({ ...settled, edits: [] }));
       return { all };
     } catch (error) {
-      return isLatest() ? { error: String(error) } : {};
+      if (!isLatest()) return {};
+      // They can also be gone because the user has taken them back, or because Jira refuses them.
+      setSettled((settled) => ({ ...settled, edits: [] }));
+      return { error: String(error) };
     }
   }
 
