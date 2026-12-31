@@ -480,6 +480,7 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 - API tokens with scopes do not work with the address of the site (JRACLOUD-94545), so the login asks for one without them.
 - API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds). The header `RateLimit-Reason: jira-per-issue-on-write` marks the limit per issue, and [everything else may go on](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/).
 - Jira answers changes of fields, the assignee and the status with 204 and no content. Any other success does not come from Jira, so Fettle looks at the issue. Checked against a real Jira.
+- `editmeta` never names the resolution, but `PUT` changes it for finished issues all the same, also where no screen has it. It cannot be emptied that way. Checked on the test site as an admin on 2026-12-31. Fettle therefore just tries it and shows what Jira says.
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 - Jira's own emojis, such as the check mark, come without a character: `text` is only the name, `:check_mark:`, and the ID begins with `atlassian-`. [The whole set](https://api-private.atlassian.com/emoji/atlassian) is public, but this address is not documented.

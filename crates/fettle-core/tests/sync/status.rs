@@ -3,7 +3,7 @@
 use fettle_core::{
     change::{Edit, FieldEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
-    issue::Person,
+    issue::{Person, Resolution},
     sync::Syncer,
 };
 use jiff::SignedDuration;
@@ -553,4 +553,70 @@ async fn trying_a_status_without_fields_again_does_not_vanish() {
     pick("2", "1");
     pick("1", "2");
     assert!(is_settled(&setup));
+}
+
+/// Finishes the issue with this resolution.
+fn finish(id: &str, name: &str) -> Edit {
+    Edit::Status(NewStatus {
+        resolution: Some(Resolution {
+            id: id.into(),
+            name: name.into(),
+        }),
+        ..status("3").into()
+    })
+}
+
+fn resolution(setup: &Setup) -> Value {
+    setup.jira().issues[0].fields["resolution"]["name"].clone()
+}
+
+#[tokio::test]
+async fn a_second_resolution_replaces_the_first_one_after_a_lost_attempt() {
+    for has_arrived in [true, false] {
+        let (setup, mut syncer) = setup_with(Value::Null).await;
+        change(&setup, finish("7", "Fixed"));
+        if has_arrived {
+            setup.change(|jira| jira.loses_responses = true);
+            restart_and_sync(&setup).await;
+            setup.change(|jira| jira.loses_responses = false);
+            assert_eq!(resolution(&setup), "Fixed");
+        } else {
+            lose_attempt(&setup);
+        }
+        change(&setup, to("2", vec![]));
+        change(&setup, finish("8", "Duplicate"));
+
+        sync(&mut syncer).await;
+        assert!(is_settled(&setup));
+        assert_eq!(setup.jira().issues[0].status, "3");
+        assert_eq!(resolution(&setup), "Duplicate");
+    }
+}
+
+#[tokio::test]
+async fn a_resolution_never_silently_replaces_the_one_of_someone_else() {
+    let (setup, mut syncer) = setup_with(Value::Null).await;
+    change(&setup, finish("8", "Duplicate"));
+    meanwhile(&setup, |issue| {
+        issue.status = "3".into();
+        issue.fields["resolution"] = json!({ "id": "7", "name": "Fixed" });
+    });
+    sync(&mut syncer).await;
+    let rejected = || setup.store().changes().unwrap().rejected.remove(0);
+    let news = "The issue already has the resolution Fixed.";
+    assert_eq!(rejected().rejection.reason, news);
+    assert!(rejected().rejection.is_conflict);
+    assert_eq!(resolution(&setup), "Fixed");
+
+    // Jira can refuse to change it afterwards.
+    setup.change(|jira| jira.refusal = Some("Not on the screen"));
+    setup.store().retry_change(rejected().id).unwrap();
+    sync(&mut syncer).await;
+    assert_eq!(rejected().rejection.reason, "Not on the screen");
+
+    setup.change(|jira| jira.refusal = None);
+    setup.store().retry_change(rejected().id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(resolution(&setup), "Duplicate");
 }

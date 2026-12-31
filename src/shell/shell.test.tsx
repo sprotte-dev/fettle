@@ -521,6 +521,14 @@ test("asks again for what Jira still misses and keeps what was filled in", async
   ]);
 });
 
+test("names the resolution that is not saved", async () => {
+  const value = { ...STATUSES[2], resolution: { id: "11", name: "Duplicate" } };
+  const reason = "The issue already has the resolution Fixed.";
+  backend.changes = { waiting: 0, rejected: [rejection({ field: "status", value }, reason)] };
+  await renderApp();
+  await screen.findByText(/Status Done with resolution Duplicate not saved/);
+});
+
 test("lets the user change what was filled in for a status that Jira has refused", async () => {
   const notes = { id: "11", name: "Notes", type: "text" } as const;
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };

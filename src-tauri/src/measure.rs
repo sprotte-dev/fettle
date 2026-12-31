@@ -194,6 +194,7 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                 })
                 .collect(),
         ),
+        resolution: None,
         comments: (0..20)
             .map(|index| Comment {
                 id: index.to_string(),

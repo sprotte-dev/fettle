@@ -372,6 +372,14 @@ impl Syncer {
             };
             let sent = self.jira.change_status(id, &transition.id, &new).await;
             confirm(&self.jira, id, &change.edit, sent).await?;
+        } else if let Some(resolution) = &new.resolution
+            && current
+                .resolution
+                .as_ref()
+                .is_none_or(|now| now.id != resolution.id)
+        {
+            let sent = self.jira.change_resolution(id, resolution).await;
+            confirm(&self.jira, id, &change.edit, sent).await?;
         }
         Ok(Some(Outcome::Applied(None)))
     }
@@ -424,6 +432,17 @@ fn set_by_others(change: &Change, current: &IssueDetails) -> Option<Edit> {
     let status = &current.issue.status;
     if status.id != new.id && before.is_none_or(|before| before.id != status.id) {
         return Some(Edit::Status(status.clone().into()));
+    }
+    // A change of the status sets both.
+    if status.id == new.id
+        && let (Some(chosen), Some(now)) = (&new.resolution, &current.resolution)
+        && chosen.id != now.id
+        && before.is_none_or(|before| !before.has_resolution(now))
+    {
+        return Some(Edit::Status(NewStatus {
+            resolution: Some(now.clone()),
+            ..status.clone().into()
+        }));
     }
     new.fields.iter().find_map(|FilledField { field, value }| {
         let now = current.value_of(&field.id);
@@ -487,6 +506,11 @@ fn transition_to<'a>(
 /// Describes what someone else has done to the same field.
 fn conflict(current: &Edit) -> String {
     let what = match current {
+        // The workflow can have set it as well.
+        Edit::Status(NewStatus {
+            resolution: Some(resolution),
+            ..
+        }) => return format!("The issue already has the resolution {}.", resolution.name),
         Edit::Status(new) => format!("changed the status to {}", new.name),
         Edit::Assignee(Some(person)) => format!("assigned it to {}", person.name),
         Edit::Assignee(None) => "removed the assignee".to_owned(),

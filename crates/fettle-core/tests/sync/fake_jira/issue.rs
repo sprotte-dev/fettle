@@ -5,6 +5,8 @@ use wiremock::{Request, ResponseTemplate};
 
 use super::{FakeIssue, FakeJira, ME, STATUSES, TIME, expands, ok, param, status_json, user};
 
+const RESOLUTIONS: [(&str, &str); 2] = [("7", "Fixed"), ("8", "Duplicate")];
+
 enum Write {
     Edit,
     Assign,
@@ -112,6 +114,8 @@ impl FakeJira {
                 assert!(STATUSES.iter().any(|(id, ..)| *id == status));
                 issue.status = status.into();
                 let fields = issue.fields.as_object_mut().unwrap();
+                // An issue that is open again has no resolution.
+                fields.remove("resolution");
                 fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
             }
             Write::Assign => {
@@ -198,6 +202,10 @@ impl FakeJira {
                 None => {}
             }
         }
+        if let Some(resolution) = issue.fields.get_mut("resolution") {
+            let name = RESOLUTIONS.iter().find(|(id, _)| resolution["id"] == *id);
+            resolution["name"] = name.expect("a resolution of this site").1.into();
+        }
         issue.changed = true;
         issue.version += 1;
         if self.breaks_after_change {
@@ -229,7 +237,7 @@ impl FakeJira {
         if self.asks_for_resolution {
             form["resolution"] = json!({
                 "required": true,
-                "allowedValues": [{ "id": "7", "name": "Fixed" }],
+                "allowedValues": RESOLUTIONS.map(|(id, name)| json!({ "id": id, "name": name })),
             });
             form["comment"] = json!({ "required": false });
         }

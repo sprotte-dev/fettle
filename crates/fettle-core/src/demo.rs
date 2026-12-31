@@ -415,6 +415,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         details_from: is_mine.then_some(updated),
         description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
         transitions: is_mine.then(|| transitions(number)),
+        resolution: None,
         comments: if is_mine {
             comments(number, updated)
         } else {
@@ -477,6 +478,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         tabs: None,
         description: new.description,
         transitions: Some(transitions(number)),
+        resolution: None,
         comments: Vec::new(),
         comment_count: 0,
     };

@@ -168,10 +168,12 @@ function writtenIn(edit: Edit): Written | undefined {
 function describe({ edit, hasArrived }: RejectedChange) {
   switch (edit.field) {
     case "status": {
-      const { name, fields = [] } = edit.value;
-      if (fields.length === 0) return `Status not changed to ${name}.`;
+      const { name, resolution, fields = [] } = edit.value;
+      const filled = fields.map(({ name }) => name);
+      if (resolution) filled.unshift(`resolution ${resolution.name}`);
+      if (filled.length === 0) return `Status not changed to ${name}.`;
       // Jira may have the status already.
-      return `Status ${name} with ${fields.map(({ name }) => name).join(", ")} not saved.`;
+      return `Status ${name} with ${filled.join(", ")} not saved.`;
     }
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
