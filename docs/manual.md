@@ -112,7 +112,7 @@ While you write, Cmd+B always means bold, not the sidebar. Cmd+K still opens the
 
 Fettle cannot edit pictures, tables, panels, macros and whatever else Jira knows. It shows them in the text, you can delete them, and it sends them back exactly as they were.
 
-In a service project, a comment is only for your team unless you choose "Customers can see this" below it. The next comment starts with your team again. The same goes for a reply. A reply to an internal comment is always internal, because customers cannot see what it is about, and so is one to a comment that Fettle has not loaded.
+In a service project, a comment is only for your team unless you choose "Customers can see this" below it. The next comment starts with your team again. The same goes for a reply. If the first comment of a thread is internal, so is every reply in it, because customers cannot see what it is about. The same goes for a thread whose first comment Fettle has not loaded.
 
 ## Lists and boards
 

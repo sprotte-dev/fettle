@@ -226,7 +226,7 @@ impl Syncer {
                 .await;
             match found.map_err(Failure::unknown)? {
                 Some(Sent::Complete(found)) => {
-                    return self.check_reply(id, comment, found).await.map(Some);
+                    return self.check_reply(change, comment, found).await.map(Some);
                 }
                 Some(Sent::Unformatted(sent)) => {
                     return self.format_comment(change, &sent, body).await.map(Some);
@@ -267,7 +267,7 @@ impl Syncer {
         if comment.parent_id.is_some() {
             let added = self.jira.add_internal_comment_at_once(id, comment, &mark);
             let reply = added.await.map_err(Failure::adding)?;
-            return self.check_reply(id, comment, reply).await.map(Some);
+            return self.check_reply(change, comment, reply).await.map(Some);
         }
         match self.jira.add_internal_comment(id, body, &mark).await {
             Ok(sent) => self.format_comment(change, &sent, body).await.map(Some),
@@ -293,10 +293,11 @@ impl Syncer {
     /// not find the reply later.
     async fn check_reply(
         &mut self,
-        issue_id: &str,
+        change: &Change,
         sent: &NewComment,
         reply: Comment,
     ) -> Result<Outcome, Failure> {
+        let issue_id = &change.issue_id;
         let is_as_wanted = sent.parent_id.is_none()
             || sent.audience == Some(Audience::Customers)
             || reply.is_internal;
@@ -305,7 +306,9 @@ impl Syncer {
         if is_as_wanted || !has_customers.await.map_err(Failure::unknown)? {
             return Ok(Outcome::Applied(Some(reply)));
         }
-        // Another attempt could publish it once more, so there is none on its own.
+        // Another attempt could publish it once more, so there is none on its own, not even if
+        // Fettle quits before it saves the rejection.
+        self.store.note_arrival(change)?;
         let rejection = match self.jira.delete_comment(issue_id, &reply.id).await {
             Ok(()) => refusal(format!(
                 "{NOT_INTERNAL}, so Fettle has removed it again. Write it in Jira instead."

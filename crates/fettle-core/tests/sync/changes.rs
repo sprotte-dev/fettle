@@ -1125,6 +1125,13 @@ async fn removes_a_reply_that_jira_shows_to_customers_against_the_will_of_the_us
                 .contains("did not keep this reply internal")
         );
         assert_eq!(setup.details("1").comments.len(), 1);
+        // As if Fettle had quit before it could save the rejection.
+        let id = changes(&setup).rejected[0].id;
+        setup.store().retry_change(id).unwrap();
+        setup.change(|jira| jira.publishes_replies = false);
+        restart_and_sync(&setup).await;
+        assert!(changes(&setup).rejected[0].rejection.has_arrived);
+        assert_eq!(setup.jira().issues[0].comments.len(), 1);
     }
 }
 

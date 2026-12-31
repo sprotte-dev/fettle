@@ -223,10 +223,8 @@ impl JiraClient {
         written: Timestamp,
     ) -> Result<Option<Sent>, JiraError> {
         let texts = [plain_text(&sent.body), legacy_plain_text(&sent.body)];
-        // Only `add_internal_comment` leaves a comment without a property, and never for a reply.
-        let may_lack_mark = sent.audience != Some(Audience::Customers) && sent.parent_id.is_none();
-        let expected =
-            may_lack_mark.then(|| texts.each_ref().map(|text| internal_text(text, mark)));
+        let expected = (sent.audience != Some(Audience::Customers))
+            .then(|| texts.each_ref().map(|text| internal_text(text, mark)));
         let marker = format!("(Fettle {mark})");
         let mut may_be_there = false;
         let mut saw_unreadable = false;
@@ -280,7 +278,9 @@ impl JiraClient {
                     || is_own
                         && comment.created >= written - CLOCK_TOLERANCE
                         && texts.iter().any(|text| text.trim() == shown.trim());
+                // A reply never starts as plain text, so there is nothing to format.
                 if is_own
+                    && sent.parent_id.is_none()
                     && unformatted_text(&comment.body).is_some_and(|text| expected.contains(&text))
                 {
                     match &candidate {
