@@ -236,6 +236,9 @@ body:has(.split-edge:active) {
   flex: 1;
   flex-wrap: wrap;
   column-gap: 4px;
+  /* Only for unusually long answers of Jira. The rest fits into the smallest window. */
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
   overflow-wrap: anywhere;
   user-select: text;
 }

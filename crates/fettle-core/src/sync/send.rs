@@ -631,7 +631,8 @@ fn conflict(current: &Edit) -> String {
         Edit::Parent(None) => "removed the parent".to_owned(),
         Edit::Field(FieldEdit { field, value }) => match value {
             None => format!("emptied {}", field.name),
-            Some(value) => match value.short_text() {
+            // Without a long one, such as an address. The reason has to fit on the screen.
+            Some(value) => match value.short_text().filter(|text| text.len() <= 255) {
                 Some(text) => format!("changed {} to {text}", field.name),
                 None => format!("changed {}", field.name),
             },
