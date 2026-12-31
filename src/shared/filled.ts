@@ -52,8 +52,8 @@ export function changedIn(edit: Edit): string[] {
 }
 
 /**
- * What the user knows about a field that they have just changed. Where they only add and remove
- * single entries, the issue can have others that they have not seen.
+ * What the user knows about a field that they have just changed. It only comes from the edit, because
+ * the issue can have entries of others by now that they have not seen.
  */
 export function valueAfter(
   edit: Edit,
@@ -61,7 +61,11 @@ export function valueAfter(
   { id, type }: Field,
   issue: IssueDetails,
 ): FieldValue | null {
-  if (edit.field !== "entries" && edit.field !== "labels") return savedValue(issue, id);
+  if (edit.field === "status") return valueOf(edit.value.fields ?? [], id) ?? null;
+  if (edit.field === "field") return edit.value.value;
+  if (edit.field !== "entries" && edit.field !== "labels") {
+    return savedValue({ ...issue, [edit.field]: edit.value }, id);
+  }
   const toChoice = (entry: string | Choice) =>
     typeof entry === "string" ? { id: entry, name: entry } : entry;
   const [added, removed] = [edit.value.added, edit.value.removed].map((all) => all.map(toChoice));

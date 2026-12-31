@@ -42,7 +42,7 @@ test("forgets a draft that cannot be read", async () => {
   expect(drafts.state("2", "status:3")).toEqual({ draft: null, error: undefined });
 });
 
-test("adding a label does not tell a form about the labels of someone else", async () => {
+test("a form only learns about the labels that the user has set elsewhere", async () => {
   const labels = { id: "labels", name: "Labels", type: "choices" } as const;
   const choices = (...names: string[]) => {
     return { kind: "choices" as const, content: names.map((name) => ({ id: name, name })) };
@@ -58,6 +58,11 @@ test("adding a label does not tell a form about the labels of someone else", asy
   await drafts.follow("2", { field: "labels", value: { added: ["mine"], removed: [] } });
   await drafts.flushAll();
   expect(backend.drafts["status:3 2"].base).toEqual([{ ...labels, value: choices("mine") }]);
+
+  const fields = [{ ...labels, value: choices("mine", "new") }];
+  await drafts.follow("2", { field: "status", value: { ...STATUSES[0], fields } });
+  await drafts.flushAll();
+  expect(backend.drafts["status:3 2"].base).toEqual(fields);
 });
 
 test("a later saved issue supersedes an earlier failed write", async () => {
