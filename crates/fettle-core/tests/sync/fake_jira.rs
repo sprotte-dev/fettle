@@ -86,6 +86,8 @@ pub struct FakeJira {
     pub active_sprints: Vec<u64>,
     pub has_sprint_field: bool,
     pub rejects_login: bool,
+    /// The token is not valid any more. Jira treats requests for issues like those of a stranger.
+    pub is_logged_out: bool,
     pub fails_after_login: bool,
     pub fails_to_search: bool,
     /// An issue whose ID is listed but whose details are missing from search results.
@@ -199,6 +201,9 @@ impl FakeJira {
         }
         if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
             return ResponseTemplate::new(status);
+        }
+        if self.is_logged_out && path == "myself" {
+            return ResponseTemplate::new(401);
         }
         if path == "myself" {
             return ok(user(self.user.unwrap_or(ME)));

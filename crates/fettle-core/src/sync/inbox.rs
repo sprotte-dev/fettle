@@ -3,13 +3,15 @@
 use std::{
     collections::{HashMap, HashSet},
     iter,
+    time::Instant,
 };
 
+use futures_util::future::try_join_all;
 use jiff::{SignedDuration, Timestamp};
 
 use super::{
     SyncError, Syncer,
-    lists::{load_blocks, not_in},
+    lists::{HIDDEN_INTERVAL, concerns_only_the_request, load_blocks, not_in},
     load::minutes_since,
 };
 use crate::{
@@ -17,7 +19,7 @@ use crate::{
     inbox::{ChangedField, Event, News, mentions},
     issue::{IssueDetails, Person},
     jira::{
-        JiraClient, JiraError,
+        JiraClient, JiraError, REQUESTS_AT_ONCE,
         fields::{CUSTOM_FIELD, name_in_search},
         history::{Entry, Item, without_brackets},
         search::IDS_PER_REQUEST,
@@ -54,6 +56,8 @@ const MOST_IN_HISTORY: usize = 10;
 const PEOPLE_PER_SEARCH: usize = 50;
 /// More issues with the user in a field than anyone reads news about.
 const MOST_NAMING_USER: usize = 500;
+/// Issues that seem to be gone need a request each, and the user's changes wait meanwhile.
+const MOST_CONFIRMED: usize = 40;
 
 impl Syncer {
     /// Adds everything since the last time to the inbox.
@@ -63,8 +67,13 @@ impl Syncer {
         };
         let started = Timestamp::now();
         let since = match self.store.inbox_checked()? {
-            // The clock of the Mac may have been set back.
-            Some(checked) => checked.min(started).max(started - LONGEST_LOOK),
+            Some(checked) if checked <= started => checked.max(started - LONGEST_LOOK),
+            // The clock of the Mac was ahead, and nobody knows since when. Looking back further than
+            // the first time would bring news from before that.
+            Some(_) => {
+                self.older_comments_read.clear();
+                started - FIRST_LOOK
+            }
             None => started - FIRST_LOOK,
         };
         let minutes = minutes_since(since, started);
@@ -94,18 +103,9 @@ impl Syncer {
             // One of them can be gone by now.
             issues.extend(unless_refused(found)?.unwrap_or_default());
         }
-        for details in &mut issues {
-            // The search only sends the latest comments.
-            let has_more = details.comment_count as usize > details.comments.len();
-            if has_more
-                && details
-                    .comments
-                    .first()
-                    .is_some_and(|oldest| oldest.created >= since)
-            {
-                details.comments = jira.comments(&details.issue.id).await?;
-            }
-        }
+        let known = &self.older_comments_read;
+        let older_comments_read =
+            load_older_comments(jira, known, &mut issues, since, minutes).await?;
 
         let ids: Vec<String> = issues
             .iter()
@@ -182,7 +182,8 @@ impl Syncer {
         })?;
         self.changed.extend(changed);
         self.alerts.extend(alerts);
-        self.load_missing().await
+        self.older_comments_read.extend(older_comments_read);
+        self.check_issues().await
     }
 
     /// The fields for people that a team has added, and all fields that the user has chosen for
@@ -207,22 +208,88 @@ impl Syncer {
         Ok((people, chosen.collect()))
     }
 
-    async fn load_missing(&mut self) -> Result<(), SyncError> {
-        let missing = self.store.missing_in_inbox(&self.lists.fields)?;
-        if missing.is_empty() {
+    /// Loads issues with news that are not saved, and from time to time all of them, because no
+    /// search tells which ones are gone.
+    async fn check_issues(&mut self) -> Result<(), SyncError> {
+        let checked = self.lists.checked.get(&ListId::Inbox);
+        let is_due = checked.is_none_or(|checked| checked.elapsed() >= HIDDEN_INTERVAL);
+        let ids = if is_due {
+            self.store.list_ids(&ListId::Inbox)?
+        } else {
+            self.store.missing_in_inbox(&self.lists.fields)?
+        };
+        if ids.is_empty() {
             return Ok(());
         }
-        let issues = load_blocks(&self.jira, &missing, &self.lists.fields, false).await?;
+        let issues = load_blocks(&self.jira, &ids, &self.lists.fields, false).await?;
         self.changed.extend(self.store.save_issues(&issues)?);
-        // Those that only lack a field can be missing in the answer for other reasons.
-        let saved = self.store.complete_ids(&missing, &[], false)?;
-        let mut gone = not_in(&missing, &issues);
-        gone.retain(|id| !saved.contains(*id));
+
+        // Jira can also leave out issues that still exist, so only a clear answer counts.
+        let missing = not_in(&ids, &issues);
+        let mut gone = Vec::new();
+        for id in missing.iter().take(MOST_CONFIRMED) {
+            match self.jira.issue(id).await {
+                Ok(details) => self.changed.extend(self.store.save_issues(&[details])?),
+                Err(JiraError::RequestFailed { status: 404, .. }) => gone.push(*id),
+                Err(error) if !concerns_only_the_request(&error) => return Err(error.into()),
+                Err(_) => {}
+            }
+        }
         if !gone.is_empty() {
+            // Without a valid login, Jira answers as if no issue existed.
+            self.jira.current_user().await?;
             self.changed.extend(self.store.forget_events(&gone)?);
+            self.alerts.retain(|alert| !gone.contains(&&alert.issue_id));
+        }
+        // There can be more of them, and the search can bring them back for a while.
+        if is_due && gone.is_empty() {
+            self.lists.checked.insert(ListId::Inbox, Instant::now());
         }
         Ok(())
     }
+}
+
+/// The search only sends the latest comments. Loads all of them where an older one can be news.
+/// Returns the versions of these issues, which are `known` the next time.
+async fn load_older_comments(
+    jira: &JiraClient,
+    known: &HashMap<String, Timestamp>,
+    issues: &mut [IssueDetails],
+    since: Timestamp,
+    minutes: i64,
+) -> Result<Vec<(String, Timestamp)>, JiraError> {
+    let mut unread: Vec<_> = issues
+        .iter_mut()
+        .filter(|details| {
+            details.comment_count as usize > details.comments.len()
+                && known.get(&details.issue.id) != Some(&details.issue.updated)
+        })
+        .collect();
+    let has_new = |details: &IssueDetails| {
+        let oldest = details.comments.first();
+        oldest.is_some_and(|oldest| oldest.created >= since)
+    };
+    if !unread.iter().all(|details| has_new(details)) {
+        // An edit of an older comment is only news when it mentions the user.
+        let jql = format!("{MENTIONED} AND updated >= -{minutes}m");
+        let mentioning = jira.issue_ids(&jql).await?;
+        unread.retain(|details| has_new(details) || mentioning.contains(&details.issue.id));
+    }
+    let mut read = Vec::new();
+    for block in unread.chunks_mut(REQUESTS_AT_ONCE) {
+        let requests = block.iter().map(async |details| {
+            // The issue can be gone by now, which must not hide the news about the others.
+            unless_refused(jira.comments(&details.issue.id).await)
+        });
+        let loaded = try_join_all(requests).await?;
+        for (details, comments) in block.iter_mut().zip(loaded) {
+            if let Some(comments) = comments {
+                details.comments = comments;
+                read.push((details.issue.id.clone(), details.issue.updated));
+            }
+        }
+    }
+    Ok(read)
 }
 
 /// The condition for issues that the user follows, and those of them with recent changes.
