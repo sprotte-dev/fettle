@@ -1,6 +1,7 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import { uploadFile, type Issue } from "../backend";
 import { createListeners } from "../shared/listeners";
+import { isText, parseSaved } from "../shared/parseSaved";
 import { announce } from "../shared/saved";
 
 /** What the browser calls an image that is not from a file. */
@@ -23,6 +24,12 @@ export interface Upload {
 
 type Saved = Pick<Upload, "issueId" | "issueKey" | "name" | "error" | "unconfirmed">;
 
+const areUploads = (saved: Saved[]) =>
+  saved.every(
+    ({ issueId, issueKey, name, error }) =>
+      [issueId, issueKey, name].every(isText) && (error === undefined || isText(error)),
+  );
+
 const LOST =
   "Fettle was closed before Jira had confirmed this file. It may have arrived anyway, so look for it before you attach it again.";
 
@@ -41,7 +48,7 @@ export class Uploads {
   /** Whose issues they belong to. */
   constructor(private readonly account = "") {
     this.saved = localStorage.getItem(this.place) ?? "[]";
-    this.all = (JSON.parse(this.saved) as Saved[]).map(({ error = LOST, ...upload }) => ({
+    this.all = (parseSaved(this.saved, areUploads) ?? []).map(({ error = LOST, ...upload }) => ({
       ...upload,
       id: ++this.latestId,
       share: 0,

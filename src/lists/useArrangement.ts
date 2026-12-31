@@ -1,8 +1,9 @@
 import { use, useMemo, useState } from "react";
 import { listPriorities, type ListId, type SavedFilter } from "../backend";
+import { parseSaved } from "../shared/parseSaved";
 import { listKey, MemoryContext, useSaved, useUnchanged, type Memory } from "../shared/saved";
 import { pageKey } from "../shared/useFilter";
-import { defaultArrangement, type Arrangement, type Rank } from "./arrange";
+import { defaultArrangement, isArrangement, type Arrangement, type Rank } from "./arrange";
 import { rankStatuses, type StatusOrder } from "./statusOrder";
 
 /** A saved filter has its own, which only changes when the user saves it again. */
@@ -11,9 +12,10 @@ export function savedArrangement(
   list: ListId,
   savedFilter: SavedFilter | undefined,
 ): Arrangement {
-  if (savedFilter?.view.arrangement) return savedFilter.view.arrangement;
+  const own = savedFilter?.view.arrangement;
+  if (own && isArrangement(own)) return own;
   const saved = memory.stored(`arrangement:${listKey(list)}`);
-  return saved ? JSON.parse(saved) : defaultArrangement(list);
+  return parseSaved(saved, isArrangement) ?? defaultArrangement(list);
 }
 
 /**

@@ -20,8 +20,9 @@ wiremock = "0.6"
 # ThinLTO keeps cross-crate optimization while compiling in parallel across cores
 # (~2.7x faster release builds than fat LTO + codegen-units = 1, for ~2.6 MB binary size).
 # See https://tauri.app/concept/size/#cargo-configuration
+# Without `panic = "abort"`, because a panic would close Fettle without a word, and one that returns at
+# every sync would close it after every start.
 [profile.release]
 lto = "thin"
 opt-level = 3
-panic = "abort"
 strip = true

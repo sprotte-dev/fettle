@@ -6,6 +6,7 @@ import {
   freshly,
   go,
   isSamePlace,
+  MINE,
   replace,
   startAt,
   withoutIssue,
@@ -282,6 +283,9 @@ export function saveTabs({ all, activeId }: Tabs) {
   };
   return JSON.stringify(saved);
 }
+
+/** What a restart brings back when nothing of the last time should return. */
+export const savedMine = JSON.stringify({ routes: [{ place: MINE }], active: 0 });
 
 const isRoute = ({ place, issue }: SavedTabs["routes"][number]) =>
   (place ? typeof place.kind === "string" : issue) && (!issue || typeof issue.id === "string");

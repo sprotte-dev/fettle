@@ -1,6 +1,10 @@
 import { useEffect, useEffectEvent, useMemo } from "react";
 import type { Column, ListId } from "../backend";
+import { isText, isTexts, parseSaved } from "../shared/parseSaved";
 import { listKey, useStored } from "../shared/saved";
+
+const areColumns = (saved: Column[]) =>
+  saved.every(({ name, statusIds }) => isText(name) && isTexts(statusIds));
 
 /**
  * The columns that the user has hidden on a board, also after a restart. Every filter saved for the
@@ -11,9 +15,7 @@ export function useHiddenColumns(list: ListId, columns: Column[]) {
   // One that is missing can come back, because the statuses of a project load after its issues.
   const hidden = useMemo(
     () =>
-      (JSON.parse(stored ?? "[]") as Column[]).map(
-        (column) => findAgain(column, columns) ?? column,
-      ),
+      (parseSaved(stored, areColumns) ?? []).map((column) => findAgain(column, columns) ?? column),
     [stored, columns],
   );
   const setHidden = (hidden: Column[]) => store(JSON.stringify(hidden));

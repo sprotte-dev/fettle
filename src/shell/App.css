@@ -71,11 +71,11 @@
 
 /* Its text says where to go on, so it needs no ring. */
 .half > .issue-panel:focus,
-.list-elsewhere {
+.list-note {
   outline: none;
 }
 
-.list-elsewhere {
+.list-note {
   display: flex;
   flex: 1;
 }
@@ -166,7 +166,7 @@ body:has(.split-edge:active) {
 }
 
 .page > .message,
-.list-elsewhere > .message,
+.list-note > .message,
 .issue-panel > .message {
   margin: auto;
 }

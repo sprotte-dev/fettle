@@ -1153,6 +1153,7 @@ version = "0.6.0"
 dependencies = [
  "block2",
  "fettle-core",
+ "futures-util",
  "jiff",
  "objc2",
  "objc2-foundation",

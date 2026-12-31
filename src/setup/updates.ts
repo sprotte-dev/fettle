@@ -1,6 +1,7 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import { about, findUpdate, type NewVersion } from "../backend";
 import { createListeners } from "../shared/listeners";
+import { parseSaved } from "../shared/parseSaved";
 
 /** Belongs to this Mac, not to an account. */
 const KEY = "updates";
@@ -22,7 +23,8 @@ interface State {
   found?: NewVersion;
 }
 
-const saved = (): Saved => JSON.parse(localStorage.getItem(KEY) ?? "{}");
+const isSaved = ({ checked = 0 }: Saved) => typeof checked === "number";
+const saved = () => parseSaved(localStorage.getItem(KEY), isSaved) ?? {};
 const save = (change: Saved) =>
   localStorage.setItem(KEY, JSON.stringify({ ...saved(), ...change }));
 

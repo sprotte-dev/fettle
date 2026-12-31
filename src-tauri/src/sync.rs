@@ -2,6 +2,7 @@
 
 use std::{
     convert::Infallible,
+    panic::AssertUnwindSafe,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -18,6 +19,7 @@ use fettle_core::{
         wait_before_next_sync,
     },
 };
+use futures_util::FutureExt;
 use jiff::{Timestamp, civil::Date};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -26,7 +28,7 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::{LocalStore, commands::files::Files, notifications};
+use crate::{LocalStore, UNEXPECTED, commands::files::Files, notifications};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -146,7 +148,7 @@ impl Background {
         let (done, result) = oneshot::channel();
         let switches = self.switches.get().ok_or(STOPPED)?;
         switches.send(Switch { login, done }).map_err(|_| STOPPED)?;
-        result.await.map_err(|_| STOPPED)?
+        result.await.map_err(|_| UNEXPECTED)?
     }
 
     /// For requests that cannot wait for the sync.
@@ -211,16 +213,68 @@ pub fn start(app: AppHandle) {
                 .send_modify(|status| status.last_sync = last_sync);
         }
 
+        let mut panics = 0;
         loop {
-            // Stopping the sync halfway is like losing the connection. A change that is on its way
-            // counts as not confirmed, and the next sync with its account finds out.
-            let Switch { login, done } = tokio::select! {
-                biased;
-                Some(switch) = switches.recv() => switch,
-                never = keep_in_sync(&app, &mut signals) => match never {},
-            };
-            // The window can be gone by now.
-            let _ = done.send(switch_login(&app, login).await);
+            let work = sync_until_switch(&app, &mut switches, &mut signals, panics);
+            if AssertUnwindSafe(work).catch_unwind().await.is_ok() {
+                panics = 0;
+            } else {
+                panics += 1;
+                show_panic(&app);
+            }
+        }
+    });
+}
+
+/// Syncs until the user changes the login, and changes it. `panics` counts how often this has failed
+/// in a row.
+async fn sync_until_switch(
+    app: &AppHandle,
+    switches: &mut mpsc::UnboundedReceiver<Switch>,
+    signals: &mut Signals,
+    panics: u32,
+) {
+    let sync = async {
+        wait_after_panics(panics, &mut signals.focus).await;
+        keep_in_sync(app, signals).await
+    };
+    // Stopping the sync halfway is like losing the connection. A change that is on its way counts as
+    // not confirmed, and the next sync with its account finds out.
+    let Switch { login, done } = tokio::select! {
+        biased;
+        Some(switch) = switches.recv() => switch,
+        never = sync => match never {},
+    };
+    // The window can be gone by now.
+    let _ = done.send(switch_login(app, login).await);
+}
+
+/// Waits longer after every panic, because the next try can end the same way. Like after any failed
+/// sync, the user can ask for it earlier.
+async fn wait_after_panics(panics: u32, focus: &mut watch::Receiver<()>) {
+    if panics == 0 {
+        return;
+    }
+    let next_focus = async {
+        sleep(SHORTEST_WAIT).await;
+        focus.changed().await
+    };
+    tokio::select! {
+        () = sleep(SYNC_INTERVAL.saturating_mul(panics).min(LONGEST_WAIT)) => {}
+        _ = next_focus => {}
+    }
+}
+
+fn show_panic(app: &AppHandle) {
+    app.state::<Background>().status.send_modify(|status| {
+        status.error =
+            Some("The sync stopped because of an error in Fettle. It starts again soon.".into());
+    });
+    emit(app, Changed::default());
+    // Without this, the window would keep waiting for the login.
+    change_session(app, |session| {
+        if session.login == LoginState::Unknown {
+            session.login = LoginState::Failed;
         }
     });
 }
@@ -584,6 +638,22 @@ mod tests {
         login.token = "new".into();
         assert!(can_connect(&login, Some(&changed)).unwrap());
         assert!(can_connect(&login, Some(&rejected)).unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_longer_after_every_panic_unless_the_user_returns() {
+        let (user, mut focus) = watch::channel(());
+        let minutes = async |panics, focus: &mut _| {
+            let start = tokio::time::Instant::now();
+            wait_after_panics(panics, focus).await;
+            start.elapsed().as_secs_f64() / 60.0
+        };
+        assert_eq!(minutes(0, &mut focus).await, 0.0);
+        assert_eq!(minutes(1, &mut focus).await, 1.0);
+        assert_eq!(minutes(2, &mut focus).await, 2.0);
+        assert_eq!(minutes(u32::MAX, &mut focus).await, 15.0);
+        user.send_replace(());
+        assert_eq!(minutes(2, &mut focus).await, 5.0 / 60.0);
     }
 
     #[test]

@@ -181,6 +181,14 @@ A new issue shows the fields that Jira offers for its project and type. Its desc
 
 Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, fill in what Jira asks for, or dismiss the message.
 
+## If something goes wrong
+
+If Fettle cannot show a list, a board or an issue because of an error of its own, it says so in that place. Everything else keeps working. "Try again" loads the place once more, and the message is gone as soon as you go somewhere else. If the error affects the whole window, you can also go to "My issues", which closes the other tabs, or reload Fettle. Unsent texts are saved before that, and Fettle does not reload while it cannot save one.
+
+If the sync stops because of an error, the bottom right corner says so. It starts again on its own, after a minute at first and later after up to 15 minutes, or when you come back to the window.
+
+A setting of the view that is damaged or comes from a newer version, such as the order of a list, goes back to the default.
+
 ## Command-line program
 
 ```sh

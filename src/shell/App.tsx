@@ -130,6 +130,7 @@ import {
   type Route,
 } from "./history";
 import { IssueElsewhere, ListElsewhere } from "./Elsewhere";
+import { BrokenIssue, BrokenPage, BrokenWindow, Rescue } from "./Rescue";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar, type Place } from "./Sidebar";
 import { SplitEdge } from "./SplitEdge";
@@ -149,6 +150,7 @@ import {
   openBeside,
   openInTab,
   otherHalf,
+  savedMine,
   savedTabs,
   saveTabs,
   separate,
@@ -234,7 +236,9 @@ export function App() {
   useEffect(() => updates.start(), [updates]);
   return (
     <UpdatesContext value={updates}>
-      <SessionWindow />
+      <Rescue fallback={(retry) => <BrokenWindow onRetry={retry} />}>
+        <SessionWindow />
+      </Rescue>
     </UpdatesContext>
   );
 }
@@ -293,13 +297,23 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
     const timer = setTimeout(loadEditor, EDITOR_DELAY);
     return () => clearTimeout(timer);
   }, []);
+  function brokenWindow(retry: () => void) {
+    // The tabs would bring it back.
+    const goToMine = () => {
+      memory.store(TABS, savedMine);
+      retry();
+    };
+    return <BrokenWindow onRetry={retry} onMine={goToMine} />;
+  }
   return (
     <MemoryContext value={memory}>
       <DraftsContext value={drafts}>
         <NewIssueContext value={newIssue}>
           <UploadsContext value={uploads}>
             <UnfinishedContext value={unfinished}>
-              <Window {...{ savers, session, isNew }} />
+              <Rescue fallback={brokenWindow}>
+                <Window {...{ savers, session, isNew }} />
+              </Rescue>
             </UnfinishedContext>
           </UploadsContext>
         </NewIssueContext>
@@ -889,13 +903,14 @@ function Window({ savers, session, isNew }: Props) {
 
   /** One tab, or one of the two halves. */
   function half({ id, history: { route } }: Tab) {
-    const { place, issue: open } = route;
+    const { place, filterId, visit, issue: open } = route;
     const isActive = id === activeId;
     const isAlone = !place;
     const mustCover = isAlone || alwaysCovers;
     const isFull = !mustCover && open?.isFull === true;
     const isCovered = open !== undefined && (mustCover || isFull);
     const name = nameOf(route) ?? "List";
+    const back = isCovered && !isAlone ? name : undefined;
     return (
       <ActionsContext key={id} value={actionsOf(id)}>
         <div
@@ -912,26 +927,45 @@ function Window({ savers, session, isNew }: Props) {
           {/* It stays mounted behind an open issue, so going back is instant. */}
           {place && (
             <main className="page" inert={isCovered}>
-              {isWaiting(tabs, id, "list") ? (
-                <ListElsewhere name={name} />
-              ) : (
-                page({ ...route, place }, isCovered, isActive)
-              )}
+              <Rescue
+                subject={[listKey(place), filterId, visit].join(" ")}
+                fallback={(retry) => (
+                  <BrokenPage
+                    name={name}
+                    isMine={place.kind === "mine" && filterId === undefined}
+                    onRetry={retry}
+                  />
+                )}
+              >
+                {isWaiting(tabs, id, "list") ? (
+                  <ListElsewhere name={name} />
+                ) : (
+                  page({ ...route, place }, isCovered, isActive)
+                )}
+              </Rescue>
             </main>
           )}
-          {open &&
-            (isWaiting(tabs, id, "issue") ? (
-              <IssueElsewhere issue={open} back={isAlone ? undefined : name} />
-            ) : (
-              <IssuePanel
-                {...open}
-                site={session.site}
-                inboxItem={inbox.value?.find(({ issue }) => issue.id === open.id)}
-                back={isCovered && !isAlone ? name : undefined}
-                isFull={isFull}
-                isAlone={isAlone}
-              />
-            ))}
+          {open && (
+            <Rescue
+              subject={open.id}
+              fallback={(retry) => (
+                <BrokenIssue issue={open} {...{ back, isFull, isAlone }} onRetry={retry} />
+              )}
+            >
+              {isWaiting(tabs, id, "issue") ? (
+                <IssueElsewhere issue={open} back={back} />
+              ) : (
+                <IssuePanel
+                  {...open}
+                  site={session.site}
+                  inboxItem={inbox.value?.find(({ issue }) => issue.id === open.id)}
+                  back={back}
+                  isFull={isFull}
+                  isAlone={isAlone}
+                />
+              )}
+            </Rescue>
+          )}
         </div>
       </ActionsContext>
     );

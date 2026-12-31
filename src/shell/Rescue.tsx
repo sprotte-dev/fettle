@@ -1,0 +1,171 @@
+// What the window shows instead of a part that has failed. Without it, React would remove everything.
+import { Component, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { ACTIONS, actionKey, useActions } from "../shared/actions";
+import { UnfinishedContext } from "../shared/drafts";
+import { hasNoFocus } from "../shared/keys";
+import { Message } from "../shared/Page";
+import { MemoryContext } from "../shared/saved";
+import { IssueNote, ListNote, type IssueNoteProps } from "./Elsewhere";
+
+interface Props {
+  /** What the children show. Something else gets a chance of its own. */
+  subject?: string;
+  fallback: (retry: () => void) => ReactNode;
+  children: ReactNode;
+}
+
+/** Only tries again when the user asks or goes on to something else, so an error never repeats itself. */
+export function Rescue(props: Props) {
+  const unfinished = use(UnfinishedContext);
+  const memory = use(MemoryContext);
+  function handleError() {
+    void unfinished.flush();
+    // The next try reads the lists again instead of failing with the same content.
+    memory.lists.clear();
+  }
+  return <Boundary {...props} onError={handleError} />;
+}
+
+interface State {
+  hasFailed: boolean;
+  /** What has failed. */
+  subject?: string;
+}
+
+class Boundary extends Component<Props & { onError: () => void }, State> {
+  state: State = { hasFailed: false };
+
+  static getDerivedStateFromError(): State {
+    return { hasFailed: true, subject: undefined };
+  }
+
+  static getDerivedStateFromProps({ subject }: Props, state: State): State | null {
+    if (!state.hasFailed || state.subject === subject) return null;
+    // Right after the error, the subject is not known yet.
+    return { hasFailed: state.subject === undefined, subject };
+  }
+
+  componentDidCatch() {
+    this.props.onError();
+  }
+
+  render() {
+    const { fallback, children } = this.props;
+    return this.state.hasFailed ? fallback(() => this.setState({ hasFailed: false })) : children;
+  }
+}
+
+const TEXT = "This is an error in Fettle. The rest still works, and unsent texts are kept.";
+
+interface PageProps {
+  name: string;
+  isMine: boolean;
+  onRetry: () => void;
+}
+
+export function BrokenPage({ name, isMine, onRetry }: PageProps) {
+  const { shell } = useActions();
+  return (
+    <ListNote name={name}>
+      <Message title={`${name} could not be shown`} text={TEXT}>
+        <Retry canFocus={shell.isActive} onClick={onRetry} />
+        {isMine ? <Reload /> : <GoToMine />}
+      </Message>
+    </ListNote>
+  );
+}
+
+interface IssueProps extends Omit<IssueNoteProps, "children"> {
+  onRetry: () => void;
+}
+
+export function BrokenIssue({ onRetry, ...note }: IssueProps) {
+  const { shell } = useActions();
+  return (
+    <IssueNote {...note}>
+      {(key) => (
+        <Message title={`${key} could not be shown`} text={TEXT}>
+          <Retry canFocus={shell.isActive} onClick={onRetry} />
+          {note.isAlone ? (
+            <GoToMine />
+          ) : (
+            <button type="button" onClick={shell.closeIssue}>
+              Close
+            </button>
+          )}
+        </Message>
+      )}
+    </IssueNote>
+  );
+}
+
+interface WindowProps {
+  onRetry: () => void;
+  /** Missing without an account. */
+  onMine?: () => void;
+}
+
+export function BrokenWindow({ onRetry, onMine }: WindowProps) {
+  return (
+    <main className="login-page">
+      <div className="drag-region" data-tauri-drag-region />
+      <Message
+        title="Something in Fettle went wrong"
+        text="This is an error in Fettle. Unsent texts and changes are kept."
+      >
+        <Retry onClick={onRetry} />
+        {onMine && (
+          <button type="button" onClick={onMine}>
+            {ACTIONS.mine.name}
+          </button>
+        )}
+        <Reload />
+      </Message>
+    </main>
+  );
+}
+
+/** Takes the focus from what has failed, but not from anything else. */
+function Retry({ canFocus, onClick }: { canFocus?: () => boolean; onClick: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (hasNoFocus() && canFocus?.() !== false) button.current?.focus();
+  }, [canFocus]);
+  return (
+    <button ref={button} type="button" data-retry onClick={onClick}>
+      Try again
+    </button>
+  );
+}
+
+function GoToMine() {
+  const actions = useActions();
+  return (
+    <button type="button" onClick={() => actions.run("mine")}>
+      {ACTIONS.mine.name} <kbd>{actionKey(ACTIONS.mine)}</kbd>
+    </button>
+  );
+}
+
+/** Starts the window from the beginning, as after a restart. */
+function Reload() {
+  const unfinished = use(UnfinishedContext);
+  const [error, setError] = useState<string>();
+  async function reload() {
+    setError(undefined);
+    try {
+      await unfinished.flushAll();
+      location.reload();
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={reload}>
+        Reload Fettle
+      </button>
+      {error !== undefined && <p role="alert">{error}</p>}
+    </>
+  );
+}

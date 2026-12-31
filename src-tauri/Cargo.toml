@@ -21,6 +21,7 @@ measure = ["dep:tempfile"]
 
 [dependencies]
 fettle-core = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 jiff = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true, features = ["sync", "time"] }
@@ -29,6 +30,10 @@ tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 tempfile = { workspace = true, optional = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 # The versions that Tauri uses, for notifications that open an issue.
 [target.'cfg(target_os = "macos")'.dependencies]
