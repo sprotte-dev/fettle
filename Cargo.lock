@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "fettle"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "block2",
  "fettle-core",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "fettle-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "clap",
  "fettle-core",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "fettle-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "encoding_rs",
  "flate2",

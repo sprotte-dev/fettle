@@ -2,6 +2,22 @@
 
 What is new in each version, in words for users. Fettle shows these texts before an update, so they only use paragraphs and lists with `-`.
 
+## 0.7.0
+
+- Reply to comments, and edit or delete your own, also without a connection. In a service project, a reply is only for your team unless you choose otherwise. Press Shift+C to reply and Shift+M to edit.
+- "Releases" below a project shows all of its releases and their issues. You can create, change and finish releases there, and add issues to them.
+- "Report a problem" at the end of the settings shows what went wrong lately. You can copy it into a report on GitHub. It contains no login, names, issues or texts, and Fettle sends nothing on its own.
+- Fettle can open by itself after you log in to your computer. The setting is off at first.
+- To log in, you only paste a token from Atlassian. Two weeks before it ends, Fettle reminds you to renew it. For a token from an older version, it cannot do that.
+- On Windows, the icon next to the clock shows the number of unread issues.
+- The inbox no longer misses mentions in comments that someone has edited, and issues that were deleted leave it.
+- A change that Jira does not accept no longer holds up your other changes or the news.
+- When you change a status, Fettle asks before it replaces what someone else has filled in, and nothing that you have chosen gets lost.
+- If something in the window fails, the rest of Fettle keeps working, and you can try again.
+- Lists and the inbox also load completely when Jira is slow.
+
+On the Mac, the system asks for your password after the update, because Fettle has no certificate from Apple yet. Choose "Always Allow".
+
 ## 0.6.0
 
 - Attachments open in Fettle: text, CSV files as a table, Markdown, JSON and PDF. This also works for links to them in a comment.
