@@ -13,7 +13,7 @@ import {
   type Transition,
 } from "../backend";
 import { useActions } from "../shared/actions";
-import { DraftsContext, statusForm } from "../shared/drafts";
+import { DraftsContext, repliedTo, replyTo, statusForm } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
@@ -107,7 +107,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
     // Until it is saved there, the rejected change is the only safe copy.
     const { error } = drafts.state(issueId, field);
     if (error !== undefined) throw error;
-    shell.open(issue, true);
+    shell.open(issue, true, repliedTo(field));
     await dismiss();
   }
 
@@ -159,8 +159,10 @@ function writtenIn(edit: Edit): Written | undefined {
     case "summary":
       return { field: edit.field, text: edit.value };
     case "comment": {
-      const { body, audience } = edit.value;
-      return { field: edit.field, text: toText(body), document: body, audience };
+      const { body, audience, parentId } = edit.value;
+      const text = { text: toText(body), document: body, audience };
+      if (parentId === undefined) return { field: edit.field, ...text };
+      return { field: replyTo(parentId), name: "reply", ...text };
     }
     case "description":
       return { field: edit.field, text: toText(edit.value), document: edit.value };
@@ -184,8 +186,12 @@ function describe({ edit, hasArrived }: RejectedChange) {
     }
     case "assignee":
       return edit.value ? `Not assigned to ${edit.value.name}.` : "Assignee not removed.";
-    case "comment":
-      return `${hasArrived ? "Check this comment in Jira" : "Comment not added"}: "${toText(edit.value.body)}".`;
+    case "comment": {
+      const { body, parentId } = edit.value;
+      const name = parentId === undefined ? "Comment" : "Reply";
+      const problem = hasArrived ? `Check this ${name.toLowerCase()} in Jira` : `${name} not added`;
+      return `${problem}: "${toText(body)}".`;
+    }
     case "summary":
       return `Summary not changed to "${edit.value}".`;
     case "description":

@@ -21,7 +21,7 @@ import type { EditorHandle } from "../editor/Editor";
 import { useNews } from "../inbox/useNews";
 import { WhatIsNew } from "../inbox/WhatIsNew";
 import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
-import { useUnsent } from "../shared/drafts";
+import { isReply, repliedTo, useUnsent } from "../shared/drafts";
 import { FlagIcon } from "../shared/FlagIcon";
 import {
   CloseIcon,
@@ -52,6 +52,7 @@ import { LinkPicker } from "./LinkPicker";
 import { Links } from "./Links";
 import { FieldRows, LongField, longTextsOf, tabOf, tabsOf } from "./MoreFields";
 import { Summary } from "./Summary";
+import { threadIdOf } from "./threads";
 import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
 import { useActivityView } from "./useActivityView";
@@ -93,6 +94,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   /** Of the description or another long text. Only one of them is open. */
   const longTextField = useRef<EditorHandle>(null);
   const commentField = useRef<EditorHandle>(null);
+  const replyField = useRef<EditorHandle>(null);
   const { details, error, isLoading, loadError, retry } = useIssue(id, { withForm: true });
   const news = useNews(id, inboxItem);
   const freshComments = new Set(
@@ -157,7 +159,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     ({ id, text }) =>
       tabOf(tabs, id) === tab && (text !== null || openText === id || unsent.includes(id)),
   );
-  const unsentNames = unsent.map((id) => longTexts.find((field) => field.id === id)?.name ?? id);
+  const nameOf = (field: DraftField) =>
+    isReply(field) ? "reply" : (longTexts.find(({ id }) => id === field)?.name ?? field);
+  const unsentNames = [...new Set(unsent.map(nameOf))];
   const [first] = unsent;
   const activity = useActivityView(wanted);
   const comment = details
@@ -167,6 +171,28 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         commentField.current?.focus();
       }
     : undefined;
+
+  /** The thread whose text field the user has used last. Those with a text stay open anyway. */
+  const [replying, setReplying] = useState<{ id: string; to: string }>();
+  if (replying && replying.id !== id) setReplying(undefined);
+  const unsentReplies = unsent.flatMap((field) => repliedTo(field) ?? []);
+  function reply(to: string) {
+    flushSync(() => {
+      closeCover();
+      if (activity.view === "history") activity.show("comments");
+      setReplying({ id, to });
+    });
+    replyField.current?.focus();
+  }
+  function leaveReply(to: string) {
+    setReplying((current) => (current?.to === to ? undefined : current));
+    focusPage();
+  }
+  function continueText(field: DraftField) {
+    if (field === "comment") return comment;
+    const to = repliedTo(field);
+    return () => (to === undefined ? edit(field) : reply(to));
+  }
   function switchActivity() {
     leaveSpot();
     flushSync(activity.showNext);
@@ -194,7 +220,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   /** What lies on top of the page. */
   const [cover, setCover] = useState<{
     id: string;
-    shows: ShownImage | Attachment | "linkPicker";
+    shows: ShownImage | Attachment | "linkPicker" | "replyPicker";
   }>();
   if (cover && cover.id !== id) setCover(undefined);
   const closeCover = () => setCover(undefined);
@@ -210,6 +236,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   });
   const attach = details ? () => fileInput.current?.click() : undefined;
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
+  const chooseComment = details?.comments.some((comment) => threadIdOf(comment) !== undefined)
+    ? () => setCover({ id, shows: "replyPicker" })
+    : undefined;
 
   const parent = issue?.parent;
   const openParent = parent ? (inTab?: boolean) => shell.tell(openOther(parent, inTab)) : undefined;
@@ -225,9 +254,10 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     editSummary: issue && (() => edit("summary")),
     editDescription: editDescription(),
     comment,
+    reply: chooseComment,
     switchActivity: details ? switchActivity : undefined,
     editField: details && isCurrent(details) ? edit : undefined,
-    continueText: first === "comment" ? comment : first ? () => edit(first) : undefined,
+    continueText: first === undefined ? undefined : continueText(first),
     openParent,
     attach,
     link,
@@ -460,6 +490,22 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                     wanted={wanted}
                     spot={spot}
                     onLeave={focusPage}
+                    replyingTo={new Set([...unsentReplies, ...(replying ? [replying.to] : [])])}
+                    onReply={reply}
+                    onChooseNone={cover?.shows === "replyPicker" ? closeCover : undefined}
+                    replyForm={(thread) => (
+                      <CommentForm
+                        details={details}
+                        people={people}
+                        field={replying?.to === thread.id ? replyField : undefined}
+                        thread={thread}
+                        onFocus={() => {
+                          // Without that, it would be gone once the user has deleted its text.
+                          if (replying?.to !== thread.id) setReplying({ id, to: thread.id });
+                        }}
+                        onLeave={() => leaveReply(thread.id)}
+                      />
+                    )}
                   >
                     <CommentForm
                       details={details}
@@ -491,7 +537,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           currentTarget.value = "";
         }}
       />
-      {cover && cover.shows !== "linkPicker" && (
+      {cover && typeof cover.shows === "object" && (
         <FileViewer
           issueId={id}
           file={cover.shows}

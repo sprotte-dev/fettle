@@ -11,7 +11,7 @@ use crate::{
         Audience, Change, Edit, FieldEdit, NewComment, NewStatus, Rejection, is_same_content,
     },
     fields::{Field, FieldType, FilledField},
-    issue::{IssueDetails, Transition},
+    issue::{Comment, IssueDetails, Transition},
     jira::{JiraClient, JiraError, edit::Sent},
     store::queue::Outcome,
 };
@@ -25,6 +25,7 @@ const MOST_FAILURES_AT_ONCE: usize = 3;
 const SHORTEST_HOLD: Duration = Duration::from_secs(5);
 const MAY_HAVE_ARRIVED: &str =
     "This comment may already be in Jira. Check it there before trying again.";
+const NOT_INTERNAL: &str = "Jira did not keep this reply internal";
 
 /// An attempt that did not get through.
 struct Failure {
@@ -41,7 +42,7 @@ enum Arrival {
 }
 
 impl Failure {
-    fn unknown(error: JiraError) -> Self {
+    fn unknown(error: impl Into<SyncError>) -> Self {
         Self {
             error: error.into(),
             arrival: Arrival::Unknown,
@@ -224,8 +225,8 @@ impl Syncer {
                 .find_comment(id, &mark, user_id, comment, change.created)
                 .await;
             match found.map_err(Failure::unknown)? {
-                Some(Sent::Complete(comment)) => {
-                    return Ok(Some(Outcome::Applied(Some(comment))));
+                Some(Sent::Complete(found)) => {
+                    return self.check_reply(id, comment, found).await.map(Some);
                 }
                 Some(Sent::Unformatted(sent)) => {
                     return self.format_comment(change, &sent, body).await.map(Some);
@@ -259,16 +260,21 @@ impl Syncer {
             return Ok(None);
         }
         if !is_internal {
-            let added = self.jira.add_comment(id, body, &mark).await;
+            let added = self.jira.add_comment(id, comment, &mark).await;
             let comment = added.map_err(Failure::adding)?;
             return Ok(Some(Outcome::Applied(Some(comment))));
+        }
+        if comment.parent_id.is_some() {
+            let added = self.jira.add_internal_comment_at_once(id, comment, &mark);
+            let reply = added.await.map_err(Failure::adding)?;
+            return self.check_reply(id, comment, reply).await.map(Some);
         }
         match self.jira.add_internal_comment(id, body, &mark).await {
             Ok(sent) => self.format_comment(change, &sent, body).await.map(Some),
             Err(JiraError::RequestFailed { status: 404, .. }) => {
                 let sent = self
                     .jira
-                    .add_internal_comment_without_request(id, body, &mark)
+                    .add_internal_comment_at_once(id, comment, &mark)
                     .await
                     .map_err(Failure::adding)?;
                 Ok(Some(Outcome::Applied(Some(sent))))
@@ -281,6 +287,37 @@ impl Syncer {
             })),
             Err(error) => Err(Failure::unknown(error)),
         }
+    }
+
+    /// Nothing documents that Jira keeps a reply internal. If it ever stops doing so, customers must
+    /// not find the reply later.
+    async fn check_reply(
+        &mut self,
+        issue_id: &str,
+        sent: &NewComment,
+        reply: Comment,
+    ) -> Result<Outcome, Failure> {
+        let is_as_wanted = sent.parent_id.is_none()
+            || sent.audience == Some(Audience::Customers)
+            || reply.is_internal;
+        // Without customers, Jira calls every comment public.
+        let has_customers = self.has_customers(issue_id);
+        if is_as_wanted || !has_customers.await.map_err(Failure::unknown)? {
+            return Ok(Outcome::Applied(Some(reply)));
+        }
+        // Another attempt could publish it once more, so there is none on its own.
+        let rejection = match self.jira.delete_comment(issue_id, &reply.id).await {
+            Ok(()) => refusal(format!(
+                "{NOT_INTERNAL}, so Fettle has removed it again. Write it in Jira instead."
+            )),
+            Err(error) => arrived(format!(
+                "{NOT_INTERNAL}, and Fettle could not remove it. Delete it there. {error}"
+            )),
+        };
+        Ok(Outcome::Rejected {
+            rejection,
+            current: None,
+        })
     }
 
     /// The second half of sending an internal comment.

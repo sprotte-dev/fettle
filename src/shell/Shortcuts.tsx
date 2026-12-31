@@ -74,7 +74,17 @@ export const GROUPS: [string, ActionId[]][] = [
   ],
   [
     "Open issue",
-    ["summary", "description", "comment", "send", "switchActivity", "attach", "link", "openParent"],
+    [
+      "summary",
+      "description",
+      "comment",
+      "reply",
+      "send",
+      "switchActivity",
+      "attach",
+      "link",
+      "openParent",
+    ],
   ],
 ];
 

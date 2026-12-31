@@ -523,7 +523,7 @@ async function save(id: string, edit: Edit) {
     const created = "2026-12-01T10:00:00Z";
     (backend.comments[id] ??= []).push({
       id: `waiting-${backend.nextComment++}`,
-      parentId: null,
+      parentId: edit.value.parentId ?? null,
       author: ME,
       created,
       body: edit.value.body,

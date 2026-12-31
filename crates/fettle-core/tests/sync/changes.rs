@@ -746,8 +746,9 @@ async fn an_internal_comment_is_never_public_and_keeps_its_formatting() {
     change(
         &setup,
         Edit::Comment(NewComment {
-            body: body.clone(),
             audience: Some(Audience::Team),
+            body: body.clone(),
+            parent_id: None,
         }),
     );
     assert!(setup.details("1").comments[0].is_internal);
@@ -1041,4 +1042,104 @@ async fn never_overwrites_or_reposts_ambiguous_internal_comments() {
 
     assert!(changes(&setup).rejected[0].rejection.has_arrived);
     assert_eq!(setup.jira().issues[0].version, 1);
+}
+
+fn reply(text: &str, audience: Option<Audience>) -> Edit {
+    Edit::Comment(NewComment {
+        audience,
+        parent_id: Some("c0".into()),
+        ..NewComment::from(text)
+    })
+}
+
+/// DEMO-1 with an internal comment to reply to. Customers can see the issue.
+async fn with_internal_comment() -> (Setup, Syncer) {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.has_customers = true);
+    change(&setup, for_audience("Root", Audience::Team));
+    syncer.sync().await.unwrap();
+    (setup, syncer)
+}
+
+#[tokio::test]
+async fn a_reply_goes_into_the_thread_and_only_to_those_whom_the_user_has_chosen() {
+    let (setup, mut syncer) = with_internal_comment().await;
+    let all = [None, Some(Audience::Team), Some(Audience::Customers)];
+    for audience in all {
+        change(&setup, reply("Same here", audience));
+    }
+    let shown = |setup: &Setup| -> Vec<_> {
+        let comments = setup.details("1").comments.into_iter().skip(1);
+        comments
+            .map(|comment| (comment.parent_id, comment.is_internal))
+            .collect()
+    };
+    let expected = [true, true, false].map(|is_internal| (Some("c0".to_owned()), is_internal));
+
+    syncer.sync().await.unwrap();
+
+    assert_eq!(changes(&setup), Changes::default());
+    assert_eq!(shown(&setup), expected);
+    // The way for internal comments has no replies, so they are complete from the start.
+    let path = "/rest/servicedeskapi/request/1/comment";
+    assert_eq!(setup.requests_to(path).await, 1);
+    assert_eq!(setup.requests_to("/rest/api/3/issue/1/comment/c1").await, 0);
+}
+
+#[tokio::test]
+async fn a_lost_response_does_not_repeat_a_reply() {
+    for audience in [Audience::Team, Audience::Customers] {
+        let (setup, _) = with_internal_comment().await;
+        change(&setup, reply("Only once", Some(audience)));
+        setup.change(|jira| jira.loses_responses = true);
+        restart_and_sync(&setup).await;
+        assert_eq!(changes(&setup).waiting, 1);
+
+        setup.change(|jira| jira.loses_responses = false);
+        restart_and_sync(&setup).await;
+
+        assert_eq!(changes(&setup), Changes::default());
+        assert_eq!(setup.jira().issues[0].comments.len(), 2);
+        let is_internal = setup.details("1").comments[1].is_internal;
+        assert_eq!(is_internal, audience == Audience::Team);
+    }
+}
+
+#[tokio::test]
+async fn removes_a_reply_that_jira_shows_to_customers_against_the_will_of_the_user() {
+    for loses_response in [false, true] {
+        let (setup, _) = with_internal_comment().await;
+        change(&setup, reply("Only for us", Some(Audience::Team)));
+        setup.change(|jira| {
+            jira.publishes_replies = true;
+            jira.loses_responses = loses_response;
+        });
+        restart_and_sync(&setup).await;
+        setup.change(|jira| jira.loses_responses = false);
+        restart_and_sync(&setup).await;
+
+        assert_eq!(setup.jira().issues[0].comments.len(), 1);
+        assert!(
+            rejection(&setup)
+                .0
+                .contains("did not keep this reply internal")
+        );
+        assert_eq!(setup.details("1").comments.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn keeps_a_reply_that_jira_refuses() {
+    let (setup, mut syncer) = with_internal_comment().await;
+    setup.change(|jira| {
+        jira.issues[0].comments.clear();
+    });
+    change(&setup, reply("Same here", Some(Audience::Team)));
+
+    syncer.sync().await.unwrap();
+
+    assert!(rejection(&setup).0.contains("Parent not found"));
+    let rejected = &changes(&setup).rejected[0];
+    assert!(!rejected.rejection.has_arrived);
+    assert_eq!(rejected.edit, reply("Same here", Some(Audience::Team)));
 }

@@ -8,6 +8,10 @@ export interface Thread {
   replies: Comment[];
 }
 
+/** The thread to which a reply to the comment goes. `undefined` until Jira has the thread. */
+export const threadIdOf = ({ id, parentId, isWaiting }: Comment) =>
+  parentId ?? (isWaiting ? undefined : id);
+
 /** Takes the oldest comment first. A thread is where its first comment is, or else its first reply. */
 export function inThreads(comments: Comment[]): Thread[] {
   const threads = new Map<string, Thread>();

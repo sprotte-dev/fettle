@@ -508,7 +508,8 @@
   color: var(--text);
 }
 
-.content-section li:not(:hover, :focus-within) > .quiet {
+.content-section li:not(:hover, :focus-within) > .quiet,
+.activity article:not(:hover, :focus-within) > .comment-actions {
   opacity: 0;
 }
 
@@ -562,6 +563,7 @@
 }
 
 .activity article {
+  position: relative;
   margin-top: 12px;
   padding: 10px 14px 12px;
   border: 1px solid var(--line);
@@ -571,10 +573,6 @@
 /* Below what they reply to, with a line that leads to each of them. */
 .replies {
   margin-left: 32px;
-}
-
-.replies article {
-  position: relative;
 }
 
 .replies article::before,
@@ -603,6 +601,15 @@
 
 .activity article > .rich-text {
   margin-top: 6px;
+}
+
+/* On top of the line with the name, which can need the whole width. */
+.comment-actions {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  border-radius: 5px;
+  background: var(--surface);
 }
 
 .activity article > .rich-text > :last-child {

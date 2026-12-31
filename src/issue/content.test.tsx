@@ -865,13 +865,13 @@ test("puts a reply below its comment as soon as that one is loaded", async () =>
   backend.olderComments["2"] = [comment(1, "First"), comment(2, "Second")];
   const user = await open();
   expect(threads()).toEqual([["Third"], ["Reply to an earlier comment", "Reply"]]);
-  const reply = screen.getByText("Reply").closest("article");
+  const reply = screen.getByText("Reply", { ignore: "button" }).closest("article");
 
   await user.click(screen.getByRole("button", { name: "Show 2 older comments" }));
 
   await waitFor(() => expect(threads()).toEqual([["First", "Reply"], ["Second"], ["Third"]]));
   // The page can only keep its place at something that stays.
-  expect(screen.getByText("Reply").closest("article")).toBe(reply);
+  expect(screen.getByText("Reply", { ignore: "button" }).closest("article")).toBe(reply);
 });
 
 test("keeps an old comment in sight when it has a new reply", async () => {

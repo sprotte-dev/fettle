@@ -331,6 +331,8 @@ export interface NewComment {
   body: AdfNode;
   /** When it is missing and there are customers, only the team can read the comment. */
   audience?: Audience;
+  /** The first comment of the thread that this one replies to. */
+  parentId?: string;
 }
 
 /** `resolution` and `fields` are for what the `Transition` asks for. */
@@ -356,8 +358,8 @@ export type Edit =
   | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
 /**
- * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm` in
- * `drafts.ts` returns.
+ * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm` or
+ * `replyTo` in `drafts.ts` returns.
  */
 export type DraftField = string;
 

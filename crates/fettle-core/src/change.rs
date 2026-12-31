@@ -188,6 +188,9 @@ pub struct NewComment {
     /// project. If it does, only the team gets to see the comment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audience: Option<Audience>,
+    /// The first comment of the thread that this one replies to.
+    #[serde(rename = "parentId", skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
 }
 
 /// Who can read a comment in a service project.
@@ -205,6 +208,8 @@ enum SavedComment {
     Document {
         body: Value,
         audience: Option<Audience>,
+        #[serde(rename = "parentId")]
+        parent_id: Option<String>,
     },
 }
 
@@ -212,7 +217,15 @@ impl From<SavedComment> for NewComment {
     fn from(saved: SavedComment) -> Self {
         match saved {
             SavedComment::PlainText(text) => text.as_str().into(),
-            SavedComment::Document { body, audience } => Self { body, audience },
+            SavedComment::Document {
+                body,
+                audience,
+                parent_id,
+            } => Self {
+                body,
+                audience,
+                parent_id,
+            },
         }
     }
 }
@@ -222,6 +235,7 @@ impl From<&str> for NewComment {
         Self {
             body: document(text),
             audience: None,
+            parent_id: None,
         }
     }
 }
@@ -791,13 +805,11 @@ mod tests {
     fn reads_comments_and_drafts_of_older_versions() {
         let edit = |json: &str| serde_json::from_str::<Edit>(json).unwrap();
         let old = r#"{"field":"comment","value":"Order tea.\nAnd milk.\n\nThanks"}"#;
-        let comment = NewComment {
-            body: document("Order tea.\nAnd milk.\n\nThanks"),
-            audience: None,
-        };
+        let comment = NewComment::from("Order tea.\nAnd milk.\n\nThanks");
         assert_eq!(edit(old), Edit::Comment(comment));
         let new = Edit::Comment(NewComment {
             audience: Some(Audience::Customers),
+            parent_id: Some("7".into()),
             ..NewComment::from("Hello")
         });
         assert_eq!(edit(&serde_json::to_string(&new).unwrap()), new);

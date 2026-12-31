@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import type { Edit, Person } from "../backend";
 import type { AdfNode } from "../shared/RichText";
-import { backend, ISSUES, openIssue, plain, renderApp, SAM, useBackend } from "../testing";
+import {
+  backend,
+  finishSync,
+  ISSUES,
+  openIssue,
+  plain,
+  renderApp,
+  SAM,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -378,4 +387,131 @@ test("keeps the meaning when only the text around a mention changes", async () =
   expect(backend.requests).toEqual([
     ["2", { field: "description", value: doc(content[0], p(text("ab"))) }],
   ]);
+});
+
+describe("a reply", () => {
+  const about = { author: SAM, created: "2026-12-01T10:00:00Z", isWaiting: false };
+  const first = { ...about, id: "5", parentId: null, body: plain("Which kettle?") };
+  const answer = { ...about, id: "6", parentId: "5", body: plain("The blue one") };
+  const field = () => screen.getByRole("textbox", { name: "Write a reply" });
+  const noField = () => expect(screen.queryByRole("textbox", { name: "Write a reply" })).toBeNull();
+  const thread = () => screen.getByText("Which kettle?").closest<HTMLElement>(".thread")!;
+
+  beforeEach(() => {
+    backend.comments["2"] = [
+      { ...first, isInternal: false },
+      { ...answer, isInternal: true },
+    ];
+  });
+
+  test("goes into the thread of the comment that the user clicks", async () => {
+    const user = await openIssue();
+    await user.click(screen.getAllByRole("button", { name: "Reply to Sam Potter" })[1]);
+    expect(document.activeElement).toBe(field());
+    await user.keyboard("Thanks");
+    await send(user);
+
+    await within(thread()).findByText("Not sent yet");
+    await waitFor(noField);
+    expect(backend.requests).toEqual([
+      ["2", { field: "comment", value: { body: plain("Thanks"), parentId: "5" } }],
+    ]);
+    expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+  });
+
+  test("starts with the keyboard and leaves nothing behind when it is empty", async () => {
+    const user = await openIssue();
+    await user.keyboard("{Shift>}c{/Shift}");
+    const picker = await screen.findByRole("dialog", { name: "Reply to" });
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["The blue oneSam Potter", "Which kettle?Sam Potter"]);
+    await user.keyboard("which{Enter}");
+    expect(document.activeElement).toBe(field());
+    await user.keyboard("{Escape}");
+    noField();
+    expect(backend.drafts).toEqual({});
+  });
+
+  test("is only for the team unless the user chooses the customers of a public comment", async () => {
+    isCustomerProject();
+    backend.comments["2"].push({ ...first, id: "7", body: plain("Secret"), isInternal: true });
+    const user = await openIssue();
+    const [reply, , replyToSecret] = screen.getAllByRole("button", { name: "Reply to Sam Potter" });
+    await user.click(replyToSecret);
+    const inForm = within(field().closest("form")!);
+    inForm.getByText("Only your team can read this.");
+    expect(inForm.queryByRole("radio")).toBeNull();
+    await user.keyboard("Ours");
+    await send(user);
+    await waitFor(noField);
+
+    await user.click(reply);
+    const customers = within(field().closest("form")!).getByRole<HTMLInputElement>("radio", {
+      name: "Customers can see this",
+    });
+    expect(customers.checked).toBe(false);
+    await user.click(customers);
+    await user.keyboard("Yours");
+    await send(user);
+    await waitFor(() => expect(backend.requests).toHaveLength(2));
+    expect(backend.requests).toMatchObject([
+      ["2", { value: { body: plain("Ours"), audience: "team", parentId: "7" } }],
+      ["2", { value: { body: plain("Yours"), audience: "customers", parentId: "5" } }],
+    ]);
+  });
+
+  test("survives a restart apart from the other texts, also without its comment", async () => {
+    isCustomerProject();
+    const written = (text: string) => ({ text, document: plain(text), before: null });
+    backend.drafts = {
+      "comment 2": written("New"),
+      "reply:5 2": written("Half a"),
+      "reply:4 2": { ...written("Lost"), audience: "customers" },
+    };
+    const user = await openIssue();
+    await waitFor(() => expect(within(thread()).getByRole("textbox").textContent).toBe("Half a"));
+    expect(comment().textContent).toBe("New");
+    const lost = screen.getByText("Reply to an earlier comment").closest<HTMLElement>(".thread")!;
+    expect(within(lost).getByRole("textbox").textContent).toBe("Lost");
+    // Nobody knows whether customers can read what it replies to.
+    within(lost).getByText("Only your team can read this.");
+
+    await user.click(within(lost).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(Object.keys(backend.drafts)).toEqual(["comment 2", "reply:5 2"]));
+    expect(screen.queryByText("Reply to an earlier comment")).toBeNull();
+  });
+
+  test("keeps its text field when its comment arrives or the user deletes the text", async () => {
+    backend.drafts = { "reply:5 2": { text: "Half", document: plain("Half"), before: null } };
+    const shown = backend.comments["2"];
+    backend.comments["2"] = [];
+    const user = await openIssue();
+    await screen.findByText("Reply to an earlier comment");
+    const before = await waitFor(field);
+    await user.click(before);
+    backend.comments["2"] = shown;
+    await finishSync({ changed: { issues: ["2"] } });
+    await waitFor(() => expect(thread().contains(before)).toBe(true));
+    expect(document.activeElement).toBe(before);
+
+    await user.keyboard("{Meta>}a{/Meta}{Backspace}");
+    await waitFor(() => expect(backend.drafts).toEqual({}));
+    expect(document.activeElement).toBe(before);
+  });
+
+  test("becomes a draft again when Jira refuses it", async () => {
+    const value = { body: plain("Thanks"), parentId: "5" };
+    const change = { id: 7, issueId: "2", issueKey: "DEMO-2", before: null, reason: "No" };
+    const kind = { isConflict: false, isIncomplete: false, hasArrived: false };
+    const edit: Edit = { field: "comment", value };
+    backend.changes = { waiting: 0, rejected: [{ ...change, ...kind, edit }] };
+    const user = await renderApp();
+    await screen.findByText('DEMO-2: Reply not added: "Thanks".');
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(field().textContent).toBe("Thanks"));
+    expect(thread().contains(field())).toBe(true);
+  });
 });
