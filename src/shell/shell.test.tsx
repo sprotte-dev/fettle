@@ -521,18 +521,11 @@ test("asks again for what Jira still misses and keeps what was filled in", async
   ]);
 });
 
-test("names the resolution that is not saved", async () => {
-  const value = { ...STATUSES[2], resolution: { id: "11", name: "Duplicate" } };
-  const reason = "The issue already has the resolution Fixed.";
-  backend.changes = { waiting: 0, rejected: [rejection({ field: "status", value }, reason)] };
-  await renderApp();
-  await screen.findByText(/Status Done with resolution Duplicate not saved/);
-});
-
 test("lets the user change what was filled in for a status that Jira has refused", async () => {
   const notes = { id: "11", name: "Notes", type: "text" } as const;
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
-  const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
+  const resolution = { id: "12", name: "Duplicate" };
+  const edit: Edit = { field: "status", value: { ...STATUSES[2], resolution, fields: [given] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
   // The user has not heard of what is in Jira now.
   const before: Edit = { field: "status", value: STATUSES[0] };
@@ -542,7 +535,7 @@ test("lets the user change what was filled in for a status that Jira has refused
   backend.transitions = [];
   const user = await renderApp();
 
-  await screen.findByText(/Status Done with Notes not saved/);
+  await screen.findByText(/Status Done with resolution Duplicate, Notes not saved/);
   await user.click(screen.getByRole("button", { name: "Edit" }));
   await user.click(await screen.findByRole("button", { name: "Notes: Ok" }));
   await user.keyboard("Tested{Enter}");
@@ -550,7 +543,10 @@ test("lets the user change what was filled in for a status that Jira has refused
 
   await waitFor(() => expect(backend.requests).toHaveLength(2));
   expect(backend.requests).toMatchObject([
-    ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
+    [
+      "2",
+      { value: { id: STATUSES[2].id, resolution, fields: [{ value: { content: "Tested" } }] } },
+    ],
     ["discard_change", 7],
   ]);
   expect(backend.before).toEqual([{ ...before, value: { ...STATUSES[0], fields: [] } }]);

@@ -78,7 +78,9 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   async function editFields(status: NewStatus, anchor: Element) {
     const transition = await findTransition(issueId, status.id);
     const isUsable = transition && !transition.needsInput;
-    return ask(isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status }, anchor);
+    // An issue that has the status already can still get another resolution.
+    const resolutions = status.resolution ? [status.resolution] : [];
+    return ask(isUsable ? transition : { ...ASKS_FOR_NOTHING, resolutions, to: status }, anchor);
   }
 
   async function ask(transition: Transition, anchor: Element) {
