@@ -551,10 +551,12 @@ test.each([
   const before: Edit = { field: "status", value: STATUSES[0] };
   backend.changes.rejected[0].before = before;
   backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
-  // Someone else has finished the issue already.
-  backend.issues = ISSUES.map((issue) =>
-    issue.id === "2" ? { ...issue, status: STATUSES[2] } : issue,
-  );
+  // Someone else has finished the issue already, which only the next answer tells.
+  backend.onLoad = () => {
+    backend.issues = ISSUES.map((issue) =>
+      issue.id === "2" ? { ...issue, status: STATUSES[2] } : issue,
+    );
+  };
   backend.transitions = transitions;
   const user = await renderApp();
 
