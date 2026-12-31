@@ -594,6 +594,28 @@ test("opens Fettle with the computer only if the user wants that", async () => {
   await user.click(choice);
   await settings.findByText("macOS says no");
   expect(choice.checked).toBe(true);
+
+  backend.autostart = "blocked";
+  fireEvent.focus(window);
+  await settings.findByText(/turned off in System Settings/);
+  expect(settings.queryByText("macOS says no")).toBeNull();
+});
+
+test("keeps a change that is newer than what was just read", async () => {
+  backend.autostart = "off";
+  const user = await renderApp();
+  const settings = within(await openSettings(user));
+  const choice = await settings.findByRole<HTMLInputElement>("checkbox", {
+    name: /^Open Fettle when/,
+  });
+
+  let finish = () => {};
+  backend.onReadAutostart = () => new Promise<void>((resolve) => (finish = resolve));
+  fireEvent.focus(window);
+  await user.click(choice);
+  await waitFor(() => expect(choice.checked).toBe(true));
+  await act(async () => finish());
+  expect(choice.checked).toBe(true);
 });
 
 test("says where the system has turned off opening Fettle, and notices when that changes", async () => {

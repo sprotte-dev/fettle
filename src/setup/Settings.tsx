@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   about,
   readAutostart,
@@ -177,10 +177,18 @@ function Account({ session, sync, onLogin, onRenewLogin, onLogOut }: Props) {
 function AutostartSettings() {
   const [state, setState] = useState<Autostart>(null);
   const [error, setError] = useState<string>();
+  /** Counts when the user begins a change and when it is done. */
+  const changes = useRef(0);
 
   useEffect(() => {
-    // The user may come back from the settings of the system.
-    const read = () => readAutostart().then(setState, () => {});
+    // The user may come back from the settings of the system, also with a click on the checkbox.
+    const read = async () => {
+      const before = changes.current;
+      const state = await readAutostart().catch(() => undefined);
+      if (state === undefined || changes.current !== before) return;
+      setState(state);
+      setError(undefined);
+    };
     void read();
     window.addEventListener("focus", read);
     return () => window.removeEventListener("focus", read);
@@ -188,11 +196,13 @@ function AutostartSettings() {
 
   async function choose(isOn: boolean) {
     setError(undefined);
+    changes.current++;
     try {
       setState(await setAutostart(isOn));
     } catch (error) {
       setError(String(error));
     }
+    changes.current++;
   }
 
   if (!state) return null;

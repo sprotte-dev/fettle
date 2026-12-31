@@ -270,6 +270,8 @@ const freshBackend = () => ({
   opened: [] as string[],
   canUpdate: false,
   autostart: null as Autostart,
+  /** Runs after `read_autostart` has read it, which waits for a promise. */
+  onReadAutostart: (): unknown => undefined,
   /** What `set_autostart` leads to, or why it fails. */
   onSetAutostart: (isOn: boolean): Autostart => (isOn ? "on" : "off"),
   /** What GitHub has, or why it cannot be reached. */
@@ -758,8 +760,11 @@ async function answer(command: string, payload: Payload) {
       return emit("session");
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
-    case "read_autostart":
-      return backend.autostart;
+    case "read_autostart": {
+      const { autostart } = backend;
+      await backend.onReadAutostart();
+      return autostart;
+    }
     case "set_autostart":
       return (backend.autostart = backend.onSetAutostart(payload.isOn));
     case "find_update":
