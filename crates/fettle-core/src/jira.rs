@@ -123,6 +123,11 @@ impl JiraError {
             }
         )
     }
+
+    /// Whether every other request would fail as well, or must not be sent.
+    pub(crate) fn stops_everything(&self) -> bool {
+        matches!(self, Self::LoginRejected | Self::RateLimited { .. })
+    }
 }
 
 /// `None` when Jira refuses a request that Fettle can do without.

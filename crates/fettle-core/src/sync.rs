@@ -1,12 +1,12 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     fs::File,
     io, mem,
-    time::{Duration, Instant},
+    time::{self, Duration},
 };
 
 use jiff::Timestamp;
-use tokio::task::spawn_blocking;
+use tokio::{task::spawn_blocking, time::Instant};
 
 use self::{lists::Lists, lookup::Login};
 use crate::{
@@ -52,10 +52,10 @@ pub struct Syncer {
     changed: Changed,
     alerts: Vec<Alert>,
     lists: Lists,
-    /// Issues whose changes have to wait, and until when. A restart forgets it.
+    /// Issues whose changes have failed, and when they can be tried again. A restart forgets it.
     held: HashMap<String, Instant>,
-    /// Issues that only a change or draft needs and that did not load with the first sync.
-    missing: BTreeSet<String>,
+    /// When to look for issues that are not saved although a change or draft needs them.
+    restore_at: Option<Instant>,
     /// The outer `None` means that Jira has not been asked yet.
     sprint_field: Option<Option<String>>,
     /// The version of every issue whose older comments the inbox has read, by ID.
@@ -81,7 +81,7 @@ impl Syncer {
             alerts: Vec::new(),
             lists: Lists::default(),
             held: HashMap::new(),
-            missing: BTreeSet::new(),
+            restore_at: Some(Instant::now()),
             sprint_field: None,
             older_comments_read: HashMap::new(),
         })
@@ -131,8 +131,8 @@ impl Syncer {
     }
 
     /// When the first of the changes that did not get through can be tried again.
-    pub fn next_attempt(&self) -> Option<Instant> {
-        self.held.values().min().copied()
+    pub fn next_attempt(&self) -> Option<time::Instant> {
+        self.held.values().min().map(|until| until.into_std())
     }
 
     /// What is different since the last call, even if something failed meanwhile.

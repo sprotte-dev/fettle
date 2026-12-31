@@ -1,11 +1,9 @@
 //! Sends the user's changes to Jira.
 
-use std::{
-    collections::HashSet,
-    time::{Duration, Instant},
-};
+use std::{collections::HashSet, time::Duration};
 
 use serde_json::Value;
+use tokio::time::Instant;
 
 use super::{LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer, backoff};
 use crate::{
@@ -110,12 +108,20 @@ impl Syncer {
             .sync_state()?
             .is_some_and(|state| state.account == account);
         let now = Instant::now();
-        self.held.retain(|_, until| *until > now);
         let mut waiting: HashSet<String> = self.held.keys().cloned().collect();
         let mut failures = Vec::new();
-        while failures.len() < MOST_FAILURES_AT_ONCE
-            && let Some(change) = self.store.next_change(account, &waiting)?
-        {
+        while failures.len() < MOST_FAILURES_AT_ONCE {
+            let Some(change) = self.store.next_change(account, &waiting)? else {
+                // Issues that have failed before come last. Otherwise, a few of them could use up
+                // every sync.
+                let count = waiting.len();
+                self.held
+                    .retain(|id, until| *until > now || !waiting.remove(id));
+                if waiting.len() == count {
+                    break;
+                }
+                continue;
+            };
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
                 _ => self.send_field(&change).await,
@@ -127,9 +133,7 @@ impl Syncer {
                     error: SyncError::Jira(error),
                     arrival,
                 }) => match error {
-                    JiraError::LoginRejected | JiraError::RateLimited { .. } => {
-                        return Err(error.into());
-                    }
+                    _ if error.stops_everything() => return Err(error.into()),
                     JiraError::IssueLimited { retry_after } => {
                         self.hold(&change.issue_id, retry_after.unwrap_or(SYNC_INTERVAL));
                         waiting.insert(change.issue_id);
@@ -141,7 +145,6 @@ impl Syncer {
                         current: None,
                     },
                     _ => {
-                        // Even if loading fails as well, it is the turn of others next time.
                         self.hold(&change.issue_id, backoff(change.attempts + 1));
                         waiting.insert(change.issue_id.clone());
                         let rejection = arrival.explain(error);
@@ -161,9 +164,7 @@ impl Syncer {
             // possible now. If this fails, the change still counts as sent.
             match self.jira.find_issue(&change.issue_id).await {
                 Ok(Some(issue)) => self.changed.extend(self.store.save_issues(&[issue])?),
-                Err(error @ (JiraError::LoginRejected | JiraError::RateLimited { .. })) => {
-                    return Err(error.into());
-                }
+                Err(error) if error.stops_everything() => return Err(error.into()),
                 Ok(None) | Err(_) => {}
             }
         }
@@ -223,6 +224,15 @@ impl Syncer {
                         current: None,
                     }));
                 }
+                // It was there, so someone has changed or deleted it in Jira. Only the user can
+                // decide to send it again, and then this attempt counts as an uncertain one.
+                None if change.has_arrived => {
+                    self.store.begin_attempt(change)?;
+                    return Ok(Some(Outcome::Rejected {
+                        rejection: arrived(MAY_HAVE_ARRIVED.to_owned()),
+                        current: None,
+                    }));
+                }
                 None => {}
             }
         }
@@ -271,10 +281,13 @@ impl Syncer {
             .await;
         match formatted {
             Ok(comment) => Ok(Outcome::Applied(Some(comment))),
-            Err(error) => Err(Failure {
-                error: error.into(),
-                arrival: Arrival::Unformatted,
-            }),
+            Err(error) => {
+                self.store.note_arrival(change)?;
+                Err(Failure {
+                    error: error.into(),
+                    arrival: Arrival::Unformatted,
+                })
+            }
         }
     }
 

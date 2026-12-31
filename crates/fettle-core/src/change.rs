@@ -431,6 +431,8 @@ pub struct Change {
     pub attempts: u32,
     /// A write has started and Jira may have it already.
     pub may_have_arrived: bool,
+    /// Jira has the comment for certain, but not its formatting.
+    pub has_arrived: bool,
     pub created: Timestamp,
 }
 

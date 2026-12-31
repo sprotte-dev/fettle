@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use jiff::{SignedDuration, Timestamp};
+use tokio::time::Instant;
 
-use super::{SyncError, Syncer, lists::concerns_only_the_request};
+use super::{LONGEST_WAIT, SyncError, Syncer};
 use crate::{
     issue::Person,
     jira::{JiraError, unless_refused},
@@ -81,13 +82,7 @@ impl Syncer {
         }
 
         // The search for details can miss an ID that the list just returned. Check those
-        // issues directly, along with any drafts and changes from a previous login.
-        if previous.is_none() {
-            self.lists.needs_choices = true;
-            self.missing.extend(self.store.missing_issue_ids(&account)?);
-        }
-        self.missing
-            .retain(|id| !unknown.contains(id) && !known.contains(id));
+        // issues directly.
         for id in unknown {
             if !known.contains(&id)
                 && let Some(details) = self.jira.find_issue(&id).await?
@@ -96,19 +91,22 @@ impl Syncer {
                 issues.push(details);
             }
         }
-        for id in self.missing.clone() {
-            // Its change has just failed, which can take until the timeout.
-            if self.held.contains_key(&id) {
-                continue;
-            }
-            match self.jira.find_issue(&id).await {
-                Ok(found) => {
-                    issues.extend(found);
-                    self.missing.remove(&id);
+        let is_first = previous.is_none();
+        self.lists.needs_choices |= is_first;
+        // Also those of drafts and changes from a previous login.
+        let mut restore_at = self.restore_at;
+        if is_first || restore_at.is_some_and(|time| time <= Instant::now()) {
+            restore_at = None;
+            for id in self.store.missing_issue_ids(&account)? {
+                if known.contains(&id) {
+                    continue;
                 }
-                // The lists do not need it, so it must not keep them from loading.
-                Err(error) if concerns_only_the_request(&error) => {}
-                Err(error) => return Err(error.into()),
+                match self.jira.find_issue(&id).await {
+                    Ok(found) => issues.extend(found),
+                    Err(error) if error.stops_everything() => return Err(error.into()),
+                    // No list needs it, so it must not keep them from loading.
+                    Err(_) => restore_at = Some(Instant::now() + LONGEST_WAIT),
+                }
             }
         }
         // Membership would make an old copy kept by a draft count as current next time.
@@ -128,6 +126,7 @@ impl Syncer {
             },
         })?;
         self.changed.extend(applied);
+        self.restore_at = restore_at;
         Ok(())
     }
 

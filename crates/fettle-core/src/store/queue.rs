@@ -83,7 +83,8 @@ impl Store {
             // It keeps its mark, in case Jira has it after all.
             Some(change) if matches!(change.edit, Edit::Comment(_)) => {
                 transaction.execute(
-                    "UPDATE changes SET rejection = NULL, attempts = 0, may_have_arrived = 1
+                    "UPDATE changes SET rejection = NULL, attempts = 0,
+                        may_have_arrived = MAX(may_have_arrived, 1)
                      WHERE id = ?1",
                     [id],
                 )?;
@@ -171,6 +172,15 @@ impl Store {
             [change.id, change.revision],
         )?;
         Ok(rows > 0)
+    }
+
+    /// Notes that Jira has the comment for certain, although sending it is not complete.
+    pub(crate) fn note_arrival(&self, change: &Change) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE changes SET may_have_arrived = 2 WHERE id = ?1 AND revision = ?2",
+            [change.id, change.revision],
+        )?;
+        Ok(())
     }
 
     /// Counts a failure that may be caused by the change itself. Returns `false` when the user has
@@ -364,6 +374,7 @@ fn add(
         revision: 0,
         attempts: 0,
         may_have_arrived: false,
+        has_arrived: false,
         created: Timestamp::now(),
     };
 
@@ -439,6 +450,7 @@ fn read_change(row: &Row) -> rusqlite::Result<Change> {
         revision: row.get("revision")?,
         attempts: row.get("attempts")?,
         may_have_arrived: row.get("may_have_arrived")?,
+        has_arrived: row.get::<_, i64>("may_have_arrived")? == 2,
         created: read_time(row, "created_ms")?,
     })
 }

@@ -8,6 +8,7 @@ use fettle_core::{
     sync::{SyncError, Syncer},
 };
 use serde_json::json;
+use tokio::time::{advance, pause, resume};
 
 use crate::{
     fake_jira::{FakeJira, SAM, Setup, mine, status},
@@ -168,9 +169,12 @@ async fn failing_changes_let_others_through_even_if_loading_fails() {
         jira.breaks_below = 4;
         jira.fails_to_search = true;
     });
-    for _ in 0..2 {
-        assert!(syncer.sync().await.is_err());
-    }
+    assert!(syncer.sync().await.is_err());
+    // The next try comes when the failed ones may be tried again as well.
+    pause();
+    advance(Duration::from_secs(120)).await;
+    resume();
+    assert!(syncer.sync().await.is_err());
     assert_eq!(setup.jira().issues[3].status, "3");
 }
 
@@ -191,16 +195,14 @@ async fn an_issue_that_only_a_change_or_draft_needs_does_not_keep_the_news_away(
         jira.issues[1].assignee = None;
         jira.breaks_below = 3;
     });
-    let mut syncer = setup.syncer();
-    syncer.sync().await.unwrap();
+    restart_and_sync(&setup).await;
     assert_eq!(setup.saved_ids(), ["3"]);
     assert_eq!(changes(&setup).waiting, 1);
 
-    // The draft is back without waiting for the next full sync.
+    // They are back without waiting for the next full sync.
     setup.change(|jira| jira.breaks_below = 0);
-    syncer.sync().await.unwrap();
-    assert_eq!(setup.saved_ids(), ["2", "3"]);
     restart_and_sync(&setup).await;
+    assert_eq!(setup.saved_ids(), ["2", "3"]);
     assert_eq!(setup.jira().issues[0].status, "3");
 }
 
@@ -348,6 +350,33 @@ async fn a_comment_whose_answers_get_lost_every_time_is_never_offered_as_a_new_o
         restart_and_sync(&setup).await;
     }
     assert!(only_rejection(&setup).rejection.has_arrived);
+}
+
+#[tokio::test]
+async fn an_internal_comment_that_someone_has_edited_in_jira_is_not_sent_again() {
+    let (setup, _) = synced(1).await;
+    let comment = Edit::Comment(NewComment {
+        audience: Some(Audience::Team),
+        ..NewComment::from("Only once")
+    });
+    change(&setup, "1", comment);
+    setup.change(|jira| jira.formatting_error = Some(500));
+    restart_and_sync(&setup).await;
+    setup.change(|jira| {
+        jira.formatting_error = None;
+        jira.issues[0].comments[0]["body"] = NewComment::from("Without the mark").body;
+    });
+    restart_and_sync(&setup).await;
+
+    let rejected = only_rejection(&setup);
+    assert!(rejected.rejection.has_arrived);
+    assert_eq!(setup.jira().issues[0].comments.len(), 1);
+
+    // The user has read the warning and wants it anyway.
+    setup.store().retry_change(rejected.id).unwrap();
+    restart_and_sync(&setup).await;
+    assert_eq!(setup.jira().issues[0].comments.len(), 2);
+    assert_eq!(changes(&setup), Changes::default());
 }
 
 #[tokio::test]
