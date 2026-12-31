@@ -638,7 +638,7 @@ fn unless_failed<T>(
 }
 
 /// Whether other requests may still succeed.
-fn concerns_only_the_request(error: &JiraError) -> bool {
+pub(super) fn concerns_only_the_request(error: &JiraError) -> bool {
     !matches!(
         error,
         JiraError::LoginRejected | JiraError::RateLimited { .. } | JiraError::Unreachable { .. }
