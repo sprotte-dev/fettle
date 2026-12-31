@@ -90,13 +90,19 @@ impl Store {
                     [id],
                 )?;
             }
-            Some(change) => {
+            Some(mut change) => {
                 let in_jira: Option<Edit> = transaction.query_row(
                     "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
                     [id],
                     |row| read_json(row, "in_jira"),
                 )?;
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
+                // The user knows by now who can read it.
+                if let (Edit::CommentText(new), Some(Edit::CommentText(known))) =
+                    (&mut change.edit, &in_jira)
+                {
+                    new.is_internal = known.is_internal;
+                }
                 let before = match change.edit {
                     Edit::Status(_) => change.before,
                     // Without an answer from Jira, nobody else has changed it.

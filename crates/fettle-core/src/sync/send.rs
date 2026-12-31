@@ -166,7 +166,13 @@ impl Syncer {
             // Jira may have changed other fields along with it, and other status changes are
             // possible now. If this fails, the change still counts as sent.
             match self.jira.find_issue(&change.issue_id).await {
-                Ok(Some(issue)) => self.changed.extend(self.store.save_issues(&[issue])?),
+                Ok(Some(mut issue)) => {
+                    // Jira can allow other things in another status.
+                    if let (Edit::Status(_), Some(content)) = (&change.edit, &mut issue.content) {
+                        content.rights = self.jira.comment_rights(&change.issue_id).await.ok();
+                    }
+                    self.changed.extend(self.store.save_issues(&[issue])?);
+                }
                 Err(error) if error.stops_everything() => return Err(error.into()),
                 Ok(None) | Err(_) => {}
             }
@@ -373,10 +379,10 @@ impl Syncer {
             is_internal,
         });
         let is_done = change.edit.is_same_value(Some(&in_jira));
-        // The new text was only meant for the team.
-        let is_published = text.body.is_some()
-            && !is_internal
-            && matches!(&change.before, Some(Edit::CommentText(before)) if before.is_internal);
+        // The new text was only meant for the team. It can have replaced one that was not.
+        let was_internal = text.is_internal
+            || matches!(&change.before, Some(Edit::CommentText(before)) if before.is_internal);
+        let is_published = text.body.is_some() && was_internal && !is_internal;
         let has_changed = is_gone || !in_jira.is_same_value(change.before.as_ref());
         if is_done || has_changed || is_published {
             // Fails when the comment is only missing because the user cannot see the issue.
@@ -391,7 +397,7 @@ impl Syncer {
                 Outcome::Rejected {
                     rejection: Rejection {
                         is_conflict: true,
-                        in_jira: Some(Box::new(in_jira.clone())),
+                        in_jira: Some(Box::new(in_jira)),
                         ..refusal(reasons.into_iter().flatten().collect::<Vec<_>>().join(" "))
                     },
                     current: Some(current),

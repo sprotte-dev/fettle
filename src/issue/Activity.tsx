@@ -270,7 +270,7 @@ export function Activity(props: Props) {
       {lostEdits.map((text) => (
         <article key={`edit ${text.id}`}>
           <p className="muted">Your change to an earlier comment</p>
-          {editForm(text, text.id === editing)}
+          {editForm(asText(text), text.id === editing)}
         </article>
       ))}
       {/* A text that is not sent yet stays in there. */}
@@ -288,7 +288,7 @@ export function Activity(props: Props) {
         <Confirm
           title="Delete your comment?"
           text={`Nobody can bring it back, not even in Jira. Replies to it stay.${
-            edits.has(deleting.id) ? " Your unsaved change to it goes as well." : ""
+            edits.get(deleting.id) ? " Your unsaved change to it goes as well." : ""
           }`}
           action="Delete"
           onConfirm={() => remove(deleting)}
@@ -356,15 +356,23 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
   const [isExpanded, setExpanded] = useState(spot.hasOlderChanges ?? false);
   const latestRequest = useRef(0);
   /**
-   * The changes that are no longer waiting. They stay visible while `loaded` is loaded again.
-   * `count` is another one after each of them.
+   * The changes that have arrived in Jira. Until `loaded` is loaded again, they stay visible.
+   * `count` is another one after each that is no longer waiting.
    */
-  const [settled, setSettled] = useState({ from: edits, edits: [] as CommentText[], count: 0 });
-  if (settled.from !== edits) {
+  const [settled, setSettled] = useState({
+    from: edits,
+    detailsFrom,
+    edits: [] as CommentText[],
+    count: 0,
+  });
+  if (settled.from !== edits || settled.detailsFrom !== detailsFrom) {
     const gone = settled.from.filter((edit) => !edits.some(({ id }) => id === edit.id));
+    // Without a new version, the user has taken them back or Jira has refused them.
+    const hasArrived = settled.detailsFrom !== detailsFrom;
     setSettled({
       from: edits,
-      edits: [...settled.edits, ...gone],
+      detailsFrom,
+      edits: hasArrived ? [...settled.edits, ...gone] : settled.edits,
       count: settled.count + gone.length,
     });
   }
@@ -408,10 +416,7 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
       setSettled((settled) => ({ ...settled, edits: [] }));
       return { all };
     } catch (error) {
-      if (!isLatest()) return {};
-      // They can also be gone because the user has taken them back, or because Jira refuses them.
-      setSettled((settled) => ({ ...settled, edits: [] }));
-      return { error: String(error) };
+      return isLatest() ? { error: String(error) } : {};
     }
   }
 
