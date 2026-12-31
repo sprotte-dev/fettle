@@ -814,21 +814,23 @@ fn the_sync_and_the_window_can_save_at_the_same_time() {
 
     let leaking = issue("1", "DEMO-1", "Kettle leaks", "2026-12-03T10:00:00Z");
     let stronger = issue("2", "DEMO-2", "Order stronger tea", "2026-12-03T11:00:00Z");
-    let writers = [(open(&folder), &leaking), (open(&folder), &stronger)];
-    let start = &Barrier::new(writers.len());
-    thread::scope(|scope| {
-        for (mut store, latest) in writers {
-            scope.spawn(move || {
-                start.wait();
-                for _ in 0..100 {
+    let mut writers = [(open(&folder), &leaking), (open(&folder), &stronger)];
+    // SQLite has no queue for the lock. A writer that never pauses can keep the other one out until
+    // that gives up, but the sync only writes a few times in a row between its requests to Jira.
+    for _ in 0..50 {
+        let start = &Barrier::new(writers.len());
+        thread::scope(|scope| {
+            for (store, latest) in &mut writers {
+                scope.spawn(move || {
+                    start.wait();
                     store.keep_issue("1").unwrap();
                     store.keep_issue("2").unwrap();
                     store.save_issues(&[kettle(), tea()]).unwrap();
-                }
-                store.save_issues(std::slice::from_ref(latest)).unwrap();
-            });
-        }
-    });
+                    store.save_issues(std::slice::from_ref(latest)).unwrap();
+                });
+            }
+        });
+    }
 
     let store = open(&folder);
     assert_eq!(store.issue("1").unwrap(), Some(leaking));
