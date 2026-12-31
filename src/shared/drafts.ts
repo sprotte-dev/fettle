@@ -9,7 +9,7 @@ import {
   type DraftField,
   type Edit,
 } from "../backend";
-import { changedIn, savedValue, withValue } from "./filled";
+import { changedIn, valueAfter, withValue } from "./filled";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -117,9 +117,10 @@ export class Drafts {
    */
   async follow(issueId: string, edit: Edit) {
     const changed = changedIn(edit);
+    if (changed.length === 0) return;
     try {
       const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
-      if (forms.length === 0 || changed.length === 0) return;
+      if (forms.length === 0) return;
       await Promise.all(forms.map((field) => this.read(issueId, field)));
       const issue = await readIssue(issueId);
       for (const field of forms) {
@@ -128,7 +129,7 @@ export class Drafts {
         const own = draft?.status?.fields?.filter(({ id }) => changed.includes(id));
         if (!entry || !draft || !issue || !own?.length) continue;
         const base = own.reduce(
-          (known, field) => withValue(known, field, savedValue(issue, field.id)),
+          (known, field) => withValue(known, field, valueAfter(edit, known, field, issue)),
           draft.base ?? [],
         );
         this.replace(entry, { ...draft, base });

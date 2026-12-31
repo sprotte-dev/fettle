@@ -1,6 +1,15 @@
 // The values that the user has filled in for the fields of a form.
-import type { Edit, Field, FieldValue, FilledField, FormField, IssueDetails } from "../backend";
+import type {
+  Choice,
+  Edit,
+  Field,
+  FieldValue,
+  FilledField,
+  FormField,
+  IssueDetails,
+} from "../backend";
 import { trim } from "../editor/document";
+import { isPerson } from "./fieldText";
 import { valueIn } from "./listFields";
 
 export const REQUIRED = "Jira requires this.";
@@ -40,6 +49,27 @@ export function changedIn(edit: Edit): string[] {
     default:
       return [edit.field];
   }
+}
+
+/**
+ * What the user knows about a field that they have just changed. Where they only add and remove
+ * single entries, the issue can have others that they have not seen.
+ */
+export function valueAfter(
+  edit: Edit,
+  known: FilledField[],
+  { id, type }: Field,
+  issue: IssueDetails,
+): FieldValue | null {
+  if (edit.field !== "entries" && edit.field !== "labels") return savedValue(issue, id);
+  const toChoice = (entry: string | Choice) =>
+    typeof entry === "string" ? { id: entry, name: entry } : entry;
+  const [added, removed] = [edit.value.added, edit.value.removed].map((all) => all.map(toChoice));
+  const before = valueOf(known, id);
+  const entries = before?.kind === "people" || before?.kind === "choices" ? before.content : [];
+  const isChanged = (entry: Choice) => [...added, ...removed].some(({ id }) => id === entry.id);
+  const content = [...entries.filter((entry) => !isChanged(entry)), ...added];
+  return content.length > 0 ? { kind: isPerson(type) ? "people" : "choices", content } : null;
 }
 
 /** `null` empties the field. */

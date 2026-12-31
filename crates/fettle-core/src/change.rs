@@ -101,8 +101,8 @@ impl NewStatus {
         }
     }
 
-    /// What the user knows about the issue once Jira has refused this change. That includes fields
-    /// that have arrived nevertheless and the one change of someone else that a conflict names, but
+    /// What the user knows about the issue once Jira has refused this change. That includes what
+    /// has arrived nevertheless and the one change of someone else that a conflict names, but
     /// no others, so that trying again does not silently replace them.
     pub(crate) fn after_refusal(
         &self,
@@ -112,7 +112,9 @@ impl NewStatus {
     ) {
         let status = &in_jira.issue.status;
         let mut is_unnamed = is_conflict;
-        if is_unnamed && status.id != self.id && status.id != before.id {
+        if status.id == self.id {
+            before.status = status.clone();
+        } else if is_unnamed && status.id != before.id {
             before.status = status.clone();
             is_unnamed = false;
         }

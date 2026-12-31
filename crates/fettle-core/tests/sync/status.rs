@@ -6,6 +6,7 @@ use fettle_core::{
     issue::Person,
     sync::Syncer,
 };
+use jiff::SignedDuration;
 use serde_json::{Value, json};
 
 use crate::{
@@ -412,4 +413,36 @@ async fn a_rejected_status_knows_what_the_user_has_done_since() {
     sync(&mut syncer).await;
     assert!(is_settled(&setup));
     assert_eq!(in_jira(&setup), ("3".into(), json!(SAM), json!("Works")));
+}
+
+#[tokio::test]
+async fn a_conflict_only_covers_the_value_that_it_names() {
+    let (setup, mut syncer) = setup().await;
+    let mut newer = setup.store().issue("1").unwrap().unwrap();
+    change(&setup, to("3", vec![reviewer(me())]));
+    let review_by = |id: &str, name: &str| {
+        meanwhile(&setup, |issue| {
+            issue.fields["customfield_7"] = json!({ "accountId": id, "displayName": name });
+        });
+    };
+    review_by(SAM, "Sam Potter");
+    // Another load has already saved what comes after that.
+    newer.issue.updated += SignedDuration::from_hours(1);
+    let kim = Person {
+        id: "kim".into(),
+        name: "Kim Lee".into(),
+        ..sam()
+    };
+    newer.content.as_mut().unwrap().fields = Some(vec![reviewer(kim)]);
+    setup.store().save_issues(&[newer]).unwrap();
+    sync(&mut syncer).await;
+
+    let rejected = || setup.store().changes().unwrap().rejected.remove(0);
+    let news = "Someone else changed Reviewer to Sam Potter.";
+    assert_eq!(rejected().rejection.reason, news);
+    review_by("kim", "Kim Lee");
+    setup.store().retry_change(rejected().id).unwrap();
+    sync(&mut syncer).await;
+    let news = "Someone else changed Reviewer to Kim Lee.";
+    assert_eq!(rejected().rejection.reason, news);
 }

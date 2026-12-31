@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import * as api from "../backend";
 import { blank, NewIssueStore } from "../create/newIssue";
-import { backend, useBackend } from "../testing";
+import { backend, ISSUES, STATUSES, useBackend } from "../testing";
 import { Drafts } from "./drafts";
 
 useBackend();
@@ -40,6 +40,24 @@ test("forgets a draft that cannot be read", async () => {
   await drafts.flushAll();
   expect(backend.drafts).toEqual({});
   expect(drafts.state("2", "status:3")).toEqual({ draft: null, error: undefined });
+});
+
+test("adding a label does not tell a form about the labels of someone else", async () => {
+  const labels = { id: "labels", name: "Labels", type: "choices" } as const;
+  const choices = (...names: string[]) => {
+    return { kind: "choices" as const, content: names.map((name) => ({ id: name, name })) };
+  };
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: ["theirs", "mine"] }));
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: { ...STATUSES[2], fields: [{ ...labels, value: choices("form") }] },
+    before: null,
+    base: [],
+  };
+  const drafts = new Drafts(backend.session.account!);
+  await drafts.follow("2", { field: "labels", value: { added: ["mine"], removed: [] } });
+  await drafts.flushAll();
+  expect(backend.drafts["status:3 2"].base).toEqual([{ ...labels, value: choices("mine") }]);
 });
 
 test("a later saved issue supersedes an earlier failed write", async () => {

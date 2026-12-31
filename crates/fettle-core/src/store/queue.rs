@@ -220,14 +220,16 @@ impl Store {
         let releases = touched_by(&transaction, &change.edit)?;
         match outcome {
             Outcome::Rejected { rejection, current } => {
-                let mut in_jira = None;
+                // The reason is about `current`, even if a newer version is saved by now.
+                let mut in_jira = current;
                 if user.is_some() {
-                    if let Some(current) = current {
-                        save_issue(&transaction, &current)?;
+                    if let Some(current) = &in_jira {
+                        save_issue(&transaction, current)?;
+                    } else {
+                        in_jira = issue_in_jira(&transaction, &change.issue_id)?.map(Box::new);
                     }
-                    in_jira = issue_in_jira(&transaction, &change.issue_id)?;
                 }
-                reject(&transaction, change, &rejection, in_jira.as_ref())?;
+                reject(&transaction, change, &rejection, in_jira.as_deref())?;
             }
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
