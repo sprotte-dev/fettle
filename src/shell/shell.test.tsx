@@ -8,6 +8,7 @@ import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "..
 import { App } from "./App";
 import {
   backend,
+  EMPTY_CONTENT,
   finishSync,
   issue,
   ISSUES,
@@ -525,6 +526,10 @@ test("lets the user change what was filled in for a status that Jira has refused
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
   const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
+  // The user has not heard of what is in Jira now.
+  const before: Edit = { field: "status", value: STATUSES[0] };
+  backend.changes.rejected[0].before = before;
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
   // Someone else has finished the issue already.
   backend.transitions = [];
   const user = await renderApp();
@@ -540,6 +545,7 @@ test("lets the user change what was filled in for a status that Jira has refused
     ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
     ["discard_change", 7],
   ]);
+  expect(backend.before).toEqual([{ ...before, value: { ...STATUSES[0], fields: [] } }]);
 });
 
 test("keeps what a rejected status contains when there is an unfinished form as well", async () => {

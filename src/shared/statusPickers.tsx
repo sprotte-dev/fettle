@@ -129,6 +129,8 @@ interface QuestionProps extends PickerProps {
   transition: Transition;
   /** What the user has filled in before. */
   given?: NewStatus;
+  /** What the user knew about the issue then. */
+  before?: Edit | null;
   /** Runs once the change is safe. */
   onSaved?: () => Promise<unknown>;
 }
@@ -161,6 +163,7 @@ export function TransitionQuestions({
 
 function ResolutionPicker({
   issue,
+  before,
   transition: { to, resolutions, optional },
   anchor,
   onSaved,
@@ -185,7 +188,7 @@ function ResolutionPicker({
       onChoose={(resolution) =>
         run(async () => {
           const edit: Edit = { field: "status", value: { ...to, resolution } };
-          await saveEdit(account, issue.id, edit, statusOf(issue));
+          await saveEdit(account, issue.id, edit, before ?? statusOf(issue));
           await onSaved?.();
         })
       }

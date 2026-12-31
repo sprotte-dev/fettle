@@ -1,5 +1,5 @@
 // The values that the user has filled in for the fields of a form.
-import type { Field, FieldValue, FilledField, FormField, IssueDetails } from "../backend";
+import type { Edit, Field, FieldValue, FilledField, FormField, IssueDetails } from "../backend";
 import { trim } from "../editor/document";
 import { valueIn } from "./listFields";
 
@@ -24,6 +24,21 @@ export function savedValue(issue: IssueDetails, id: string): FieldValue | null {
       return description && { kind: "longText", content: description };
     default:
       return valueOf(content?.fields ?? [], id) ?? valueIn(issue, id) ?? null;
+  }
+}
+
+/** The IDs of the fields that an edit changes, as forms call them. */
+export function changedIn(edit: Edit): string[] {
+  switch (edit.field) {
+    case "status":
+      return (edit.value.fields ?? []).map(({ id }) => id);
+    case "field":
+    case "entries":
+      return [edit.value.id];
+    case "due":
+      return ["duedate"];
+    default:
+      return [edit.field];
   }
 }
 

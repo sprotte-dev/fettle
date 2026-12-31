@@ -68,7 +68,8 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
-    /// Tries a rejected change once more, now on top of what Jira has.
+    /// Tries a rejected change once more, now on top of what Jira has. A status with fields only
+    /// replaces what the user knows about.
     pub fn retry_change(&mut self, id: i64) -> Result<(), StoreError> {
         let transaction = self.write()?;
         let change = transaction
@@ -91,7 +92,10 @@ impl Store {
             }
             Some(change) => {
                 transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                add(&transaction, &change.issue_id, change.edit, None)?;
+                let before = change
+                    .before
+                    .filter(|_| matches!(change.edit, Edit::Status(_)));
+                add(&transaction, &change.issue_id, change.edit, before)?;
             }
             None => {}
         }
@@ -228,12 +232,14 @@ impl Store {
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
                     save_applied(&transaction, &current, user)?;
+                    tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
             Outcome::Applied(comment) => {
                 if let Some(user) = remove()? {
                     apply(&transaction, change, comment, user)?;
+                    tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
@@ -314,6 +320,23 @@ fn save_applied(db: &Connection, details: &IssueDetails, user: &Person) -> Resul
     Ok(())
 }
 
+/// The status that the user has set now is no change of someone else for those that were rejected.
+fn tell_rejected(db: &Connection, change: &Change) -> Result<(), StoreError> {
+    let Edit::Status(new) = &change.edit else {
+        return Ok(());
+    };
+    for mut other in rejected(db, &change.account, &change.issue_id)? {
+        if let Some(Edit::Status(before)) = &mut other.before {
+            new.add_to(before);
+            db.execute(
+                "UPDATE changes SET before = ?2 WHERE id = ?1",
+                params![other.id, json(&other.before)],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn reject(
     db: &Connection,
     change: &Change,
@@ -325,9 +348,18 @@ fn reject(
     let later = unsent(db, &change.account)?
         .into_iter()
         .find(|later| later.id > change.id && later.is_about_the_same(change));
+    let known = |is_conflict| {
+        let mut before = change.before.clone();
+        if let (Edit::Status(new), Some(Edit::Status(before)), Some(in_jira)) =
+            (&change.edit, &mut before, in_jira)
+        {
+            new.after_refusal(before, in_jira, is_conflict);
+        }
+        before
+    };
     if let Some(later) = later {
         let before = match &change.edit {
-            Edit::Status(new) => new.before_both(change.before.clone(), later.before),
+            Edit::Status(new) => new.before_both(known(false), later.before),
             _ => change.before.clone(),
         };
         db.execute(
@@ -341,8 +373,13 @@ fn reject(
     }
     // An edit the user has replaced in the meantime gets its own attempt.
     db.execute(
-        "UPDATE changes SET rejection = ?3 WHERE id = ?1 AND revision = ?2",
-        params![change.id, change.revision, json(rejection)],
+        "UPDATE changes SET rejection = ?3, before = ?4 WHERE id = ?1 AND revision = ?2",
+        params![
+            change.id,
+            change.revision,
+            json(rejection),
+            known(rejection.is_conflict).as_ref().map(json),
+        ],
     )?;
     Ok(())
 }
@@ -353,6 +390,16 @@ pub(super) fn unsent(db: &Connection, account: &str) -> Result<Vec<Change>, Stor
         db.prepare("SELECT * FROM changes WHERE rejection IS NULL AND account = ?1 ORDER BY id")?;
     let changes = query
         .query_map([account], read_change)?
+        .collect::<Result<_, _>>()?;
+    Ok(changes)
+}
+
+fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change>, StoreError> {
+    let mut query = db.prepare(
+        "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
+    )?;
+    let changes = query
+        .query_map([account, issue_id], read_change)?
         .collect::<Result<_, _>>()?;
     Ok(changes)
 }
@@ -393,16 +440,13 @@ fn add(
 
     // A new decision replaces an earlier one that did not work out, but never a text or what was
     // filled in for a status.
-    let mut query = db.prepare(
-        "SELECT * FROM changes WHERE rejection IS NOT NULL AND account = ?1 AND issue_id = ?2",
-    )?;
-    let rejected: Vec<Change> = query
-        .query_map([&new.account, &new.issue_id], read_change)?
-        .collect::<Result<_, _>>()?;
     let is_replaced = |change: &&Change| {
         change.is_about_the_same(&new) && !change.edit.would_get_lost(&new.edit, Some(&details))
     };
-    for change in rejected.iter().filter(is_replaced) {
+    for change in rejected(db, &new.account, &new.issue_id)?
+        .iter()
+        .filter(is_replaced)
+    {
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 

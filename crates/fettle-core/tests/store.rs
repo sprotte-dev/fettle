@@ -363,7 +363,7 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     let status: NewStatus = serde_json::from_value(status).unwrap();
     let filled = Draft {
         text: String::new(),
-        base: Some(status.clone()),
+        base: Some(status.fields.clone()),
         status: Some(status),
         ..draft.clone()
     };

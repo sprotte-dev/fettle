@@ -133,6 +133,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
         <TransitionQuestions
           {...picker}
           given={status}
+          before={change.before}
           onSaved={dismiss}
           onClose={() => setPicker(undefined)}
         />

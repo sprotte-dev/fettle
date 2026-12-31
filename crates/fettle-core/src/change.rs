@@ -1,6 +1,10 @@
 //! Changes the user makes in Fettle, from the key press until Jira has them.
 
-use std::{collections::BTreeSet, mem::discriminant, ops::Deref};
+use std::{
+    collections::BTreeSet,
+    mem::{self, discriminant},
+    ops::Deref,
+};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -79,6 +83,48 @@ impl NewStatus {
             .iter()
             .find(|filled| filled.field.id == field_id)?;
         Some(&filled.value)
+    }
+
+    fn set(&mut self, field: &Field, value: Option<FieldValue>) {
+        self.fields.retain(|filled| filled.field.id != field.id);
+        self.fields.extend(value.map(|value| FilledField {
+            field: field.clone(),
+            value,
+        }));
+    }
+
+    /// What the user knows about the issue once this change is in Jira.
+    pub(crate) fn add_to(&self, before: &mut Self) {
+        before.status = self.status.clone();
+        for FilledField { field, value } in &self.fields {
+            before.set(field, Some(value.clone()));
+        }
+    }
+
+    /// What the user knows about the issue once Jira has refused this change. That includes fields
+    /// that have arrived nevertheless and the one change of someone else that a conflict names, but
+    /// no others, so that trying again does not silently replace them.
+    pub(crate) fn after_refusal(
+        &self,
+        before: &mut Self,
+        in_jira: &IssueDetails,
+        is_conflict: bool,
+    ) {
+        let status = &in_jira.issue.status;
+        let mut is_unnamed = is_conflict;
+        if is_unnamed && status.id != self.id && status.id != before.id {
+            before.status = status.clone();
+            is_unnamed = false;
+        }
+        for FilledField { field, value } in &self.fields {
+            let now = in_jira.value_of(&field.id);
+            let is_known = is_same_content(now.as_ref(), before.value_of(&field.id));
+            if is_same_content(now.as_ref(), Some(value))
+                || (!is_known && mem::take(&mut is_unnamed))
+            {
+                before.set(field, now);
+            }
+        }
     }
 
     /// What Jira had before this change and a later one, by what each of them started with. The
@@ -527,10 +573,10 @@ pub struct Draft {
     /// Only for the form of a status, which has no text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<NewStatus>,
-    /// What the issue had when the user opened this form. `None` when an older version of Fettle
-    /// has saved it.
+    /// What the issue had in the fields of this form when the user first opened it. `None` when an
+    /// older version of Fettle has saved it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base: Option<NewStatus>,
+    pub base: Option<Vec<FilledField>>,
     /// What the field contained when the user began to write. `None` for a comment. For the form of
     /// a status, the rejected change that it started with.
     pub before: Option<Edit>,

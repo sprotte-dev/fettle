@@ -32,6 +32,8 @@ interface Props {
   transition: Transition;
   /** What the user has filled in before. */
   given?: NewStatus;
+  /** What the user knew about the issue then. */
+  before?: Edit | null;
   /** What the user has just chosen. */
   chosen?: Resolution;
   /** Runs once the change is safe. */
@@ -48,7 +50,7 @@ interface Filled {
 }
 
 interface Opened extends DraftState {
-  /** The issue at that time. Missing when it cannot be read. */
+  /** The issue at that time. `undefined` when it cannot be read. */
   saved?: IssueDetails | null;
 }
 
@@ -63,9 +65,8 @@ export function StatusForm(props: Props) {
   /** When the form opens. Later on, it only repeats what is in the form. */
   const [kept, setKept] = useState<Opened>();
   useEffect(() => {
-    Promise.all([readIssue(issueId), drafts.read(issueId, field)]).then(
+    void Promise.all([readIssue(issueId).catch(() => undefined), drafts.read(issueId, field)]).then(
       ([saved]) => setKept({ ...drafts.state(issueId, field), saved }),
-      (error) => setKept({ error: String(error) }),
     );
     return () => {
       void drafts.flush();
@@ -87,7 +88,7 @@ function stillAsked({ fields = [], resolution }: Partial<Filled>, props: FormPro
   const known = [...askedBy(transition), ...(given?.fields ?? [])];
   const isAsked = ({ id, type }: FilledField) => {
     const field = known.find((field) => field.id === id);
-    return field ? field.type === type : !!saved && savedValue(saved, id) !== null;
+    return field ? field.type === type : !saved || savedValue(saved, id) !== null;
   };
   return {
     fields: fields.filter(isAsked),
@@ -110,18 +111,16 @@ function continued(draft: Draft, start: Filled, props: FormProps): Filled {
 }
 
 /**
- * What the issue had when the user began, so that nobody's later change is replaced unnoticed. Jira
- * only asks for empty fields, so all but those of a rejected change were empty.
+ * What the user knows about the issue, so that nobody's change is replaced unnoticed. The status is
+ * the one that the user has just seen, but the form does not show what others have filled in since
+ * it was first opened. Jira only asks for empty fields.
  */
-function baseOf({ issue, given, kept: { draft, saved } }: FormProps): NewStatus {
-  if (draft?.base && isContinued(draft, given)) return draft.base;
-  const rejected = given?.fields ?? [];
-  const known = rejected.flatMap(({ id, name, type }): FilledField[] => {
-    const value = saved ? savedValue(saved, id) : null;
-    return value ? [{ id, name, type, value }] : [];
-  });
-  const others = (draft?.base?.fields ?? []).filter(({ id }) => !valueOf(rejected, id));
-  return { ...issue.status, fields: [...known, ...others] };
+function baseOf({ issue, given, before, kept: { draft } }: FormProps): NewStatus {
+  const { fields = [], ...status }: NewStatus =
+    before?.field === "status" ? before.value : issue.status;
+  if (draft && isContinued(draft, given)) return { ...status, fields: draft.base ?? fields };
+  const others = (draft?.base ?? []).filter(({ id }) => !valueOf(given?.fields ?? [], id));
+  return { ...status, fields: [...fields, ...others] };
 }
 
 const startedWith = (given: NewStatus | undefined): Edit | null =>
@@ -172,7 +171,9 @@ function Form(props: FormProps) {
     // One that nobody has seen must not be replaced.
     if (filled === first || !isReadable) return;
     const status = { ...to, ...filled };
-    const next = isChanged ? { text: "", status, base, before: startedWith(given) } : null;
+    const next = isChanged
+      ? { text: "", status, base: base.fields, before: startedWith(given) }
+      : null;
     drafts.change(issue.id, statusForm(to.id), next);
     // Only what the user does counts as input, not a new version of the issue.
     // oxlint-disable-next-line react-hooks/exhaustive-deps

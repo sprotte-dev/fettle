@@ -2,13 +2,14 @@
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
 import {
   readDraft,
+  readIssue,
   saveDraft,
   unfinishedFields,
   type Draft,
   type DraftField,
   type Edit,
 } from "../backend";
-import { withValue } from "./filled";
+import { changedIn, savedValue, withValue } from "./filled";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -112,22 +113,28 @@ export class Drafts {
 
   /**
    * Notes in the unfinished forms of the issue what the user has changed elsewhere. Otherwise it
-   * would look like the change of someone else.
+   * would look like the change of someone else. Never fails, because that is all that can happen.
    */
   async follow(issueId: string, edit: Edit) {
-    if (edit.field !== "status" && edit.field !== "field") return;
-    const changed = edit.field === "field" ? [edit.value] : (edit.value.fields ?? []);
-    const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
-    await Promise.all(forms.map((field) => this.read(issueId, field)));
-    for (const entry of this.entries.values()) {
-      const { draft } = entry.state;
-      if (entry.issueId !== issueId || !draft?.base) continue;
-      const status = edit.field === "status" ? edit.value : draft.base;
-      const fields = changed.reduce(
-        (known, field) => withValue(known, field, field.value),
-        draft.base.fields ?? [],
-      );
-      this.replace(entry, { ...draft, base: { ...status, fields } });
+    const changed = changedIn(edit);
+    try {
+      const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
+      if (forms.length === 0 || changed.length === 0) return;
+      await Promise.all(forms.map((field) => this.read(issueId, field)));
+      const issue = await readIssue(issueId);
+      for (const field of forms) {
+        const entry = this.entries.get(keyOf(issueId, field));
+        const draft = entry?.state.draft;
+        const own = draft?.status?.fields?.filter(({ id }) => changed.includes(id));
+        if (!entry || !draft || !issue || !own?.length) continue;
+        const base = own.reduce(
+          (known, field) => withValue(known, field, savedValue(issue, field.id)),
+          draft.base ?? [],
+        );
+        this.replace(entry, { ...draft, base });
+      }
+    } catch {
+      // The form still works.
     }
   }
 

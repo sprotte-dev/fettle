@@ -363,3 +363,53 @@ async fn a_newer_status_keeps_what_its_own_fields_contained() {
     assert!(is_settled(&setup));
     assert_eq!(in_jira(&setup), ("2".into(), json!(me().id), json!("New")));
 }
+
+#[tokio::test]
+async fn trying_again_only_replaces_what_the_user_knows_about() {
+    let (setup, mut syncer) = setup().await;
+    let rejected = |setup: &Setup| setup.store().changes().unwrap().rejected.remove(0);
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, to("3", vec![reviewer(me()), notes("Works")]));
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    // The message says nothing about this.
+    meanwhile(&setup, |issue| {
+        issue.status = "2".into();
+        issue.fields["customfield_7"] = json!({ "accountId": SAM, "displayName": "Sam Potter" });
+        issue.fields["customfield_8"] = json!("Leaks");
+    });
+    sync(&mut syncer).await;
+
+    for news in [
+        "Someone else changed the status to In Progress.",
+        "Someone else changed Reviewer to Sam Potter.",
+        "Someone else changed Notes to Leaks.",
+    ] {
+        setup.store().retry_change(rejected(&setup).id).unwrap();
+        sync(&mut syncer).await;
+        assert_eq!(rejected(&setup).rejection.reason, news);
+        assert_eq!(in_jira(&setup), ("2".into(), json!(SAM), json!("Leaks")));
+    }
+    setup.store().retry_change(rejected(&setup).id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    let own = ("3".into(), json!(me().id), json!("Works"));
+    assert_eq!(in_jira(&setup), own);
+}
+
+#[tokio::test]
+async fn a_rejected_status_knows_what_the_user_has_done_since() {
+    let (setup, mut syncer) = setup().await;
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, to("3", vec![reviewer(sam()), notes("Works")]));
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, to("2", vec![reviewer(me())]));
+    sync(&mut syncer).await;
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    setup.store().retry_change(id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(in_jira(&setup), ("3".into(), json!(SAM), json!("Works")));
+}

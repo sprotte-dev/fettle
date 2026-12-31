@@ -2,7 +2,15 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Edit, FieldType, FieldValue, FilledField, FormField, Issue } from "../backend";
+import type {
+  Edit,
+  FieldType,
+  FieldValue,
+  FilledField,
+  FormField,
+  Issue,
+  Status,
+} from "../backend";
 import {
   backend,
   EMPTY_CONTENT,
@@ -350,12 +358,14 @@ const remark = (content: string): FilledField => {
 };
 const optionalOnly = { ...FORM, resolutions: [], fields: [], optional: [REMARK] };
 
+const REVIEW: Status = { id: "4", name: "Review", category: "inProgress" };
+
 /** Someone else fills in the field and changes the status, and a sync brings it. */
 async function fillInMeanwhile(fields: FilledField[]) {
   backend.contents["2"] = { ...EMPTY_CONTENT, fields };
   backend.transitions = [{ ...optionalOnly, optional: [] }];
   backend.issues = (backend.issues as Issue[]).map((issue) =>
-    issue.id === "2" ? { ...issue, status: { ...STATUSES[1], id: "4", name: "Review" } } : issue,
+    issue.id === "2" ? { ...issue, status: REVIEW } : issue,
   );
   await act(() =>
     emit("sync", {
@@ -395,7 +405,7 @@ test("a form tells what the issue had when it was opened, also after a restart",
 
   await waitFor(() => expect(backend.requests).toHaveLength(1));
   expect(backend.requests).toMatchObject([["2", { value: { fields: [remark("Mine")] } }]]);
-  expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
+  expect(backend.before).toEqual([{ field: "status", value: { ...REVIEW, fields: [] } }]);
 });
 
 test("a form of an older version does not replace what someone else has filled in", async () => {
@@ -417,24 +427,23 @@ test("a form of an older version does not replace what someone else has filled i
 });
 
 test("what the user changes elsewhere is nothing that someone else has done", async () => {
-  backend.transitions = [
-    optionalOnly,
-    { ...optionalOnly, to: STATUSES[0], optional: [] },
-    { ...optionalOnly, to: STATUSES[1], optional: [] },
-  ];
+  const priority: FormField = { ...field("priority", "Priority", "choice"), isRequired: false };
+  backend.transitions = [{ ...optionalOnly, optional: [priority] }];
+  backend.options = { priority: [{ id: "1", name: "Highest" }] };
   const user = await renderApp();
   let form = await openOptional(user);
-  await user.click(form.getByRole("button", { name: "Remark: not set" }));
-  await user.keyboard("Mine{Enter}");
+  await user.click(form.getByRole("button", { name: "Priority: not set" }));
+  await user.click(await screen.findByRole("option", { name: "Highest" }));
   closeForm();
-  await user.keyboard("s");
-  await user.click(await screen.findByRole("option", { name: "To Do" }));
-  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  await user.keyboard("p");
+  await user.click(await screen.findByRole("option", { name: "Low" }));
+  await waitFor(() => expect(backend.drafts["status:3 2"].base).toHaveLength(1));
 
   form = await openOptional(user);
   await user.click(form.getByRole("button", { name: /^Change status/ }));
   await waitFor(() => expect(backend.requests).toHaveLength(2));
-  expect(backend.before[1]).toEqual({ field: "status", value: { ...STATUSES[0], fields: [] } });
+  const value = { kind: "choices", content: [{ id: "3", name: "Low" }] };
+  expect(backend.before[1]).toMatchObject({ value: { fields: [{ id: "priority", value }] } });
 });
 
 test("every picker tells what the field contained when it was opened", async () => {
