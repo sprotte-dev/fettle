@@ -1,11 +1,19 @@
-import { useState, type KeyboardEvent } from "react";
-import { about, type ListField, type Session, type SyncStatus } from "../backend";
+import { useEffect, useState, type KeyboardEvent } from "react";
+import {
+  about,
+  readAutostart,
+  setAutostart,
+  type Autostart,
+  type ListField,
+  type Session,
+  type SyncStatus,
+} from "../backend";
 import { shortDay } from "../shared/dates";
 import { useListFields } from "../shared/listFields";
 import { OWN_FIELDS, useMainFields } from "../shared/mainFields";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
-import { LOGIN_STORE } from "../shared/system";
+import { BACKGROUND, COMPUTER, LOGIN_STORE, STARTUP_SETTINGS } from "../shared/system";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
 import { useUpdates } from "./updates";
 import { expiresSoon, lastDay, needsLogin } from "./useSession";
@@ -90,6 +98,7 @@ export function Settings(props: Props) {
           <h2>Appearance</h2>
           <AppearanceChoice />
         </section>
+        <AutostartSettings />
         <section aria-label="About">
           <h2>{info ? `Fettle ${info.version}` : "Fettle"}</h2>
           {info?.canUpdate && <UpdateSettings onUpdate={onUpdate} />}
@@ -162,6 +171,54 @@ function Account({ session, sync, onLogin, onRenewLogin, onLogOut }: Props) {
         </div>
       );
   }
+}
+
+/** Shows nothing when this Fettle cannot do it. */
+function AutostartSettings() {
+  const [state, setState] = useState<Autostart>(null);
+  const [error, setError] = useState<string>();
+
+  useEffect(() => {
+    // The user may come back from the settings of the system.
+    const read = () => readAutostart().then(setState, () => {});
+    void read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, []);
+
+  async function choose(isOn: boolean) {
+    setError(undefined);
+    try {
+      setState(await setAutostart(isOn));
+    } catch (error) {
+      setError(String(error));
+    }
+  }
+
+  if (!state) return null;
+  const hint =
+    state === "blocked"
+      ? `This is turned off in ${STARTUP_SETTINGS}. Turn it on there.`
+      : `Fettle then waits ${BACKGROUND}, without its window, and shows notifications.`;
+  return (
+    <section aria-label="Startup">
+      <h2>Startup</h2>
+      <div className="line">
+        <label>
+          <input
+            type="checkbox"
+            checked={state === "on"}
+            disabled={state === "blocked"}
+            onChange={(event) => choose(event.target.checked)}
+          />
+          Open Fettle when you log in to {COMPUTER}
+        </label>
+      </div>
+      <p className="path" role="status">
+        {error ?? hint}
+      </p>
+    </section>
+  );
 }
 
 function UpdateSettings({ onUpdate }: { onUpdate: () => void }) {

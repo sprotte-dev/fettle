@@ -407,7 +407,8 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 **It feels right**
 
 - [x] Keep running in the tray after the window is closed, and start only once
-- [x] Notifications that open an issue, and the number of unread issues on the taskbar
+- [x] Notifications that open an issue, and the number of unread issues on the taskbar and the tray icon
+- [x] Open Fettle after the login to the computer, as a setting that is off at first, also on the Mac
 - [x] Texts that say "Keychain", "Finder" or "this Mac"
 - [x] Decide between the title bar of Windows and one of our own: it stays the one of Windows, in the colors of Fettle's theme
 - [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
@@ -420,7 +421,7 @@ Same codebase, in three steps. Code for only one of them lives in files named `m
 - [x] Account in Partner Center and the name "Fettle"
 - [ ] Page in the Store: description, screenshots, a demo account on the test site for Microsoft's check
 - [ ] First release in the Store, public right away. Then README and website.
-- [ ] Tony tries it on a real PC
+- [x] Tony tries it on a real PC
 
 ### The signature on Windows
 
@@ -564,3 +565,4 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 | 2026-12-30 | The user tells Fettle the last day of a token | Jira does not tell it to an app, and a reminder is better than a login that stops working |
 | 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |
 | 2026-12-30 | Optional fields of a status only appear on request when Jira requires nothing or only a resolution | Changing a status has to stay one step, and an unfinished form still opens by itself, so nothing gets lost |
+| 2026-12-31 | Fettle asks macOS (`SMAppService`) and Windows (`StartupTask`) itself to open it after the login, without the plugin of Tauri | Both show Fettle in their own settings that way, and the plugin does not know apps from the Microsoft Store |

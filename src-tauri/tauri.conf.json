@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "Fettle",
+        "visible": false,
         "width": 1200,
         "height": 760,
         "minWidth": 560,

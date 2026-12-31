@@ -29,18 +29,22 @@ pub struct NewVersion {
     notes: String,
 }
 
-/// Whether this version of Fettle can be updated. If the program does not run from its app, an
-/// update would replace the whole folder around it or, on Windows, install a second Fettle.
-pub fn can_update(app: &AppHandle) -> bool {
+/// Whether the program runs from its app or, on Windows, from where the installer has put it.
+pub fn is_installed() -> bool {
     let program = env::current_exe().unwrap_or_default();
-    let is_installed = if cfg!(windows) {
+    if cfg!(windows) {
         program.with_file_name("uninstall.exe").exists()
     } else {
         program.to_string_lossy().contains(".app/Contents/MacOS/")
-    };
+    }
+}
+
+/// Whether this version of Fettle can be updated. Without being installed, an update would replace
+/// the whole folder around it or, on Windows, install a second Fettle.
+pub fn can_update(app: &AppHandle) -> bool {
     let updater = app.config().plugins.0.get("updater");
     let key = updater.and_then(|updater| updater["pubkey"].as_str());
-    is_installed && key.is_some_and(|key| !key.is_empty())
+    is_installed() && key.is_some_and(|key| !key.is_empty())
 }
 
 /// Asks GitHub for the latest release.

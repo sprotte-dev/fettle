@@ -575,3 +575,37 @@ test("keeps the chosen appearance", async () => {
   await user.click(screen.getByRole("radio", { name: "Like the system" }));
   expect(document.documentElement.style.colorScheme).toBe("");
 });
+
+test("opens Fettle with the computer only if the user wants that", async () => {
+  backend.autostart = "off";
+  const user = await renderApp();
+  const settings = within(await openSettings(user));
+  const choice = await settings.findByRole<HTMLInputElement>("checkbox", {
+    name: "Open Fettle when you log in to this Mac",
+  });
+  expect(choice.checked).toBe(false);
+  await user.click(choice);
+  await waitFor(() => expect(choice.checked).toBe(true));
+  expect(backend.autostart).toBe("on");
+
+  backend.onSetAutostart = () => {
+    throw "macOS says no";
+  };
+  await user.click(choice);
+  await settings.findByText("macOS says no");
+  expect(choice.checked).toBe(true);
+});
+
+test("says where the system has turned off opening Fettle, and notices when that changes", async () => {
+  backend.autostart = "blocked";
+  const user = await renderApp();
+  const settings = within(await openSettings(user));
+  await settings.findByText(/turned off in System Settings/);
+  const choice = settings.getByRole<HTMLInputElement>("checkbox", { name: /^Open Fettle when/ });
+  expect(choice.disabled).toBe(true);
+
+  backend.autostart = "on";
+  fireEvent.focus(window);
+  await waitFor(() => expect(choice.checked).toBe(true));
+  expect(choice.disabled).toBe(false);
+});

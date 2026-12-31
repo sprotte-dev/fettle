@@ -1116,6 +1116,17 @@ export const createToken = () =>
 
 export const about = () => invoke<About>("about");
 
+/**
+ * Whether Fettle opens when the user logs in to the computer. "blocked" means that they have turned
+ * it off in the settings of the system, and `null` that this Fettle is not installed.
+ */
+export type Autostart = "on" | "off" | "blocked" | null;
+
+export const readAutostart = () => invoke<Autostart>("read_autostart");
+
+/** Returns what it is afterwards. */
+export const setAutostart = (isOn: boolean) => invoke<Autostart>("set_autostart", { isOn });
+
 /** Asks GitHub for a newer version of Fettle. */
 export const findUpdate = () => invoke<NewVersion | null>("find_update");
 
