@@ -42,10 +42,9 @@ export const isForSeveral = (type: FieldType) => type === "versions" || type ===
 
 /** The issues that the user has selected in a list. */
 export interface Ticked {
+  /** Empty when the list hides all of them. Then nothing can change. */
   issues: Issue[];
   has: (issue: Issue) => boolean;
-  /** Keeps them selected, even if a change that comes now takes them out of the list. */
-  keep: (ids: string[]) => void;
 }
 
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
@@ -136,7 +135,7 @@ export type Direction = Side | Vertical;
 /** What the list or board on the screen offers. */
 export interface View {
   selected?: Issue;
-  /** What the user has selected to change it together. Missing when nothing of it is in reach. */
+  /** What the user has selected to change it together. */
   ticked?: Ticked;
   /** Adds the issue with the focus to them, or takes it out. */
   tick?: () => void;
@@ -257,6 +256,8 @@ export interface Context extends Parts {
   target?: Issue;
   /** Set when a change is for all of them. There are at least two. */
   several?: Ticked;
+  /** Whether everything that a change would be for is hidden. Then `target` is missing. */
+  isHidden: boolean;
   /** Whether the user has chosen it with the mouse. */
   isClicked: boolean;
   /** What was clicked. */
@@ -821,6 +822,8 @@ export function usePickField() {
 const onlyForOne = (name: string) =>
   `"${name}" works for one issue at a time. Clear the selection with ${keyLabel("Escape")} first.`;
 
+const ALL_HIDDEN = `All selected issues are hidden here. Clear the selection with ${keyLabel("Escape")} first.`;
+
 /** Runs actions on whatever is on the screen. */
 export class Actions {
   readonly parts: Parts = {};
@@ -852,6 +855,7 @@ export class Actions {
       issue: chosen,
       target: isForTicked ? ticked.issues[0] : chosen,
       several: isForTicked && ticked.issues.length > 1 ? ticked : undefined,
+      isHidden: isForTicked === true && ticked.issues.length === 0,
       isClicked: issue !== undefined,
       anchor,
     };
@@ -860,8 +864,10 @@ export class Actions {
   /** Returns what to do, which can also be to say why nothing happens. */
   prepare(id: ActionId, context = this.context()) {
     const { name, scope, prepare } = ACTIONS[id];
-    if (!context.several || scope !== "one") return prepare?.(context);
-    return () => context.shell.tell(Promise.reject(onlyForOne(name)));
+    const reason =
+      (scope && context.isHidden && ALL_HIDDEN) ||
+      (scope === "one" && context.several && onlyForOne(name));
+    return reason ? () => context.shell.tell(Promise.reject(reason)) : prepare?.(context);
   }
 
   run(id: ActionId, issue?: Issue, anchor?: Anchor) {

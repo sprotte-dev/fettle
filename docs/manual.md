@@ -153,7 +153,7 @@ The bar below the list says how many issues are selected and what can change in 
 
 For a field with several values, a ✓ marks what all of them have, and "3 of 10" what only some have. A click adds a value to those that do not have it. A click on a ✓ removes it from all of them, and "Remove" or Shift+Enter does so for what only some have. All other values stay. Versions and components belong to a project, so issues of several projects only get what exists in all of them, no matter if something has the same name elsewhere. Fettle names the issues in which a field cannot change.
 
-What a filter or a collapsed group hides stays as it is, and the bar says how many that are. An issue that leaves the list because of your own change stays selected, so that you can go on with the next field. "No longer shown here" in the bar lists these issues and deselects them one by one.
+What a filter or a collapsed group hides stays as it is, and the bar says how many that are. While it hides all selected issues, the keys change nothing. An issue that leaves the list because of your own change stays selected, so that you can go on with the next field. "No longer shown here" in the bar lists these issues and deselects them one by one.
 
 Every issue gets a change of its own, which works without a connection like every other. Either the changes of all issues are saved or none.
 

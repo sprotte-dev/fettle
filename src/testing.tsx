@@ -1002,6 +1002,14 @@ async function answer(command: string, payload: Payload) {
     case "expect_editable":
       if (backend.textWaiting) throw backend.textWaiting;
       return;
+    case "retry_changes": {
+      backend.requests.push([command, payload.ids]);
+      const ids = new Set(payload.ids.map(Number));
+      const { rejected, waiting } = backend.changes;
+      const others = rejected.filter((change) => !ids.has(change.id));
+      backend.changes = { waiting: waiting + rejected.length - others.length, rejected: others };
+      return;
+    }
     case "retry_change":
     case "discard_change": {
       backend.requests.push([command, id]);

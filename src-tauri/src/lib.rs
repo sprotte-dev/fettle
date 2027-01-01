@@ -232,6 +232,7 @@ pub fn run() {
             issue::save_selected_issues,
             issue::flag_edit,
             issue::retry_change,
+            issue::retry_changes,
             issue::expect_editable,
             issue::discard_change,
             issue::unfinished_fields,

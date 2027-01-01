@@ -74,41 +74,14 @@ impl Store {
     /// Tries a rejected change once more, now on top of what Jira has. A status with fields only
     /// replaces what the user knows about. Another change to the same text has to be sent first.
     pub fn retry_change(&mut self, id: i64) -> Result<(), StoreError> {
+        self.retry_changes(&[id])
+    }
+
+    /// Like `retry_change` for several changes. Either all of them wait again or none.
+    pub fn retry_changes(&mut self, ids: &[i64]) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        match rejected_change(&transaction, id)? {
-            // It keeps its mark, in case Jira has it after all.
-            Some(change) if matches!(change.edit, Edit::Comment(_)) => {
-                transaction.execute(
-                    "UPDATE changes SET rejection = NULL, attempts = 0,
-                        may_have_arrived = MAX(may_have_arrived, 1)
-                     WHERE id = ?1",
-                    [id],
-                )?;
-            }
-            Some(mut change) => {
-                // `add` lets the latest edit win, but this one is not the latest.
-                expect_no_waiting_text(&transaction, &change)?;
-                let in_jira: Option<Edit> = transaction.query_row(
-                    "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
-                    [id],
-                    |row| read_json(row, "in_jira"),
-                )?;
-                transaction.execute("DELETE FROM changes WHERE id = ?1", [id])?;
-                // The user knows by now who can read it.
-                if let (Edit::CommentText(new), Some(Edit::CommentText(known))) =
-                    (&mut change.edit, &in_jira)
-                {
-                    new.is_internal = known.is_internal;
-                }
-                let before = match change.edit {
-                    Edit::Status(_) => change.before,
-                    // Without an answer from Jira, nobody else has changed it.
-                    Edit::CommentText(_) => in_jira.or(change.before),
-                    _ => None,
-                };
-                add(&transaction, &change.issue_id, change.edit, before)?;
-            }
-            None => {}
+        for &id in ids {
+            retry(&transaction, id)?;
         }
         Ok(transaction.commit()?)
     }
@@ -369,6 +342,45 @@ fn tell_rejected(db: &Connection, change: &Change) -> Result<(), StoreError> {
                 params![other.id, json(&other.before)],
             )?;
         }
+    }
+    Ok(())
+}
+
+fn retry(db: &Connection, id: i64) -> Result<(), StoreError> {
+    match rejected_change(db, id)? {
+        // It keeps its mark, in case Jira has it after all.
+        Some(change) if matches!(change.edit, Edit::Comment(_)) => {
+            db.execute(
+                "UPDATE changes SET rejection = NULL, attempts = 0,
+                    may_have_arrived = MAX(may_have_arrived, 1)
+                 WHERE id = ?1",
+                [id],
+            )?;
+        }
+        Some(mut change) => {
+            // `add` lets the latest edit win, but this one is not the latest.
+            expect_no_waiting_text(db, &change)?;
+            let in_jira: Option<Edit> = db.query_row(
+                "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
+                [id],
+                |row| read_json(row, "in_jira"),
+            )?;
+            db.execute("DELETE FROM changes WHERE id = ?1", [id])?;
+            // The user knows by now who can read it.
+            if let (Edit::CommentText(new), Some(Edit::CommentText(known))) =
+                (&mut change.edit, &in_jira)
+            {
+                new.is_internal = known.is_internal;
+            }
+            let before = match change.edit {
+                Edit::Status(_) => change.before,
+                // Without an answer from Jira, nobody else has changed it.
+                Edit::CommentText(_) => in_jira.or(change.before),
+                _ => None,
+            };
+            add(db, &change.issue_id, change.edit, before)?;
+        }
+        None => {}
     }
     Ok(())
 }

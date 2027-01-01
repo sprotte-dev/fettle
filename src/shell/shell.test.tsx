@@ -402,7 +402,7 @@ test("explains the same rejected change of several issues together", async () =>
 
   await user.click(alert.getByRole("button", { name: "Try again" }));
   await screen.findByText(/Labels not changed/);
-  expect(backend.requests).toEqual(ids.map((id) => ["retry_change", id]));
+  expect(backend.requests).toEqual([["retry_changes", ids]]);
 });
 
 test("names every kind of rejected change", async () => {

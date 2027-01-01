@@ -3,12 +3,15 @@ import type { Issue } from "../backend";
 import {
   extendTo,
   forgetHidden,
-  noteChanges,
+  endChange,
   NO_TICKS,
   partsOf,
+  settle,
+  startChange,
   tickAll,
   tickTo,
   toggle,
+  undoChange,
   type Ticks,
 } from "./ticks";
 
@@ -17,8 +20,8 @@ const [one, two, three, four, five] = LIST;
 
 const ids = ({ issues }: Ticks) => [...issues.keys()].sort().join("");
 const keys = (issues: Issue[]) => issues.map(({ id }) => id).join("");
-const parts = (ticks: Ticks, all: Issue[], visible = all) => {
-  const { active, away, hidden } = partsOf(ticks, all, visible);
+const parts = (ticks: Ticks, all: Issue[], visible = all, leavesLate = false) => {
+  const { active, away, hidden } = partsOf(ticks, { all, visible, leavesLate });
   return { active: keys(active), away: keys(away), hidden: keys(hidden) };
 };
 
@@ -43,7 +46,7 @@ test("steps with the keyboard extend the range and keep what was ticked before",
 
 test("a range keeps what has left the list", () => {
   let ticks = extendTo(toggle(NO_TICKS, one), LIST, two, one);
-  ticks = noteChanges(extendTo(ticks, LIST, three, two), ["2"]);
+  ticks = startChange(extendTo(ticks, LIST, three, two), ["2"]);
   const without = [one, three, four, five];
   expect(ids(extendTo(ticks, without, four, three))).toBe("1234");
 });
@@ -54,14 +57,32 @@ test("hidden issues are left out of a change, and those in sight are not", () =>
 });
 
 test("an issue stays when the user's own change takes it out, and not when someone else does", () => {
-  const ticks = noteChanges(tickAll(NO_TICKS, [one, two, three]), ["1", "5"]);
+  const ticks = startChange(tickAll(NO_TICKS, [one, two, three]), ["1", "5"]);
   expect(parts(ticks, [three, four])).toEqual({ active: "31", away: "1", hidden: "" });
   // The change has hidden it in this list.
   expect(parts(ticks, LIST, [three])).toEqual({ active: "31", away: "1", hidden: "2" });
 });
 
 test("a new filter hides changed issues on purpose", () => {
-  const ticks = noteChanges(tickAll(NO_TICKS, [one, two]), ["1", "2"]);
+  const ticks = startChange(tickAll(NO_TICKS, [one, two]), ["1", "2"]);
   const filtered = forgetHidden(ticks, [two, three], [three]);
   expect(parts(filtered, [two, three], [three])).toEqual({ active: "1", away: "1", hidden: "2" });
+});
+
+test("what is still in sight after the user's change is only hidden by someone else", () => {
+  const before = tickAll(NO_TICKS, [one, two]);
+  const saving = startChange(before, ["1", "2"]);
+  // Saved, and the first one has left.
+  const ticks = settle(endChange(saving, ["1", "2"]), [two, three]);
+  expect(parts(ticks, [two, three])).toEqual({ active: "21", away: "1", hidden: "" });
+  expect(parts(ticks, [two, three], [three])).toEqual({ active: "1", away: "1", hidden: "2" });
+  expect(parts(ticks, [three])).toEqual({ active: "1", away: "1", hidden: "" });
+  // Only the next sync takes it out of a filter from Jira.
+  expect(parts(ticks, [three], [three], true)).toEqual({ active: "12", away: "12", hidden: "" });
+
+  expect(parts(undoChange(saving, ["1", "2"], before), [three])).toEqual({
+    active: "",
+    away: "",
+    hidden: "",
+  });
 });

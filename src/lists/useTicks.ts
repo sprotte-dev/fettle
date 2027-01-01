@@ -5,12 +5,15 @@ import { MemoryContext, useEditing, useSaved, type Memory } from "../shared/save
 import {
   extendTo,
   forgetHidden,
-  noteChanges,
+  endChange,
   NO_TICKS,
   partsOf,
+  settle,
+  startChange,
   tickAll,
   tickTo,
   toggle,
+  undoChange,
   type Ticks,
 } from "./ticks";
 
@@ -23,34 +26,47 @@ interface Options {
   focused: Issue | undefined;
   /** Whenever one of them changes, the user has chosen what to see. */
   shownBy: unknown[];
+  /** See `partsOf`. */
+  leavesLate: boolean;
 }
 
 /** The ticked issues of a page. Another page starts without any. */
-export function useTicks({ all, visible, focused, shownBy }: Options) {
+export function useTicks({ all, visible, focused, shownBy, leavesLate }: Options) {
   const [ticks, setTicks] = useState(NO_TICKS);
   const [applied, setApplied] = useState(shownBy);
   if (shownBy.some((value, index) => value !== applied[index])) {
     setApplied(shownBy);
     setTicks(forgetHidden(ticks, all, visible));
   }
-  const away = useAway(ticks, all);
-  const parts = useMemo(() => partsOf(ticks, all, visible, away), [ticks, all, visible, away]);
+  const settled = settle(ticks, visible);
+  if (settled !== ticks) setTicks(settled);
+  const fresh = useAway(ticks, all);
+  const parts = useMemo(
+    () => partsOf(ticks, { all, visible, fresh, leavesLate }),
+    [ticks, all, visible, fresh, leavesLate],
+  );
   const { active } = parts;
-  const keep = (ids: string[]) => setTicks((ticks) => noteChanges(ticks, ids));
   // Also in the open issue. A hidden one stays hidden, or the next change would include it.
-  useEditing((ids) => keep(ids.filter((id) => active.some((issue) => issue.id === id))));
+  useEditing((edited) => {
+    const ids = active.map(({ id }) => id).filter((id) => edited.includes(id));
+    if (ids.length === 0) return () => {};
+    setTicks((now) => startChange(now, ids));
+    return (isSaved) =>
+      setTicks((now) => (isSaved ? endChange(now, ids) : undoChange(now, ids, ticks)));
+  });
   useStaySaved(ticks.changed);
 
-  const ticked: Ticked | undefined =
-    active.length > 0 ? { issues: active, has: ({ id }) => ticks.issues.has(id), keep } : undefined;
+  const hasAny = active.length + parts.hidden.length > 0;
+  const ticked: Ticked | undefined = hasAny
+    ? { issues: active, has: ({ id }) => ticks.issues.has(id) }
+    : undefined;
   return {
     ...parts,
-    /** What the actions need to know. Missing when no change would be for a ticked issue. */
+    /** What the actions need to know. */
     ticked,
-    keep,
     /** Also those that are hidden. */
     issues: ticks.issues,
-    hasAny: active.length + parts.hidden.length > 0,
+    hasAny,
     toggle: (issue: Issue) => setTicks((ticks) => toggle(ticks, issue)),
     tickTo: (issue: Issue) => setTicks((ticks) => tickTo(ticks, visible, issue, focused)),
     /** Returns where the focus goes. */
@@ -73,7 +89,7 @@ function useAway({ changed, issues }: Ticks, all: Issue[]) {
   const ids = useMemo(() => {
     if (changed.size === 0) return [];
     const inList = new Set(all.map(({ id }) => id));
-    return [...changed].filter((id) => issues.has(id) && !inList.has(id));
+    return [...changed.keys()].filter((id) => issues.has(id) && !inList.has(id));
   }, [changed, issues, all]);
   const { value = NONE } = useSaved({
     key: ids.join(),
@@ -84,11 +100,14 @@ function useAway({ changed, issues }: Ticks, all: Issue[]) {
 }
 
 /** Otherwise, the next sync would remove them as soon as no list has them any more. */
-function useStaySaved(changed: ReadonlySet<string>) {
+function useStaySaved(changed: Ticks["changed"]) {
   const page = useId();
   const memory = use(MemoryContext);
   const { shell } = useActions();
-  useEffect(() => keepSaved(memory, shell, page, [...changed]), [memory, shell, page, changed]);
+  useEffect(
+    () => keepSaved(memory, shell, page, [...changed.keys()]),
+    [memory, shell, page, changed],
+  );
   // Not for every new `changed`, or a sync could come while none of them is kept.
   useEffect(() => () => keepSaved(memory, shell, page, []), [memory, shell, page]);
 }

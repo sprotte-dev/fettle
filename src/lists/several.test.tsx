@@ -260,6 +260,21 @@ test("hidden issues stay as they are, and the list says how many", async () => {
   bar().getByText("2 hidden, stay unchanged");
 });
 
+test("changes nothing while everything selected is hidden", async () => {
+  const user = await renderApp();
+  await user.keyboard("{ArrowDown}tf");
+  await user.type(screen.getByRole("textbox", { name: /Filter/ }), "kettle{Enter}");
+  await waitFor(() => bar().getByText("1 hidden, stays unchanged"));
+  for (const key of ["x", "p", "{Shift>}f{/Shift}"]) {
+    await user.keyboard(key);
+    await screen.findByText(
+      "All selected issues are hidden here. Clear the selection with Esc first.",
+    );
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(edits()).toEqual([]);
+});
+
 test("says that an action is only for one issue instead of picking one", async () => {
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}{/Shift}");

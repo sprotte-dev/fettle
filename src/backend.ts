@@ -1158,6 +1158,9 @@ export const saveDraft = (account: string, id: string, field: DraftField, draft:
 /** Tries a rejected change again, on top of what Jira has now. */
 export const retryChange = (id: number) => invoke<void>("retry_change", { id });
 
+/** Like `retryChange` for several changes. Either all of them wait again or none. */
+export const retryChanges = (ids: number[]) => invoke<void>("retry_changes", { ids });
+
 /** Fails while another change to the same text waits, which editing this one would replace. */
 export const expectEditable = (id: number) => invoke<void>("expect_editable", { id });
 

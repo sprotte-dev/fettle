@@ -4,7 +4,7 @@ import { after, isSame } from "../editor/document";
 import { DraftsContext, isReply, useDraft } from "../shared/drafts";
 import { toDocument, toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
-import { announce, useAccount } from "../shared/saved";
+import { announce, saveAndShow, useAccount } from "../shared/saved";
 
 interface Written {
   text: string;
@@ -61,15 +61,17 @@ export function useText(
   const save = (edit: Edit) =>
     drafts.send(issueId, field, async () => {
       try {
-        await changeIssue(account, issueId, edit, draft?.before ?? undefined);
-        setSaveError(undefined);
+        const send = () => changeIssue(account, issueId, edit, draft?.before ?? undefined);
         if (isComment) {
+          await send();
+          setSaveError(undefined);
           // The field is free for the next one at once.
           void announce("all");
           return settle(edit);
         }
         // Before the page shows the new text, the old one would flash up.
-        await announce("all");
+        await saveAndShow([issueId], send);
+        setSaveError(undefined);
         void drafts.follow(issueId, edit);
         return settle(edit);
       } catch (error) {

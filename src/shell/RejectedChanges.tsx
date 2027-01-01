@@ -5,6 +5,7 @@ import {
   openInJira,
   readIssue,
   retryChange,
+  retryChanges,
   type Draft,
   type DraftField,
   type IssueDetails,
@@ -64,11 +65,11 @@ function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: n
     reasons.set(reason, [...(reasons.get(reason) ?? []), issueKey]);
   }
 
-  async function forAll(act: (id: number) => Promise<unknown>) {
+  async function forAll(act: (ids: number[]) => Promise<unknown>) {
     setBusy(true);
     setError(undefined);
     try {
-      for (const { id } of changes) await act(id);
+      await act(changes.map(({ id }) => id));
     } catch (error) {
       setError(String(error));
     }
@@ -88,10 +89,13 @@ function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: n
         {error !== undefined && <span>{error}</span>}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
-      <button disabled={isBusy} onClick={() => void forAll(retryChange)}>
+      <button disabled={isBusy} onClick={() => void forAll(retryChanges)}>
         {changes[0].isConflict ? "Change anyway" : "Try again"}
       </button>
-      <button disabled={isBusy} onClick={() => void forAll(discardChange)}>
+      <button
+        disabled={isBusy}
+        onClick={() => void forAll((ids) => Promise.all(ids.map(discardChange)))}
+      >
         Dismiss
       </button>
     </div>

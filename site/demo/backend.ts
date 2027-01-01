@@ -528,6 +528,12 @@ function answer(command: string, payload: Payload): unknown {
       rejected = rejected.filter((change) => change !== again);
       return again && save(again.issueId, again.edit);
     }
+    case "retry_changes": {
+      const again = rejected.filter((change) => payload.ids.some((id) => Number(id) === change.id));
+      rejected = rejected.filter((change) => !again.includes(change));
+      for (const { issueId, edit } of again) save(issueId, edit);
+      return;
+    }
     case "discard_change":
       rejected = rejected.filter((change) => change.id !== Number(id));
       return;

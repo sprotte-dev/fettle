@@ -316,6 +316,18 @@ pub fn retry_change(
     Ok(())
 }
 
+/// Tries the same change of several issues again, or none of them.
+#[tauri::command(async)]
+pub fn retry_changes(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    ids: Vec<i64>,
+) -> Result<(), String> {
+    store.with(|store| store.retry_changes(&ids))?;
+    background.issue_changed();
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn expect_editable(store: State<LocalStore>, id: i64) -> Result<(), String> {
     store.with(|store| store.expect_editable(id))

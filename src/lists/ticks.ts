@@ -4,16 +4,22 @@ import type { Issue } from "../backend";
 
 type IssuesById = ReadonlyMap<string, Issue>;
 
+/**
+ * How far the last change of the user is. Until it is on the screen, it can take the issue out of
+ * sight. What still is in sight after that only disappears because of someone else.
+ */
+type Progress = "saving" | "saved" | "settled";
+
 export interface Ticks {
   /** By ID, as they were when the user ticked them. */
   issues: IssuesById;
-  /** The IDs of those that the user has changed since then. */
-  changed: ReadonlySet<string>;
+  /** Those that the user has changed since then, by ID. */
+  changed: ReadonlyMap<string, Progress>;
   /** The range that the next step with Shift extends, and what was ticked before it. */
   range?: { from: string; to: string; before: IssuesById };
 }
 
-export const NO_TICKS: Ticks = { issues: new Map(), changed: new Set() };
+export const NO_TICKS: Ticks = { issues: new Map(), changed: new Map() };
 
 const withIssues = (ticked: IssuesById, issues: Issue[]) =>
   new Map([...ticked, ...issues.map((issue) => [issue.id, issue] as const)]);
@@ -22,12 +28,9 @@ const withIssues = (ticked: IssuesById, issues: Issue[]) =>
 export function toggle({ issues, changed }: Ticks, issue: Issue): Ticks {
   const ticked = new Map(issues);
   if (!ticked.delete(issue.id)) ticked.set(issue.id, issue);
-  const others = changed.has(issue.id)
-    ? new Set([...changed].filter((id) => id !== issue.id))
-    : changed;
   return {
     issues: ticked,
-    changed: others,
+    changed: without(changed, (id) => id === issue.id),
     range: { from: issue.id, to: issue.id, before: ticked },
   };
 }
@@ -62,11 +65,44 @@ export const tickAll = ({ issues, changed }: Ticks, visible: Issue[]): Ticks => 
   changed,
 });
 
-export function noteChanges(ticks: Ticks, ids: string[]): Ticks {
-  const { issues, changed } = ticks;
-  const isNew = (id: string) => issues.has(id) && !changed.has(id);
-  return ids.some(isNew)
-    ? { ...ticks, changed: new Set([...changed, ...ids.filter(isNew)]) }
+/** The same object when nothing is left out. */
+function without(changed: Ticks["changed"], isLeftOut: (id: string) => boolean) {
+  const left = [...changed].filter(([id]) => !isLeftOut(id));
+  return left.length === changed.size ? changed : new Map(left);
+}
+
+const withProgress = (ticks: Ticks, ids: string[], progress: Progress): Ticks => ({
+  ...ticks,
+  changed: new Map([
+    ...ticks.changed,
+    ...ids.filter((id) => ticks.issues.has(id)).map((id) => [id, progress] as const),
+  ]),
+});
+
+/** Before the user's change of these issues is saved. */
+export const startChange = (ticks: Ticks, ids: string[]) => withProgress(ticks, ids, "saving");
+
+/** When it is on the screen. `settle` comes next. */
+export const endChange = (ticks: Ticks, ids: string[]) => withProgress(ticks, ids, "saved");
+
+/** When it has failed. `before` is from the time before `startChange`. */
+export function undoChange(ticks: Ticks, ids: string[], { changed }: Ticks): Ticks {
+  const others = without(ticks.changed, (id) => ids.includes(id));
+  return {
+    ...ticks,
+    changed: new Map([...others, ...without(changed, (id) => !ids.includes(id))]),
+  };
+}
+
+/** Notes which issues are still in sight after the user's change. */
+export function settle(ticks: Ticks, visible: Issue[]): Ticks {
+  const settled = visible.filter(({ id }) => ticks.changed.get(id) === "saved");
+  return settled.length > 0
+    ? withProgress(
+        ticks,
+        settled.map(({ id }) => id),
+        "settled",
+      )
     : ticks;
 }
 
@@ -74,8 +110,17 @@ export function noteChanges(ticks: Ticks, ids: string[]): Ticks {
 export function forgetHidden(ticks: Ticks, all: Issue[], visible: Issue[]): Ticks {
   const isVisible = new Set(visible.map(({ id }) => id));
   const hidden = new Set(all.flatMap(({ id }) => (isVisible.has(id) ? [] : [id])));
-  const changed = [...ticks.changed].filter((id) => !hidden.has(id));
-  return changed.length === ticks.changed.size ? ticks : { ...ticks, changed: new Set(changed) };
+  return { ...ticks, changed: without(ticks.changed, (id) => hidden.has(id)) };
+}
+
+interface Shown {
+  /** All issues of the list. */
+  all: Issue[];
+  visible: Issue[];
+  /** What the list does not have any more. */
+  fresh?: Issue[];
+  /** Whether only a sync finds out that an issue does not belong to the list any more. */
+  leavesLate?: boolean;
 }
 
 export interface Parts {
@@ -87,15 +132,10 @@ export interface Parts {
   hidden: Issue[];
 }
 
-/**
- * An issue that someone else has taken out of the list is in none of them. `fresh` has what the list
- * does not have any more.
- */
+/** An issue that someone else has taken out of the list is in none of them. */
 export function partsOf(
   { issues, changed }: Ticks,
-  all: Issue[],
-  visible: Issue[],
-  fresh: Issue[] = [],
+  { all, visible, fresh = [], leavesLate = false }: Shown,
 ): Parts {
   const parts: Parts = { active: [], away: [], hidden: [] };
   if (issues.size === 0) return parts;
@@ -104,9 +144,11 @@ export function partsOf(
   const inList = new Map(all.map((issue) => [issue.id, issue]));
   for (const [id, issue] of issues) {
     if (isVisible.has(id)) continue;
-    const findFresh = () => fresh.find((other) => other.id === id);
-    if (changed.has(id)) parts.away.push(inList.get(id) ?? findFresh() ?? issue);
-    else if (inList.has(id)) parts.hidden.push(inList.get(id)!);
+    const listed = inList.get(id);
+    const progress = changed.get(id);
+    const isAway = progress && (progress !== "settled" || (leavesLate && !listed));
+    if (isAway) parts.away.push(listed ?? fresh.find((other) => other.id === id) ?? issue);
+    else if (listed) parts.hidden.push(listed);
   }
   parts.active.push(...parts.away);
   return parts;

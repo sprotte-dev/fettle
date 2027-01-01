@@ -119,6 +119,8 @@ export function ListPage(props: Props) {
     visible: ordered,
     focused: selected,
     shownBy: [filter, arrangement, collapsed],
+    // Fettle knows by itself who is assigned and what is in a release.
+    leavesLate: list.kind !== "mine" && list.kind !== "release",
   });
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
@@ -187,7 +189,6 @@ export function ListPage(props: Props) {
       release,
       issues: movable,
       others: issues.length - movable.length,
-      keep: ticks.keep,
       anchor: anchor ?? (issues.length > 1 ? findSelectionBar() : findRow(movable[0])) ?? undefined,
     });
   }
