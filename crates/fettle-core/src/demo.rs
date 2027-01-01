@@ -482,6 +482,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         },
         details_from: Some(now),
         content: Some(Content {
+            web_links: Some(Vec::new()),
             fields: Some(others),
             form: Some(form),
             rights: Some(content::ALL_RIGHTS),

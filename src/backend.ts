@@ -143,6 +143,8 @@ export interface FieldTab {
 export interface Content {
   attachments: Attachment[];
   links: Link[];
+  /** `null` until `loadWebLinks` has loaded them once. */
+  webLinks: WebLink[] | null;
   subtasks: LinkedIssue[];
   /** All filled fields that have no place of their own. `null` when they are not loaded. */
   fields: FilledField[] | null;
@@ -274,6 +276,21 @@ export interface Link {
 }
 
 export type LinkedIssue = Pick<Issue, "id" | "key" | "summary" | "status">;
+
+/** A link to a page outside of Jira. Its texts come from others and can say anything. */
+export interface WebLink {
+  id: string;
+  /** Always `http` or `https`. */
+  url: string;
+  /** The website that it really leads to. */
+  host: string;
+  title: string;
+  summary: string | null;
+  /** What the page has to do with the issue, such as "mentioned in". Only apps say so. */
+  relation: string | null;
+  /** The name of the app that has added it. `null` for a person. */
+  app: string | null;
+}
 
 /** A way to link two issues. */
 export interface LinkType {
@@ -977,6 +994,9 @@ const readPart = (part: Blob) =>
   part.arrayBuffer().catch(() => {
     throw "Fettle cannot read the file. It may have been moved or changed.";
   });
+
+/** Loads the links to other websites. `readIssue` has them afterwards. Needs a connection. */
+export const loadWebLinks = (id: string) => invoke<void>("load_web_links", { id });
 
 /** Every way to link two issues on this site. Needs a connection. */
 export const linkTypes = () => invoke<LinkType[]>("link_types");

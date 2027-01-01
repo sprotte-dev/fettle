@@ -9,6 +9,19 @@
   display: flex;
 }
 
+/* The texts come from others. They must not change the order of what is next to them. */
+.web-link .name {
+  unicode-bidi: isolate;
+}
+
+/* Never cut off, because its end says whose website it is. */
+.web-link .host {
+  max-width: 60%;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .confirm {
   padding: 12px;
 }

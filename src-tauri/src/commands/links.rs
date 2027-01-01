@@ -1,11 +1,50 @@
+use std::{collections::BTreeMap, sync::Mutex};
+
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::{issue::LinkType, sync::lookup::Login};
 use tauri::{AppHandle, State};
 
-#[cfg(debug_assertions)]
-use crate::is_demo;
-use crate::{LocalStore, commands::issue::load, sync::Background};
+use crate::{
+    LocalStore,
+    commands::issue::load,
+    is_demo,
+    sync::{self, Background},
+};
+
+/// The number of the latest request for the web links of every issue.
+static LATEST: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Loads the links to other websites, which do not come with the issue.
+#[tauri::command]
+pub async fn load_web_links(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    id: String,
+) -> Result<(), String> {
+    if is_demo() {
+        return Ok(());
+    }
+    let login = background.login_for(&store)?;
+    let latest = || LATEST.lock().expect("no earlier request panicked");
+    let request = {
+        let mut latest = latest();
+        let number = latest.entry(id.clone()).or_default();
+        *number += 1;
+        *number
+    };
+    let links = login.web_links(&id).await;
+    let links = links.map_err(|error| error.to_string())?;
+    // A slow older answer must not replace a newer one.
+    let latest = latest();
+    if latest[&id] != request {
+        return Ok(());
+    }
+    let changed = store.with(|store| store.save_web_links(login.account(), &id, links))?;
+    sync::notify(&app, changed);
+    Ok(())
+}
 
 #[tauri::command]
 pub async fn link_types(
@@ -34,7 +73,7 @@ pub async fn add_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let changed = store.with(|store| demo::content::add_link(store, &type_id, &from, &to))?;
-        crate::sync::notify(&app, changed);
+        sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -61,7 +100,7 @@ pub async fn remove_link(
             changed.extend(demo::content::remove_link(store, &other_id, &link_id)?);
             Ok(changed)
         })?;
-        crate::sync::notify(&app, changed);
+        sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;

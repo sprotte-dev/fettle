@@ -125,7 +125,8 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
   );
 }
 
-function Section(props: { title: string; note?: string; children: ReactNode }) {
+/** A titled part of the page. */
+export function Section(props: { title: string; note?: string; children: ReactNode }) {
   const { title, note, children } = props;
   return (
     <section className="content-section links" aria-label={title}>

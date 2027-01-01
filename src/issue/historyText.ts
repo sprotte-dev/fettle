@@ -11,6 +11,7 @@ const NAMES: Record<string, string> = {
   timeestimate: "Remaining estimate",
   timeoriginalestimate: "Original estimate",
   IssueParentAssociation: "Parent",
+  RemoteWorkItemLink: "Web link",
   Version: "Affects version",
   softArchived: "Archived",
 };

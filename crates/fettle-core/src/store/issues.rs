@@ -23,7 +23,7 @@ use crate::{
     fields::Options,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, OwnComments,
-        Person, Search, Transition,
+        Person, Search, Transition, WebLink,
     },
     list::ListId,
 };
@@ -326,6 +326,20 @@ impl Store {
         })
     }
 
+    /// Saves the links to other websites. Without details, the issue has no page that shows them.
+    pub fn save_web_links(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        links: Vec<WebLink>,
+    ) -> Result<Changed, StoreError> {
+        self.change_content(account, issue_id, |content| {
+            if let Some(content) = content {
+                content.web_links = Some(links);
+            }
+        })
+    }
+
     /// Forgets an attachment that Jira does not have any more.
     pub fn remove_attachment(
         &mut self,
@@ -348,9 +362,10 @@ impl Store {
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let mut content = content(&transaction, issue_id)?;
+        let before = content(&transaction, issue_id)?;
+        let mut content = before.clone();
         change(&mut content);
-        let Some(content) = content else {
+        let Some(content) = content.filter(|content| before.as_ref() != Some(content)) else {
             return Ok(Changed::default());
         };
         let rows = transaction.execute(
@@ -680,7 +695,8 @@ fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreErro
 }
 
 /// Jira does not send how texts refer to attachments, and finding out again takes a request for
-/// each of them. What the user can change is only known from requests for single issues.
+/// each of them. What the user can change is only known from requests for single issues, and the
+/// links to other websites have a request of their own.
 fn add_known_content(
     db: &Connection,
     issue_id: &str,
@@ -688,10 +704,6 @@ fn add_known_content(
     new: &Content,
 ) -> Result<Content, StoreError> {
     let mut new = new.clone();
-    let has_rights = new.rights.is_some() && new.deletable.is_some();
-    if new.attachments.is_empty() && new.form.is_some() && has_rights {
-        return Ok(new);
-    }
     let known = content(db, issue_id)?.unwrap_or_default();
     let mut media_ids: HashMap<String, String> = known
         .attachments
@@ -707,6 +719,7 @@ fn add_known_content(
     // Jira still has the last word when the user makes use of them.
     new.rights = new.rights.or(known.rights);
     new.deletable = new.deletable.or(known.deletable);
+    new.web_links = new.web_links.or(known.web_links);
     // A change can have moved the issue to another project or type, or finished it.
     if new.form.is_none() {
         let mut same_version = db.prepare_cached(

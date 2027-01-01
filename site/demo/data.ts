@@ -687,6 +687,29 @@ export function contentOf(issue: Issue): Content {
             { id: "l2", relation: "relates to", issue: linked("SHOP-150") },
           ]
         : [],
+    webLinks:
+      issue.key === "SHOP-142"
+        ? [
+            {
+              id: "w1",
+              url: "https://design.example.com/checkout/gift-note",
+              host: "design.example.com",
+              title: "Design of the gift note",
+              summary: null,
+              relation: null,
+              app: null,
+            },
+            {
+              id: "w2",
+              url: "https://wiki.example.com/pages/viewpage.action?pageId=1201",
+              host: "wiki.example.com",
+              title: "Page",
+              summary: null,
+              relation: "mentioned in",
+              app: "Confluence",
+            },
+          ]
+        : [],
     fields: [],
     form: FORM_OF_ISSUE,
     rights: RIGHTS,

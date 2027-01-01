@@ -16,6 +16,7 @@ import type {
   HistoryEntry,
   HistoryItem,
   LinkedIssue,
+  WebLink,
 } from "../backend";
 import { fullDate } from "../shared/dates";
 import type { AdfNode } from "../shared/RichText";
@@ -891,6 +892,56 @@ test("removes a link after asking and gives the focus back to the page", async (
   expect(backend.requests).toEqual([["remove_link", "2", "3", "link 3"]]);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
+const webLink = (id: string, title: string, host = "example.com"): WebLink => ({
+  id,
+  url: `https://${host}/${id}`,
+  host,
+  title,
+  summary: null,
+  relation: null,
+  app: null,
+});
+
+const webLinks = () => within(screen.getByRole("region", { name: "Web links" }));
+
+test("loads the web links with the page and opens one in the browser", async () => {
+  const page = { ...webLink("7", "Page"), relation: "mentioned in", app: "Confluence" };
+  backend.webLinks["2"] = [page, webLink("8", "github.com", "elsewhere.example.com")];
+  const user = await open({ webLinks: null });
+  await screen.findByText("mentioned in · Confluence");
+
+  // The real website is there, whatever the title says.
+  const other = webLinks().getByRole("button", { name: "github.com elsewhere.example.com" });
+  await user.click(other);
+  expect(backend.opened).toEqual(["https://elsewhere.example.com/8"]);
+  await user.pointer({ keys: "[MouseRight]", target: other });
+  await user.click(screen.getByRole("menuitem", { name: "Open in browser" }));
+  expect(backend.opened).toHaveLength(2);
+
+  // An app can add one at any time.
+  backend.webLinks["2"] = [page];
+  backend.issues = ISSUES.map((other) => ({ ...other, updated: "2026-12-02T10:00:00Z" }));
+  await finishSync({ changed: { issues: ["2"] } });
+  await waitFor(() => expect(webLinks().getAllByRole("button")).toHaveLength(1));
+});
+
+test("keeps saved web links without a connection and says when there are none yet", async () => {
+  backend.webLinks["2"] = new Error("Could not reach Jira.");
+  const user = await open({ webLinks: null });
+
+  await screen.findByText(/not loaded yet: Could not reach Jira/);
+  backend.webLinks["2"] = [webLink("7", "Design")];
+  await user.click(webLinks().getByRole("button", { name: "Try again" }));
+  await webLinks().findByRole("button", { name: "Design example.com" });
+
+  const ask = vi.fn(() => new Error("Could not reach Jira."));
+  Object.defineProperty(backend.webLinks, "2", { get: ask });
+  await user.keyboard("{Escape}{Enter}");
+  await waitFor(() => expect(ask).toHaveBeenCalled());
+  webLinks().getByRole("button", { name: "Design example.com" });
+  expect(webLinks().queryByText(/not loaded/)).toBeNull();
 });
 
 test("says why a link was not removed", async () => {

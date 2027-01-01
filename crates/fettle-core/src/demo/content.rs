@@ -11,7 +11,10 @@ use super::{
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
-    issue::{Attachment, Comment, CommentRights, Content, Deletable, Link, LinkType, LinkedIssue},
+    issue::{
+        Attachment, Comment, CommentRights, Content, Deletable, Link, LinkType, LinkedIssue,
+        WebLink,
+    },
     store::{Changed, Store, StoreError},
 };
 
@@ -58,6 +61,7 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
                 1 => vec![link("1", "blocks", linked(number + 2))],
                 _ => vec![link("1", "relates to", linked(number + 4))],
             },
+            web_links: Some(Vec::new()),
             fields: Some(fields::filled(number, updated)),
             form: Some(fields::form(&project_of(number))),
             rights: Some(ALL_RIGHTS),
@@ -95,12 +99,58 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
             link("3", "blocks", not_saved),
             link("4", "relates to", linked(22)),
         ],
+        web_links: Some(web_links()),
         subtasks: vec![linked(3), linked(5), linked(9)],
         fields: Some(fields::filled(number, updated)),
         form: Some(fields::form(&project_of(number))),
         rights: Some(ALL_RIGHTS),
         deletable: Some(Deletable::All),
     }
+}
+
+/// As people and apps add them. Confluence does not tell the titles of its pages.
+fn web_links() -> Vec<WebLink> {
+    let link = |id: &str, host: &str, path: &str, title: &str| WebLink {
+        id: id.into(),
+        url: format!("https://{host}/{path}"),
+        host: host.into(),
+        title: title.into(),
+        summary: None,
+        relation: None,
+        app: None,
+    };
+    let confluence = WebLink {
+        relation: Some("mentioned in".into()),
+        app: Some("Confluence".into()),
+        ..link(
+            "2",
+            "demo.example.com",
+            "wiki/pages/viewpage.action?pageId=1201",
+            "Page",
+        )
+    };
+    let case = WebLink {
+        summary: Some("The kettle stays silent when it boils".into()),
+        relation: Some("is caused by".into()),
+        app: Some("Help desk".into()),
+        ..link("3", "help.example.org", "cases/418", "CASE-418")
+    };
+    vec![
+        link(
+            "1",
+            "design.example.com",
+            "kettle/whistle",
+            "Design of the new whistle",
+        ),
+        confluence,
+        case,
+        link(
+            "4",
+            "www.example.com",
+            "manuals/kettle.html",
+            "Manual of the kettle, with everything about descaling, the lid, the filter and the whistle",
+        ),
+    ]
 }
 
 fn linked(number: usize) -> LinkedIssue {
