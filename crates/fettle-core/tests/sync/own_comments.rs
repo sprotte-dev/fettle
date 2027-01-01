@@ -3,6 +3,7 @@
 use fettle_core::{
     change::{Audience, CommentText, Edit, NewComment, RejectedChange},
     issue::CommentRights,
+    store::StoreError,
     sync::Syncer,
 };
 use serde_json::{Value, json};
@@ -221,6 +222,11 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
             .unwrap();
 
         if tries_again {
+            // The newer text has to arrive first.
+            let again = store.retry_change(refused.id);
+            assert!(matches!(again, Err(StoreError::TextWaiting)));
+            syncer.sync().await.unwrap();
+            assert_eq!(in_jira(&setup), [body("Green tea"), body("Milk")]);
             store.retry_change(refused.id).unwrap();
         } else {
             // "Edit" makes it a draft, and the comment is public by now.
@@ -230,8 +236,9 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
         }
         syncer.sync().await.unwrap();
 
-        assert_eq!(rejected(&setup).rejection.reason, REASON);
-        assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+        assert!(rejected(&setup).rejection.reason.ends_with(REASON));
+        let newer = if tries_again { "Green tea" } else { "Tea" };
+        assert_eq!(in_jira(&setup), [body(newer), body("Milk")]);
     }
 }
 
@@ -298,6 +305,23 @@ async fn keeps_the_text_when_jira_refuses_it() {
     syncer.sync().await.unwrap();
     assert_eq!(waiting(&setup), 0);
     assert_eq!(in_jira(&setup), [body("Green tea"), body("Milk")]);
+}
+
+#[tokio::test]
+async fn trying_a_text_again_does_not_bring_back_a_comment_that_is_about_to_be_deleted() {
+    let (setup, mut syncer) = with_comments().await;
+    change(&setup, "c0", "Tea", Some("Green tea"));
+    setup.change(|jira| jira.refusal = Some("Not allowed"));
+    syncer.sync().await.unwrap();
+    setup.change(|jira| jira.refusal = None);
+    let refused = rejected(&setup).id;
+    change(&setup, "c0", "Tea", None);
+
+    let again = setup.store().retry_change(refused);
+    assert!(matches!(again, Err(StoreError::TextWaiting)));
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup), [body("Milk")]);
+    assert_eq!(rejected(&setup).edit, text("c0", Some("Green tea")));
 }
 
 #[tokio::test]

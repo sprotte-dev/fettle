@@ -265,6 +265,8 @@ pub enum StoreError {
     UnknownProject,
     #[error("Fettle has already sent a new issue and does not know yet whether Jira has it.")]
     AlreadyCreating,
+    #[error("Another change to this text is still waiting to be sent. Jira has to get it first.")]
+    TextWaiting,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
 }
