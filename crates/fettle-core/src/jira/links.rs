@@ -1,7 +1,7 @@
 //! Links between issues and to other websites.
 
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, de::IgnoredAny};
 use serde_json::json;
 
 use super::{
@@ -137,7 +137,8 @@ impl JiraClient {
                 "globalId": mark,
                 "object": { "url": new.url, "title": new.title },
             }));
-        self.respond(request).await?;
+        // Something in between could answer with a page instead.
+        self.send::<IgnoredAny>(request).await?;
         Ok(())
     }
 

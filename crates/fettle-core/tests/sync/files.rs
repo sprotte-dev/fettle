@@ -508,6 +508,9 @@ async fn adds_a_web_link_only_once() {
     let add = |mark: &str, url: &str| try_again(mark, url, false);
     let title = async || login.web_links("1").await.unwrap()[0].title.clone();
 
+    setup.change(|jira| jira.intercepts_changes = Some("<html>Welcome</html>"));
+    add("a", "https://example.com/tea").await.unwrap_err();
+    setup.change(|jira| jira.intercepts_changes = None);
     add("a", "https://example.com/tea").await.unwrap_err();
     setup.change(|jira| {
         jira.loses_responses = false;

@@ -102,6 +102,9 @@ impl FakeJira {
         if request.method == "GET" {
             return ok(self.web_links.clone().into());
         }
+        if let Some(body) = self.intercepts_changes {
+            return ResponseTemplate::new(200).set_body_string(body);
+        }
         if let Some(refusal) = self.refusal {
             return refused(refusal);
         }
@@ -121,7 +124,10 @@ impl FakeJira {
                 self.web_links.push(link);
             }
         }
-        ResponseTemplate::new(if self.loses_responses { 504 } else { 201 })
+        if self.loses_responses {
+            return ResponseTemplate::new(504);
+        }
+        ResponseTemplate::new(201).set_body_json(json!({ "id": 1 }))
     }
 
     pub(super) fn answer_link(&mut self, path: &str, request: &Request) -> ResponseTemplate {
