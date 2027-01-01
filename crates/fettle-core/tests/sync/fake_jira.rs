@@ -269,9 +269,8 @@ impl FakeJira {
         {
             return self.receive_file(id, request);
         }
-        if path.ends_with("/remotelink") {
-            assert_eq!(method, "GET");
-            return ok(self.web_links.clone().into());
+        if let Some((_, id)) = path.split_once("/remotelink") {
+            return self.answer_web_link(id, request);
         }
         if let Some(path) = path.strip_prefix("filter/") {
             return self.answer_filter(path, request);

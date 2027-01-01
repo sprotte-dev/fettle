@@ -25,6 +25,7 @@ import type {
   SavedFilter,
   Session,
   SyncStatus,
+  WebLink,
 } from "../../src/backend";
 import { countIssues } from "../../src/releases/release";
 import { listKey } from "../../src/shared/saved";
@@ -546,6 +547,25 @@ function answer(command: string, payload: Payload): unknown {
       if (content && attachments) change(issueId, { content: { ...content, attachments } });
       void tellAbout([issueId]);
       return true;
+    }
+    case "add_web_link":
+    case "remove_web_link": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const { issueId } = payload;
+      const link = payload.link as unknown as WebLink;
+      const content = byId(issueId)?.content;
+      if (!content) return;
+      const webLinks = (content.webLinks ?? []).filter(({ id }) => id !== link.id);
+      if (command === "add_web_link") {
+        const { host } = new URL(link.url);
+        if (webLinks.some(({ url }) => url === link.url)) {
+          throw "The issue already has a link to this page.";
+        }
+        webLinks.push({ ...link, id: link.url, host, summary: null, relation: null, app: null });
+      }
+      change(issueId, { content: { ...content, webLinks } });
+      void tellAbout([issueId]);
+      return;
     }
     // Everything that needs a real Mac or a real Jira does nothing here.
     default:

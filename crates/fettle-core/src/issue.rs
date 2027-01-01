@@ -1,4 +1,5 @@
 use jiff::{Timestamp, civil::Date};
+use reqwest::Url;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -268,6 +269,29 @@ pub struct WebLink {
     pub relation: Option<String>,
     /// The name of the app that has added it, such as "Confluence". `None` for a person.
     pub app: Option<String>,
+}
+
+impl WebLink {
+    /// `None` when the address is not one of a website.
+    pub(crate) fn new(id: String, url: &str, title: String) -> Option<Self> {
+        let url = Url::parse(url).ok()?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        let host = url.host_str()?;
+        Some(Self {
+            id,
+            host: match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            },
+            url: url.to_string(),
+            title,
+            summary: None,
+            relation: None,
+            app: None,
+        })
+    }
 }
 
 /// A way to link two issues.

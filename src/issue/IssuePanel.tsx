@@ -43,6 +43,7 @@ import { SETTLED, useIssue } from "../shared/useIssue";
 import { peopleOf } from "../shared/valuePickers";
 import type { Spot } from "../shell/history";
 import { Activity, type CommentAction } from "./Activity";
+import { AddWebLink } from "./AddWebLink";
 import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
 import { Description, isCurrent, LongText } from "./Description";
@@ -244,7 +245,13 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   /** What lies on top of the page. */
   const [cover, setCover] = useState<{
     id: string;
-    shows: ShownImage | Attachment | "linkPicker" | "deleteAttachment" | CommentAction;
+    shows:
+      | ShownImage
+      | Attachment
+      | "linkPicker"
+      | "addWebLink"
+      | "deleteAttachment"
+      | CommentAction;
   }>();
   if (cover && cover.id !== id) setCover(undefined);
   const closeCover = () => setCover(undefined);
@@ -261,6 +268,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   });
   const attach = details ? () => fileInput.current?.click() : undefined;
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
+  const webLink = details ? () => setCover({ id, shows: "addWebLink" }) : undefined;
   const own = details?.ownComments;
   const deletable = (content?.attachments ?? []).filter(
     ({ authorId }) =>
@@ -302,6 +310,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     deleteAttachment:
       deletable.length > 0 ? () => setCover({ id, shows: "deleteAttachment" }) : undefined,
     link,
+    webLink,
   });
 
   const people = peopleOf(id);
@@ -528,6 +537,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                           issueId={id}
                           updated={isLoading ? undefined : details.updated}
                           links={content.webLinks}
+                          onRemoved={focusPage}
                         />
                       )}
                       <p className="add-content">
@@ -536,6 +546,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                         </button>
                         <button ref={linkButton} type="button" onClick={link}>
                           Link an issue <kbd>{actionKey(ACTIONS.link)}</kbd>
+                        </button>
+                        <button type="button" onClick={webLink}>
+                          Add a web link
                         </button>
                       </p>
                     </>
@@ -582,6 +595,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                     choosing={
                       typeof cover?.shows === "string" &&
                       cover.shows !== "linkPicker" &&
+                      cover.shows !== "addWebLink" &&
                       cover.shows !== "deleteAttachment"
                         ? cover.shows
                         : undefined
@@ -649,6 +663,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           anchor={linkButton.current ?? undefined}
           onClose={closeCover}
         />
+      )}
+      {cover?.shows === "addWebLink" && issue && (
+        <AddWebLink key={id} issue={issue} onClose={closeCover} />
       )}
     </section>
   );

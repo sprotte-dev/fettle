@@ -231,7 +231,7 @@ impl JiraClient {
     }
 }
 
-fn is_not_found(error: &JiraError) -> bool {
+pub(super) fn is_not_found(error: &JiraError) -> bool {
     matches!(
         error,
         JiraError::SiteNotFound(_) | JiraError::RequestFailed { status: 404, .. }
@@ -239,7 +239,7 @@ fn is_not_found(error: &JiraError) -> bool {
 }
 
 /// Whether the request has certainly changed nothing.
-fn was_never_sent(error: &JiraError) -> bool {
+pub(super) fn was_never_sent(error: &JiraError) -> bool {
     match error {
         JiraError::Unreachable { source, .. } => source.is_connect(),
         JiraError::TimedOut(_) | JiraError::Unconfirmed => false,

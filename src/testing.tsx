@@ -481,6 +481,20 @@ async function answerContent(command: string, payload: Payload) {
         changed: { issues: [id], lists: [], projects: false },
       });
     }
+    case "add_web_link":
+    case "remove_web_link": {
+      const link = payload.link as unknown as WebLink;
+      backend.requests.push([command, issueId, link]);
+      await backend.onSend();
+      const { webLinks, ...others } = contentOf(issueId);
+      const left = (webLinks ?? []).filter(({ id }) => id !== link.id);
+      if (command === "add_web_link") {
+        const { host } = new URL(link.url);
+        left.push({ ...link, id: link.url, host, summary: null, relation: null, app: null });
+      }
+      backend.contents[issueId] = { ...others, webLinks: left };
+      return;
+    }
     case "link_types":
       return backend.linkTypes;
     case "add_link":
@@ -675,6 +689,8 @@ async function answer(command: string, payload: Payload) {
       "change_issue",
       "add_link",
       "remove_link",
+      "add_web_link",
+      "remove_web_link",
       "mark_events",
       "open_attachment",
       "save_attachment",

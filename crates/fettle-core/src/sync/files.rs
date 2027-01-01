@@ -10,6 +10,7 @@ use crate::{
         JiraError,
         files::{DeletionError, TransferError},
         history::Entry,
+        links::{NewWebLink, WebLinkError},
     },
 };
 
@@ -128,6 +129,20 @@ impl Login {
     /// The links to other websites, oldest first.
     pub async fn web_links(&self, issue_id: &str) -> Result<Vec<WebLink>, JiraError> {
         self.jira.web_links(issue_id).await
+    }
+
+    /// See `JiraClient::add_web_link`.
+    pub async fn add_web_link(&self, issue_id: &str, link: NewWebLink) -> Result<(), WebLinkError> {
+        self.jira.add_web_link(issue_id, link).await
+    }
+
+    /// See `JiraClient::remove_web_link`.
+    pub async fn remove_web_link(
+        &self,
+        issue_id: &str,
+        link: &WebLink,
+    ) -> Result<(), WebLinkError> {
+        self.jira.remove_web_link(issue_id, link).await
     }
 
     pub async fn link_types(&self) -> Result<Vec<LinkType>, JiraError> {

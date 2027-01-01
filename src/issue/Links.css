@@ -14,6 +14,11 @@
   unicode-bidi: isolate;
 }
 
+/* As wide as the rows with a button to remove the link. */
+.web-link:last-child {
+  margin-right: 26px;
+}
+
 /* Never cut off, because its end says whose website it is. */
 .web-link .host {
   max-width: 60%;

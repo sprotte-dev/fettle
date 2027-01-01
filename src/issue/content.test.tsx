@@ -944,6 +944,59 @@ test("keeps saved web links without a connection and says when there are none ye
   expect(webLinks().queryByText(/not loaded/)).toBeNull();
 });
 
+test("adds a web link with its address as the title, with the same mark when trying again", async () => {
+  backend.onSend = () => {
+    throw "Jira took too long to respond.";
+  };
+  const user = await open();
+
+  await user.click(screen.getByRole("button", { name: "Add a web link" }));
+  await user.type(screen.getByLabelText("Address"), "x-notes://tea{Enter}");
+  await screen.findByText("This is not the address of a website.");
+  await user.clear(screen.getByLabelText("Address"));
+  await user.type(screen.getByLabelText("Address"), "example.com/tea{Enter}");
+  await screen.findByText("Jira took too long to respond.");
+  backend.onSend = () => undefined;
+  await user.click(screen.getByRole("button", { name: "Add link" }));
+
+  await webLinks().findByRole("button", { name: "https://example.com/tea example.com" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const [first, second] = backend.requests as [string, string, { mark: string }][];
+  expect(first[2]).toMatchObject({ url: "https://example.com/tea", mark: expect.any(String) });
+  expect(second).toEqual(first);
+});
+
+test("never removes what a web link has become while asking", async () => {
+  const link = webLink("8", "Design");
+  const user = await open({ webLinks: [link] });
+  await user.click(screen.getByRole("button", { name: /^Remove link to/ }));
+
+  const changed = { ...link, url: `${link.url}/other` };
+  backend.webLinks["2"] = [changed];
+  backend.issues = ISSUES.map((other) => ({ ...other, updated: "2026-12-02T10:00:00Z" }));
+  await finishSync({ changed: { issues: ["2"] } });
+  await waitFor(() => expect(backend.contents["2"].webLinks).toEqual([changed]));
+  await user.click(screen.getByRole("button", { name: "Remove link" }));
+  expect(backend.requests).toEqual([["remove_web_link", "2", link]]);
+});
+
+test("removes a web link after asking, but offers no removal for those of apps", async () => {
+  const page = { ...webLink("7", "Page"), relation: "mentioned in", app: "Confluence" };
+  const user = await open({ webLinks: [page, webLink("8", "Design")] });
+
+  const row = webLinks().getByRole("button", { name: /^Page/ });
+  await user.pointer({ keys: "[MouseRight]", target: row });
+  screen.getByRole("menuitem", { name: "Copy address" });
+  expect(screen.queryByRole("menuitem", { name: "Remove link" })).toBeNull();
+  cancel();
+
+  await user.click(screen.getByRole("button", { name: /^Remove link to/ }));
+  await user.click(screen.getByRole("button", { name: "Remove link" }));
+  await waitFor(() => expect(webLinks().getAllByRole("button")).toEqual([row]));
+  expect(backend.requests).toEqual([["remove_web_link", "2", webLink("8", "Design")]]);
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
 test("says why a link was not removed", async () => {
   backend.onSend = () => {
     throw "Could not reach Jira.";

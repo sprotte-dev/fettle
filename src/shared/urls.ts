@@ -5,8 +5,10 @@ export function safeUrl(url: string) {
 }
 
 /** Like `safeUrl` for what someone has typed, who can leave out the scheme. */
-export const typedUrl = (text: string) =>
-  safeUrl(/^[a-z]+:/i.test(text) ? text : `https://${text}`);
+export const typedUrl = (text: string) => safeUrl(SCHEME.test(text) ? text : `https://${text}`);
+
+/** The colon can also be the one of a port, but only after a name with a dot or `localhost`. */
+const SCHEME = /^(?!(?:localhost|[^:]*\.[^:]*):\d+(?:[/?#]|$))[a-z][a-z\d+.-]*:/i;
 
 /** An issue that a text links to. */
 export interface IssueLink {
