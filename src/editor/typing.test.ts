@@ -592,3 +592,18 @@ test("replaces an empty line and selected text with a picture", () => {
   type("!");
   expect(content()).toEqual([shown, p("!time")]);
 });
+
+test("drops a picture between two blocks without an empty line", () => {
+  start(node("bulletList", item(p("a")), item(p("b"))), p("c"));
+  insertPictures(view, [shown], 5);
+  type("!");
+  expect(content()).toEqual([node("bulletList", item(p("a"), shown), item(p("!b"))), p("c")]);
+  insertPictures(view, [shown], view.state.doc.content.size);
+  type("?");
+  expect(content()?.slice(1)).toEqual([p("c"), shown, p("?")]);
+
+  start(shown, p("a"));
+  insertPictures(view, [shown], 0);
+  type("!");
+  expect(content()).toEqual([shown, shown, p("!a")]);
+});

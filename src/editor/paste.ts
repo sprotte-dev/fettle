@@ -1,7 +1,7 @@
 // Text from elsewhere. ProseMirror only takes over what the schema knows, so no other HTML gets in.
 import { createParagraphNear } from "prosemirror-commands";
 import { Fragment, Slice } from "prosemirror-model";
-import { NodeSelection, Plugin, TextSelection } from "prosemirror-state";
+import { NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { fromLines, toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
@@ -76,12 +76,16 @@ export function withoutWaiting({ content, openStart, openEnd }: Slice) {
   return new Slice(clean(content), openStart, openEnd);
 }
 
-/** Puts pictures where the cursor is, which goes on behind them. */
-export function insertPictures(view: EditorView, nodes: AdfNode[]) {
-  leaveKept(view);
-  const tr = view.state.tr.deleteSelection();
+/**
+ * Puts pictures at a position, or else where the cursor is or for what is selected. The cursor goes
+ * on behind them.
+ */
+export function insertPictures(view: EditorView, nodes: AdfNode[], place?: number) {
+  if (place === undefined) leaveKept(view);
+  const { tr } = view.state;
+  if (place === undefined) tr.deleteSelection();
   const pictures = Fragment.from(nodes.map((node) => picture.create({ node })));
-  let position = tr.selection.from;
+  let position = place ?? tr.selection.from;
   // Divides the blocks around the cursor until one of them allows pictures.
   for (;;) {
     const $position = tr.doc.resolve(position);
@@ -97,8 +101,14 @@ export function insertPictures(view: EditorView, nodes: AdfNode[]) {
   }
   tr.insert(position, pictures);
   const end = position + pictures.size;
-  if (!tr.doc.resolve(end).nodeAfter?.isTextblock) tr.insert(end, paragraph.create());
-  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
+  const $end = tr.doc.resolve(end);
+  let cursor = Selection.findFrom($end, 1, true);
+  // Who pastes goes on writing there. Dropping only needs a line when there is none below.
+  if (!cursor || (place === undefined && !$end.nodeAfter?.isTextblock)) {
+    tr.insert(end, paragraph.create());
+    cursor = TextSelection.create(tr.doc, end + 1);
+  }
+  view.dispatch(tr.setSelection(cursor).scrollIntoView());
 }
 
 function pasteAddress({ state, dispatch }: EditorView, text: string) {

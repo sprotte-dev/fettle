@@ -71,6 +71,33 @@
   background: var(--selected);
 }
 
+/** Takes no space, so that the text stays where it is. */
+.drop-line {
+  position: relative;
+}
+
+.drop-line::after {
+  content: "";
+  position: absolute;
+  inset: -1px 0;
+  border-radius: 1px;
+  background: var(--patina);
+}
+
+/** Without these, the line would count as the first or last block and give the others more space. */
+.editor-text .drop-line:first-child + * {
+  margin-top: 0;
+}
+
+.editor-text :has(+ .drop-line:last-child) {
+  margin-bottom: 0;
+}
+
+/** In the middle of the space between two blocks. */
+.drop-line:not(:last-child)::after {
+  inset: -6px 0 4px;
+}
+
 .added-picture {
   position: relative;
   width: fit-content;

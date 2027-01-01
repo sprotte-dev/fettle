@@ -343,7 +343,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   }, [id, memory]);
 
   return (
-    <section className="issue-panel" aria-label="Open issue" {...incoming.page}>
+    <section ref={incoming.page} className="issue-panel" aria-label="Open issue">
       <header className="toolbar" data-tauri-drag-region="deep">
         {isAlone && (
           <ActionButton action="sidebar">
@@ -630,11 +630,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           </div>
         )}
       </article>
-      {incoming.isOver && (
-        <div className="drop-cover" {...incoming.cover}>
-          Drop to attach to {issue?.key}
-        </div>
-      )}
+      {incoming.isOver && <div className="drop-cover">Drop to attach to {issue?.key}</div>}
       <input
         ref={fileInput}
         type="file"

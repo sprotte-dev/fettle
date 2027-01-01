@@ -134,6 +134,7 @@ export function usePictures(issue: IssueDetails, text: AdfNode | null) {
   const failed = waiting.filter(({ error }) => error !== undefined);
   const count = waiting.length - failed.length;
   const pictures: Pictures = {
+    isAllowed,
     add,
     finish,
     show: (node) => (
