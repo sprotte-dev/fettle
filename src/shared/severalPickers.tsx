@@ -100,9 +100,12 @@ function inAll<T extends { id: string }>([first = [], ...others]: T[][]) {
   return first.filter(({ id }) => others.every((list) => list.some((other) => other.id === id)));
 }
 
-function useSaveAll() {
+function useSaveAll({ expectActive }: Ticked) {
   const account = useAccount();
-  return (edits: IssueEdit[]) => saveEdits(account, edits);
+  return async (edits: IssueEdit[]) => {
+    expectActive(edits.map(({ id }) => id));
+    await saveEdits(account, edits);
+  };
 }
 
 const sentences = (...parts: (string | false | undefined)[]) =>
@@ -121,7 +124,7 @@ interface OneValueProps<T> extends Props {
 
 /** For a field with one value. Choosing one closes the picker. */
 function OneValuePicker<T>({ ticked, anchor, onClose, ...props }: OneValueProps<T>) {
-  const saveAll = useSaveAll();
+  const saveAll = useSaveAll(ticked);
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const [rows, setRows] = useState<Issue[]>();
   const [note, setNote] = useState<string>();
@@ -249,7 +252,7 @@ interface EntriesProps extends Props {
  */
 function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesProps) {
   const { name, canCreate } = props;
-  const saveAll = useSaveAll();
+  const saveAll = useSaveAll(ticked);
   /** What the user has added to all issues here, or removed from all of them. */
   const [decided, setDecided] = useState(new Map<string, { entry: Entry; isIn: boolean }>());
   const [error, setError] = useState<string>();

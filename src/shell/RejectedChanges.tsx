@@ -17,7 +17,7 @@ import { useActions } from "../shared/actions";
 import { DraftsContext, editedIn, editOf, repliedTo, replyTo, statusForm } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
-import { announce } from "../shared/saved";
+import { announce, saveAndShow } from "../shared/saved";
 import { keysText } from "../shared/text";
 import { tip } from "../shared/Tooltip";
 import { findTransition, hasQuestions, TransitionQuestions } from "../shared/statusPickers";
@@ -65,17 +65,19 @@ function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: n
     reasons.set(reason, [...(reasons.get(reason) ?? []), issueKey]);
   }
 
-  async function forAll(act: (ids: number[]) => Promise<unknown>) {
+  async function run(work: Promise<unknown>) {
     setBusy(true);
     setError(undefined);
-    try {
-      await act(changes.map(({ id }) => id));
-    } catch (error) {
-      setError(String(error));
-    }
+    await work.catch((error) => setError(String(error)));
     setBusy(false);
-    await announce("all");
   }
+  const ids = changes.map(({ id }) => id);
+  const retry = () =>
+    saveAndShow(
+      changes.map(({ issueId }) => issueId),
+      () => retryChanges(ids),
+    );
+  const dismiss = () => Promise.all(ids.map(discardChange)).finally(() => announce("all"));
 
   return (
     <div className="rejected" role="alert">
@@ -89,13 +91,10 @@ function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: n
         {error !== undefined && <span>{error}</span>}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
-      <button disabled={isBusy} onClick={() => void forAll(retryChanges)}>
+      <button disabled={isBusy} onClick={() => void run(retry())}>
         {changes[0].isConflict ? "Change anyway" : "Try again"}
       </button>
-      <button
-        disabled={isBusy}
-        onClick={() => void forAll((ids) => Promise.all(ids.map(discardChange)))}
-      >
+      <button disabled={isBusy} onClick={() => void run(dismiss())}>
         Dismiss
       </button>
     </div>
@@ -127,10 +126,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
       (error) => setError(String(error)),
     );
 
-  async function retry() {
-    await retryChange(id);
-    await announce("all");
-  }
+  const retry = () => saveAndShow([issueId], () => retryChange(id));
 
   async function dismiss() {
     await discardChange(id);

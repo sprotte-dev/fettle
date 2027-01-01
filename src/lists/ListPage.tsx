@@ -189,6 +189,7 @@ export function ListPage(props: Props) {
       release,
       issues: movable,
       others: issues.length - movable.length,
+      expectActive: ticks.ticked?.has(issues[0]) ? ticks.ticked.expectActive : undefined,
       anchor: anchor ?? (issues.length > 1 ? findSelectionBar() : findRow(movable[0])) ?? undefined,
     });
   }

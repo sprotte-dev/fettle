@@ -1,9 +1,11 @@
-import { use, useEffect, useId, useMemo, useState } from "react";
+import { use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readIssueRows, saveSelectedIssues, type Issue } from "../backend";
 import { useActions, type Shell, type Ticked } from "../shared/actions";
 import { MemoryContext, useEditing, useSaved, type Memory } from "../shared/saved";
+import { keysText } from "../shared/text";
 import {
   extendTo,
+  forgetGone,
   forgetHidden,
   endChange,
   NO_TICKS,
@@ -34,12 +36,12 @@ interface Options {
 export function useTicks({ all, visible, focused, shownBy, leavesLate }: Options) {
   const [ticks, setTicks] = useState(NO_TICKS);
   const [applied, setApplied] = useState(shownBy);
+  let current = forgetGone(settle(ticks, visible), all, leavesLate);
   if (shownBy.some((value, index) => value !== applied[index])) {
     setApplied(shownBy);
-    setTicks(forgetHidden(ticks, all, visible));
+    current = forgetHidden(current, all, visible);
   }
-  const settled = settle(ticks, visible);
-  if (settled !== ticks) setTicks(settled);
+  if (current !== ticks) setTicks(current);
   const fresh = useAway(ticks, all);
   const parts = useMemo(
     () => partsOf(ticks, { all, visible, fresh, leavesLate }),
@@ -56,9 +58,21 @@ export function useTicks({ all, visible, focused, shownBy, leavesLate }: Options
   });
   useStaySaved(ticks.changed);
 
+  const latest = useRef(active);
+  useLayoutEffect(() => {
+    latest.current = active;
+  }, [active]);
+  function expectActive(ids: string[]) {
+    const isActive = new Set(latest.current.map(({ id }) => id));
+    const others = ids.filter((id) => !isActive.has(id));
+    if (others.length === 0) return;
+    const keys = keysText(others.map((id) => ticks.issues.get(id)?.key ?? id));
+    throw `Nothing has changed: the list does not show ${keys} any more. Open this again.`;
+  }
+
   const hasAny = active.length + parts.hidden.length > 0;
   const ticked: Ticked | undefined = hasAny
-    ? { issues: active, has: ({ id }) => ticks.issues.has(id) }
+    ? { issues: active, has: ({ id }) => ticks.issues.has(id), expectActive }
     : undefined;
   return {
     ...parts,

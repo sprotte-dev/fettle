@@ -45,6 +45,11 @@ export interface Ticked {
   /** Empty when the list hides all of them. Then nothing can change. */
   issues: Issue[];
   has: (issue: Issue) => boolean;
+  /**
+   * Throws if a sync has hidden or removed one of these issues since a picker has opened. The list
+   * says that it stays as it is.
+   */
+  expectActive: (ids: string[]) => void;
 }
 
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */

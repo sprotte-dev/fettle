@@ -113,6 +113,28 @@ export function forgetHidden(ticks: Ticks, all: Issue[], visible: Issue[]): Tick
   return { ...ticks, changed: without(ticks.changed, (id) => hidden.has(id)) };
 }
 
+/** Whether the user's own change has taken an issue out of sight. */
+const isAway = (progress: Progress | undefined, isListed: boolean, leavesLate: boolean) =>
+  progress !== undefined && (progress !== "settled" || (leavesLate && !isListed));
+
+/**
+ * Without the issues that someone else has taken out of the list. Otherwise, they would be selected
+ * again when they come back.
+ */
+export function forgetGone(ticks: Ticks, all: Issue[], leavesLate: boolean): Ticks {
+  if (ticks.issues.size === 0) return ticks;
+  const inList = new Set(all.map(({ id }) => id));
+  const isLeft = (id: string) => inList.has(id) || isAway(ticks.changed.get(id), false, leavesLate);
+  if ([...ticks.issues.keys()].every(isLeft)) return ticks;
+  const left = (issues: IssuesById) => new Map([...issues].filter(([id]) => isLeft(id)));
+  const { range } = ticks;
+  return {
+    issues: left(ticks.issues),
+    changed: without(ticks.changed, (id) => !isLeft(id)),
+    range: range && { ...range, before: left(range.before) },
+  };
+}
+
 interface Shown {
   /** All issues of the list. */
   all: Issue[];
@@ -132,7 +154,6 @@ export interface Parts {
   hidden: Issue[];
 }
 
-/** An issue that someone else has taken out of the list is in none of them. */
 export function partsOf(
   { issues, changed }: Ticks,
   { all, visible, fresh = [], leavesLate = false }: Shown,
@@ -145,9 +166,8 @@ export function partsOf(
   for (const [id, issue] of issues) {
     if (isVisible.has(id)) continue;
     const listed = inList.get(id);
-    const progress = changed.get(id);
-    const isAway = progress && (progress !== "settled" || (leavesLate && !listed));
-    if (isAway) parts.away.push(listed ?? fresh.find((other) => other.id === id) ?? issue);
+    const isOwn = isAway(changed.get(id), listed !== undefined, leavesLate);
+    if (isOwn) parts.away.push(listed ?? fresh.find((other) => other.id === id) ?? issue);
     else if (listed) parts.hidden.push(listed);
   }
   parts.active.push(...parts.away);

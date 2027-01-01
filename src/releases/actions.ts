@@ -13,6 +13,8 @@ export type ReleaseTask =
       issues: Issue[];
       /** How many of the selected issues are not in the release. */
       others: number;
+      /** For selected issues, see `Ticked`. */
+      expectActive?: (ids: string[]) => void;
       anchor?: Anchor;
     }
   | { kind: "edit"; release: Release }

@@ -13,6 +13,7 @@ interface Props {
   issues: Issue[];
   /** How many of the selected issues are not in the release. */
   others: number;
+  expectActive?: (ids: string[]) => void;
   /** As it is now. Missing when Fettle does not have it any more. */
   project: ProjectChoice | undefined;
   anchor?: Anchor;
@@ -21,7 +22,7 @@ interface Props {
 }
 
 /** Takes the issues out of this release and puts them into another one. Their other ones stay. */
-export function MoveIssues({ release, issues, others, project, ...props }: Props) {
+export function MoveIssues({ release, issues, others, expectActive, project, ...props }: Props) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(props.onClose);
   const [locked, setLocked] = useState<Issue[]>([]);
@@ -66,6 +67,7 @@ export function MoveIssues({ release, issues, others, project, ...props }: Props
       onChoose={(target) =>
         run(async () => {
           const edit = await fixVersionsEdit([target], [release]);
+          expectActive?.(movable.map(({ id }) => id));
           await saveEdits(
             account,
             movable.map(({ id }) => ({ id, edit })),

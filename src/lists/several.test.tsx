@@ -326,6 +326,17 @@ test("the selection survives a sync and ends with the list", async () => {
   expect(ticked()).toBe("");
 });
 
+test("an open picker changes nothing that a sync has hidden since then", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}p");
+  await entry("Low");
+  backend.issues = ISSUES.filter(({ id }) => id !== "4");
+  await finishSync({ changed: { issues: ["4"], lists: [{ kind: "mine" }] } });
+  await user.click(await entry("Low"));
+  await screen.findByText(/the list does not show DEMO-4 any more/);
+  expect(edits()).toEqual([]);
+});
+
 test("shows why no issue has changed", async () => {
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}{/Shift}l");

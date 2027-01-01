@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { Issue } from "../backend";
 import {
   extendTo,
+  forgetGone,
   forgetHidden,
   endChange,
   NO_TICKS,
@@ -85,4 +86,13 @@ test("what is still in sight after the user's change is only hidden by someone e
     away: "",
     hidden: "",
   });
+});
+
+test("an issue that someone else has removed is not ticked when it comes back", () => {
+  const ticks = tickTo(toggle(tickAll(NO_TICKS, [one, two]), three), LIST, four);
+  expect(forgetGone(ticks, LIST, false)).toBe(ticks);
+  // The user's own change has taken out the first one.
+  const left = forgetGone(startChange(ticks, ["1"]), [three, four, five], false);
+  expect(ids(left)).toBe("134");
+  expect(ids(extendTo(left, LIST, five, four))).toBe("1345");
 });
