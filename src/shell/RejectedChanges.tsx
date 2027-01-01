@@ -107,11 +107,9 @@ function RejectedGroup({ changes, count, onSplit }: GroupProps) {
         {error !== undefined && <span>{error}</span>}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
-      {(isIncomplete || isConflict || answersIn(changes[0])) && (
-        <button disabled={isBusy} onClick={onSplit}>
-          {isIncomplete ? "Fill in" : isConflict ? "Decide" : "Edit"} one by one
-        </button>
-      )}
+      <button disabled={isBusy} onClick={onSplit}>
+        {isIncomplete ? "Fill in" : answersIn(changes[0]) ? "Edit" : "Decide"} one by one
+      </button>
       {!isIncomplete && (
         <button disabled={isBusy} onClick={() => void run(retry())}>
           {isConflict ? "Change anyway" : "Try again"}

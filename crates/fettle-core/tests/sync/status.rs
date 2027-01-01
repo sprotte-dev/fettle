@@ -1,7 +1,7 @@
 //! Status changes together with the fields that Jira requires for them.
 
 use fettle_core::{
-    change::{Edit, FieldEdit, NewStatus, RejectedChange},
+    change::{Edit, FieldEdit, IssueEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
     issue::{Person, Resolution},
     store::StoreError,
@@ -695,6 +695,47 @@ async fn a_second_resolution_replaces_the_first_one_after_a_lost_attempt() {
         assert_eq!(setup.jira().issues[0].status, "3");
         assert_eq!(resolution(&setup), "Duplicate");
     }
+}
+
+#[tokio::test]
+async fn an_issue_only_keeps_the_resolution_that_it_still_has() {
+    let (setup, mut syncer) = setup_with(Value::Null).await;
+    let first = setup.jira().issues[0].status.clone();
+    let fixed = finish("7", "Fixed");
+    let Edit::Status(NewStatus {
+        resolution: kept, ..
+    }) = fixed.clone()
+    else {
+        unreachable!()
+    };
+    let before = Edit::Status(NewStatus {
+        resolution: kept,
+        ..status(&first).into()
+    });
+    let mut store = setup.store();
+    let account = store.sync_state().unwrap().unwrap().account;
+    let edit = IssueEdit {
+        id: "1".into(),
+        edit: fixed,
+        before: Some(before),
+    };
+    store.change_issues_for(&account, vec![edit]).unwrap();
+    meanwhile(&setup, |issue| {
+        issue.fields["resolution"] = json!({ "id": "8", "name": "Duplicate" });
+    });
+    sync(&mut syncer).await;
+    let rejected = setup.store().changes().unwrap().rejected.remove(0);
+    let news = "The issue already has the resolution Duplicate.";
+    assert_eq!(rejected.rejection.reason, news);
+    assert!(rejected.rejection.is_conflict);
+    assert_eq!(setup.jira().issues[0].status, first);
+
+    // Now the user knows it.
+    setup.store().retry_change(rejected.id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(setup.jira().issues[0].status, "3");
+    assert_eq!(resolution(&setup), "Fixed");
 }
 
 #[tokio::test]

@@ -387,7 +387,10 @@ function useSaveStatus(ticked: Ticked) {
         return {
           id: issue.id,
           edit: { field: "status", value },
-          before: { field: "status", value: issue.status },
+          before: {
+            field: "status",
+            value: { ...issue.status, ...(kept && { resolution: kept }) },
+          },
         };
       }),
     );

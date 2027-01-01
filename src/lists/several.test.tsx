@@ -706,6 +706,10 @@ test("an issue keeps the resolution that it has already", async () => {
   const values = Object.fromEntries(edits().map(([id, { value }]) => [id, value]));
   expect(values["2"]).toMatchObject({ resolution: FIXED });
   expect(values["4"]).toMatchObject({ resolution: WONT_DO });
+  expect(backend.before).toContainEqual({
+    field: "status",
+    value: { ...open, resolution: WONT_DO },
+  });
   expect(values["3"]).toBeUndefined();
 });
 

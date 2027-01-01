@@ -566,8 +566,10 @@ fn set_by_others(change: &Change, current: &IssueDetails) -> Option<Edit> {
     if status.id != new.id && before.is_none_or(|before| before.id != status.id) {
         return Some(Edit::Status(status.clone().into()));
     }
-    // A change of the status sets both.
-    if status.id == new.id
+    // A change of the status sets both. Before that, the resolution only counts if the user has
+    // started with one.
+    let started_with_one = before.is_some_and(|before| before.resolution.is_some());
+    if (status.id == new.id || started_with_one)
         && let (Some(chosen), Some(now)) = (&new.resolution, &current.resolution)
         && chosen.id != now.id
         && before.is_none_or(|before| !before.has_resolution(now))
