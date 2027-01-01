@@ -981,7 +981,7 @@ async function answer(command: string, payload: Payload) {
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(payload.ids.join(" "));
       for (const id of payload.ids) backend.notLoaded.delete(id);
-      return;
+      return backend.onLoad();
     case "load_issue":
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(id);

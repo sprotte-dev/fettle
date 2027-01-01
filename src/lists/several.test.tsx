@@ -661,3 +661,64 @@ test("asks Jira whether a field that only works there is filled in already", asy
   await user.keyboard("{Enter}");
   await waitFor(() => expect(edits()).toEqual([["4", { field: "status", value: done }]]));
 });
+
+test("does not hide a change that arrives with the missing statuses", async () => {
+  const done = named("Done");
+  const before = ISSUES.find(({ id }) => id === "2")!.status;
+  const other = backend.transitions.find(({ to }) => to.id !== done.id && to.id !== before.id)!.to;
+  backend.notLoaded.add("2");
+  const user = await renderApp();
+  backend.onLoad = () => {
+    backend.issues = ISSUES.map((issue) =>
+      issue.id === "2" ? { ...issue, status: other } : issue,
+    );
+  };
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  await waitFor(() => expect(edits()).toHaveLength(2));
+  expect(edits()[0][0]).toBe("2");
+  expect(backend.before[0]).toEqual({ field: "status", value: before });
+});
+
+test("an issue keeps the resolution that it has already", async () => {
+  const open = named("To Do");
+  for (const id of ["2", "4", "3"]) {
+    backend.transitionsOf[id] = [to(named("Done"), { resolutions: [FIXED, WONT_DO] })];
+  }
+  const resolution = { id: "resolution", name: "Resolution", type: "other" as const };
+  const withResolution = (own: Choice): Content => ({
+    ...contentWith([]),
+    fields: [{ ...resolution, value: { kind: "choices", content: [own] } }],
+  });
+  backend.contents["4"] = withResolution(WONT_DO);
+  // Jira does not offer this one any more.
+  backend.contents["3"] = withResolution({ id: "9", name: "Duplicate" });
+  backend.issues = ISSUES.map((issue) => ({ ...issue, status: open }));
+  const user = await renderApp();
+  await user.keyboard("{Meta>}a{/Meta}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 3 issues to Done" });
+  expect(dialog.textContent).toMatch(/change these on their own: DEMO-3\./);
+  await user.click(within(dialog).getByRole("button", { name: /^Resolution/ }));
+  await user.click(await entry("Fixed"));
+  await user.click(within(dialog).getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(edits()).toHaveLength(3));
+  const values = Object.fromEntries(edits().map(([id, { value }]) => [id, value]));
+  expect(values["2"]).toMatchObject({ resolution: FIXED });
+  expect(values["4"]).toMatchObject({ resolution: WONT_DO });
+  expect(values["3"]).toBeUndefined();
+});
+
+test("a field that one transition locks is still filled in for the others", async () => {
+  const done = named("Done");
+  const notes = { ...formField("customfield_8", "Notes", "text"), isRequired: true };
+  backend.transitionsOf["2"] = [to(done, { fields: [notes] })];
+  const locked = { ...notes, type: "other" as const };
+  backend.transitionsOf["4"] = [to(done, { needsInput: true, fields: [locked] })];
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 1 issue to Done" });
+  expect(dialog.textContent).toContain("Jira asks for more than Fettle can fill in: DEMO-4.");
+  within(dialog).getByRole("button", { name: /^Notes/ });
+});

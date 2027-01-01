@@ -510,6 +510,26 @@ test("lets the user fill in one by one what several issues need", async () => {
   await screen.findByText(/^DEMO-1, DEMO-2: /);
 });
 
+test("lets the user decide one by one when others have changed several issues", async () => {
+  const edit: Edit = { field: "status", value: STATUSES[2] };
+  const rejected = ["1", "2"].map((issueId, index) => ({
+    ...rejection(edit, "Someone else changed the status to To Do."),
+    isConflict: true,
+    id: index + 1,
+    issueId,
+    issueKey: `DEMO-${issueId}`,
+  }));
+  backend.changes = { waiting: 0, rejected };
+  const user = await renderApp();
+  const alert = () => within(screen.getByRole("alert"));
+  alert().getByRole("button", { name: "Change anyway" });
+  await user.click(alert().getByRole("button", { name: "Decide one by one" }));
+  alert().getByText(/^DEMO-1: /);
+  await user.click(alert().getByRole("button", { name: "Dismiss" }));
+  await screen.findByText(/^DEMO-2: /);
+  expect(backend.requests).toEqual([["discard_change", 1]]);
+});
+
 test("counts rejected changes at logout and explains that they need attention", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();

@@ -54,6 +54,8 @@ interface Saved {
 interface Way {
   issue: Issue;
   transition: StatusWay;
+  /** Jira asks for a resolution, and the issue has this one already. */
+  kept?: Resolution;
 }
 
 /** What a status would mean for the issues that do not have it yet. */
@@ -66,6 +68,10 @@ interface Plan {
   /** Jira asks for something that Fettle cannot fill in. */
   onlyInJira: Way[];
   notLoaded: Issue[];
+  /** The user has begun to fill in the form of a single one. Changing it here would drop that. */
+  unfinished: Issue[];
+  /** Jira asks for a resolution, but not for the one that the issue has. */
+  resolved: Issue[];
 }
 
 /** A required field, with the issues that have no value in it. */
@@ -77,8 +83,6 @@ interface Question {
 /** With what the user has to fill in first, once for all. */
 interface Chosen extends Plan {
   to: Status;
-  /** The user has begun to fill in the form of a single one. Changing it here would drop that. */
-  unfinished: Issue[];
   resolutions: Resolution[];
   questions: Question[];
 }
@@ -94,7 +98,10 @@ async function readSaved(ticked: Ticked): Promise<Saved> {
   return { rows, gone, transitions };
 }
 
-/** Asks Jira for what is missing. Without an answer, the other issues can still change. */
+/**
+ * Asks Jira for what is missing. Without an answer, the other issues can still change. They all stay
+ * as they were before that. Otherwise the change would hide that someone else was faster.
+ */
 async function loadSaved(ticked: Ticked) {
   const saved = await readSaved(ticked);
   const unknown = saved.rows.filter(({ id }) => !saved.transitions.has(id));
@@ -104,11 +111,21 @@ async function loadSaved(ticked: Ticked) {
   } catch (error) {
     return { saved, reason: String(error) };
   }
-  return { saved: await readSaved(ticked) };
+  const { transitions } = await readSaved(ticked);
+  return { saved: { ...saved, transitions } };
 }
 
 function planFor(statusId: string, { rows, transitions }: Saved): Plan {
-  const plan: Plan = { able: [], unsure: [], refused: [], onlyInJira: [], notLoaded: [] };
+  const plan: Plan = {
+    able: [],
+    unsure: [],
+    refused: [],
+    onlyInJira: [],
+    notLoaded: [],
+    // Only known once the user has chosen the status, see `withQuestions`.
+    unfinished: [],
+    resolved: [],
+  };
   for (const issue of rows) {
     if (issue.status.id === statusId) continue;
     const ways = transitions.get(issue.id);
@@ -123,17 +140,16 @@ function planFor(statusId: string, { rows, transitions }: Saved): Plan {
 
 const issuesOf = (ways: Way[]) => ways.map(({ issue }) => issue);
 
-type Unable = Plan & Partial<Pick<Chosen, "unfinished">>;
-
-const unableIn = ({ refused, onlyInJira, notLoaded, unfinished = [] }: Unable) => [
+const unableIn = ({ refused, onlyInJira, notLoaded, unfinished, resolved }: Plan) => [
   ...refused,
   ...issuesOf(onlyInJira),
   ...notLoaded,
   ...unfinished,
+  ...resolved,
 ];
 
 const unableText = (
-  { refused, onlyInJira, notLoaded, unfinished = [] }: Unable,
+  { refused, onlyInJira, notLoaded, unfinished, resolved }: Plan,
   namesOf = keysOf,
 ) =>
   sentences(
@@ -142,6 +158,8 @@ const unableText = (
       `Jira asks for more than Fettle can fill in: ${namesOf(issuesOf(onlyInJira))}.`,
     unfinished.length > 0 &&
       `You have begun to fill in this status, so finish or discard that first: ${namesOf(unfinished)}.`,
+    resolved.length > 0 &&
+      `Jira needs another resolution than the one they have, so change these on their own: ${namesOf(resolved)}.`,
     notLoadedText(notLoaded, namesOf),
   );
 
@@ -174,7 +192,7 @@ function statusChoices(saved: Saved) {
 
 /**
  * Loads one issue for each form of the status that is not known yet. The issues stay as they were
- * when the picker opened. Otherwise the change would hide that someone else was faster.
+ * when the picker opened, see `loadSaved`.
  */
 async function completePlan(ticked: Ticked, { id }: Status, { rows }: Saved) {
   const { found, reason } = await loadSamples(
@@ -193,23 +211,53 @@ async function completePlan(ticked: Ticked, { id }: Status, { rows }: Saved) {
   return { plan: { ...plan, unsure: [], notLoaded }, reason };
 }
 
-/** Those without a value in the field. Jira keeps what the others have. */
-async function withoutValue(issues: Issue[], fieldId: string) {
+/** What the issues have in the field, by ID. `undefined` for those of which nobody knows it. */
+async function valuesOf(issues: Issue[], fieldId: string) {
   const isKnown = (issue: Issue) => valueIn(issue, fieldId) !== undefined;
   const rows = await readIssueRows(idsOf(issues), fieldId);
   const unknown = rows.filter((issue) => !isKnown(issue));
-  // Without an answer, the user fills it in for these as well. If one of them does have a value, the
-  // change is refused instead of replacing it.
   const found =
     unknown.length > 0 ? await findIssueRows(idsOf(unknown), fieldId).catch(() => []) : [];
-  const filled = new Set(
-    [...rows, ...found].filter((issue) => valueIn(issue, fieldId)).map(({ id }) => id),
-  );
-  return issues.filter(({ id }) => !filled.has(id));
+  return new Map([...rows, ...found].map((issue) => [issue.id, valueIn(issue, fieldId)]));
+}
+
+/**
+ * Those without a value in the field. Jira keeps what the others have. Without an answer, the user
+ * fills it in for these as well. If one of them does have a value, the change is refused instead of
+ * replacing it.
+ */
+async function withoutValue(issues: Issue[], fieldId: string) {
+  const values = await valuesOf(issues, fieldId);
+  return issues.filter(({ id }) => !values.get(id));
+}
+
+const asksForResolution = ({ transition, kept }: Way) => !kept && transition.resolutions.length > 0;
+
+/**
+ * An issue that has a resolution already keeps it, because the user does not see it here. Nothing
+ * else would stop the new one from replacing it.
+ */
+async function keepResolutions(ways: Way[]) {
+  const values = await valuesOf(issuesOf(ways.filter(asksForResolution)), "resolution");
+  const able: Way[] = [];
+  const resolved: Issue[] = [];
+  const unknown: Issue[] = [];
+  for (const way of ways) {
+    const { issue, transition } = way;
+    const value = values.get(issue.id);
+    const own = value?.kind === "choices" ? value.content[0] : undefined;
+    const kept = transition.resolutions.find(({ id }) => id === own?.id);
+    if (own && !kept) resolved.push(issue);
+    // Hardly any other issue has one.
+    else if (asksForResolution(way) && value === undefined && issue.status.category === "done") {
+      unknown.push(issue);
+    } else able.push({ ...way, kept });
+  }
+  return { able, resolved, unknown };
 }
 
 function commonResolutions(able: Way[], to: Status) {
-  const asking = able.map(({ transition }) => transition.resolutions).filter((all) => all.length);
+  const asking = able.filter(asksForResolution).map(({ transition }) => transition.resolutions);
   const resolutions = inAll(asking);
   if (asking.length > 0 && resolutions.length === 0) {
     throw `These issues have no resolution for ${to.name} in common. Change them separately.`;
@@ -222,8 +270,9 @@ async function missingFields(ways: Way[]): Promise<Question[]> {
   const asked = new Map<string, Question>();
   for (const { issue, transition } of ways) {
     for (const field of transition.fields) {
-      const issues = asked.get(field.id)?.issues ?? [];
-      asked.set(field.id, { field, issues: [...issues, issue] });
+      // Whether Fettle can fill in a field also depends on the transition.
+      const key = `${field.id} ${field.type}`;
+      asked.set(key, { field, issues: [...(asked.get(key)?.issues ?? []), issue] });
     }
   }
   return Promise.all(
@@ -249,7 +298,8 @@ async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Ch
   await Promise.all(possible.map(({ issue }) => drafts.read(issue.id, field)));
   // One that cannot be read counts as well.
   const isUnfinished = ({ issue }: Way) => drafts.state(issue.id, field).draft !== null;
-  const able = possible.filter((way) => !isUnfinished(way));
+  const finished = possible.filter((way) => !isUnfinished(way));
+  const { able, resolved, unknown } = await keepResolutions(finished);
   const left = new Set(issuesOf(able));
   const questions = missing.map(({ field, issues }) => ({
     field,
@@ -260,7 +310,9 @@ async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Ch
     to,
     able,
     onlyInJira: ways.filter(({ issue }) => beyond.has(issue)),
+    notLoaded: [...plan.notLoaded, ...unknown],
     unfinished: issuesOf(possible.filter(isUnfinished)),
+    resolved,
     resolutions: commonResolutions(able, to),
     questions: questions.filter(({ issues }) => issues.length > 0),
   };
@@ -321,14 +373,15 @@ function useSaveStatus(ticked: Ticked) {
   const saveAll = useSaveAll(ticked);
   return ({ able, questions, to }: Chosen, { fields, resolution }: Filled) =>
     saveAll(
-      able.map(({ issue, transition }) => {
+      able.map((way) => {
+        const { issue, kept } = way;
         const own = questions.flatMap(({ field: { id, name, type }, issues }) => {
           const value = issues.includes(issue) && valueOf(fields, id);
           return value ? [{ id, name, type, value }] : [];
         });
         const value: NewStatus = {
           ...to,
-          ...(transition.resolutions.length > 0 && { resolution }),
+          ...(way.transition.resolutions.length > 0 && { resolution: kept ?? resolution }),
           ...(own.length > 0 && { fields: own }),
         };
         return {
@@ -350,7 +403,7 @@ function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { c
   if (resolutions.length > 0 && questions.length + unable.length === 0) {
     return (
       <ResolutionPicker
-        label={`Resolution for ${issuesText(able.length)} in ${to.name}`}
+        label={`Resolution for ${issuesText(able.filter(asksForResolution).length)} in ${to.name}`}
         anchor={anchor}
         resolutions={resolutions}
         error={error}

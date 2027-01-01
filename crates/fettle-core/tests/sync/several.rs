@@ -284,7 +284,10 @@ async fn a_status_asks_again_for_what_can_have_become_empty() {
     first.fields["description"] = text("Old");
     let (setup, mut syncer) = chosen(FakeJira {
         issues: vec![first],
-        custom_fields: vec![(COMPONENTS, "Parts", "multiselect")],
+        custom_fields: vec![
+            (COMPONENTS, "Parts", "multiselect"),
+            ("resolution", "Resolution", "resolution"),
+        ],
         asks_for_fields: json!({
             COMPONENTS: {
                 "name": "Parts",
@@ -342,6 +345,20 @@ async fn a_status_asks_again_for_what_can_have_become_empty() {
 
     change(&setup, &texts(&[1]), &add("2")).unwrap();
     assert_eq!(asked(), ["description"]);
+
+    // Nobody can fill it in, but the window has to know whether there is one.
+    assert_eq!(value("resolution").await, None);
+    setup.jira().issues[0].fields["resolution"] = json!({ "id": "7", "name": "Fixed" });
+    let fixed = Choice {
+        id: "7".into(),
+        name: "Fixed".into(),
+    };
+    let fixed = Some(FieldValue::Choices(vec![fixed]));
+    assert_eq!(value("resolution").await, fixed);
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let known = setup.store().issue_rows(&texts(&[1]), Some("resolution"));
+    assert_eq!(known.unwrap()[0].fields.others["resolution"], fixed);
 }
 
 #[tokio::test]
