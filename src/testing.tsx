@@ -214,6 +214,8 @@ const freshBackend = () => ({
   /** Runs before a file or a link is changed, which waits for a promise. */
   onSend: (): unknown => undefined,
   uploadOutcome: { result: "attached" } as UploadOutcome,
+  /** Whether no other app has a deleted file open. */
+  isCopyGone: true,
   /** What was attached: the issue, the name and the content. */
   attached: [] as [issueId: string, name: string, content: string][],
   /** What an issue has instead of "Description 1". */
@@ -344,6 +346,7 @@ export const EMPTY_CONTENT: Content = {
   fields: [],
   form: { fields: [], canEdit: true, isGeneral: false },
   rights: { canEdit: true, canDelete: true },
+  deletable: "all",
 };
 
 const NO_EDITS: CommentText[] = [];
@@ -433,6 +436,14 @@ async function answerContent(command: string, payload: Payload) {
       const { name } = contentOf(issueId).attachments.find((attachment) => attachment.id === id)!;
       return command === "save_attachment" ? name : !name.endsWith(".command");
     }
+    case "delete_attachment": {
+      backend.requests.push([command, issueId, id]);
+      await backend.onSend();
+      const { attachments, ...others } = contentOf(issueId);
+      const left = attachments.filter((attachment) => attachment.id !== id);
+      backend.contents[issueId] = { ...others, attachments: left };
+      return backend.isCopyGone;
+    }
     case "begin_upload":
       upload = { issueId, name: payload.name, parts: [] };
       return 1;
@@ -475,6 +486,7 @@ export const attachment = (id: string, name: string): Attachment => ({
   name,
   size: 240_000,
   author: SAM.name,
+  authorId: SAM.id,
   created: "2026-11-30T10:00:00Z",
   isImage: name.endsWith(".png"),
   mediaId: null,
@@ -637,6 +649,7 @@ async function answer(command: string, payload: Payload) {
       "mark_events",
       "open_attachment",
       "save_attachment",
+      "delete_attachment",
       "begin_upload",
       "create_release",
       "change_release",

@@ -169,7 +169,7 @@ impl Syncer {
                 Ok(Some(mut issue)) => {
                     // Jira can allow other things in another status.
                     if let (Edit::Status(_), Some(content)) = (&change.edit, &mut issue.content) {
-                        content.rights = self.jira.comment_rights(&change.issue_id).await.ok();
+                        let _ = self.jira.add_rights(&change.issue_id, content).await;
                     }
                     self.changed.extend(self.store.save_issues(&[issue])?);
                 }

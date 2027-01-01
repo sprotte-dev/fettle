@@ -1,6 +1,13 @@
 import { useState } from "react";
-import { imageUrl, openAttachment, openInJira, saveAttachment, type Attachment } from "../backend";
-import { useAccount } from "../shared/saved";
+import {
+  deleteAttachment,
+  imageUrl,
+  openAttachment,
+  openInJira,
+  saveAttachment,
+  type Attachment,
+} from "../backend";
+import { announce, useAccount } from "../shared/saved";
 import { useActions } from "../shared/actions";
 import type { ShownImage } from "../shared/Media";
 import { FILE_MANAGER } from "../shared/system";
@@ -47,11 +54,20 @@ export function useFiles(issueId: string, show: (file: ShownImage | Attachment) 
       ),
     );
 
+  async function deleteFile({ id, name }: Attachment) {
+    const isGone = await deleteAttachment(account, issueId, id);
+    await announce({ issues: [issueId], lists: [], projects: false });
+    if (isGone) return;
+    const rest = "Its copy on this computer goes once no other app has it open";
+    shell.tell(Promise.resolve(), `Deleted ${name} in Jira. ${rest}`);
+  }
+
   return {
     loading,
     showFile,
     openFile,
     saveFile,
+    deleteFile,
     openInJira: () => shell.tell(openInJira(issueId)),
   };
 }

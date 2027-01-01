@@ -9,7 +9,14 @@ import {
   within,
 } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { Comment, Content, HistoryEntry, HistoryItem, LinkedIssue } from "../backend";
+import type {
+  Comment,
+  Content,
+  FilledField,
+  HistoryEntry,
+  HistoryItem,
+  LinkedIssue,
+} from "../backend";
 import { fullDate } from "../shared/dates";
 import type { AdfNode } from "../shared/RichText";
 import {
@@ -277,6 +284,155 @@ test("says that it does not open programs, and saves with the right-click menu",
   await showMenu();
   await user.click(screen.getByRole("menuitem", { name: "Save in Downloads" }));
   await screen.findByText("Saved descale.command in Downloads");
+});
+
+const rowOf = (name: string) => files().getByRole("button", { name: new RegExp(`^${name}`) });
+
+async function askToDelete(user: Awaited<ReturnType<typeof open>>, row: HTMLElement) {
+  await user.pointer({ keys: "[MouseRight]", target: row });
+  await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+  return screen.getByRole("dialog", { name: /^Delete ".+"\?$/ });
+}
+
+test("deletes a file after a question that names it", async () => {
+  const user = await open({ attachments: [attachment("7", "secret.png")] });
+
+  const question = await askToDelete(user, rowOf("secret.png"));
+  within(question).getByRole("heading", { name: 'Delete "secret.png"?' });
+  expect(question.textContent).not.toContain("used");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(backend.requests).toEqual([]);
+
+  await askToDelete(user, rowOf("secret.png"));
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toEqual([["delete_attachment", "2", "7"]]);
+  expect(screen.queryByText("Attachments")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("article", { name: "DEMO-2" }));
+});
+
+test("deletes exactly the file of the question, even if a sync changes the list", async () => {
+  const [first, second] = [attachment("7", "steam.png"), attachment("8", "kettle.png")];
+  const user = await open({ attachments: [first, second] });
+  await askToDelete(user, rowOf("steam.png"));
+
+  backend.contents["2"] = {
+    ...EMPTY_CONTENT,
+    attachments: [second, attachment("9", "steam.png")],
+  };
+  await finishSync({ changed: { issues: ["2"] } });
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toEqual([["delete_attachment", "2", "7"]]);
+  expect(files().getAllByRole("listitem")).toHaveLength(2);
+});
+
+test.each([
+  ["all", SAM.id, true],
+  ["own", ME.id, true],
+  ["own", SAM.id, false],
+  ["own", null, false],
+  ["none", ME.id, false],
+  [null, ME.id, false],
+] as const)(
+  "with the permission for %s, a file of %s: %s",
+  async (deletable, authorId, isShown) => {
+    const file = { ...attachment("7", "secret.png"), authorId };
+    const user = await open({ attachments: [file], deletable });
+
+    await user.pointer({ keys: "[MouseRight]", target: rowOf("secret.png") });
+
+    expect(screen.queryByRole("menuitem", { name: "Delete" }) !== null).toBe(isShown);
+  },
+);
+
+test("deletes with the keyboard, and says why it has failed or what is left", async () => {
+  backend.isCopyGone = false;
+  backend.onSend = () => {
+    throw "Could not reach Jira.";
+  };
+  const attachments = [
+    { ...attachment("7", "mine.png"), authorId: ME.id },
+    attachment("8", "other.png"),
+  ];
+  const user = await open({ attachments, deletable: "own" });
+
+  await user.keyboard("{Meta>}k{/Meta}Delete an attachment{Enter}");
+  const picker = await screen.findByRole("dialog", { name: "Delete attachment" });
+  expect(within(picker).getAllByRole("option")).toHaveLength(1);
+  await user.keyboard("{Enter}");
+  screen.getByRole("dialog", { name: 'Delete "mine.png"?' });
+  await user.keyboard("{Tab}{Enter}");
+  await screen.findByText("Could not reach Jira.");
+  rowOf("mine.png");
+
+  backend.onSend = () => undefined;
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+  await screen.findByText(/^Deleted mine.png in Jira. Its copy on this computer goes once/);
+});
+
+test("says where a file is used, as far as Fettle knows", async () => {
+  const link = "https://example.atlassian.net/rest/api/3/attachment/content/7";
+  const linkTo = (href: string): AdfNode => ({
+    type: "doc",
+    content: [{ type: "text", text: "this", marks: [{ type: "link", attrs: { href } }] }],
+  });
+  const withBody = (day: number, body: AdfNode) => ({ ...comment(day, ""), body });
+  backend.descriptions["2"] = image(KETTLE);
+  backend.comments["2"] = [withBody(2, linkTo(link)), withBody(3, linkTo(`${link}7`))];
+  backend.olderComments["2"] = [withBody(1, image(KETTLE))];
+  const attachments = [
+    { ...attachment("7", "kettle.png"), mediaId: "uuid" },
+    { ...attachment("8", "kettle.png"), mediaId: "other" },
+  ];
+  const user = await open({ attachments });
+  const ask = async (index: number) => {
+    const row = files().getAllByRole("button", { name: /^kettle.png/ })[index];
+    const text = (await askToDelete(user, row)).textContent;
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    return text;
+  };
+
+  expect(await ask(0)).toContain(
+    "It is used in the description and a comment, where it will be missing. Older comments are not loaded and may use it.",
+  );
+  const other = await ask(1);
+  expect(other).not.toContain("used");
+  expect(other).toContain("Older comments are not loaded and may use it.");
+
+  await user.click(screen.getByRole("button", { name: "Show 1 older comment" }));
+  await waitFor(async () => {
+    const text = await ask(0);
+    expect(text).toContain("the description and 2 comments");
+    expect(text).not.toContain("Older");
+  });
+});
+
+test("does not guess which file a text means", async () => {
+  backend.descriptions["2"] = image({ ...KETTLE, alt: "steam.png" });
+  const attachments = [attachment("7", "steam.png"), attachment("8", "steam.png")];
+  const notes = { id: "customfield_1", name: "Notes", type: "longText" } as const;
+  const content = image({ ...KETTLE, alt: "What it looks like" });
+  const fields: FilledField[] = [{ ...notes, value: { kind: "longText", content } }];
+  const user = await open({ attachments, fields });
+
+  await askToDelete(user, files().getAllByRole("button", { name: /^steam/ })[0]);
+
+  screen.getByText(/It may be used in the description and Notes\.$/);
+});
+
+test("an image does not stay in the text when its file is deleted", async () => {
+  backend.descriptions["2"] = image(KETTLE);
+  const file = { ...attachment("7", "kettle.png"), mediaId: "uuid" };
+  const user = await open({ attachments: [file, attachment("8", "tea.txt")] });
+  fireEvent.load(screen.getByRole("button", { name: "Show kettle.png" }).querySelector("img")!);
+
+  await askToDelete(user, rowOf("kettle.png"));
+  await user.click(screen.getByRole("button", { name: "Delete" }));
+
+  const missing = await screen.findByRole("button", { name: "kettle.png, open in Jira" });
+  expect(missing.querySelector("img")).toBeNull();
 });
 
 test("a file that could not be recorded never blocks leaving the account", async () => {

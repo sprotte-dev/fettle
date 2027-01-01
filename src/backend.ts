@@ -153,6 +153,8 @@ export interface Content {
   form: Form | null;
   /** `null` when they are not loaded, because only `loadIssue` asks. See `OwnComments`. */
   rights: CommentRights | null;
+  /** Which attachments Jira allows the user to delete. `null` when it is not loaded. */
+  deletable: "all" | "own" | "none" | null;
 }
 
 /** A field that Fettle only knows by its type, such as one that a team has added. */
@@ -256,6 +258,7 @@ export interface Attachment {
   /** In bytes. */
   size: number;
   author: string | null;
+  authorId: string | null;
   created: string;
   /** Whether the window can show it, see `imageUrl`. */
   isImage: boolean;
@@ -927,6 +930,13 @@ export const openAttachment = (account: string, issueId: string, id: string) =>
 /** Saves a file in the Downloads folder. */
 export const saveAttachment = (account: string, issueId: string, id: string) =>
   invoke<string>("save_attachment", { account, issueId, id });
+
+/**
+ * Deletes a file in Jira, where nobody can bring it back, and on this computer. Resolves to `false`
+ * when another app has it open, so that its copy only goes later. Needs a connection.
+ */
+export const deleteAttachment = (account: string, issueId: string, id: string) =>
+  invoke<boolean>("delete_attachment", { account, issueId, id });
 
 /** Large files go to Rust in parts, so that they never have to fit into memory. */
 const UPLOAD_PART = 4 * 1024 * 1024;

@@ -14,7 +14,7 @@ use tokio::{
     io::{self, AsyncReadExt},
 };
 
-use super::{JiraClient, JiraError, TIMEOUT, execute, unless_refused};
+use super::{JiraClient, JiraError, RawId, TIMEOUT, execute, unless_refused};
 use crate::files::{FileError, Size};
 
 /// Jira needs one, the others are reserve.
@@ -33,6 +33,20 @@ pub enum TransferError {
     /// Jira may have the file, but has not said so.
     #[error("{0} The file may have arrived anyway, so look for it before you try again.")]
     Unclear(JiraError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DeletionError {
+    /// The file is still there.
+    #[error(transparent)]
+    Refused(JiraError),
+    #[error("{0} The file may be gone anyway. Delete it again to find out.")]
+    Unclear(JiraError),
+    #[error(
+        "You cannot see this issue in Jira any more, so Fettle does not know whether the file is \
+         gone."
+    )]
+    IssueHidden(JiraError),
 }
 
 impl JiraClient {
@@ -181,13 +195,54 @@ impl JiraClient {
             Err(error) => Err(TransferError::Unclear(error)),
         }
     }
+
+    /// Nobody can bring the file back. Also succeeds when it was already gone.
+    pub(crate) async fn delete_attachment(
+        &self,
+        issue_id: &str,
+        id: &str,
+    ) -> Result<(), DeletionError> {
+        let path = format!("/rest/api/3/attachment/{id}");
+        let Err(error) = self.delete(issue_id, &path).await else {
+            return Ok(());
+        };
+        if was_never_sent(&error) && !is_not_found(&error) {
+            return Err(DeletionError::Refused(error));
+        }
+        match self.has_attachment(issue_id, id).await {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(DeletionError::Refused(error)),
+            Err(hidden) if is_not_found(&hidden) => Err(DeletionError::IssueHidden(hidden)),
+            Err(_) => Err(DeletionError::Unclear(error)),
+        }
+    }
+
+    /// Asks for the issue, because Jira says the same about a file that is gone and one that the
+    /// user cannot see.
+    async fn has_attachment(&self, issue_id: &str, id: &str) -> Result<bool, JiraError> {
+        let request = self
+            .get(&format!("/rest/api/3/issue/{issue_id}"))
+            .query(&[("fields", "attachment")]);
+        let issue: IssueFiles = self.send(request).await?;
+        let files = issue.fields.attachment;
+        // Without the list, nothing says that the file is gone.
+        let files = files.ok_or(JiraError::IncompleteResults)?;
+        Ok(files.iter().any(|file| file.id == id))
+    }
 }
 
-/// Whether Jira certainly does not have what a request was meant to add.
+fn is_not_found(error: &JiraError) -> bool {
+    matches!(
+        error,
+        JiraError::SiteNotFound(_) | JiraError::RequestFailed { status: 404, .. }
+    )
+}
+
+/// Whether the request has certainly changed nothing.
 fn was_never_sent(error: &JiraError) -> bool {
     match error {
         JiraError::Unreachable { source, .. } => source.is_connect(),
-        JiraError::TimedOut(_) => false,
+        JiraError::TimedOut(_) | JiraError::Unconfirmed => false,
         JiraError::RequestFailed { status, .. } => *status < 500,
         // The other answers all come before Jira accepts anything.
         _ => true,
@@ -225,6 +280,16 @@ fn media_id(url: &Url) -> Option<String> {
 struct Settings {
     enabled: bool,
     upload_limit: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct IssueFiles {
+    fields: FileFields,
+}
+
+#[derive(Deserialize)]
+struct FileFields {
+    attachment: Option<Vec<RawId>>,
 }
 
 #[cfg(test)]

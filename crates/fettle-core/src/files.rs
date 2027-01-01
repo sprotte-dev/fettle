@@ -7,7 +7,10 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     process,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::SystemTime,
 };
 
@@ -30,6 +33,8 @@ const LONGEST_NAME: usize = if cfg!(windows) { 100 } else { 200 };
 const UNFINISHED: &str = "unfinished";
 /// Complete files that only need to last until the app closes.
 const OVERSIZED: &str = "oversized";
+/// Marks a folder whose file must not be shown any more, until it can be removed.
+const DELETED: &str = ".deleted";
 
 /// More text would slow the window down, in bytes.
 const LONGEST_TEXT: u64 = 5_000_000;
@@ -73,16 +78,25 @@ pub enum Size {
 #[derive(Clone)]
 pub struct Cache {
     folder: PathBuf,
+    /// The account and ID of everything that was deleted since the start, in this order.
+    deleted: Arc<Mutex<Vec<(String, String)>>>,
 }
 
 impl Cache {
     pub fn new(folder: PathBuf) -> Self {
-        Self { folder }
+        Self {
+            folder,
+            deleted: Arc::default(),
+        }
     }
 
     /// Finds the file and notes that it is still needed.
     pub fn find(&self, account: &str, id: &str, size: Size) -> Option<PathBuf> {
-        let path = first_file(&self.place(account, id, size))?;
+        let place = self.place(account, id, size);
+        if place.join(DELETED).exists() {
+            return None;
+        }
+        let path = first_file(&place)?;
         // Without the note, the file is only removed a little earlier.
         let _ = set_modified(&path, SystemTime::now());
         Some(path)
@@ -113,7 +127,7 @@ impl Cache {
             if owner.parse().is_ok_and(|pid| !is_running(pid)) {
                 if legacy {
                     let _ = fs::remove_file(entry.path());
-                } else {
+                } else if remove_accounts(folders(&entry.path().join(OVERSIZED))) {
                     let _ = fs::remove_dir_all(entry.path());
                 }
             }
@@ -156,30 +170,79 @@ impl Cache {
         fs::create_dir_all(&place)?;
         let path = place.join(safe_name(name));
         replace(unfinished, &path)?;
+        // Jira still has the file, although Fettle could not be sure.
+        let _ = fs::remove_file(place.join(DELETED));
         if !oversized {
             self.make_space(most_bytes, &path);
         }
         Ok(path)
     }
 
+    /// Removes every copy of an attachment. Returns `false` when Windows keeps one because another
+    /// app has it open. Nothing finds that one any more, and `remove_deleted` tries again.
+    pub fn delete(&self, account: &str, id: &str) -> bool {
+        // Until the end, so that no download makes space here before everything has its mark.
+        let mut deleted = self.deletions_so_far();
+        deleted.push((account.to_owned(), id.to_owned()));
+        let oversized = self
+            .temporary_accounts()
+            .filter(|folder| folder.ends_with(folder_name(account)))
+            .map(|folder| folder.join(folder_name(id)));
+        let places = [Size::Full, Size::Small].map(|size| self.place(account, id, size));
+        let left = places.into_iter().chain(oversized);
+        left.filter(|place| !remove_place(place)).count() == 0
+    }
+
+    /// How often the attachment was deleted since the start.
+    pub fn deletions(&self, account: &str, id: &str) -> usize {
+        count(&self.deletions_so_far(), account, id)
+    }
+
+    /// Keeps a download, unless the attachment was deleted since there were this many `deletions`.
+    /// `delete` waits for it and then removes the file as well.
+    pub fn unless_deleted<T>(
+        &self,
+        deletions: usize,
+        account: &str,
+        id: &str,
+        keep: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let deleted = self.deletions_so_far();
+        (count(&deleted, account, id) == deletions).then(keep)
+    }
+
+    fn deletions_so_far(&self) -> MutexGuard<'_, Vec<(String, String)>> {
+        self.deleted.lock().expect("no earlier deletion panicked")
+    }
+
+    /// Removes what was still open when it was deleted, also before a restart. Returns whether
+    /// everything is gone.
+    pub fn remove_deleted(&self) -> bool {
+        let places = self.accounts().chain(self.temporary_accounts());
+        let places = places.flat_map(|account| folders(&account));
+        let deleted = places.filter(|place| place.join(DELETED).exists());
+        deleted.filter(|place| !remove_place(place)).count() == 0
+    }
+
     /// Removes the files of every account except this one.
     pub fn forget_others(&self, account: Option<&str>) {
         let kept = account.map(folder_name).map(std::ffi::OsString::from);
-        let temporary = folders(&self.folder.join(UNFINISHED))
-            .into_iter()
-            .flat_map(|process| folders(&process.join(OVERSIZED)));
-        for folder in self.accounts().chain(temporary) {
-            if folder.file_name() != kept.as_deref() {
-                // What is left goes the next time.
-                let _ = fs::remove_dir_all(folder);
-            }
-        }
+        let accounts = self.accounts().chain(self.temporary_accounts());
+        // What is left goes the next time.
+        remove_accounts(accounts.filter(|folder| folder.file_name() != kept.as_deref()));
     }
 
     fn accounts(&self) -> impl Iterator<Item = PathBuf> {
         folders(&self.folder)
             .into_iter()
             .filter(|path| !path.ends_with(UNFINISHED))
+    }
+
+    /// The folders with oversized files.
+    fn temporary_accounts(&self) -> impl Iterator<Item = PathBuf> {
+        folders(&self.folder.join(UNFINISHED))
+            .into_iter()
+            .flat_map(|process| folders(&process.join(OVERSIZED)))
     }
 
     fn place(&self, account: &str, id: &str, size: Size) -> PathBuf {
@@ -197,27 +260,55 @@ impl Cache {
         let mut files = Vec::new();
         for place in self.accounts().flat_map(|account| folders(&account)) {
             if let Some(path) = first_file(&place)
-                && let Ok(about) = fs::metadata(path)
+                && let Ok(about) = fs::metadata(&path)
                 && let Ok(needed) = about.modified()
             {
-                files.push((needed, about.len(), place));
+                files.push((needed, about.len(), path, place));
             }
         }
-        let mut bytes: u64 = files.iter().map(|(_, size, _)| size).sum();
+        let mut bytes: u64 = files.iter().map(|(_, size, ..)| size).sum();
         files.sort();
-        for (_, size, place) in files {
+        for (_, size, path, place) in files {
             if bytes <= most_bytes {
                 break;
             }
             if newest.starts_with(&place) {
                 continue;
             }
-            match fs::remove_dir_all(place) {
+            // The file first: if Windows keeps it, its folder must not lose the mark of `delete`.
+            match fs::remove_file(path).and_then(|()| fs::remove_dir_all(place)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {}
                 _ => bytes -= size,
             }
         }
     }
+}
+
+fn count(deleted: &[(String, String)], account: &str, id: &str) -> usize {
+    let is_same = |(of, other): &&(String, String)| of == account && other == id;
+    deleted.iter().filter(is_same).count()
+}
+
+/// Removes the folders of accounts. Returns whether nothing is left.
+fn remove_accounts(accounts: impl IntoIterator<Item = PathBuf>) -> bool {
+    let left = accounts.into_iter().filter(|account| {
+        let places = folders(account).into_iter();
+        places.filter(|place| !remove_place(place)).count() > 0
+            || fs::remove_dir_all(account).is_err()
+    });
+    left.count() == 0
+}
+
+/// Returns whether nothing is left. The mark goes last, because the next start needs it otherwise.
+fn remove_place(place: &Path) -> bool {
+    if !place.exists() {
+        return true;
+    }
+    let _ = File::create(place.join(DELETED));
+    let entries = fs::read_dir(place).into_iter().flatten().flatten();
+    let files = entries.filter(|entry| entry.file_name() != DELETED);
+    let left = files.filter(|file| fs::remove_file(file.path()).is_err());
+    left.count() == 0 && fs::remove_dir_all(place).is_ok()
 }
 
 /// Also of a file that is read-only.
@@ -623,6 +714,86 @@ mod tests {
         cache.forget_others(None);
         assert_eq!(cache.find("me a.net", "../1", Size::Full), None);
         assert!(on_its_way.exists());
+    }
+
+    #[test]
+    fn deletes_every_copy_of_one_attachment_but_nothing_else() {
+        let (folder, cache) = cache();
+        let keep = |most_bytes, id, size| {
+            let file = unfinished(&cache, "12345");
+            let kept = cache.keep_within(most_bytes, &file, "me", id, size, "tea.png");
+            kept.unwrap()
+        };
+        let copies = [
+            keep(100, "1", Size::Full),
+            keep(100, "1", Size::Small),
+            keep(4, "1", Size::Full),
+        ];
+        let other = keep(100, "11", Size::Full);
+        let saved = save_copy(&copies[0], folder.path(), "tea.png").unwrap();
+        assert_eq!(cache.deletions("me", "1"), 0);
+
+        assert!(cache.delete("me", "1"));
+
+        assert!(copies.iter().all(|copy| !copy.exists()));
+        assert!(other.exists() && folder.path().join(saved).exists());
+        assert_eq!(cache.deletions("me", "1"), 1);
+        assert_eq!(cache.deletions("me", "11"), 0);
+        let keep_after = |deletions, id| cache.unless_deleted(deletions, "me", id, || ());
+        assert_eq!(keep_after(0, "1"), None);
+        assert_eq!(keep_after(1, "1"), Some(()));
+        assert_eq!(keep_after(0, "11"), Some(()));
+        assert!(cache.delete("me", "1"));
+    }
+
+    /// Like most Windows programs, this one does not let others delete what it has open.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_is_open_is_hidden_and_goes_once_it_is_closed() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+
+        let (_folder, cache) = cache();
+        let keep = |content| {
+            let file = unfinished(&cache, content);
+            cache.keep(&file, "me", "1", Size::Full, "tea.txt")
+        };
+        let path = keep("secret").unwrap();
+        let mut options = fs::OpenOptions::new();
+        let open = options.read(true).share_mode(FILE_SHARE_READ).open(&path);
+        let open = open.unwrap();
+
+        assert!(!cache.delete("me", "1"));
+        assert_eq!(cache.find("me", "1", Size::Full), None);
+        assert!(!cache.remove_deleted());
+        // Nothing else that makes space may bring it back.
+        let other = unfinished(&cache, "tea");
+        let other = cache.keep_within(3, &other, "me", "2", Size::Full, "tea.txt");
+        other.unwrap();
+        cache.forget_others(None);
+        assert_eq!(cache.find("me", "1", Size::Full), None);
+        drop(open);
+        // The next start knows nothing but the folder.
+        let cache = Cache::new(cache.folder.clone());
+        assert_eq!(cache.find("me", "1", Size::Full), None);
+        assert!(cache.remove_deleted());
+        assert!(!path.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn a_file_that_jira_still_has_can_be_downloaded_again() {
+        let (_folder, cache) = cache();
+        let keep = || {
+            let file = unfinished(&cache, "tea");
+            cache.keep(&file, "me", "1", Size::Full, "tea.txt").unwrap()
+        };
+        // As if the deletion could not finish.
+        fs::write(keep().with_file_name(DELETED), "").unwrap();
+        assert_eq!(cache.find("me", "1", Size::Full), None);
+
+        let path = keep();
+
+        assert_eq!(cache.find("me", "1", Size::Full), Some(path));
     }
 
     #[test]

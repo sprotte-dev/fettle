@@ -144,6 +144,7 @@ pub fn run() {
             log::started(&report::system());
             let cache = app.state::<files::Files>().cache();
             cache.remove_unfinished();
+            files::finish_deletions(app.handle());
             notifications::listen(app.handle());
             window::listen(app.handle())?;
             // `tauri.conf.json` hides it, because only now it is known who has opened Fettle.
@@ -233,6 +234,7 @@ pub fn run() {
             files::preview_attachment,
             files::open_attachment,
             files::save_attachment,
+            files::delete_attachment,
             files::begin_upload,
             files::add_to_upload,
             files::cancel_upload,

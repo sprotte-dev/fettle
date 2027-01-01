@@ -268,6 +268,7 @@ function create({ project, kind, ...fields }: NewIssue) {
         fields: [],
         form: FORM_OF_ISSUE,
         rights: RIGHTS,
+        deletable: "all",
       },
       ownComments: { userId: ME.id, ...RIGHTS, edits: [] },
       tabs: null,
@@ -535,6 +536,15 @@ function answer(command: string, payload: Payload): unknown {
       return "";
     case "preview_attachment":
       return { kind: "text", text: PAYMENT_LOG };
+    case "delete_attachment": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const { issueId } = payload;
+      const content = byId(issueId)?.content;
+      const attachments = content?.attachments.filter((file) => file.id !== id);
+      if (content && attachments) change(issueId, { content: { ...content, attachments } });
+      void tellAbout([issueId]);
+      return true;
+    }
     // Everything that needs a real Mac or a real Jira does nothing here.
     default:
       return;

@@ -4,6 +4,8 @@ import "./Sheet.css";
 
 interface Props {
   title: string;
+  /** Tells what it is about from others with the same name. */
+  about?: string;
   text: string;
   /** Says what happens, like "Delete". */
   action: string;
@@ -13,7 +15,7 @@ interface Props {
 }
 
 /** Asks before something that cannot be taken back. */
-export function Confirm({ title, text, action, onConfirm, onClose }: Props) {
+export function Confirm({ title, about, text, action, onConfirm, onClose }: Props) {
   const [isBusy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -33,6 +35,7 @@ export function Confirm({ title, text, action, onConfirm, onClose }: Props) {
     <Popover label={title} className="sheet" onClose={() => !isBusy && onClose()}>
       <div className="question">
         <h1>{title}</h1>
+        {about && <p className="muted">{about}</p>}
         <p>{text}</p>
         {error !== undefined && (
           <p className="problem" role="alert">

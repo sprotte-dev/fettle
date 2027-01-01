@@ -247,7 +247,10 @@ impl FakeJira {
             return self.answer_issue(id, "internal comment", request);
         }
         if let Some(path) = path.strip_prefix("attachment/") {
-            return self.answer_file(path);
+            return match method {
+                "DELETE" => self.delete_file(path),
+                _ => self.answer_file(path),
+            };
         }
         if let Some(path) = path.strip_prefix("issueLink") {
             return self.answer_link(path, request);

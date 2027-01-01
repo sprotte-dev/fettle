@@ -653,6 +653,7 @@ const PICTURES: Record<string, Attachment[]> = {
       name: "gift-note.png",
       size: 84_000,
       author: IDA.name,
+      authorId: IDA.id,
       created: hoursAgo(26),
       isImage: true,
       mediaId: null,
@@ -662,6 +663,7 @@ const PICTURES: Record<string, Attachment[]> = {
       name: "payment-log.txt",
       size: 3_200,
       author: SAM.name,
+      authorId: SAM.id,
       created: hoursAgo(5),
       isImage: false,
       mediaId: null,
@@ -688,6 +690,7 @@ export function contentOf(issue: Issue): Content {
     fields: [],
     form: FORM_OF_ISSUE,
     rights: RIGHTS,
+    deletable: "all",
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(
       ({ key }) => linked(key),
     ),

@@ -2,7 +2,7 @@
 
 use fettle_core::{
     change::{Audience, CommentText, Edit, NewComment, RejectedChange},
-    issue::CommentRights,
+    issue::{CommentRights, Deletable},
     store::StoreError,
     sync::Syncer,
 };
@@ -328,6 +328,7 @@ async fn trying_a_text_again_does_not_bring_back_a_comment_that_is_about_to_be_d
 async fn knows_what_jira_allows_once_the_issue_was_opened() {
     let (setup, mut syncer) = with_comments().await;
     let rights = |setup: &Setup| setup.details("1").own_comments.rights;
+    let deletable = |setup: &Setup| setup.details("1").content.unwrap().deletable;
     assert_eq!(rights(&setup), CommentRights::default());
 
     setup.change(|jira| jira.keeps_comments = true);
@@ -338,6 +339,7 @@ async fn knows_what_jira_allows_once_the_issue_was_opened() {
         can_delete: false,
     };
     assert_eq!(rights(&setup), expected);
+    assert_eq!(deletable(&setup), Some(Deletable::None));
 
     // The answers for lists do not say so.
     setup.change(|jira| {
@@ -348,4 +350,5 @@ async fn knows_what_jira_allows_once_the_issue_was_opened() {
     syncer.sync().await.unwrap();
     assert_eq!(setup.details("1").issue.summary, "Order more tea");
     assert_eq!(rights(&setup), expected);
+    assert_eq!(deletable(&setup), Some(Deletable::None));
 }

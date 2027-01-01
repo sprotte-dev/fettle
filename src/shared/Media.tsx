@@ -3,6 +3,7 @@ import { imageUrl, type Attachment } from "../backend";
 import { useAccount } from "./saved";
 import { FileIcon } from "./icons";
 import type { AdfNode } from "./RichText";
+import { fileIn } from "./textFiles";
 import { tip } from "./Tooltip";
 import "./Media.css";
 
@@ -39,11 +40,8 @@ export function Media({ node }: { node: AdfNode }) {
   if (!files) return <span className="muted">{name}</span>;
 
   const { issueId, attachments = [] } = files;
-  const known = attachments.find(({ mediaId }) => mediaId !== null && mediaId === id);
-  const withName = attachments.filter((attachment) => attachment.name === name);
-  // Without an ID to compare, the name is enough to show a file when only one has it.
-  const isCertain = withName.length === 1 && withName[0].mediaId === null;
-  const file = known ?? (isCertain ? withName[0] : undefined);
+  const file = fileIn(node, attachments);
+  const known = file?.mediaId ? file : undefined;
   const isImage = file ? file.isImage : IMAGE_NAME.test(name) || Number(width) > 0;
   const url = imageUrl(account, issueId, { media: String(id), name });
   const image = { url, name: known?.name ?? name, attachment: known };
@@ -89,7 +87,11 @@ function Picture({ files, image, size }: PictureProps) {
   const [isShown, setShown] = useState(false);
   /** The attachments with which it has failed. Other ones are worth another try. */
   const [failedWith, setFailedWith] = useState<Attachment[]>();
-  const isMissing = failedWith !== undefined && !isShown;
+  const [wasAttached, setWasAttached] = useState(false);
+  if (image.attachment && !wasAttached) setWasAttached(true);
+  // A deleted image must not stay on the screen.
+  const isDeleted = wasAttached && !image.attachment;
+  const isMissing = isDeleted || (failedWith !== undefined && !isShown);
 
   return (
     <button
@@ -109,7 +111,7 @@ function Picture({ files, image, size }: PictureProps) {
           <FileIcon /> <span>{image.name}</span>
         </span>
       )}
-      {attachments && failedWith !== attachments && (
+      {attachments && !isDeleted && failedWith !== attachments && (
         <img
           src={image.url}
           alt=""

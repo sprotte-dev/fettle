@@ -12,11 +12,30 @@ impl FakeJira {
             return ok(json!({ "enabled": true, "uploadLimit": self.upload_limit }));
         }
         let Some((_, media_id)) = self.media.iter().find(|(known, _)| *known == id) else {
-            return ResponseTemplate::new(404)
-                .set_body_json(json!({ "errorMessages": ["The attachment does not exist"] }));
+            return no_attachment();
         };
         let address = format!("{}/file/{media_id}/{what}?token=a", self.file_server);
         ResponseTemplate::new(303).insert_header("Location", address)
+    }
+
+    pub(super) fn delete_file(&mut self, id: &str) -> ResponseTemplate {
+        if let Some(refusal) = self.refusal {
+            return refused(refusal);
+        }
+        for issue in &mut self.issues {
+            let Some(files) = issue.fields["attachment"].as_array_mut() else {
+                continue;
+            };
+            let before = files.len();
+            files.retain(|file| file["id"] != id);
+            if files.len() < before {
+                issue.changed = true;
+                issue.version += 1;
+                let status = if self.loses_responses { 504 } else { 204 };
+                return ResponseTemplate::new(status);
+            }
+        }
+        no_attachment()
     }
 
     pub(super) fn receive_file(&mut self, id: &str, request: &Request) -> ResponseTemplate {
@@ -137,4 +156,9 @@ pub fn blocks(id: &str, issue_id: u64) -> Value {
         "key": format!("DEMO-{issue_id}"),
         "fields": { "summary": "Another one", "status": status_json("1") },
     } })
+}
+
+fn no_attachment() -> ResponseTemplate {
+    ResponseTemplate::new(404)
+        .set_body_json(json!({ "errorMessages": ["The attachment does not exist"] }))
 }

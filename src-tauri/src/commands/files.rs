@@ -6,7 +6,7 @@ use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -16,7 +16,7 @@ use fettle_core::{
     app,
     files::{self, Cache, FileError, Preview, Size},
     issue::Attachment,
-    jira::files::TransferError,
+    jira::files::{DeletionError, TransferError},
     log,
     sync::files::known_media,
 };
@@ -27,11 +27,10 @@ use tauri::{
 };
 use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 
-#[cfg(debug_assertions)]
-use crate::is_demo;
 use crate::{
     LocalStore,
     commands::issue::load,
+    is_demo,
     sync::{self, Background},
 };
 
@@ -45,6 +44,9 @@ const LONGEST_PICTURE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Says which upload a part of a file belongs to.
 const UPLOAD_HEADER: &str = "fettle-upload";
 const OTHER_ACCOUNT: &str = "This issue belongs to another Jira account.";
+const NOT_ATTACHED: &str = "This file is not attached any more.";
+/// How long a deleted file that another app has open waits for the next try.
+const DELETION_PAUSE: Duration = Duration::from_secs(30);
 
 pub struct Files {
     cache: Cache,
@@ -53,6 +55,8 @@ pub struct Files {
     picture_downloads: Semaphore,
     /// Several images of one text must not ask Jira for the same IDs at the same time.
     finding_media: AsyncMutex<()>,
+    /// Trying again once is enough for all deletions.
+    finishing_deletions: Arc<AsyncMutex<()>>,
     uploads: Mutex<Uploads>,
 }
 
@@ -63,6 +67,7 @@ impl Default for Files {
             downloads: Semaphore::new(MOST_DOWNLOADS),
             picture_downloads: Semaphore::new(MOST_DOWNLOADS),
             finding_media: AsyncMutex::default(),
+            finishing_deletions: Arc::default(),
             uploads: Mutex::default(),
         }
     }
@@ -262,6 +267,7 @@ async fn download(
         .state::<Background>()
         .login_for_account(&store, account)?;
     let unfinished = cache.unfinished().map_err(text)?;
+    let deletions = cache.deletions(account, id);
     let (downloaded, name) = match wanted {
         Wanted::Attachment(attachment, size) => (
             login.download(attachment, size, &unfinished).await,
@@ -274,11 +280,15 @@ async fn download(
     };
     let path = downloaded
         .and_then(|()| {
-            let kept = cache.keep(&unfinished, login.account(), id, size, name);
-            kept.map_err(TransferError::from)
+            // A deleted file must not come back.
+            let kept = cache.unless_deleted(deletions, login.account(), id, || {
+                cache.keep(&unfinished, login.account(), id, size, name)
+            });
+            kept.transpose().map_err(TransferError::from)
         })
         .inspect_err(|error| log::failed("Loading a file", error))
-        .map_err(text);
+        .map_err(text)
+        .and_then(|kept| kept.ok_or(NOT_ATTACHED.into()));
     if path.is_err() {
         // There may be nothing.
         let _ = fs::remove_file(unfinished);
@@ -308,7 +318,7 @@ fn find_attachment(
         return Err(OTHER_ACCOUNT.into());
     }
     let attachment = attachments.into_iter().find(|known| known.id == id);
-    attachment.ok_or("This file is not attached any more.".into())
+    attachment.ok_or(NOT_ATTACHED.into())
 }
 
 async fn find_and_fetch(
@@ -369,6 +379,66 @@ pub async fn save_attachment(
     files::save_copy(&path, &downloads, &attachment.name)
         .inspect_err(|error| log::failed("Saving a file", error))
         .map_err(text)
+}
+
+/// Deletes a file in Jira and on this computer. Returns `false` when another app has it open, so that
+/// its copy only goes later.
+#[tauri::command]
+pub async fn delete_attachment(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    account: String,
+    issue_id: String,
+    id: String,
+) -> Result<bool, String> {
+    let login = if is_demo() {
+        None
+    } else {
+        let login = background.login_for_account(&store, &account)?;
+        let deleted = login.delete_attachment(&issue_id, &id).await;
+        if let Err(error) = deleted.inspect_err(|error| log::failed("Deleting a file", error)) {
+            // If Jira still has it, the next look at it loads it again.
+            if !matches!(error, DeletionError::Refused(_)) {
+                delete_copies(&app, &account, &id);
+            }
+            return Err(text(error));
+        }
+        Some(login)
+    };
+    let is_gone = delete_copies(&app, &account, &id);
+    // Jira has done it, so nothing from here on is a failure. The next sync corrects what is left.
+    if let Ok(changed) = store.with(|store| store.remove_attachment(&account, &issue_id, &id)) {
+        sync::notify(&app, changed);
+    }
+    if let Some(login) = login {
+        // An answer to an earlier request may have brought the file back. Nobody has to wait for that.
+        tauri::async_runtime::spawn(async move {
+            let _ = load(&app, &app.state::<LocalStore>(), &login, &issue_id).await;
+        });
+    }
+    Ok(is_gone)
+}
+
+/// Returns `false` when another app has one open. It goes as soon as that is over.
+fn delete_copies(app: &AppHandle, account: &str, id: &str) -> bool {
+    let is_gone = app.state::<Files>().cache.delete(account, id);
+    if !is_gone {
+        finish_deletions(app);
+    }
+    is_gone
+}
+
+/// Removes the copies that could not go when their files were deleted, also before a restart.
+pub fn finish_deletions(app: &AppHandle) {
+    let files = app.state::<Files>();
+    let (cache, turn) = (files.cache(), files.finishing_deletions.clone());
+    tauri::async_runtime::spawn(async move {
+        let _turn = turn.lock().await;
+        while !cache.remove_deleted() {
+            tokio::time::sleep(DELETION_PAUSE).await;
+        }
+    });
 }
 
 /// Prepares to receive a file from the window, which only knows its content and not where it is.

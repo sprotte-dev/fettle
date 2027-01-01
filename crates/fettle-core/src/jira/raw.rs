@@ -64,7 +64,7 @@ struct RawAttachment {
     filename: String,
     #[serde(default)]
     size: u64,
-    author: Option<Named>,
+    author: Option<RawUser>,
     created: Timestamp,
     #[serde(default)]
     mime_type: String,
@@ -203,12 +203,6 @@ struct RawPictures {
     largest: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Named {
-    #[serde(alias = "displayName")]
-    name: String,
-}
-
 impl From<RawUser> for Person {
     fn from(raw: RawUser) -> Self {
         Self {
@@ -273,12 +267,17 @@ impl From<RawComment> for Comment {
 
 impl From<RawAttachment> for Attachment {
     fn from(raw: RawAttachment) -> Self {
+        let (author, author_id) = raw
+            .author
+            .map(|by| (by.display_name, by.account_id))
+            .unzip();
         Self {
             is_image: is_image(&raw.mime_type, &raw.filename),
             id: raw.id,
             name: raw.filename,
             size: raw.size,
-            author: raw.author.map(|author| author.name),
+            author,
+            author_id: author_id.filter(|id| !id.is_empty()),
             created: raw.created,
             media_id: None,
         }
@@ -394,6 +393,7 @@ impl RawIssue {
             fields: Some(names.read(mem::take(&mut fields.others))),
             form: self.editmeta.take().map(EditMeta::read),
             rights: None,
+            deletable: None,
         };
         let mut details = IssueDetails::from(self);
         details.content = Some(content);
