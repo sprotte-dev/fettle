@@ -630,11 +630,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           </div>
         )}
       </article>
-      {incoming.isOver && (
-        <div className="drop-cover" {...incoming.cover}>
-          Drop to attach to {issue?.key}
-        </div>
-      )}
+      {incoming.isOver && <div className="drop-cover">Drop to attach to {issue?.key}</div>}
       <input
         ref={fileInput}
         type="file"

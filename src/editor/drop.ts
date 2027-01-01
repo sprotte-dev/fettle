@@ -8,8 +8,12 @@ import { schema } from "./schema";
 
 const ANY = new Slice(Fragment.from(schema.nodes.picture.create({ node: placeholder("") })), 0, 0);
 
-/** The text that the files are above. */
-let below: EditorView | undefined;
+/** The texts that files are above. */
+const below = new WeakSet<EditorView>();
+
+/** Without parts of the text itself, which can contain files too. */
+const takesFiles = (view: EditorView, { dataTransfer }: DragEvent) =>
+  !view.dragging && takesPictures(view.dom) && dataTransfer!.types.includes("Files");
 
 /** Its state is the position in the document, always between two blocks. */
 export const dropLine: Plugin<number | null> = new Plugin<number | null>({
@@ -29,24 +33,25 @@ export const dropLine: Plugin<number | null> = new Plugin<number | null>({
     },
     handleDOMEvents: {
       dragover(view, event) {
-        const { dataTransfer } = event;
-        if (!dataTransfer || !mayHavePictures(dataTransfer) || !takesPictures(view.dom))
-          return false;
-        below = view;
+        const dataTransfer = event.dataTransfer!;
+        if (!takesFiles(view, event) || !mayHavePictures(dataTransfer)) return false;
+        below.add(view);
         event.preventDefault();
         dataTransfer.dropEffect = "copy";
         move(view, placeAt(view, event));
         return true;
       },
       dragleave(view) {
-        below = undefined;
+        below.delete(view);
         // Also happens between two parts of the same text, but then the next event follows at once.
         setTimeout(() => {
-          if (below !== view && !view.isDestroyed) move(view, null);
+          if (!below.has(view) && !view.isDestroyed) move(view, null);
         }, 100);
       },
-      drop(view) {
+      drop(view, event) {
         move(view, null);
+        // The page attaches what is left. ProseMirror would only insert the names as text.
+        return takesFiles(view, event);
       },
     },
   },

@@ -101,12 +101,14 @@ export function insertPictures(view: EditorView, nodes: AdfNode[], place?: numbe
   }
   tr.insert(position, pictures);
   const end = position + pictures.size;
-  const isLast = !Selection.findFrom(tr.doc.resolve(end), 1, true);
+  const $end = tr.doc.resolve(end);
+  let cursor = Selection.findFrom($end, 1, true);
   // Who pastes goes on writing there. Dropping only needs a line when there is none below.
-  if (isLast || (place === undefined && !tr.doc.resolve(end).nodeAfter?.isTextblock)) {
+  if (!cursor || (place === undefined && !$end.nodeAfter?.isTextblock)) {
     tr.insert(end, paragraph.create());
+    cursor = TextSelection.create(tr.doc, end + 1);
   }
-  view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(end))).scrollIntoView());
+  view.dispatch(tr.setSelection(cursor).scrollIntoView());
 }
 
 function pasteAddress({ state, dispatch }: EditorView, text: string) {

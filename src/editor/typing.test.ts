@@ -601,4 +601,9 @@ test("drops a picture between two blocks without an empty line", () => {
   insertPictures(view, [shown], view.state.doc.content.size);
   type("?");
   expect(content()?.slice(1)).toEqual([p("c"), shown, p("?")]);
+
+  start(shown, p("a"));
+  insertPictures(view, [shown], 0);
+  type("!");
+  expect(content()).toEqual([shown, shown, p("!a")]);
 });

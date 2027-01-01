@@ -57,8 +57,8 @@ export interface Pictures {
 /** Whether files that are held above the window can be pictures. Not every system tells their type. */
 export function mayHavePictures({ types, items }: DataTransfer) {
   const files = [...items].filter(({ kind }) => kind === "file");
-  const isOther = files.length > 0 && !files.some((file) => !file.type || isPicture(file));
-  return types.includes("Files") && !isOther;
+  const isPossible = files.length === 0 || files.some((file) => !file.type || isPicture(file));
+  return types.includes("Files") && isPossible;
 }
 
 /** Whether what is at this place belongs to a text that can have new pictures. */

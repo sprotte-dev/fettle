@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type DragEvent } from "react";
 import { filesIn, mayHavePictures, takesPictures } from "../editor/pictures";
 import { useActions } from "../shared/actions";
 import { TEXT_FIELDS } from "../shared/keys";
@@ -9,12 +9,12 @@ const hasFiles = ({ types }: DataTransfer) => types.includes("Files");
 
 /**
  * Receives files that the user drops on the page of an issue or pastes while it is open. In a split
- * view, the half with the keys gets what is pasted. Spread
- * `page` on the page, and `cover` on something that lies on top of it while `isOver`. A text that can
- * have pictures is not covered and takes them itself.
+ * view, the half with the keys gets what is pasted. Spread `page` on the page, and cover it while
+ * `isOver`. A text that can have pictures is not covered and takes them itself.
  */
 export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) => void) {
   const [isOver, setOver] = useState(false);
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { isActive } = useActions().shell;
 
   const onPaste = useEffectEvent((event: ClipboardEvent) => {
@@ -38,10 +38,16 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
 
   const page = {
     onDragOver(event: DragEvent) {
+      clearTimeout(leaving.current);
       if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setOver(!mayHavePictures(event.dataTransfer) || !takesPictures(elementBelow(event)));
+    },
+    onDragLeave() {
+      clearTimeout(leaving.current);
+      // Also happens between two elements of the page, but then the next event follows at once.
+      leaving.current = setTimeout(() => setOver(false), 100);
     },
     onDrop(event: DragEvent) {
       setOver(false);
@@ -51,9 +57,7 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
       onFiles(files, hasFolder);
     },
   };
-  // Without the cover, every element below the mouse would report that the files have left it.
-  const cover = { onDragLeave: () => setOver(false) };
-  return { isOver, page, cover };
+  return { isOver, page };
 }
 
 const elementBelow = ({ clientX, clientY }: DragEvent) =>

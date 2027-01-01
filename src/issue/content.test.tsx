@@ -546,7 +546,7 @@ test("attaches files that are dropped on the page, but not on the list", async (
   fireEvent.dragOver(page, { dataTransfer });
   const cover = screen.getByText("Drop to attach to DEMO-2");
   fireEvent.dragLeave(cover);
-  expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull();
+  await waitFor(() => expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull());
 
   fireEvent.dragOver(page, { dataTransfer });
   fireEvent.drop(page, { dataTransfer });
