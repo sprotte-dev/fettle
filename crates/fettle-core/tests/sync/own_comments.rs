@@ -3,6 +3,7 @@
 use fettle_core::{
     change::{Audience, CommentText, Edit, NewComment, RejectedChange},
     issue::CommentRights,
+    store::StoreError,
     sync::Syncer,
 };
 use serde_json::{Value, json};
@@ -221,6 +222,11 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
             .unwrap();
 
         if tries_again {
+            // The newer text has to arrive first.
+            let again = store.retry_change(refused.id);
+            assert!(matches!(again, Err(StoreError::TextWaiting)));
+            syncer.sync().await.unwrap();
+            assert_eq!(in_jira(&setup), [body("Green tea"), body("Milk")]);
             store.retry_change(refused.id).unwrap();
         } else {
             // "Edit" makes it a draft, and the comment is public by now.
@@ -230,8 +236,9 @@ async fn asks_as_well_when_a_text_for_the_team_replaces_a_public_one() {
         }
         syncer.sync().await.unwrap();
 
-        assert_eq!(rejected(&setup).rejection.reason, REASON);
-        assert_eq!(in_jira(&setup), [body("Tea"), body("Milk")]);
+        assert!(rejected(&setup).rejection.reason.ends_with(REASON));
+        let newer = if tries_again { "Green tea" } else { "Tea" };
+        assert_eq!(in_jira(&setup), [body(newer), body("Milk")]);
     }
 }
 

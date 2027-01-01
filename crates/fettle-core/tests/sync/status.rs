@@ -4,6 +4,7 @@ use fettle_core::{
     change::{Edit, FieldEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
     issue::{Person, Resolution},
+    store::StoreError,
     sync::Syncer,
 };
 use jiff::SignedDuration;
@@ -524,6 +525,23 @@ async fn trying_again_does_not_vanish_behind_another_attempt() {
     let id = setup.store().changes().unwrap().rejected[0].id;
     setup.store().retry_change(id).unwrap();
     assert_eq!(setup.store().changes().unwrap().waiting, 2);
+}
+
+#[tokio::test]
+async fn trying_a_text_again_does_not_replace_a_newer_one_that_waits_with_a_status() {
+    let (setup, mut syncer) = setup().await;
+    setup.change(|jira| jira.refusal = Some("Not today"));
+    change(&setup, Edit::from(&notes("Older")));
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.refusal = None);
+    change(&setup, to("3", vec![reviewer(me()), notes("Newer")]));
+
+    let id = setup.store().changes().unwrap().rejected[0].id;
+    let again = setup.store().retry_change(id);
+    assert!(matches!(again, Err(StoreError::TextWaiting)));
+    sync(&mut syncer).await;
+    assert_eq!(in_jira(&setup), ("3".into(), json!(ME), json!("Newer")));
+    assert_eq!(setup.store().changes().unwrap().rejected.len(), 1);
 }
 
 #[tokio::test]

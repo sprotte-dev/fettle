@@ -419,6 +419,17 @@ impl Edit {
         }
     }
 
+    /// Whether this contains a text that `other` would replace, also one filled in for a status.
+    pub(crate) fn has_text_for(&self, other: &Self) -> bool {
+        match self {
+            Self::Status(new) => {
+                let mut fields = new.fields.iter().map(Self::from);
+                fields.any(|field| field.has_text_for(other))
+            }
+            _ => self.is_same_field(other) && self.would_get_lost(other, None),
+        }
+    }
+
     /// Shows the edit on the issue, as far as lists know it.
     pub(crate) fn apply_to(&self, issue: &mut Issue) {
         match self {

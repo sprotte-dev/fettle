@@ -440,6 +440,7 @@ impl From<&StoreError> for Cause {
             StoreError::UnknownView => Self::new("filter gone"),
             StoreError::UnknownProject => Self::new("project gone"),
             StoreError::AlreadyCreating => Self::new("another new issue is waiting"),
+            StoreError::TextWaiting => Self::new("another text is waiting"),
             StoreError::NoAccount => Self::new(NOT_LOGGED_IN),
         }
     }

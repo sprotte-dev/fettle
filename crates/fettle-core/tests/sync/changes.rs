@@ -3,9 +3,11 @@
 use std::collections::BTreeSet;
 
 use fettle_core::{
-    change::{Audience, Changes, DraftField, Edit, LabelChange, NewComment},
+    change::{Audience, Changes, DraftField, Edit, FieldEdit, LabelChange, NewComment},
+    fields::{Field, FieldType, FieldValue},
     issue::{Issue, Parent, Priority},
     list::ListId,
+    store::StoreError,
     sync::Syncer,
 };
 
@@ -609,6 +611,61 @@ async fn a_rejected_text_stays_until_the_user_decides() {
     syncer.sync().await.unwrap();
     assert_eq!(first(&setup).summary, "First try");
     assert_eq!(changes(&setup), Changes::default());
+}
+
+#[tokio::test]
+async fn trying_an_older_text_again_never_replaces_a_newer_one_that_still_waits() {
+    let document = |text: &str| NewComment::from(text).body;
+    let texts = |text: &str| {
+        let steps = Edit::Field(FieldEdit {
+            field: Field {
+                id: "customfield_9".into(),
+                name: "Steps".into(),
+                kind: FieldType::LongText,
+            },
+            value: Some(FieldValue::LongText(document(text))),
+        });
+        [
+            ("summary", Edit::Summary(text.into()), json!(text)),
+            (
+                "description",
+                Edit::Description(Some(document(text))),
+                document(text),
+            ),
+            ("customfield_9", steps, document(text)),
+        ]
+    };
+    for ((id, older, old_value), (_, newer, new_value)) in
+        texts("First").into_iter().zip(texts("Second"))
+    {
+        for was_attempted in [false, true] {
+            let (setup, mut syncer) = synced().await;
+            let in_jira = || setup.jira().issues[0].fields[id].clone();
+            setup.change(|jira| jira.refusal = Some("Too long"));
+            change(&setup, older.clone());
+            syncer.sync().await.unwrap();
+            setup.change(|jira| jira.refusal = None);
+            change(&setup, newer.clone());
+            if was_attempted {
+                let attempt = "UPDATE changes SET may_have_arrived = 1 WHERE rejection IS NULL";
+                setup.connection().execute(attempt, []).unwrap();
+            }
+
+            let before = changes(&setup);
+            let refused = before.rejected[0].id;
+            let again = setup.store().retry_change(refused);
+            assert!(matches!(again, Err(StoreError::TextWaiting)), "{id}");
+            assert_eq!(changes(&setup), before);
+            syncer.sync().await.unwrap();
+            assert_eq!(in_jira(), new_value);
+
+            // The user can still decide to replace what Jira has by now.
+            setup.store().retry_change(refused).unwrap();
+            syncer.sync().await.unwrap();
+            assert_eq!(in_jira(), old_value);
+            assert_eq!(changes(&setup), Changes::default());
+        }
+    }
 }
 
 #[tokio::test]
