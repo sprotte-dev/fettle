@@ -40,9 +40,12 @@ export function tickTo(ticks: Ticks, visible: Issue[], to: Issue, focused = to):
   const indexOf = (id: string) => visible.findIndex((issue) => issue.id === id);
   const isGoingOn = ticks.range && indexOf(ticks.range.from) >= 0;
   const { from, before } = isGoingOn ? ticks.range! : { from: focused.id, before: ticks.issues };
+  // Those out of sight are not part of the range, so it cannot drop them.
+  const isVisible = new Set(visible.map(({ id }) => id));
+  const others = [...ticks.issues.values()].filter(({ id }) => !isVisible.has(id));
   const [start, end] = [indexOf(from), indexOf(to.id)].sort((a, b) => a - b);
   return {
-    issues: withIssues(before, visible.slice(Math.max(start, 0), end + 1)),
+    issues: withIssues(before, [...others, ...visible.slice(Math.max(start, 0), end + 1)]),
     changed: ticks.changed,
     range: { from, to: to.id, before },
   };

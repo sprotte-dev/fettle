@@ -1,7 +1,7 @@
 import { use, useEffect, useId, useMemo, useState } from "react";
 import { readIssueRows, saveSelectedIssues, type Issue } from "../backend";
 import { useActions, type Shell, type Ticked } from "../shared/actions";
-import { MemoryContext, useEdited, useSaved, type Memory } from "../shared/saved";
+import { MemoryContext, useEditing, useSaved, type Memory } from "../shared/saved";
 import {
   extendTo,
   forgetHidden,
@@ -37,8 +37,8 @@ export function useTicks({ all, visible, focused, shownBy }: Options) {
   const parts = useMemo(() => partsOf(ticks, all, visible, away), [ticks, all, visible, away]);
   const { active } = parts;
   const keep = (ids: string[]) => setTicks((ticks) => noteChanges(ticks, ids));
-  // Also in the open issue. It was in sight as well.
-  useEdited((issueId) => keep([issueId]));
+  // Also in the open issue. A hidden one stays hidden, or the next change would include it.
+  useEditing((ids) => keep(ids.filter((id) => active.some((issue) => issue.id === id))));
   useStaySaved(ticks.changed);
 
   const ticked: Ticked | undefined =

@@ -944,7 +944,9 @@ async function answer(command: string, payload: Payload) {
     }
     case "field_options":
     case "options_for_new":
-      return backend.options[payload.fieldId] ?? null;
+      return (
+        backend.options[`${id}/${payload.fieldId}`] ?? backend.options[payload.fieldId] ?? null
+      );
     case "find_field_options":
     case "find_options_for_new":
       return backend.onFindOptions(query);

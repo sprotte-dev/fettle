@@ -36,6 +36,24 @@ export async function announce(changed: Changed) {
 export const announceLocal = (local: Local) =>
   announce({ issues: [], lists: [], projects: false, local });
 
+const startListeners = new Set<(issueIds: string[]) => void>();
+
+/** Runs before an edit anywhere in the window is saved, while everything still looks as before. */
+export function useEditing(handle: (issueIds: string[]) => void) {
+  const listener = useEffectEvent(handle);
+  useEffect(() => {
+    const listen = (issueIds: string[]) => listener(issueIds);
+    startListeners.add(listen);
+    return () => {
+      startListeners.delete(listen);
+    };
+  }, []);
+}
+
+const announceStart = (issueIds: string[]) => {
+  for (const listener of startListeners) listener(issueIds);
+};
+
 const editListeners = new Set<(issueId: string, edit: Edit) => void>();
 
 /** Runs after the user has edited an issue anywhere in the window. */
@@ -55,6 +73,7 @@ export function useEdited(handle: (issueId: string, edit: Edit) => void) {
  * field contained when the user began to change it, for fields that take a while.
  */
 export async function saveEdit(account: string, issueId: string, edit: Edit, before?: Edit) {
+  announceStart([issueId]);
   await changeIssue(account, issueId, edit, before);
   await announce("all");
   for (const listener of editListeners) listener(issueId, edit);
@@ -63,6 +82,7 @@ export async function saveEdit(account: string, issueId: string, edit: Edit, bef
 /** Like `saveEdit` for several issues. Either all of them change or none. */
 export async function saveEdits(account: string, edits: IssueEdit[]) {
   if (edits.length === 0) return;
+  announceStart(edits.map(({ id }) => id));
   await changeSeveralIssues(account, edits);
   await announce("all");
   for (const { id, edit } of edits) {

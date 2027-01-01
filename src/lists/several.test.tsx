@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 import type { Choice, Content, Edit, FieldType, FormField } from "../backend";
+import { saveEdit } from "../shared/saved";
 import {
   backend,
   EMPTY_CONTENT,
@@ -186,14 +187,16 @@ test("offers only what fits in every project, whatever its name is", async () =>
   backend.contents["2"] = contentWith([COMPONENTS], {
     components: [{ id: "demo-lid", name: "Lid" }],
   });
-  backend.options.components = [{ id: "shop-lid", name: "Lid" }];
+  backend.options["2/components"] = [{ id: "demo-lid", name: "Lid" }, choice("Handle")];
+  backend.options["4/components"] = [{ id: "shop-lid", name: "Lid" }, choice("Spout")];
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
   await user.click(await entry("Components"));
   await screen.findByText("Only what all 2 projects have can be added.");
-  const lids = await screen.findAllByRole("option", { name: /^Lid/ });
-  expect(lids.map((lid) => lid.getAttribute("aria-checked"))).toEqual(["mixed", "false"]);
-  await user.click(lids[0]);
+  await entry("Lid");
+  for (const name of [/^Handle/, /^Spout/])
+    expect(screen.queryByRole("option", { name })).toBeNull();
+  await user.click(await entry("Lid"));
   await screen.findByText(/Not all of these issues can get Lid/);
   expect(edits()).toEqual([]);
 });
@@ -250,6 +253,11 @@ test("hidden issues stay as they are, and the list says how many", async () => {
   await user.click(bar().getByRole("button", { name: "Change priority" }));
   await user.click(await entry("Low"));
   expect(edits().map(([id]) => id)).toEqual(["2", "3"]);
+
+  // Like the other half of the window does with an open issue.
+  await act(() => saveEdit("me example.atlassian.net", "4", { field: "priority", value: null }));
+  bar().getByText("2 selected");
+  bar().getByText("2 hidden, stay unchanged");
 });
 
 test("says that an action is only for one issue instead of picking one", async () => {

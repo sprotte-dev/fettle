@@ -285,9 +285,11 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
   const held = new Set(holders.flatMap(({ entries = [] }) => entries.map(({ id }) => id)));
   const choices =
     content &&
-    [...others.map(entryChoice), ...options]
-      .toSorted((a, b) => Number(held.has(b.id)) - Number(held.has(a.id)))
-      .map(withCount);
+    inSections(
+      [...others.map(entryChoice), ...options].toSorted(
+        (a, b) => Number(held.has(b.id)) - Number(held.has(a.id)),
+      ),
+    ).map(withCount);
 
   function withCount(choice: Choice<Entry>): Choice<Entry> {
     const inHow = countOf(choice.value);

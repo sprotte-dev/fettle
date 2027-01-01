@@ -41,6 +41,13 @@ test("steps with the keyboard extend the range and keep what was ticked before",
   expect(ids(ticks)).toBe("123");
 });
 
+test("a range keeps what has left the list", () => {
+  let ticks = extendTo(toggle(NO_TICKS, one), LIST, two, one);
+  ticks = noteChanges(extendTo(ticks, LIST, three, two), ["2"]);
+  const without = [one, three, four, five];
+  expect(ids(extendTo(ticks, without, four, three))).toBe("1234");
+});
+
 test("hidden issues are left out of a change, and those in sight are not", () => {
   const ticks = tickAll(NO_TICKS, LIST);
   expect(parts(ticks, LIST, [two, four])).toEqual({ active: "24", away: "", hidden: "135" });
