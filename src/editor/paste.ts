@@ -8,6 +8,7 @@ import type { AdfNode } from "../shared/RichText";
 import { safeUrl } from "../shared/urls";
 import { open, writePart } from "./adf";
 import { linkText } from "./commands";
+import { waitingPictures } from "./pictures";
 import { rememberCopy, schema } from "./schema";
 
 const { keptNested, keptTop, paragraph, picture } = schema.nodes;
@@ -60,6 +61,19 @@ function leaveKept({ state, dispatch }: EditorView) {
   if ([keptTop, keptNested, picture].includes(selection.node.type)) {
     createParagraphNear(state, dispatch);
   }
+}
+
+/** For a text that cannot wait for pictures, because nothing attaches them there. */
+export function withoutWaiting({ content, openStart, openEnd }: Slice) {
+  const clean = (part: Fragment): Fragment =>
+    Fragment.from(
+      part.content.map((node) =>
+        node.type === picture && waitingPictures(node.attrs.node).length > 0
+          ? paragraph.create()
+          : node.copy(clean(node.content)),
+      ),
+    );
+  return new Slice(clean(content), openStart, openEnd);
 }
 
 /** Puts pictures where the cursor is, which goes on behind them. */

@@ -617,6 +617,13 @@ pub async fn find_attached_picture(
     if !is_demo() && found.as_ref().is_none_or(|known| known.media_id.is_none()) {
         let login = background.login_for_account(&store, &account)?;
         if found.is_none() {
+            if !login
+                .has_attachment_named(&issue_id, &name)
+                .await
+                .map_err(text)?
+            {
+                return Ok(None);
+            }
             load(&app, &store, &login, &issue_id).await?;
             found = find_saved()?;
         }

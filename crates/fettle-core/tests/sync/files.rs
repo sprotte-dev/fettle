@@ -374,6 +374,16 @@ async fn never_says_that_a_file_is_gone_when_that_is_not_certain() {
 }
 
 #[tokio::test]
+async fn never_says_that_a_file_is_missing_without_the_list() {
+    let (setup, _, login) = with_files().await;
+    assert!(login.has_attachment_named("1", "a.png").await.unwrap());
+    assert!(!login.has_attachment_named("1", "c.png").await.unwrap());
+
+    setup.change(|jira| jira.issues[0].fields = json!({}));
+    assert!(login.has_attachment_named("1", "a.png").await.is_err());
+}
+
+#[tokio::test]
 async fn links_issues_in_the_right_direction() {
     let (setup, _, login) = logged_in(FakeJira {
         issues: vec![mine(1), mine(2)],

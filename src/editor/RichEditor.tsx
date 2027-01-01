@@ -1,5 +1,6 @@
 import { redo, undo, undoDepth } from "prosemirror-history";
 import "prosemirror-gapcursor/style/gapcursor.css";
+import type { Slice } from "prosemirror-model";
 import { TextSelection, type Command, type EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import "prosemirror-view/style/prosemirror.css";
@@ -23,7 +24,7 @@ import { linkAddress, linkAt, setLink } from "./commands";
 import { isSame } from "./document";
 import type { EditorProps } from "./Editor";
 import { LINK_SIZE, LinkDialog } from "./LinkDialog";
-import { insertPictures } from "./paste";
+import { insertPictures, withoutWaiting } from "./paste";
 import { pastedFiles, pictureName } from "./pictures";
 import { newId, schema } from "./schema";
 import { newState } from "./state";
@@ -119,6 +120,10 @@ export function RichEditor(props: EditorProps) {
     return true;
   });
 
+  const transformPasted = useEffectEvent((slice: Slice) =>
+    pictures ? slice : withoutWaiting(slice),
+  );
+
   function removePicture(name: string) {
     const { tr, doc } = view!.state;
     doc.descendants((node, position) => {
@@ -169,6 +174,7 @@ export function RichEditor(props: EditorProps) {
         scrollThreshold: SCROLL_SPACE,
         scrollMargin: SCROLL_SPACE,
         dispatchTransaction: (tr) => update(view, view.state.apply(tr)),
+        transformPasted,
         handleKeyDown: onKeyDown,
         handleDOMEvents: {
           paste: onPaste,

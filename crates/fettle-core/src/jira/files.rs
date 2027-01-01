@@ -14,7 +14,7 @@ use tokio::{
     io::{self, AsyncReadExt},
 };
 
-use super::{JiraClient, JiraError, RawId, TIMEOUT, execute, unless_refused};
+use super::{JiraClient, JiraError, TIMEOUT, execute, unless_refused};
 use crate::files::{FileError, Size};
 
 /// Jira needs one, the others are reserve.
@@ -209,7 +209,7 @@ impl JiraClient {
         if was_never_sent(&error) && !is_not_found(&error) {
             return Err(DeletionError::Refused(error));
         }
-        match self.has_attachment(issue_id, id).await {
+        match self.has_attachment(issue_id, |file| file.id == id).await {
             Ok(false) => Ok(()),
             Ok(true) => Err(DeletionError::Refused(error)),
             Err(hidden) if is_not_found(&hidden) => Err(DeletionError::IssueHidden(hidden)),
@@ -219,7 +219,11 @@ impl JiraClient {
 
     /// Asks for the issue, because Jira says the same about a file that is gone and one that the
     /// user cannot see.
-    async fn has_attachment(&self, issue_id: &str, id: &str) -> Result<bool, JiraError> {
+    async fn has_attachment(
+        &self,
+        issue_id: &str,
+        is_it: impl Fn(&AttachedFile) -> bool,
+    ) -> Result<bool, JiraError> {
         let request = self
             .get(&format!("/rest/api/3/issue/{issue_id}"))
             .query(&[("fields", "attachment")]);
@@ -227,7 +231,16 @@ impl JiraClient {
         let files = issue.fields.attachment;
         // Without the list, nothing says that the file is gone.
         let files = files.ok_or(JiraError::IncompleteResults)?;
-        Ok(files.iter().any(|file| file.id == id))
+        Ok(files.iter().any(is_it))
+    }
+
+    pub(crate) async fn has_attachment_named(
+        &self,
+        issue_id: &str,
+        name: &str,
+    ) -> Result<bool, JiraError> {
+        self.has_attachment(issue_id, |file| file.filename == name)
+            .await
     }
 }
 
@@ -289,7 +302,13 @@ struct IssueFiles {
 
 #[derive(Deserialize)]
 struct FileFields {
-    attachment: Option<Vec<RawId>>,
+    attachment: Option<Vec<AttachedFile>>,
+}
+
+#[derive(Deserialize)]
+struct AttachedFile {
+    id: String,
+    filename: String,
 }
 
 #[cfg(test)]
