@@ -713,6 +713,18 @@ test("an issue keeps the resolution that it has already", async () => {
   expect(values["3"]).toBeUndefined();
 });
 
+test("does not choose a resolution for an issue that may have one already", async () => {
+  const done = named("Done");
+  for (const id of ["2", "4"]) backend.transitionsOf[id] = [to(done, { resolutions: [FIXED] })];
+  backend.unknownValues.add("4");
+  backend.jira = new Error("Jira cannot be reached.");
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 1 issue to Done" });
+  expect(dialog.textContent).toContain("Not loaded yet: DEMO-4.");
+});
+
 test("a field that one transition locks is still filled in for the others", async () => {
   const done = named("Done");
   const notes = { ...formField("customfield_8", "Notes", "text"), isRequired: true };

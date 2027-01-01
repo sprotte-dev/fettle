@@ -248,10 +248,8 @@ async function keepResolutions(ways: Way[]) {
     const own = value?.kind === "choices" ? value.content[0] : undefined;
     const kept = transition.resolutions.find(({ id }) => id === own?.id);
     if (own && !kept) resolved.push(issue);
-    // Hardly any other issue has one.
-    else if (asksForResolution(way) && value === undefined && issue.status.category === "done") {
-      unknown.push(issue);
-    } else able.push({ ...way, kept });
+    else if (asksForResolution(way) && value === undefined) unknown.push(issue);
+    else able.push({ ...way, kept });
   }
   return { able, resolved, unknown };
 }
