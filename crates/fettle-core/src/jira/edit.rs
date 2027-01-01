@@ -17,7 +17,7 @@ use crate::{
         legacy_plain_text, plain_text,
     },
     fields::{Choice, FilledField},
-    issue::{Comment, CommentRights, Person, Resolution},
+    issue::{Comment, CommentRights, Content, Deletable, Person, Resolution},
 };
 
 /// The property that marks comments from Fettle.
@@ -227,9 +227,14 @@ impl JiraClient {
         issue_id: &str,
         comment_id: &str,
     ) -> Result<(), JiraError> {
+        self.delete(issue_id, &comment_path(issue_id, comment_id))
+            .await
+    }
+
+    /// Deletes something that belongs to the issue.
+    pub(super) async fn delete(&self, issue_id: &str, path: &str) -> Result<(), JiraError> {
         self.note_change(issue_id);
-        let request = self.request(Method::DELETE, &comment_path(issue_id, comment_id));
-        let response = self.respond(request).await?;
+        let response = self.respond(self.request(Method::DELETE, path)).await?;
         confirmed(&response)
     }
 
@@ -266,22 +271,45 @@ impl JiraClient {
         Ok(())
     }
 
-    /// What the user can do with their own comments on an issue.
-    pub(crate) async fn comment_rights(&self, issue_id: &str) -> Result<CommentRights, JiraError> {
-        let names = ["EDIT_OWN", "EDIT_ALL", "DELETE_OWN", "DELETE_ALL"];
-        let names = names.map(|name| format!("{name}_COMMENTS"));
+    /// Adds what the user can do with the comments and attachments of an issue.
+    pub(crate) async fn add_rights(
+        &self,
+        issue_id: &str,
+        content: &mut Content,
+    ) -> Result<(), JiraError> {
+        let names = [
+            "EDIT_OWN_COMMENTS",
+            "EDIT_ALL_COMMENTS",
+            "DELETE_OWN_COMMENTS",
+            "DELETE_ALL_COMMENTS",
+            "DELETE_OWN_ATTACHMENTS",
+            "DELETE_ALL_ATTACHMENTS",
+        ];
         let request = self
             .get("/rest/api/3/mypermissions")
             .query(&[("issueId", issue_id), ("permissions", &names.join(","))]);
         let RawPermissions { permissions } = self.send(request).await?;
-        let [edit_own, edit_all, delete_own, delete_all] = names.map(|name| {
-            let permission = permissions.get(&name);
+        let [
+            edit_own,
+            edit_all,
+            delete_own,
+            delete_all,
+            own_files,
+            all_files,
+        ] = names.map(|name| {
+            let permission = permissions.get(name);
             permission.is_some_and(|permission| permission.have_permission)
         });
-        Ok(CommentRights {
+        content.rights = Some(CommentRights {
             can_edit: edit_own || edit_all,
             can_delete: delete_own || delete_all,
-        })
+        });
+        content.deletable = Some(match (all_files, own_files) {
+            (true, _) => Deletable::All,
+            (false, true) => Deletable::Own,
+            (false, false) => Deletable::None,
+        });
+        Ok(())
     }
 
     /// Whether customers can see the issues of a project.

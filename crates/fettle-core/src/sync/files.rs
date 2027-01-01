@@ -6,7 +6,11 @@ use super::lookup::Login;
 use crate::{
     files::Size,
     issue::{Attachment, Comment, HistoryEntry, LinkType},
-    jira::{JiraError, files::TransferError, history::Entry},
+    jira::{
+        JiraError,
+        files::{DeletionError, TransferError},
+        history::Entry,
+    },
 };
 
 /// What Fettle knows about a file in a text.
@@ -102,6 +106,11 @@ impl Login {
         self.jira
             .attach(issue_id, name, mime_type, path, on_progress)
             .await
+    }
+
+    /// See `JiraClient::delete_attachment`.
+    pub async fn delete_attachment(&self, issue_id: &str, id: &str) -> Result<(), DeletionError> {
+        self.jira.delete_attachment(issue_id, id).await
     }
 
     /// Oldest first.

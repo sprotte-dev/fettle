@@ -8,8 +8,8 @@ use std::{
 
 use fettle_core::{
     files::Size,
-    issue::{Attachment, Content, HistoryValue},
-    jira::files::TransferError,
+    issue::{Attachment, Content, Deletable, HistoryValue},
+    jira::files::{DeletionError, TransferError},
     sync::{Syncer, lookup::Login},
 };
 use flate2::{Compression, read::GzEncoder};
@@ -309,6 +309,65 @@ async fn says_why_a_file_was_not_added_and_when_that_is_unclear() {
     });
     let (result, _) = upload(&login, "tea").await;
     assert!(matches!(result, Err(TransferError::Unclear(_))));
+}
+
+async fn with_files() -> (Setup, Syncer, Login) {
+    let files = json!([attachment("1", "a.png"), attachment("2", "b.png")]);
+    logged_in(FakeJira {
+        issues: vec![with_fields(1, json!({ "attachment": files }))],
+        ..Default::default()
+    })
+    .await
+}
+
+#[tokio::test]
+async fn deletes_a_file_and_knows_when_it_is_gone_without_an_answer() {
+    let (setup, mut syncer, login) = with_files().await;
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    assert_eq!(content(&setup).deletable, Some(Deletable::Own));
+    assert_eq!(
+        content(&setup).attachments[0].author_id.as_deref(),
+        Some(ME)
+    );
+    // The search still finds the file for a while.
+    setup.change(crate::stale_search);
+
+    login.delete_attachment("1", "1").await.unwrap();
+    sync(&mut syncer).await;
+    let [left] = &content(&setup).attachments[..] else {
+        panic!("one file is left");
+    };
+    assert_eq!(left.id, "2");
+    // Someone else was faster.
+    login.delete_attachment("1", "1").await.unwrap();
+
+    setup.change(|jira| jira.loses_responses = true);
+    login.delete_attachment("1", "2").await.unwrap();
+    assert_eq!(setup.jira().issues[0].fields["attachment"], json!([]));
+}
+
+#[tokio::test]
+async fn never_says_that_a_file_is_gone_when_that_is_not_certain() {
+    let (setup, _, login) = with_files().await;
+
+    setup.change(|jira| jira.refusal = Some("No permission"));
+    let error = login.delete_attachment("1", "1").await.unwrap_err();
+    assert!(matches!(error, DeletionError::Refused(_)));
+    assert!(error.to_string().contains("No permission"));
+
+    setup.change(|jira| {
+        jira.refusal = None;
+        jira.loses_responses = true;
+        jira.failing = Some(("issue/1", 503));
+    });
+    let error = login.delete_attachment("1", "1").await.unwrap_err();
+    assert!(matches!(error, DeletionError::Unclear(_)));
+
+    // Jira answers a request for the file as if it did not exist, but it can still be there.
+    setup.change(|jira| jira.failing = Some(("issue/1", 404)));
+    let error = login.delete_attachment("1", "1").await.unwrap_err();
+    assert!(matches!(error, DeletionError::IssueHidden(_)));
 }
 
 #[tokio::test]

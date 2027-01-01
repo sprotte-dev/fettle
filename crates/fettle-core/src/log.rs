@@ -27,7 +27,10 @@ use reqwest::{Method, Url};
 use crate::{
     credentials::CredentialsError,
     files::FileError,
-    jira::{JiraError, files::TransferError},
+    jira::{
+        JiraError,
+        files::{DeletionError, TransferError},
+    },
     store::StoreError,
     sync::SyncError,
 };
@@ -482,6 +485,16 @@ impl From<&TransferError> for Cause {
         match error {
             TransferError::Jira(error) | TransferError::Unclear(error) => error.into(),
             TransferError::File(error) => error.into(),
+        }
+    }
+}
+
+impl From<&DeletionError> for Cause {
+    fn from(error: &DeletionError) -> Self {
+        match error {
+            DeletionError::Refused(error)
+            | DeletionError::Unclear(error)
+            | DeletionError::IssueHidden(error) => error.into(),
         }
     }
 }

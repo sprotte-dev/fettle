@@ -21,8 +21,8 @@ use crate::{
     fields::{Choice, FieldValue, FilledField, ListValues},
     files::Cache,
     issue::{
-        Comment, Content, Fields, Issue, IssueDetails, Kind, OwnComments, Parent, Person, Priority,
-        Project, Resolution, Status, StatusCategory, Transition, Watching,
+        Comment, Content, Deletable, Fields, Issue, IssueDetails, Kind, OwnComments, Parent,
+        Person, Priority, Project, Resolution, Status, StatusCategory, Transition, Watching,
     },
     jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint, Swimlane, Swimlanes},
@@ -485,6 +485,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             fields: Some(others),
             form: Some(form),
             rights: Some(content::ALL_RIGHTS),
+            deletable: Some(Deletable::All),
             ..Default::default()
         }),
         tabs: None,

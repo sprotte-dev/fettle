@@ -180,6 +180,16 @@ pub struct CommentRights {
     pub can_delete: bool,
 }
 
+/// Which attachments of an issue Jira allows the user to delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Deletable {
+    All,
+    /// Those that the user has added.
+    Own,
+    None,
+}
+
 /// Everything on the page of an issue that is not text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -195,6 +205,8 @@ pub struct Content {
     pub form: Option<Form>,
     /// `None` when they are not loaded, because that takes a request of its own.
     pub rights: Option<CommentRights>,
+    /// `None` when it is not loaded. It comes with `rights`, but older versions have not saved it.
+    pub deletable: Option<Deletable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +217,9 @@ pub struct Attachment {
     pub name: String,
     pub size: u64,
     pub author: Option<String>,
+    /// `None` when Jira does not tell, or when an older version has saved it.
+    #[serde(default)]
+    pub author_id: Option<String>,
     pub created: Timestamp,
     /// Whether the window can show it.
     pub is_image: bool,

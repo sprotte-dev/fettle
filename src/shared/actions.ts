@@ -191,6 +191,8 @@ export interface Panel {
   openParent?: (inTab?: boolean) => void;
   /** Asks for files. */
   attach?: () => void;
+  /** Asks which attachment. Missing when the user can delete none. */
+  deleteAttachment?: () => void;
   link?: () => void;
   /** Goes on to the next one of comments, history and both. */
   switchActivity?: () => void;
@@ -441,6 +443,7 @@ const ALL = {
   editComment: onPage("Edit a comment", "editComment", "shift+m"),
   deleteComment: onPage("Delete a comment", "deleteComment"),
   attach: onPage("Attach files", "attach", "shift+a"),
+  deleteAttachment: onPage("Delete an attachment", "deleteAttachment"),
   link: onPage("Link an issue", "link", "shift+l"),
   switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),
   continueText: onPage("Continue unsent text", "continueText"),

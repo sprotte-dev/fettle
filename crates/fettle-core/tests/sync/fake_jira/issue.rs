@@ -57,6 +57,9 @@ impl FakeJira {
                 };
             }
             assert_eq!(suffix, "");
+            if param(request, "fields").as_deref() == Some("attachment") {
+                return ok(json!({ "fields": { "attachment": issue.fields["attachment"] } }));
+            }
             assert!(expands(request, "transitions"));
             assert!(expands(request, "transitions.fields"));
             let mut body = full(issue, &form_of_done);

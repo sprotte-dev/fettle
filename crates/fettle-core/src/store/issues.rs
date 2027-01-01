@@ -326,6 +326,20 @@ impl Store {
         })
     }
 
+    /// Forgets an attachment that Jira does not have any more.
+    pub fn remove_attachment(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        id: &str,
+    ) -> Result<Changed, StoreError> {
+        self.change_content(account, issue_id, |content| {
+            if let Some(content) = content {
+                content.attachments.retain(|attachment| attachment.id != id);
+            }
+        })
+    }
+
     pub(crate) fn change_content(
         &mut self,
         account: &str,
@@ -674,7 +688,8 @@ fn add_known_content(
     new: &Content,
 ) -> Result<Content, StoreError> {
     let mut new = new.clone();
-    if new.attachments.is_empty() && new.form.is_some() && new.rights.is_some() {
+    let has_rights = new.rights.is_some() && new.deletable.is_some();
+    if new.attachments.is_empty() && new.form.is_some() && has_rights {
         return Ok(new);
     }
     let known = content(db, issue_id)?.unwrap_or_default();
@@ -691,6 +706,7 @@ fn add_known_content(
     }
     // Jira still has the last word when the user makes use of them.
     new.rights = new.rights.or(known.rights);
+    new.deletable = new.deletable.or(known.deletable);
     // A change can have moved the issue to another project or type, or finished it.
     if new.form.is_none() {
         let mut same_version = db.prepare_cached(

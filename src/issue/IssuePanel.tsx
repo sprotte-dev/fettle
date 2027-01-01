@@ -48,6 +48,7 @@ import { CommentForm } from "./CommentForm";
 import { Description, isCurrent, LongText } from "./Description";
 import { Fields } from "./Fields";
 import { FileViewer } from "./FileViewer";
+import { usesOf, type LoadedComments } from "./fileUses";
 import { IssueLinks } from "./IssueLinks";
 import { useIncomingFiles } from "./incomingFiles";
 import { LinkPicker } from "./LinkPicker";
@@ -241,14 +242,15 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   /** What lies on top of the page. */
   const [cover, setCover] = useState<{
     id: string;
-    shows: ShownImage | Attachment | "linkPicker" | CommentAction;
+    shows: ShownImage | Attachment | "linkPicker" | "deleteAttachment" | CommentAction;
   }>();
   if (cover && cover.id !== id) setCover(undefined);
   const closeCover = () => setCover(undefined);
   const linkButton = useRef<HTMLButtonElement>(null);
 
   const show = (file: ShownImage | Attachment) => setCover({ id, shows: file });
-  const { loading, showFile, openFile, saveFile, openInJira } = useFiles(id, show);
+  const { loading, showFile, openFile, saveFile, deleteFile, openInJira } = useFiles(id, show);
+  const loadedComments = useRef<LoadedComments>(null);
   const uploads = use(UploadsContext);
   const fileInput = useRef<HTMLInputElement>(null);
   const incoming = useIncomingFiles((files, hasFolder) => {
@@ -258,6 +260,10 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
   const attach = details ? () => fileInput.current?.click() : undefined;
   const link = details ? () => setCover({ id, shows: "linkPicker" }) : undefined;
   const own = details?.ownComments;
+  const deletable = (content?.attachments ?? []).filter(
+    ({ authorId }) =>
+      content?.deletable === "all" || (content?.deletable === "own" && authorId === own?.userId),
+  );
   // The older ones are not here yet.
   const hasOwn =
     !!details &&
@@ -291,6 +297,8 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     continueText: first === undefined ? undefined : continueText(first),
     openParent,
     attach,
+    deleteAttachment:
+      deletable.length > 0 ? () => setCover({ id, shows: "deleteAttachment" }) : undefined,
     link,
   });
 
@@ -493,6 +501,14 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                         onShow={showFile}
                         onOpen={openFile}
                         onSave={saveFile}
+                        deletable={deletable}
+                        onDelete={deleteFile}
+                        usesOf={(attachment) =>
+                          usesOf(attachment, details, loadedComments.current!, site)
+                        }
+                        isChoosing={cover?.shows === "deleteAttachment"}
+                        onChosen={closeCover}
+                        onLeave={focusPage}
                       />
                       {content && (
                         <Links
@@ -553,11 +569,14 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                       />
                     )}
                     choosing={
-                      typeof cover?.shows === "string" && cover.shows !== "linkPicker"
+                      typeof cover?.shows === "string" &&
+                      cover.shows !== "linkPicker" &&
+                      cover.shows !== "deleteAttachment"
                         ? cover.shows
                         : undefined
                     }
                     onChosen={closeCover}
+                    loaded={loadedComments}
                     replyForm={(thread) => (
                       <CommentForm
                         details={details}

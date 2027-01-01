@@ -2,10 +2,12 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -27,6 +29,7 @@ import type { Spot } from "../shell/history";
 import { Change } from "./Change";
 import { CommentPicker } from "./CommentPicker";
 import { CommentThread } from "./CommentThread";
+import type { LoadedComments } from "./fileUses";
 import { inThreads, isOwn, threadIdOf, type Thread } from "./threads";
 import { VIEWS, type ActivityView } from "./useActivityView";
 import { useHistory } from "./useHistory";
@@ -79,6 +82,8 @@ interface Props {
   /** What the user is asked to choose a comment for. */
   choosing?: CommentAction;
   onChosen: () => void;
+  /** Also has the older comments once they are here. */
+  loaded: Ref<LoadedComments>;
   /** Where the user writes a new one. */
   children: ReactNode;
 }
@@ -105,6 +110,7 @@ export function Activity(props: Props) {
   const comments = [...older, ...latest];
   // Someone can have deleted one since then, and the issue still counts it.
   const missing = isComplete ? 0 : commentCount - comments.length;
+  useImperativeHandle(props.loaded, () => ({ comments, isComplete: missing <= 0 }));
   /** The last one that has stood out long enough, or that is missing. Coming back is no new request. */
   const [done, setDone] = useState(spot.top === undefined ? undefined : wanted);
   const sought = wanted === done ? undefined : wanted;

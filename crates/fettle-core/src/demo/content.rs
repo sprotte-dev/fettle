@@ -11,7 +11,7 @@ use super::{
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
-    issue::{Attachment, Comment, CommentRights, Content, Link, LinkType, LinkedIssue},
+    issue::{Attachment, Comment, CommentRights, Content, Deletable, Link, LinkType, LinkedIssue},
     store::{Changed, Store, StoreError},
 };
 
@@ -61,6 +61,7 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
             fields: Some(fields::filled(number, updated)),
             form: Some(fields::form(&project_of(number))),
             rights: Some(ALL_RIGHTS),
+            deletable: Some(Deletable::All),
             ..Default::default()
         };
     }
@@ -74,14 +75,18 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
         attachments: FILES
             .iter()
             .zip(0..)
-            .map(|(&(id, name), hours)| Attachment {
-                id: id.into(),
-                name: name.into(),
-                size: file(id, name, PICTURE).len() as u64,
-                author: Some(people()[hours as usize % 3].name.clone()),
-                created: updated - SignedDuration::from_hours(hours * 20 + 1),
-                is_image: is_image("", name),
-                media_id: Some(media_id(id)),
+            .map(|(&(id, name), hours)| {
+                let author = &people()[hours as usize % 3];
+                Attachment {
+                    id: id.into(),
+                    name: name.into(),
+                    size: file(id, name, PICTURE).len() as u64,
+                    author: Some(author.name.clone()),
+                    author_id: Some(author.id.clone()),
+                    created: updated - SignedDuration::from_hours(hours * 20 + 1),
+                    is_image: is_image("", name),
+                    media_id: Some(media_id(id)),
+                }
             })
             .collect(),
         links: vec![
@@ -94,6 +99,7 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
         fields: Some(fields::filled(number, updated)),
         form: Some(fields::form(&project_of(number))),
         rights: Some(ALL_RIGHTS),
+        deletable: Some(Deletable::All),
     }
 }
 
@@ -288,6 +294,7 @@ pub fn attach(
         name: name.into(),
         size,
         author: Some(me().name),
+        author_id: Some(me().id),
         created,
         is_image: is_image("", name),
         media_id: None,

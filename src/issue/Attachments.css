@@ -26,7 +26,7 @@
   height: 4px;
 }
 
-.files [role="alert"] {
+.files li [role="alert"] {
   flex-basis: 100%;
   padding: 0 8px 6px 44px;
 }

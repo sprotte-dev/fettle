@@ -851,6 +851,7 @@ fn attachment(id: &str) -> Attachment {
         name: "kettle.png".into(),
         size: 3,
         author: None,
+        author_id: None,
         created: "2026-12-01T10:00:00Z".parse().unwrap(),
         is_image: true,
         media_id: None,
@@ -879,6 +880,12 @@ fn keeps_how_texts_refer_to_attachments() {
     let known: Vec<_> = attachments.iter().map(|a| a.media_id.as_deref()).collect();
     assert_eq!(known, [Some("media-7"), None]);
     assert!(store.save_media_ids("other", "1", &media_ids).is_err());
+
+    assert!(store.remove_attachment("other", "1", "7").is_err());
+    let changed = store.remove_attachment("demo", "1", "7").unwrap();
+    assert!(changed.issues.contains("1"));
+    let (_, attachments) = store.attachments("1").unwrap();
+    assert_eq!(attachments, [attachment("8")]);
 }
 
 #[test]
