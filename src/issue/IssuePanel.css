@@ -27,7 +27,7 @@
   text-overflow: ellipsis;
 }
 
-.issue-panel .toolbar :is(.key, .flagged, .unsent) {
+.issue-panel .toolbar :is(.key, .flagged) {
   flex-shrink: 0;
 }
 
@@ -51,16 +51,12 @@
   .issue-panel .toolbar :is(.parent:has(~ .unsent), .flagged span, [data-action="copyBranch"]) {
     display: none;
   }
-
-  .issue-panel .toolbar .unsent {
-    flex-shrink: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
 }
 
 .issue-panel .toolbar .unsent {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--patina);
 }
 
