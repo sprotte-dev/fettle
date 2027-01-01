@@ -61,6 +61,10 @@ impl Store {
     }
 
     /// Whether people can watch the issues of the site. Without that, no issue shows anything of it.
+    pub fn has_watching(&self) -> Result<bool, StoreError> {
+        has_watching(&self.db)
+    }
+
     pub fn save_has_watching(&mut self, is_on: bool) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         let mut changed = Changed::default();

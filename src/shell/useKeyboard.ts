@@ -3,7 +3,7 @@ import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from ".
 import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
-/** Holding the key down must not go on to the next step. */
+/** Holding the key down must not go on to the next step or undo it. */
 const ONCE: ActionId[] = [
   "open",
   "fullView",
@@ -13,6 +13,7 @@ const ONCE: ActionId[] = [
   "otherHalf",
   "newTab",
   "closeTab",
+  "watch",
 ];
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";

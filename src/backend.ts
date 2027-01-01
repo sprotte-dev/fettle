@@ -828,6 +828,9 @@ export const countUnresolved = (account: string, id: string) =>
 /** All fields of the site that lists can show, by name. */
 export const listFields = () => invoke<ListField[]>("list_fields");
 
+/** Whether people can watch the issues of this site. */
+export const hasWatching = () => invoke<boolean>("has_watching");
+
 /** Shows a field in lists and on boards, or removes it. */
 export const chooseField = (id: string, isChosen: boolean) =>
   invoke<void>("choose_field", { id, isChosen });

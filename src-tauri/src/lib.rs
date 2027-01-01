@@ -184,6 +184,7 @@ pub fn run() {
             lists::choose_project,
             lists::list_fields,
             lists::choose_field,
+            lists::has_watching,
             lists::find_in_jira,
             lists::open_issue,
             inbox::read_inbox,

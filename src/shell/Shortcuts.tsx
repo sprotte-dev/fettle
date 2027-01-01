@@ -1,6 +1,8 @@
+import { hasWatching } from "../backend";
 import { ACTIONS, type ActionId } from "../shared/actions";
 import { keyLabel } from "../shared/keys";
 import { Popover } from "../shared/Popover";
+import { useSaved } from "../shared/saved";
 import "./Shortcuts.css";
 
 /** Every action with a key is in one of them. */
@@ -92,6 +94,11 @@ export const GROUPS: [string, ActionId[]][] = [
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
+  const { value: canWatch } = useSaved({
+    key: "watching",
+    read: hasWatching,
+    isAffected: () => false,
+  });
   return (
     <Popover label="Keyboard shortcuts" className="shortcuts" onClose={onClose}>
       <div className="shortcuts-content">
@@ -101,16 +108,18 @@ export function Shortcuts({ onClose }: { onClose: () => void }) {
             <section key={title} aria-label={title}>
               <h2>{title}</h2>
               <dl>
-                {ids.map((id) => (
-                  <div key={id}>
-                    <dt>{ACTIONS[id].name}</dt>
-                    <dd>
-                      {ACTIONS[id].keys?.map((key) => (
-                        <kbd key={key}>{keyLabel(key)}</kbd>
-                      ))}
-                    </dd>
-                  </div>
-                ))}
+                {ids
+                  .filter((id) => id !== "watch" || canWatch)
+                  .map((id) => (
+                    <div key={id}>
+                      <dt>{ACTIONS[id].name}</dt>
+                      <dd>
+                        {ACTIONS[id].keys?.map((key) => (
+                          <kbd key={key}>{keyLabel(key)}</kbd>
+                        ))}
+                      </dd>
+                    </div>
+                  ))}
               </dl>
             </section>
           ))}

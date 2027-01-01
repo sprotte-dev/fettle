@@ -138,6 +138,7 @@ async fn an_own_comment_makes_the_user_watch_and_a_later_choice_still_counts() {
     syncer.sync().await.unwrap();
     assert_eq!(shown(&setup)[0], Some((true, 2)));
 
+    watch(&setup, "1", false);
     setup.store().change("1", comment()).unwrap();
     watch(&setup, "1", false);
     syncer.sync().await.unwrap();

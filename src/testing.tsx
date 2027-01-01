@@ -153,6 +153,7 @@ const freshBackend = () => ({
   projects: [] as ProjectChoice[],
   /** All fields that lists can show. */
   listFields: [] as ListField[],
+  hasWatching: true,
   session: SESSION,
   /** The one that is in use. */
   token: "",
@@ -714,6 +715,8 @@ async function answer(command: string, payload: Payload) {
     case "delete_release":
     case "count_unresolved":
       return answerReleases(command, payload);
+    case "has_watching":
+      return backend.hasWatching;
     case "list_fields":
       return backend.listFields;
     case "choose_field":
