@@ -138,5 +138,8 @@ function keepSaved(memory: Memory, shell: Shell, page: string, ids: string[]) {
   // The first time, this also lets go of what was selected when the app was closed.
   if (all.join() === memory.savedSelection) return;
   memory.savedSelection = all.join();
-  shell.tell(saveSelectedIssues(account, all));
+  const saving = saveSelectedIssues(account, all);
+  shell.tell(saving);
+  // The next change tries it again.
+  saving.catch(() => (memory.savedSelection = undefined));
 }

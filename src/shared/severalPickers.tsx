@@ -258,6 +258,7 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
   const [decided, setDecided] = useState(new Map<string, { entry: Entry; isIn: boolean }>());
   const [error, setError] = useState<string>();
   const [hint, setHint] = useState<string>();
+  const [isBusy, setBusy] = useState(false);
   const holders = content?.holders ?? [];
   const count = content ? holders.length : ticked.issues.length;
 
@@ -316,6 +317,8 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
   }
 
   async function change(entry: Entry, isIn: boolean) {
+    // Which issues need the next change depends on whether this one is saved.
+    if (isBusy) return;
     const targets = holders.filter((holder) => has(holder, entry) !== isIn);
     if (!isIn) {
       const isLast = (holder: Holder) =>
@@ -331,19 +334,15 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
     setDecided(new Map(before).set(entry.id, { entry, isIn }));
     setHint(undefined);
     setError(undefined);
+    setBusy(true);
     try {
       const edit = isIn ? props.toEdit([entry], []) : props.toEdit([], [entry]);
       await saveAll(targets.map(({ id }) => ({ id, edit })));
     } catch (error) {
-      setDecided((decided) => {
-        const back = new Map(decided);
-        const earlier = before.get(entry.id);
-        if (earlier) back.set(entry.id, earlier);
-        else back.delete(entry.id);
-        return back;
-      });
+      setDecided(before);
       setError(String(error));
     }
+    setBusy(false);
   }
 
   function choose(entry: Entry) {
@@ -369,6 +368,7 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
         setHint(undefined);
       }}
       error={props.error ?? error}
+      isBusy={isBusy}
       note={sentences(hint, content?.note)}
       empty={props.empty}
       onChoose={choose}

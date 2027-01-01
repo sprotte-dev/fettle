@@ -34,10 +34,12 @@ import { countIssues } from "../../src/releases/release";
 import { listKey } from "../../src/shared/saved";
 import { valueAfter, withValue } from "../../src/shared/filled";
 import {
+  COMPONENT_OPTIONS,
+  FIX_VERSIONS,
+  formOf,
   BOARDS,
   DASHBOARDS,
   detailsOf,
-  FORM_OF_ISSUE,
   historyOf,
   ISSUES,
   KINDS,
@@ -46,7 +48,6 @@ import {
   LISTS,
   ME,
   NEWS,
-  OPTIONS,
   PEOPLE,
   PRIORITIES,
   PROJECTS,
@@ -197,7 +198,7 @@ function save(id: string, edit: Edit) {
   } else if (edit.field === "entries") {
     changeEntries(issue, edit.value);
   } else if (edit.field === "field") {
-    // Only the reporter, see `FORM_OF_ISSUE`.
+    // Only the reporter, see `formOf`.
     const { value } = edit.value;
     change(id, { reporter: value?.kind === "people" ? value.content[0] : null });
   } else {
@@ -300,7 +301,7 @@ function create({ project, kind, ...fields }: NewIssue) {
         webLinks: [],
         subtasks: [],
         fields: [],
-        form: FORM_OF_ISSUE,
+        form: formOf(project.id),
         rights: RIGHTS,
         deletable: "all",
       },
@@ -322,10 +323,15 @@ function create({ project, kind, ...fields }: NewIssue) {
 const isOpen = (id: string) => byId(id)?.status.category !== "done";
 
 function moveIssues(from: string, to: string | undefined, isMoved: (id: string) => boolean) {
-  const all = lists[`release:${from}`] ?? [];
-  lists[`release:${from}`] = all.filter((id) => !isMoved(id));
-  if (to) lists[`release:${to}`] = [...(lists[`release:${to}`] ?? []), ...all.filter(isMoved)];
+  const entries = (id: string | undefined) => releases.filter((release) => release.id === id);
+  const edit = { ...FIX_VERSIONS, removed: entries(from), added: entries(to) };
+  for (const id of (lists[`release:${from}`] ?? []).filter(isMoved)) changeEntries(byId(id)!, edit);
 }
+
+const optionsOf = (fieldId: string) =>
+  fieldId === FIX_VERSIONS.id
+    ? releases.map(({ id, name, isReleased }) => ({ id, name, isReleased }))
+    : COMPONENT_OPTIONS;
 
 const tellAboutReleases = () =>
   emit("sync", {
@@ -495,9 +501,9 @@ function answer(command: string, payload: Payload): unknown {
         fields: byId(id)?.content?.form?.fields ?? [],
       }));
     case "field_options":
-      return OPTIONS[payload.fieldId] ?? [];
+      return optionsOf(payload.fieldId);
     case "find_field_options":
-      return OPTIONS[(payload.field as unknown as Field).id] ?? [];
+      return optionsOf((payload.field as unknown as Field).id);
     case "search_issues":
       return search(query).slice(0, 50);
     case "find_in_jira":

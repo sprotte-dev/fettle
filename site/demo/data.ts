@@ -643,12 +643,12 @@ export const DASHBOARDS: Dashboard[] = [
 ];
 
 /** What Jira has to allow here. */
-export const FORM_OF_ISSUE: Form = {
+const FORM_OF_ISSUE: Form = {
   fields: [{ id: "reporter", name: "Reporter", type: "person", isRequired: false }],
   canEdit: true,
   isGeneral: false,
 };
-const FIX_VERSIONS = { id: "fixVersions", name: "Fix versions", type: "versions" } as const;
+export const FIX_VERSIONS = { id: "fixVersions", name: "Fix versions", type: "versions" } as const;
 const COMPONENTS = { id: "components", name: "Components", type: "components" } as const;
 /** The only project with releases has components as well. */
 const FORM_OF_KETTLE: Form = {
@@ -660,11 +660,12 @@ const FORM_OF_KETTLE: Form = {
   ],
 };
 
-/** By the ID of the field. */
-export const OPTIONS: Record<string, FieldOption[]> = {
-  fixVersions: RELEASES.map(({ id, name, isReleased }) => ({ id, name, isReleased })),
-  components: ["App", "Base station", "Firmware", "Lid"].map((name) => ({ id: name, name })),
-};
+export const formOf = (projectId: string | undefined) =>
+  projectId === KTL.id ? FORM_OF_KETTLE : FORM_OF_ISSUE;
+
+export const COMPONENT_OPTIONS: FieldOption[] = ["App", "Base station", "Firmware", "Lid"].map(
+  (name) => ({ id: name, name }),
+);
 
 const PICTURES: Record<string, Attachment[]> = {
   "SHOP-142": [
@@ -738,7 +739,7 @@ export function contentOf(issue: Issue): Content {
           ]
         : [],
     fields: releasesOf(issue.id),
-    form: isIn(KTL)(issue) ? FORM_OF_KETTLE : FORM_OF_ISSUE,
+    form: formOf(issue.project?.id),
     rights: RIGHTS,
     deletable: "all",
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(

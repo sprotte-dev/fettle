@@ -118,4 +118,8 @@ test("an issue that the user hides while its change is saved stays hidden", () =
   const saving = startChange(tickAll(NO_TICKS, [one, two]), ["1", "2"]);
   const ticks = endChange(forgetHidden(saving, LIST, [two]), ["1", "2"]);
   expect(parts(ticks, LIST, [two])).toEqual({ active: "2", away: "", hidden: "1" });
+  // Nor does a failed one bring back what an earlier change had done.
+  const again = startChange(endChange(saving, ["1", "2"]), ["1", "2"]);
+  const failed = undoChange(forgetHidden(again, LIST, [two]), ["1", "2"], endChange(saving, ["1"]));
+  expect(parts(failed, LIST, [two])).toEqual({ active: "2", away: "", hidden: "1" });
 });

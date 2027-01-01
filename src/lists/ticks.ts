@@ -92,11 +92,13 @@ export function endChange(ticks: Ticks, ids: string[]) {
 }
 
 /** When it has failed. `before` is from the time before `startChange`. */
-export function undoChange(ticks: Ticks, ids: string[], { changed }: Ticks): Ticks {
-  const others = without(ticks.changed, (id) => ids.includes(id));
+export function undoChange(ticks: Ticks, ids: string[], before: Ticks): Ticks {
+  // As in `endChange`.
+  const failed = ids.filter((id) => ticks.changed.get(id) === "saving");
+  const others = without(ticks.changed, (id) => failed.includes(id));
   return {
     ...ticks,
-    changed: new Map([...others, ...without(changed, (id) => !ids.includes(id))]),
+    changed: new Map([...others, ...without(before.changed, (id) => !failed.includes(id))]),
   };
 }
 
