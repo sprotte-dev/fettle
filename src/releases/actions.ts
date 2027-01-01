@@ -1,4 +1,4 @@
-import { changeRelease, type Release, type ReleaseChange } from "../backend";
+import { changeRelease, type Issue, type Release, type ReleaseChange } from "../backend";
 import type { Shell } from "../shared/actions";
 import type { Item } from "../shared/Menu";
 import type { Anchor } from "../shared/Popover";
@@ -7,6 +7,15 @@ import type { Anchor } from "../shared/Popover";
 export type ReleaseTask =
   | { kind: "create"; projectId: string }
   | { kind: "addIssues"; release: Release; anchor?: Anchor }
+  | {
+      kind: "moveIssues";
+      release: Release;
+      issues: Issue[];
+      /** How many of the selected issues are not in the release. */
+      others: number;
+      keep: (ids: string[]) => void;
+      anchor?: Anchor;
+    }
   | { kind: "edit"; release: Release }
   | { kind: "finish"; release: Release }
   | { kind: "delete"; release: Release };

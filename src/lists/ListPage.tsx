@@ -13,7 +13,9 @@ import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
+import type { Anchor } from "../shared/Popover";
 import { MemoryContext, useEdited } from "../shared/saved";
+import { keysText } from "../shared/text";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
@@ -24,7 +26,11 @@ import { shownState } from "./shownState";
 import { statusKey } from "./statusOrder";
 import { useCollapsed } from "./useCollapsed";
 import { useList } from "./useList";
+import { findSelectionBar, SelectionBar } from "./SelectionBar";
 import { useSelection } from "./useSelection";
+import { useTicks } from "./useTicks";
+
+const NO_ISSUES: Issue[] = [];
 
 const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   mine: { title: "Nothing assigned to you", text: "New issues appear here by themselves." },
@@ -108,6 +114,12 @@ export function ListPage(props: Props) {
     [groups, collapsed],
   );
   const { selected, move, select } = useSelection(id, ordered, filter, arrangement, openId);
+  const ticks = useTicks({
+    all: saved?.issues ?? NO_ISSUES,
+    visible: ordered,
+    focused: selected,
+    shownBy: [filter, arrangement, collapsed],
+  });
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
   const count = saved?.issues.length.toLocaleString("en");
@@ -153,12 +165,42 @@ export function ListPage(props: Props) {
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
+    if (ticks.hasAny) return ticks.clear();
     flushSync(reset);
     scroller.current?.focus();
   }
 
+  const findRow = (issue: Issue) => document.getElementById(rowId(id, issue.id));
+  const canMove = release !== undefined && !release.isArchived;
+
+  function moveIssues(issues: Issue[], anchor?: Anchor) {
+    if (!release) return;
+    const inRelease = new Set(saved?.issues.map(({ id }) => id));
+    const movable = issues.filter(({ id }) => inRelease.has(id));
+    if (movable.length === 0) {
+      const keys = keysText(issues.map(({ key }) => key));
+      const verb = issues.length === 1 ? "is" : "are";
+      return actions.shell.tell(Promise.reject(`${keys} ${verb} not in ${release.name}.`));
+    }
+    actions.shell.manageRelease({
+      kind: "moveIssues",
+      release,
+      issues: movable,
+      others: issues.length - movable.length,
+      keep: ticks.keep,
+      anchor: anchor ?? (issues.length > 1 ? findSelectionBar() : findRow(movable[0])) ?? undefined,
+    });
+  }
+
   useProvide("view", {
     selected,
+    ticked: ticks.ticked,
+    tick: selected && (() => ticks.toggle(selected)),
+    tickAll: ordered.length > 0 ? ticks.tickAll : undefined,
+    extend: (to) => {
+      const issue = ticks.extend(to === "down" ? 1 : -1);
+      if (issue) select(ordered.indexOf(issue));
+    },
     move: (to) => {
       const issue = move(to);
       if (issue && isOpen) actions.shell.open(issue, false);
@@ -176,11 +218,12 @@ export function ListPage(props: Props) {
     addToDashboard: () =>
       actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
     ...(release &&
-      !release.isArchived && {
+      canMove && {
         addToRelease: () => actions.shell.manageRelease({ kind: "addIssues", release }),
+        moveIssues,
         editRelease: () => actions.shell.manageRelease({ kind: "edit", release }),
       }),
-    leave: isPreviewing || isChanged ? leave : undefined,
+    leave: isPreviewing || ticks.hasAny || isChanged ? leave : undefined,
     focus: () => scroller.current?.focus(),
   });
 
@@ -234,6 +277,12 @@ export function ListPage(props: Props) {
             collapsed={collapsed}
             onToggle={toggleGroup}
             selected={selected}
+            ticked={ticks.issues}
+            onTick={(issue, isRange) => {
+              if (isRange) ticks.tickTo(issue);
+              else ticks.toggle(issue);
+              select(ordered.indexOf(issue));
+            }}
             place={selected && placeOf(selected, arrangement, rank, fields)}
             marked={marked}
             onOpen={(issue, inTab) =>
@@ -255,11 +304,20 @@ export function ListPage(props: Props) {
             : `Only the ${count} newest issues`}
         </p>
       )}
-      {isPreviewing && !isOpen && selected ? (
-        <IssuePreview
-          issue={selected}
-          findAnchor={() => document.getElementById(rowId(id, selected.id))}
+      {ticks.hasAny && (
+        <SelectionBar
+          ticks={ticks}
+          canMove={canMove}
+          // It can cover the row with the focus.
+          onShown={() => selected && findRow(selected)?.scrollIntoView({ block: "nearest" })}
+          onClear={() => {
+            ticks.clear();
+            scroller.current?.focus();
+          }}
         />
+      )}
+      {isPreviewing && !isOpen && selected ? (
+        <IssuePreview issue={selected} findAnchor={() => findRow(selected)} />
       ) : (
         <HoverPreview page={scroller} issues={ordered} openId={openId} />
       )}

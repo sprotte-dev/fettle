@@ -17,6 +17,8 @@ import { DraftsContext, editedIn, editOf, repliedTo, replyTo, statusForm } from 
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
 import { announce } from "../shared/saved";
+import { keysText } from "../shared/text";
+import { tip } from "../shared/Tooltip";
 import { findTransition, hasQuestions, TransitionQuestions } from "../shared/statusPickers";
 
 const ASKS_FOR_NOTHING = {
@@ -27,10 +29,73 @@ const ASKS_FOR_NOTHING = {
   hasUnknownForm: false,
 } satisfies Omit<Transition, "to">;
 
-/** Explains changes that Jira did not accept, one at a time. */
+/** Explains changes that Jira did not accept, one at a time. The same change of several issues is one. */
 export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
-  const [change] = rejected;
-  return change && <Rejected key={change.id} change={change} count={rejected.length} />;
+  const groups = new Map<string, RejectedChange[]>();
+  for (const change of rejected) {
+    const key = groupOf(change);
+    groups.set(key, [...(groups.get(key) ?? []), change]);
+  }
+  const [first] = groups;
+  if (!first) return;
+  const [key, changes] = first;
+  return changes.length > 1 ? (
+    <RejectedGroup key={key} changes={changes} count={groups.size} />
+  ) : (
+    <Rejected key={changes[0].id} change={changes[0]} count={groups.size} />
+  );
+}
+
+/** What the user has to look at in every single issue stays on its own. */
+function groupOf(change: RejectedChange) {
+  const { id, edit, isConflict, isIncomplete } = change;
+  const isComment = edit.field === "comment" || edit.field === "commentText";
+  const hasAnswers = edit.field === "status" && !!edit.value.fields?.length;
+  if (isComment || hasAnswers || isIncomplete || writtenIn(change)) return String(id);
+  return JSON.stringify([edit, isConflict]);
+}
+
+function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: number }) {
+  const [error, setError] = useState<string>();
+  const [isBusy, setBusy] = useState(false);
+  const keys = changes.map(({ issueKey }) => issueKey);
+  const reasons = new Map<string, string[]>();
+  for (const { reason, issueKey } of changes) {
+    reasons.set(reason, [...(reasons.get(reason) ?? []), issueKey]);
+  }
+
+  async function forAll(act: (id: number) => Promise<unknown>) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      for (const { id } of changes) await act(id);
+    } catch (error) {
+      setError(String(error));
+    }
+    setBusy(false);
+    await announce("all");
+  }
+
+  return (
+    <div className="rejected" role="alert">
+      <p>
+        <strong {...tip(keys.join(", "))}>
+          {keysText(keys)}: {describe(changes[0])}
+        </strong>
+        {[...reasons].map(([reason, keys]) => (
+          <span key={reason}>{reasons.size > 1 ? `${keysText(keys)}: ${reason}` : reason}</span>
+        ))}
+        {error !== undefined && <span>{error}</span>}
+      </p>
+      {count > 1 && <span className="muted">1 of {count}</span>}
+      <button disabled={isBusy} onClick={() => void forAll(retryChange)}>
+        {changes[0].isConflict ? "Change anyway" : "Try again"}
+      </button>
+      <button disabled={isBusy} onClick={() => void forAll(discardChange)}>
+        Dismiss
+      </button>
+    </div>
+  );
 }
 
 function Rejected({ change, count }: { change: RejectedChange; count: number }) {

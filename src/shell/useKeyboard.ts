@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent } from "react";
-import { ACTION_IDS, ACTIONS, isActionKey, type ActionId, type Actions } from "../shared/actions";
+import { ACTION_IDS, isActionKey, type ActionId, type Actions } from "../shared/actions";
 import { isComposing, TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 
@@ -13,6 +13,7 @@ const ONCE: ActionId[] = [
   "otherHalf",
   "newTab",
   "closeTab",
+  "tick",
   "watch",
   "flag",
 ];
@@ -47,7 +48,7 @@ export function useKeyboard(actions: Actions, openDialog: string | undefined) {
     // Also when there is nothing to do any more. The menu would close the window after the last tab.
     if (event.repeat && ONCE.includes(id)) return event.preventDefault();
 
-    const run = ACTIONS[id].prepare?.(actions.context());
+    const run = actions.prepare(id);
     if (!run) return;
     event.preventDefault();
     run();
@@ -70,8 +71,10 @@ const withKeys = ({ metaKey, ctrlKey }: KeyboardEvent): MouseEventInit => ({
 
 function needsKey(target: Element, { key, shiftKey, metaKey, ctrlKey }: KeyboardEvent) {
   const isWriting = target.closest(TEXT_FIELDS) !== null;
-  // There, they move the cursor to the start or end of the line, or send the text.
-  if (metaKey || ctrlKey) return isWriting && (key.startsWith("Arrow") || key === "Enter");
+  // There, they move the cursor to the start or end of the line, send the text or select all of it.
+  if (metaKey || ctrlKey) {
+    return isWriting && (key.startsWith("Arrow") || key === "Enter" || key.toLowerCase() === "a");
+  }
   if (isWriting) return true;
   if ((key === "Enter" || key === " ") && target.closest(CONTROLS)) return true;
   if (!target.closest(".issue") || !SCROLL_KEYS.includes(key)) return false;

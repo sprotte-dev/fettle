@@ -1,0 +1,579 @@
+// Changes a field of several issues at once. Every issue gets an ordinary change of its own, and only
+// if it needs one.
+import { useEffect, useEffectEvent, useState } from "react";
+import {
+  assignablePeople,
+  fieldOptions,
+  findFieldOptions,
+  findIssueRows,
+  formsOf,
+  listLabels,
+  listPriorities,
+  loadIssue,
+  readIssueRows,
+  type Choice as Entry,
+  type Edit,
+  type Field,
+  type FieldOption,
+  type FormField,
+  type FormGroup,
+  type Issue,
+  type IssueEdit,
+} from "../backend";
+import { issuesText, keysText } from "./text";
+import { isForSeveral, isLoaded, type SeveralField, type Ticked } from "./actions";
+import { Avatar } from "./Avatar";
+import { valueIn } from "./listFields";
+import { findChoices, Picker, type Choice } from "./Picker";
+import { personChoice, useChoices, useChoosing, withNewLabel } from "./pickers";
+import type { Anchor } from "./Popover";
+import { saveEdits, useAccount } from "./saved";
+import { inSections, sectionOf } from "./ValueInput";
+
+export interface SeveralPicked {
+  field: SeveralField;
+  ticked: Ticked;
+  anchor?: Anchor;
+}
+
+interface Props {
+  /** As they were selected when the picker opened. */
+  ticked: Ticked;
+  anchor?: Anchor;
+  onClose: () => void;
+}
+
+/** Jira can lock any of them, and a locked one does not say what the others allow. */
+const MOST_ATTEMPTS = 3;
+
+export function SeveralPicker({ field, ...props }: SeveralPicked & Props) {
+  switch (field) {
+    case "assignee":
+      return <PersonPicker {...props} />;
+    case "priority":
+      return <PriorityPicker {...props} />;
+    case "labels":
+      return <LabelsPicker {...props} />;
+    case "any":
+      return <AnyPicker {...props} />;
+    default:
+      return <FieldEntriesPicker {...props} field={field} />;
+  }
+}
+
+const idsOf = (issues: Issue[]) => issues.map(({ id }) => id);
+
+/** What the list shows can be older, and then a change would look like one against someone else's. */
+async function readRows({ issues }: Ticked, fieldId?: string) {
+  const rows = new Map(
+    (await readIssueRows(idsOf(issues), fieldId)).map((issue) => [issue.id, issue]),
+  );
+  return {
+    rows: issues.flatMap(({ id }) => rows.get(id) ?? []),
+    gone: issues.filter(({ id }) => !rows.has(id)),
+  };
+}
+
+const keysOf = (issues: { key: string }[]) => keysText(issues.map(({ key }) => key));
+
+const goneText = (gone: Issue[]) => gone.length > 0 && `Not saved any more: ${keysOf(gone)}.`;
+const notLoadedText = (issues: Issue[]) =>
+  issues.length > 0 && `Not loaded yet: ${keysOf(issues)}.`;
+
+/** Only those of which Fettle knows what the field contains. */
+async function readKnown(ticked: Ticked, field: "assignee" | "priority" | "labels") {
+  const { rows, gone } = await readRows(ticked);
+  const known = rows.filter((issue) => isLoaded(issue, field));
+  if (known.length === 0) throw "These issues are not loaded yet.";
+  const others = rows.filter((issue) => !known.includes(issue));
+  return { known, note: sentences(goneText(gone), notLoadedText(others)) };
+}
+
+/** People, versions and components belong to a project, so one issue can ask for all others in it. */
+function onePerProject(issues: Issue[]) {
+  const projectOf = ({ key }: Issue) => key.slice(0, key.lastIndexOf("-"));
+  return [...new Map(issues.map((issue) => [projectOf(issue), issue])).values()];
+}
+
+/** What is in all of the lists. The ID decides: names can be the same by accident. */
+function inAll<T extends { id: string }>([first = [], ...others]: T[][]) {
+  return first.filter(({ id }) => others.every((list) => list.some((other) => other.id === id)));
+}
+
+function useSaveAll(ticked: Ticked) {
+  const account = useAccount();
+  return async (edits: IssueEdit[]) => {
+    ticked.keep(edits.map(({ id }) => id));
+    await saveEdits(account, edits);
+  };
+}
+
+const sentences = (...parts: (string | false | undefined)[]) =>
+  parts.filter(Boolean).join(" ") || undefined;
+
+interface OneValueProps<T> extends Props {
+  label: (count: number) => string;
+  empty: string;
+  load: (rows: Issue[]) => Promise<{ choices: Choice<T>[]; note?: string }>;
+  field: "assignee" | "priority";
+  /** What the issue has, or what it gets. */
+  toEdit: (value: T) => Edit;
+  valueOf: (issue: Issue) => T;
+  idOf: (value: T) => string;
+}
+
+/** For a field with one value. Choosing one closes the picker. */
+function OneValuePicker<T>({ ticked, anchor, onClose, ...props }: OneValueProps<T>) {
+  const saveAll = useSaveAll(ticked);
+  const { error, isBusy, run, clearError } = useChoosing(onClose);
+  const [rows, setRows] = useState<Issue[]>();
+  const [note, setNote] = useState<string>();
+  const hasValue = (issue: Issue, value: T) =>
+    props.idOf(props.valueOf(issue)) === props.idOf(value);
+  const loaded = useChoices(async () => {
+    const { known, note: missing } = await readKnown(ticked, props.field);
+    const { choices, note } = await props.load(known);
+    setRows(known);
+    setNote(sentences(note, missing));
+    return choices.flatMap((choice) => {
+      const count = known.filter((issue) => hasValue(issue, choice.value)).length;
+      if (count === known.length) return [];
+      return { ...choice, remark: count > 0 ? `${count} of ${known.length}` : undefined };
+    });
+  });
+
+  return (
+    <Picker
+      label={props.label(rows?.length ?? ticked.issues.length)}
+      anchor={anchor}
+      choices={loaded.choices}
+      error={loaded.error ?? error}
+      note={note}
+      empty={props.empty}
+      onQuery={clearError}
+      isBusy={isBusy}
+      onChoose={(value) =>
+        run(() => {
+          const others = (rows ?? []).filter((issue) => !hasValue(issue, value));
+          return saveAll(
+            others.map((issue) => ({
+              id: issue.id,
+              edit: props.toEdit(value),
+              before: props.toEdit(props.valueOf(issue)),
+            })),
+          );
+        })
+      }
+      onClose={onClose}
+    />
+  );
+}
+
+function PersonPicker(props: Props) {
+  return (
+    <OneValuePicker
+      {...props}
+      label={(count) => `Assign ${issuesText(count)}`}
+      empty="Nobody else can be assigned to all of them"
+      field="assignee"
+      load={async (rows) => {
+        const projects = onePerProject(rows);
+        const lists = await Promise.all(projects.map(({ id }) => assignablePeople(id)));
+        const [user, ...others] = inAll(lists);
+        if (!user) return { choices: [] };
+        const isShorter = lists.some((list) => list.length > others.length + 1);
+        return {
+          choices: [
+            { ...personChoice(user), hint: "You" },
+            { id: "", label: "Unassigned", icon: <Avatar person={null} />, value: null },
+            ...others.map(personChoice),
+          ],
+          note: isShorter
+            ? `Only people who can be assigned in all ${projects.length} projects.`
+            : undefined,
+        };
+      }}
+      toEdit={(value) => ({ field: "assignee", value })}
+      valueOf={(issue) => issue.assignee}
+      idOf={(person) => person?.id ?? ""}
+    />
+  );
+}
+
+function PriorityPicker(props: Props) {
+  return (
+    <OneValuePicker
+      {...props}
+      label={(count) => `Change priority of ${issuesText(count)}`}
+      empty="There are no other priorities"
+      field="priority"
+      load={async () => ({
+        choices: (await listPriorities()).map((priority) => ({
+          id: priority.id,
+          label: priority.name,
+          value: priority as Issue["priority"],
+        })),
+      })}
+      toEdit={(value) => ({ field: "priority", value })}
+      valueOf={(issue) => issue.priority}
+      idOf={(priority) => priority?.id ?? ""}
+    />
+  );
+}
+
+/** An issue with what is in the field. Missing entries are unknown. */
+interface Holder {
+  id: string;
+  key: string;
+  entries: Entry[] | undefined;
+  isRequired?: boolean;
+}
+
+interface Content {
+  holders: Holder[];
+  /** What all of them can get. */
+  options: Choice<Entry>[];
+  note?: string;
+}
+
+interface EntriesProps extends Props {
+  name: string;
+  /** Missing while it loads. */
+  content: Content | undefined;
+  error: string | undefined;
+  canCreate?: boolean;
+  empty: string;
+  toEdit: (added: Entry[], removed: Entry[]) => Edit;
+}
+
+/**
+ * For a field with several values. It shows what all issues have and what only some of them have. Only
+ * what the user chooses changes, at once and in every issue that needs it.
+ */
+function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesProps) {
+  const { name, canCreate } = props;
+  const saveAll = useSaveAll(ticked);
+  /** What the user has added to all issues here, or removed from all of them. */
+  const [decided, setDecided] = useState(new Map<string, { entry: Entry; isIn: boolean }>());
+  const [error, setError] = useState<string>();
+  const [hint, setHint] = useState<string>();
+  const holders = content?.holders ?? [];
+  const count = content ? holders.length : ticked.issues.length;
+
+  /** `undefined` when nobody knows. */
+  const has = ({ entries }: Holder, { id }: Entry) =>
+    decided.get(id)?.isIn ?? entries?.some((entry) => entry.id === id);
+  // Jira can have thousands of labels, so this does not look for each of them in every issue.
+  const counts = new Map<string, number>();
+  for (const { entries = [] } of holders) {
+    for (const { id } of entries) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  for (const [id, { isIn }] of decided) counts.set(id, isIn ? holders.length : 0);
+  const countOf = ({ id }: Entry) => counts.get(id) ?? 0;
+
+  const options = content?.options ?? [];
+  const optionIds = new Set(options.map(({ id }) => id));
+  const isOption = ({ id }: Entry) => optionIds.has(id);
+  const inIssues = new Map(
+    [
+      ...holders.flatMap(({ entries = [] }) => entries),
+      ...[...decided.values()].map(({ entry }) => entry),
+    ].map((entry) => [entry.id, entry]),
+  );
+  const others = [...inIssues.values()].filter((entry) => !isOption(entry));
+  // As it was at the beginning, so that nothing moves while the user chooses.
+  const held = new Set(holders.flatMap(({ entries = [] }) => entries.map(({ id }) => id)));
+  const choices =
+    content &&
+    [...others.map(entryChoice), ...options]
+      .toSorted((a, b) => Number(held.has(b.id)) - Number(held.has(a.id)))
+      .map(withCount);
+
+  function withCount(choice: Choice<Entry>): Choice<Entry> {
+    const inHow = countOf(choice.value);
+    const isMixed = inHow > 0 && inHow < count;
+    return {
+      ...choice,
+      isChosen: isMixed ? "mixed" : inHow === count,
+      remark: isMixed ? `${inHow} of ${count}` : undefined,
+      hasMore: isMixed,
+    };
+  }
+
+  async function change(entry: Entry, isIn: boolean) {
+    const targets = holders.filter((holder) => has(holder, entry) !== isIn);
+    if (!isIn) {
+      const isLast = (holder: Holder) =>
+        holder.isRequired &&
+        holder.entries &&
+        ![...inIssues.values()].some((other) => other.id !== entry.id && has(holder, other));
+      const last = targets.filter(isLast);
+      if (last.length > 0) {
+        return setHint(`Jira requires a value for ${name}. ${keysOf(last)} would have none.`);
+      }
+    }
+    const before = decided;
+    setDecided(new Map(before).set(entry.id, { entry, isIn }));
+    setHint(undefined);
+    setError(undefined);
+    try {
+      const edit = isIn ? props.toEdit([entry], []) : props.toEdit([], [entry]);
+      await saveAll(targets.map(({ id }) => ({ id, edit })));
+    } catch (error) {
+      setDecided((decided) => {
+        const back = new Map(decided);
+        const earlier = before.get(entry.id);
+        if (earlier) back.set(entry.id, earlier);
+        else back.delete(entry.id);
+        return back;
+      });
+      setError(String(error));
+    }
+  }
+
+  function choose(entry: Entry) {
+    if (countOf(entry) === count) return void change(entry, false);
+    if (canCreate || isOption(entry)) return void change(entry, true);
+    setHint(`Not all of these issues can get ${entry.name}. You can only remove it.`);
+  }
+
+  return (
+    <Picker
+      label={`Change ${name} of ${issuesText(count)}`}
+      anchor={anchor}
+      choices={choices}
+      find={(query) => {
+        if (!choices) return;
+        const found = findChoices(choices, query);
+        return canCreate
+          ? withNewLabel(found, choices, query, (label) => ({ id: label, name: label }))
+          : found;
+      }}
+      onQuery={() => {
+        setError(undefined);
+        setHint(undefined);
+      }}
+      error={props.error ?? error}
+      note={sentences(hint, content?.note)}
+      empty={props.empty}
+      onChoose={choose}
+      onMore={(entry) => void change(entry, false)}
+      moreLabel="Remove"
+      onClose={onClose}
+    />
+  );
+}
+
+const entryChoice = (entry: Entry): Choice<Entry> => ({
+  id: entry.id,
+  label: entry.name,
+  value: entry,
+});
+
+function LabelsPicker(props: Props) {
+  const [content, setContent] = useState<Content>();
+  const [error, setError] = useState<string>();
+  const toEntry = (label: string) => ({ id: label, name: label });
+  const start = useEffectEvent(async () => {
+    const [{ known, note }, labels] = await Promise.all([
+      readKnown(props.ticked, "labels"),
+      listLabels(),
+    ]);
+    setContent({
+      holders: known.map(({ id, key, labels }) => ({ id, key, entries: labels.map(toEntry) })),
+      options: labels.map(toEntry).map(entryChoice),
+      note,
+    });
+  });
+  useEffect(() => {
+    start().catch((error) => setError(String(error)));
+  }, []);
+  const names = (entries: Entry[]) => entries.map(({ name }) => name);
+  return (
+    <EntriesPicker
+      {...props}
+      name="labels"
+      content={content}
+      error={error}
+      canCreate
+      empty="Type to add the first label"
+      toEdit={(added, removed) => ({
+        field: "labels",
+        value: { added: names(added), removed: names(removed) },
+      })}
+    />
+  );
+}
+
+/** Loads one issue for every form that Fettle does not know yet. */
+async function loadForms(issues: Issue[]) {
+  const asked = new Set<string>();
+  let groups = await formsOf(idsOf(issues));
+  let reason: string | undefined;
+  for (let attempt = 0; attempt < MOST_ATTEMPTS && reason === undefined; attempt++) {
+    const unknown = groups
+      .filter(({ fields }) => fields === null)
+      .flatMap(({ issueIds }) => issueIds.find((id) => !asked.has(id)) ?? []);
+    if (unknown.length === 0) break;
+    for (const id of unknown) asked.add(id);
+    const loading = await Promise.allSettled(unknown.map(loadIssue));
+    const failed = loading.find((result) => result.status === "rejected");
+    reason = failed && String(failed.reason);
+    groups = await formsOf(idsOf(issues));
+  }
+  return { groups, reason };
+}
+
+const formsReason = (groups: FormGroup[], reason: string | undefined) =>
+  groups.some(({ fields }) => fields === null)
+    ? (reason ?? "The fields of these issues are not loaded yet.")
+    : undefined;
+
+/** Asks for one of the fields that have no key of their own, and then for its values. */
+function AnyPicker(props: Props) {
+  const { ticked, anchor, onClose } = props;
+  const [field, setField] = useState<FormField>();
+  const loaded = useChoices(async () => {
+    const { groups, reason } = await loadForms(ticked.issues);
+    const found = new Map<string, { field: FormField; count: number }>();
+    for (const { issueIds, fields } of groups) {
+      for (const field of fields ?? []) {
+        if (!isForSeveral(field.type)) continue;
+        const count = found.get(field.id)?.count ?? 0;
+        found.set(field.id, { field, count: count + issueIds.length });
+      }
+    }
+    const problem = formsReason(groups, reason);
+    if (found.size === 0 && problem) throw problem;
+    return [...found.values()].map(({ field, count }) => ({
+      id: field.id,
+      label: field.name,
+      remark: count < ticked.issues.length ? `${count} of ${ticked.issues.length}` : undefined,
+      value: field,
+    }));
+  });
+  if (field) return <FieldEntriesPicker {...props} field={field} />;
+  return (
+    <Picker
+      label={`Change a field of ${issuesText(ticked.issues.length)}`}
+      placeholder="Which field?"
+      anchor={anchor}
+      choices={loaded.choices}
+      error={loaded.error}
+      empty="No other field can change in several issues at once"
+      onChoose={setField}
+      onClose={onClose}
+    />
+  );
+}
+
+/** For versions and components. */
+function FieldEntriesPicker(props: Props & { field: Field }) {
+  const { ticked, field } = props;
+  const { id, name, type } = field;
+  const [content, setContent] = useState<Content>();
+  const [error, setError] = useState<string>();
+
+  const start = useEffectEvent(async () => {
+    const { groups, reason } = await loadForms(ticked.issues);
+    const asked = new Map<string, FormField>();
+    for (const { issueIds, fields } of groups) {
+      const own = fields?.find((other) => other.id === id);
+      if (own) for (const issueId of issueIds) asked.set(issueId, own);
+    }
+    const { rows, gone } = await readRows(ticked, id);
+    const able = rows.filter((issue) => asked.has(issue.id));
+    const unknown = new Set(groups.flatMap((group) => (group.fields ? [] : group.issueIds)));
+    const unable = rows.filter((issue) => !asked.has(issue.id) && !unknown.has(issue.id));
+    const unloaded = rows.filter((issue) => unknown.has(issue.id));
+    if (able.length === 0) {
+      throw formsReason(groups, reason) ?? `Jira does not let you change ${name} of these issues.`;
+    }
+
+    const toHolder = (issue: Issue): Holder => {
+      const value = valueIn(issue, id);
+      const entries = value?.kind === "choices" ? value.content : [];
+      return {
+        id: issue.id,
+        key: issue.key,
+        entries: value === undefined ? undefined : entries,
+        isRequired: asked.get(issue.id)?.isRequired,
+      };
+    };
+    const projects = onePerProject(able);
+    const fixed = sentences(
+      goneText(gone),
+      unable.length > 0 && `${name} cannot change in ${keysOf(unable)}.`,
+      notLoadedText(unloaded),
+      projects.length > 1 && `Only what all ${projects.length} projects have can be added.`,
+    );
+    let known: Content = { holders: able.map(toHolder), options: [], note: fixed };
+    const show = (change: Partial<Content>) => setContent((known = { ...known, ...change }));
+
+    async function loadOptions() {
+      const read = (load: (issue: Issue) => Promise<FieldOption[] | null>) =>
+        Promise.all(projects.map(load));
+      const common = (lists: FieldOption[][]) =>
+        show({ options: inSections(inAll(lists).map(optionChoice)) });
+      const saved = await read((issue) => fieldOptions(issue.id, id));
+      const isKnown = saved.every((list) => list !== null);
+      if (isKnown) common(saved);
+      // Someone can have added a version meanwhile.
+      if (isKnown && type !== "versions") return;
+      try {
+        common((await read((issue) => findFieldOptions(issue.id, field, ""))).map((l) => l ?? []));
+      } catch (error) {
+        if (!isKnown) throw error;
+      }
+    }
+
+    async function loadValues() {
+      const unknown = known.holders.filter(({ entries }) => !entries);
+      if (unknown.length === 0) return;
+      let problem = "";
+      try {
+        const found = await findIssueRows(
+          unknown.map((holder) => holder.id),
+          id,
+        );
+        const holders = new Map(found.map((issue) => [issue.id, toHolder(issue)]));
+        show({ holders: known.holders.map((holder) => holders.get(holder.id) ?? holder) });
+      } catch (error) {
+        problem = String(error);
+      }
+      const left = known.holders.filter(({ entries }) => !entries);
+      if (left.length === 0) return;
+      show({
+        note: sentences(
+          fixed,
+          `Nobody knows what ${keysOf(left)} ${left.length === 1 ? "has" : "have"}.`,
+          problem,
+        ),
+      });
+    }
+
+    await Promise.all([loadOptions(), loadValues()]);
+  });
+  useEffect(() => {
+    start().catch((error) => setError(String(error)));
+  }, []);
+
+  return (
+    <EntriesPicker
+      {...props}
+      name={name}
+      content={content}
+      error={error}
+      empty="There is nothing that all of them can get"
+      toEdit={(added, removed) => ({
+        field: "entries",
+        value: { id, name, type, added, removed },
+      })}
+    />
+  );
+}
+
+const optionChoice = ({ id, name, isReleased }: FieldOption): Choice<Entry> => ({
+  ...entryChoice({ id, name }),
+  section: sectionOf(isReleased),
+});

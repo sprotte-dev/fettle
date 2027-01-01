@@ -19,6 +19,7 @@ import { Problem } from "../shared/Problem";
 import { useAccount, useSaved } from "../shared/saved";
 import type { ReleaseTask } from "./actions";
 import { AddIssues } from "./AddIssues";
+import { MoveIssues } from "./MoveIssues";
 import { targetsFor } from "./release";
 import "../shared/Sheet.css";
 import "./releases.css";
@@ -37,6 +38,8 @@ export function ReleaseDialog({ task, project, ...rest }: Props) {
       return <EditDialog projectId={task.projectId} {...props} />;
     case "addIssues":
       return <AddIssues {...task} project={project} onFail={rest.onDone} onClose={rest.onClose} />;
+    case "moveIssues":
+      return <MoveIssues {...task} {...rest} project={project} />;
     case "edit":
       return <EditDialog projectId={task.release.projectId} release={task.release} {...props} />;
     case "finish":

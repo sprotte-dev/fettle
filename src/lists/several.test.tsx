@@ -1,0 +1,356 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { beforeEach, expect, test } from "vitest";
+import type { Choice, Content, Edit, FieldType, FormField } from "../backend";
+import {
+  backend,
+  EMPTY_CONTENT,
+  finishSync,
+  ISSUES,
+  makeRelease,
+  renderApp,
+  SAM,
+  selected,
+  useBackend,
+} from "../testing";
+
+useBackend();
+
+// On the screen, the issues are in the order 2, 4, 3, 1.
+
+const formField = (id: string, name: string, type: FieldType): FormField => ({
+  id,
+  name,
+  type,
+  isRequired: false,
+});
+const COMPONENTS = formField("components", "Components", "components");
+const VERSIONS = formField("fixVersions", "Fix versions", "versions");
+const choice = (name: string): Choice => ({ id: name, name });
+
+const contentWith = (form: FormField[], values: Record<string, Choice[]> = {}): Content => ({
+  ...EMPTY_CONTENT,
+  form: { fields: form, canEdit: true, isGeneral: false },
+  fields: form.flatMap(({ id, name, type }) =>
+    values[id] ? [{ id, name, type, value: { kind: "choices", content: values[id] } }] : [],
+  ),
+});
+
+beforeEach(() => {
+  for (const { id } of ISSUES) backend.contents[id] = contentWith([COMPONENTS, VERSIONS]);
+});
+
+const ticked = () =>
+  screen
+    .queryAllByRole("option", { checked: true })
+    .map((row) => row.getAttribute("data-issue"))
+    .join("");
+const bar = () => within(screen.getByRole("group", { name: "Selected issues" }));
+const row = (id: string) =>
+  screen.getAllByRole("option").find((row) => row.getAttribute("data-issue") === id)!;
+const box = (id: string) => row(id).querySelector(".tick")!;
+const entry = (name: string) => screen.findByRole("option", { name: new RegExp(`^${name}`) });
+/** What Esc does in a dialog. */
+const closeDialog = () => fireEvent(screen.getByRole("dialog"), new Event("cancel"));
+const edits = () => backend.requests as [string, Edit][];
+
+test("selects with the mouse and the keyboard, one by one and as a range", async () => {
+  const user = await renderApp();
+  expect(screen.queryByRole("group", { name: "Selected issues" })).toBeNull();
+
+  await user.click(box("4"));
+  expect(ticked()).toBe("4");
+  expect(selected()).toContain("DEMO-4");
+  // It opens nothing.
+  expect(screen.queryByRole("textbox", { name: "Add a comment" })).toBeNull();
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{ArrowUp}{/Shift}");
+  expect(ticked()).toBe("43");
+  await user.keyboard("{End}t");
+  expect(ticked()).toBe("431");
+  bar().getByText("3 selected");
+
+  await user.keyboard("{Escape}{Home}");
+  expect(ticked()).toBe("");
+  fireEvent.click(row("2"), { shiftKey: true });
+  expect(ticked()).toBe("2");
+  fireEvent.click(row("3"), { shiftKey: true });
+  expect(ticked()).toBe("243");
+  await user.keyboard("{Meta>}a{/Meta}");
+  expect(ticked()).toBe("2431");
+});
+
+test("assigns all selected issues and keeps those selected that leave the list", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}a");
+  await screen.findByRole("dialog", { name: "Assign 2 issues" });
+  await user.click(await entry("Sam Potter"));
+
+  const value = { field: "assignee", value: SAM };
+  expect(edits()).toEqual([
+    ["2", value],
+    ["4", value],
+  ]);
+  expect(backend.before[0]).toEqual({ field: "assignee", value: ISSUES[1].assignee });
+  await bar().findByRole("button", { name: "2 no longer shown here" });
+  bar().getByText("2 selected");
+  expect(backend.selected).toEqual(["2", "4"]);
+
+  // The next change is for the same issues, and for those that the user adds.
+  await user.keyboard("tp");
+  await screen.findByRole("dialog", { name: "Change priority of 3 issues" });
+  await user.click(await entry("Low"));
+  expect(edits().slice(2)).toHaveLength(3);
+
+  await user.click(bar().getByRole("button", { name: "2 no longer shown here" }));
+  await user.click(await entry("DEMO-2"));
+  closeDialog();
+  bar().getByText("2 selected");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(backend.selected).toEqual([]));
+});
+
+test("only changes the issues that need it", async () => {
+  backend.issues = ISSUES.map((issue) => (issue.id === "4" ? { ...issue, assignee: SAM } : issue));
+  backend.lists.recent = ["2", "4"];
+  const user = await renderApp();
+  await user.keyboard("{Meta>}3{/Meta}");
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  await user.keyboard("{Meta>}a{/Meta}a");
+  expect((await entry("Sam Potter")).textContent).toContain("1 of 2");
+  await user.click(await entry("Sam Potter"));
+  expect(edits()).toEqual([["2", { field: "assignee", value: SAM }]]);
+});
+
+test("shows which labels all have and which only some, and changes nothing else", async () => {
+  const labels: Record<string, string[]> = { "2": ["hot", "urgent"], "4": ["hot"] };
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: labels[issue.id] ?? [] }));
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}l");
+  await screen.findByRole("dialog", { name: "Change labels of 2 issues" });
+  expect((await entry("hot")).getAttribute("aria-checked")).toBe("true");
+  expect((await entry("urgent")).getAttribute("aria-checked")).toBe("mixed");
+  expect((await entry("urgent")).textContent).toContain("1 of 2");
+
+  const edit = (added: string[], removed: string[]) => ({
+    field: "labels",
+    value: { added, removed },
+  });
+  await user.click(await entry("urgent"));
+  expect(edits().splice(0)).toEqual([["4", edit(["urgent"], [])]]);
+  expect((await entry("urgent")).getAttribute("aria-checked")).toBe("true");
+  await user.click(await entry("hot"));
+  expect(edits().splice(0)).toEqual([
+    ["2", edit([], ["hot"])],
+    ["4", edit([], ["hot"])],
+  ]);
+  await user.keyboard("fresh{Enter}");
+  expect(edits()).toHaveLength(2);
+});
+
+test("removes what only some have with Shift and Enter", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, labels: issue.id === "4" ? ["old"] : [] }));
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}l");
+  await entry("old");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  const value = { added: [], removed: ["old"] };
+  expect(edits()).toEqual([["4", { field: "labels", value }]]);
+});
+
+test("adds a component to all issues that have the field and names the others", async () => {
+  backend.options.components = [choice("Lid"), choice("Spout")];
+  backend.contents["2"] = contentWith([COMPONENTS], { components: [choice("Lid")] });
+  backend.contents["3"] = contentWith([]);
+  const user = await renderApp();
+  await user.keyboard("{Meta>}a{/Meta}{Shift>}f{/Shift}");
+  await screen.findByRole("dialog", { name: "Change a field of 4 issues" });
+  expect((await entry("Components")).textContent).toContain("3 of 4");
+  await user.click(await entry("Components"));
+
+  await screen.findByRole("dialog", { name: "Change Components of 3 issues" });
+  await screen.findByText("Components cannot change in DEMO-3.");
+  await user.click(await entry("Spout"));
+  expect(edits().map(([id]) => id)).toEqual(["2", "4", "1"]);
+  const value = { ...COMPONENTS, added: [choice("Spout")], removed: [] };
+  expect(edits()[0][1]).toMatchObject({
+    field: "entries",
+    value: { id: value.id, added: value.added, removed: [] },
+  });
+});
+
+test("offers only what fits in every project, whatever its name is", async () => {
+  backend.issues = ISSUES.map((issue) =>
+    issue.id === "4" ? { ...issue, key: "SHOP-4", project: null } : issue,
+  );
+  backend.contents["2"] = contentWith([COMPONENTS], {
+    components: [{ id: "demo-lid", name: "Lid" }],
+  });
+  backend.options.components = [{ id: "shop-lid", name: "Lid" }];
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Components"));
+  await screen.findByText("Only what all 2 projects have can be added.");
+  const lids = await screen.findAllByRole("option", { name: /^Lid/ });
+  expect(lids.map((lid) => lid.getAttribute("aria-checked"))).toEqual(["mixed", "false"]);
+  await user.click(lids[0]);
+  await screen.findByText(/Not all of these issues can get Lid/);
+  expect(edits()).toEqual([]);
+});
+
+test("does not take the last value of a required field", async () => {
+  const required = { ...COMPONENTS, isRequired: true };
+  backend.options.components = [choice("Lid"), choice("Spout")];
+  backend.contents["2"] = contentWith([required], { components: [choice("Lid")] });
+  backend.contents["4"] = contentWith([required], { components: [choice("Lid"), choice("Spout")] });
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Components"));
+  await user.click(await entry("Lid"));
+  await screen.findByText(/Jira requires a value for Components. DEMO-2 would have none/);
+  expect(edits()).toEqual([]);
+});
+
+test("asks Jira for values that Fettle does not know, and says so without a connection", async () => {
+  backend.options.components = [choice("Lid"), choice("Spout")];
+  backend.contents["2"] = contentWith([COMPONENTS], { components: [choice("Lid")] });
+  backend.unknownValues.add("2");
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Components"));
+  await waitFor(async () => expect((await entry("Lid")).textContent).toContain("1 of 2"));
+  closeDialog();
+
+  backend.jira = new Error("No connection");
+  await user.keyboard("{Shift>}f{/Shift}");
+  await user.click(await entry("Components"));
+  await screen.findByText("Nobody knows what DEMO-2 has. No connection");
+  // Adding something needs no answer.
+  await user.click(await entry("Spout"));
+  expect(edits().map(([id]) => id)).toEqual(["2", "4"]);
+});
+
+test("leaves out issues whose form cannot be loaded, and asks for one at a time", async () => {
+  backend.loadError = "No connection";
+  backend.notLoaded = new Set(["2"]);
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Components"));
+  await screen.findByRole("dialog", { name: "Change Components of 1 issue" });
+  await screen.findByText(/Not loaded yet: DEMO-2/);
+});
+
+test("hidden issues stay as they are, and the list says how many", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}a{/Meta}f");
+  await user.type(screen.getByRole("textbox", { name: /Filter/ }), "kettle");
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  bar().getByText("2 selected");
+  bar().getByText("2 hidden, stay unchanged");
+  await user.click(bar().getByRole("button", { name: "Change priority" }));
+  await user.click(await entry("Low"));
+  expect(edits().map(([id]) => id)).toEqual(["2", "3"]);
+});
+
+test("says that an action is only for one issue instead of picking one", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  for (const key of ["s", "d", "x", "{Shift>}p{/Shift}", "{Shift>}s{/Shift}"]) {
+    await user.keyboard(key);
+    await screen.findByText(/works for one issue at a time. Clear the selection with Esc first/);
+  }
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(edits()).toEqual([]);
+
+  await user.click(row("2").querySelector("[data-field=status]")!);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // It is not one of the selected ones.
+  await user.click(row("3").querySelector("[data-field=status]")!);
+  await screen.findByRole("dialog", { name: /DEMO-3/ });
+});
+
+test("the menu of a selected issue says what is for all of them", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  fireEvent.contextMenu(row("4"));
+  const menu = within(await screen.findByRole("menu"));
+  menu.getByRole("heading", { name: "2 issues" });
+  menu.getByRole("heading", { name: "DEMO-4" });
+  expect(menu.queryByRole("menuitem", { name: /Change status/ })).toBeNull();
+  await user.click(menu.getByRole("menuitem", { name: /Assign/ }));
+  await screen.findByRole("dialog", { name: "Assign 2 issues" });
+  closeDialog();
+
+  fireEvent.contextMenu(row("1"));
+  const other = within(await screen.findByRole("menu"));
+  expect(other.queryByRole("heading")).toBeNull();
+  await user.click(other.getByRole("menuitem", { name: /Assign/ }));
+  await screen.findByRole("dialog", { name: "Assign DEMO-1" });
+});
+
+test("the selection survives a sync and ends with the list", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  backend.issues = ISSUES.filter(({ id }) => id !== "4");
+  await finishSync({ changed: { issues: ["4"], lists: [{ kind: "mine" }] } });
+  await waitFor(() => expect(ticked()).toBe("2"));
+  bar().getByText("1 selected");
+
+  await user.keyboard("{Meta>}3{/Meta}");
+  await screen.findByText("Nothing opened yet");
+  await user.keyboard("{Meta>}1{/Meta}");
+  await screen.findAllByRole("option");
+  expect(ticked()).toBe("");
+});
+
+test("shows why no issue has changed", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}l");
+  backend.onSave = () => {
+    throw "The disk is full";
+  };
+  await user.click(await entry("kitchen"));
+  await screen.findByText("The disk is full");
+  await user.keyboard("k");
+  expect((await entry("kitchen")).getAttribute("aria-checked")).toBe("false");
+});
+
+/** Opens the page of a release with all four issues. */
+async function openRelease(user: UserEvent) {
+  const sidebar = within(screen.getByRole("navigation", { name: "Lists" }));
+  await user.click(await sidebar.findByRole("button", { name: /^Releases/ }));
+  await user.click(await screen.findByRole("button", { name: /^Winter/ }));
+  await screen.findByRole("region", { name: "About Winter" });
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(4));
+}
+
+test("moves issues to another release in one step", async () => {
+  const releases = ["Winter", "Spring"].map((name) => makeRelease(name));
+  backend.projects = [{ id: "1", key: "DEMO", name: "Demo", isChosen: true, boards: [], releases }];
+  backend.lists["release:Winter"] = ISSUES.map(({ id }) => id);
+  backend.contents["3"] = contentWith([]);
+  const user = await renderApp();
+  await openRelease(user);
+  await user.keyboard("{Meta>}a{/Meta}");
+  await user.click(bar().getByRole("button", { name: "Move to another release" }));
+  await screen.findByRole("dialog", { name: "Move 3 issues from Winter" });
+  await screen.findByText("Fix versions cannot change in DEMO-3.");
+  expect(screen.queryByRole("option", { name: "Winter" })).toBeNull();
+  await user.click(await entry("Spring"));
+
+  await screen.findByText("Moved 3 issues to Spring");
+  const value = {
+    id: "fixVersions",
+    name: "Fix versions",
+    type: "versions",
+    added: [choice("Spring")],
+    removed: [choice("Winter")],
+  };
+  expect(edits()).toEqual(["2", "4", "1"].map((id) => [id, { field: "entries", value }]));
+  bar().getByText("4 selected");
+  bar().getByRole("button", { name: "3 no longer shown here" });
+
+  // Those that are gone already cannot move again.
+  await user.keyboard("{Shift>}v{/Shift}");
+  await screen.findByText(/3 selected issues are not in it/);
+});

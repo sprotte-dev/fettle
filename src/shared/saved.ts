@@ -9,7 +9,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { changeIssue, keepIssue, readIssueRow, type Edit, type SyncEvent } from "../backend";
+import {
+  changeIssue,
+  changeSeveralIssues,
+  keepIssue,
+  readIssueRow,
+  type Edit,
+  type IssueEdit,
+  type SyncEvent,
+} from "../backend";
 
 /** What changes without a sync. */
 type Local = "session" | "savedFilters";
@@ -52,6 +60,16 @@ export async function saveEdit(account: string, issueId: string, edit: Edit, bef
   for (const listener of editListeners) listener(issueId, edit);
 }
 
+/** Like `saveEdit` for several issues. Either all of them change or none. */
+export async function saveEdits(account: string, edits: IssueEdit[]) {
+  if (edits.length === 0) return;
+  await changeSeveralIssues(account, edits);
+  await announce("all");
+  for (const { id, edit } of edits) {
+    for (const listener of editListeners) listener(id, edit);
+  }
+}
+
 export function useChanged(handle: (changed: Changed) => unknown) {
   const listener = useEffectEvent(handle);
   useEffect(() => {
@@ -82,6 +100,13 @@ export class Memory {
    * no issue any more, and their ID says nothing.
    */
   readonly names = new Map<string, string>();
+  /**
+   * The IDs of the issues that stay saved although the user's changes can take them out of every
+   * list, by the page where they are ticked.
+   */
+  readonly selected = new Map<string, string[]>();
+  /** The IDs in `selected` that the database knows. */
+  savedSelection?: string;
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly account = "") {

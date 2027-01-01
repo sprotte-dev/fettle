@@ -94,6 +94,8 @@ pub struct FakeJira {
     pub missing_details: Option<u64>,
     /// A path that Jira answers with this status.
     pub failing: Option<(&'static str, u16)>,
+    /// After this many more changes, Jira answers everything with this status.
+    pub stops_after: Option<(usize, u16)>,
     /// Changes arrive, but Fettle does not learn about it.
     pub loses_responses: bool,
     /// Something in between answers changes with this body and success. Jira never gets them.
@@ -226,6 +228,9 @@ impl FakeJira {
         let path = path.strip_prefix("/rest/api/3/").unwrap_or(path);
         if self.rejects_login {
             return ResponseTemplate::new(401);
+        }
+        if let Some((0, status)) = self.stops_after {
+            return ResponseTemplate::new(status);
         }
         if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
             return ResponseTemplate::new(status);

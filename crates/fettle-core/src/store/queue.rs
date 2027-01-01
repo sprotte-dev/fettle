@@ -381,7 +381,7 @@ fn reject(
 ) -> Result<(), StoreError> {
     // The user may have picked something else already, so only that still matters. It now builds
     // on what the rejected change was meant to replace.
-    let later = unsent(db, &change.account)?
+    let later = unsent_of(db, &change.account, &change.issue_id)?
         .into_iter()
         .find(|later| later.id > change.id && later.is_about_the_same(change));
     let known = |is_conflict| {
@@ -430,10 +430,22 @@ pub(super) fn unsent(db: &Connection, account: &str) -> Result<Vec<Change>, Stor
     Ok(changes)
 }
 
+/// Like `unsent`, for one issue. Many others can wait at the same time.
+fn unsent_of(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change>, StoreError> {
+    let mut query = db.prepare_cached(
+        "SELECT * FROM changes WHERE rejection IS NULL AND account = ?1 AND issue_id = ?2
+         ORDER BY id",
+    )?;
+    let changes = query
+        .query_map([account, issue_id], read_change)?
+        .collect::<Result<_, _>>()?;
+    Ok(changes)
+}
+
 fn expect_no_waiting_text(db: &Connection, change: &Change) -> Result<(), StoreError> {
-    let is_waiting = unsent(db, &change.account)?.iter().any(|other| {
-        other.issue_id == change.issue_id && other.edit.is_about_the_same_text(&change.edit)
-    });
+    let is_waiting = unsent_of(db, &change.account, &change.issue_id)?
+        .iter()
+        .any(|other| other.edit.is_about_the_same_text(&change.edit));
     if is_waiting {
         return Err(StoreError::TextWaiting);
     }
@@ -460,7 +472,7 @@ fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change
     Ok(changes)
 }
 
-fn add(
+pub(super) fn add(
     db: &Connection,
     issue_id: &str,
     mut edit: Edit,
@@ -472,12 +484,14 @@ fn add(
     else {
         return Err(StoreError::UnknownIssue);
     };
-    let unsent = unsent(db, &account)?;
+    let unsent = unsent_of(db, &account, &details.issue.id)?;
     // The user already sees what they have filled in for a status, and can change it again.
     let mut shown = details.clone();
     if !matches!(edit, Edit::Status(_)) {
-        let here = unsent.iter().filter(|other| other.issue_id == issue_id);
-        for change in here.filter(|other| matches!(other.edit, Edit::Status(_))) {
+        for change in unsent
+            .iter()
+            .filter(|other| matches!(other.edit, Edit::Status(_)))
+        {
             change.edit.apply_to_details(&mut shown);
         }
     }
@@ -509,9 +523,7 @@ fn add(
 
     let newest_entries = unsent
         .iter()
-        .rfind(|change| {
-            change.issue_id == new.issue_id && change.edit.has_entries_of_same_field(&new.edit)
-        })
+        .rfind(|change| change.edit.has_entries_of_same_field(&new.edit))
         .map(|change| change.id);
     let mut waiting: Vec<_> = unsent
         .into_iter()

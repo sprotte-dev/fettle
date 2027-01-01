@@ -21,6 +21,8 @@ const RELEASES_KEPT: SignedDuration = SignedDuration::from_hours(30 * 24);
 const MOST_RECENT: usize = 50;
 /// The issues in open tabs, among the settings.
 const IN_TABS: &str = "issuesInTabs";
+/// The setting with the issues that the user has selected and changed.
+pub(super) const SELECTED: &str = "selectedIssues";
 
 impl Store {
     /// The issues of a list with the user's changes. Boards and filters keep the order of Jira, and
@@ -686,8 +688,10 @@ pub(super) fn remove_unused_issues(
          WHERE id NOT IN (SELECT issue_id FROM list_issues)
            AND id NOT IN (SELECT issue_id FROM changes WHERE account = ?1)
            AND id NOT IN (SELECT issue_id FROM drafts WHERE account = ?1)
+           AND id NOT IN (SELECT value FROM json_each(
+                (SELECT value FROM settings WHERE account = ?1 AND name = ?2)))
          RETURNING id",
-        [account],
+        [account, SELECTED],
     )
 }
 

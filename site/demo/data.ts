@@ -5,7 +5,9 @@ import type {
   Comment,
   Content,
   Dashboard,
+  FieldOption,
   FieldType,
+  FilledField,
   Form,
   HistoryEntry,
   Issue,
@@ -640,11 +642,28 @@ export const DASHBOARDS: Dashboard[] = [
   },
 ];
 
-/** The reporter is the only field that Jira has to allow here. */
+/** What Jira has to allow here. */
 export const FORM_OF_ISSUE: Form = {
   fields: [{ id: "reporter", name: "Reporter", type: "person", isRequired: false }],
   canEdit: true,
   isGeneral: false,
+};
+const FIX_VERSIONS = { id: "fixVersions", name: "Fix versions", type: "versions" } as const;
+const COMPONENTS = { id: "components", name: "Components", type: "components" } as const;
+/** The only project with releases has components as well. */
+const FORM_OF_KETTLE: Form = {
+  ...FORM_OF_ISSUE,
+  fields: [
+    ...FORM_OF_ISSUE.fields,
+    { ...FIX_VERSIONS, isRequired: false },
+    { ...COMPONENTS, isRequired: false },
+  ],
+};
+
+/** By the ID of the field. */
+export const OPTIONS: Record<string, FieldOption[]> = {
+  fixVersions: RELEASES.map(({ id, name, isReleased }) => ({ id, name, isReleased })),
+  components: ["App", "Base station", "Firmware", "Lid"].map((name) => ({ id: name, name })),
 };
 
 const PICTURES: Record<string, Attachment[]> = {
@@ -673,6 +692,13 @@ const PICTURES: Record<string, Attachment[]> = {
 };
 
 export const RIGHTS = { canEdit: true, canDelete: true };
+
+function releasesOf(issueId: string): FilledField[] {
+  const content = RELEASES.filter(({ id }) => LISTS[`release:${id}`].includes(issueId)).map(
+    ({ id, name }) => ({ id, name }),
+  );
+  return content.length > 0 ? [{ ...FIX_VERSIONS, value: { kind: "choices", content } }] : [];
+}
 
 export function contentOf(issue: Issue): Content {
   const linked = (key: string) => {
@@ -711,8 +737,8 @@ export function contentOf(issue: Issue): Content {
             },
           ]
         : [],
-    fields: [],
-    form: FORM_OF_ISSUE,
+    fields: releasesOf(issue.id),
+    form: isIn(KTL)(issue) ? FORM_OF_KETTLE : FORM_OF_ISSUE,
     rights: RIGHTS,
     deletable: "all",
     subtasks: ISSUES.filter(({ parent, kind }) => parent?.id === issue.id && kind?.isSubtask).map(

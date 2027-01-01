@@ -1,6 +1,6 @@
 //! Sends the user's changes to Jira.
 
-use std::{collections::HashSet, time::Duration};
+use std::{collections::HashSet, mem, time::Duration};
 
 use serde_json::Value;
 use tokio::time::Instant;
@@ -132,6 +132,12 @@ impl Syncer {
                 }
                 continue;
             };
+            if let Some(tell) = &self.on_progress
+                && is_saved_account
+                && !self.changed.is_empty()
+            {
+                tell(mem::take(&mut self.changed));
+            }
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
                 Edit::CommentText(text) => self.send_comment_text(&change, text).await,

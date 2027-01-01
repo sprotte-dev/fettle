@@ -837,9 +837,9 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
 }
 
 /// Every column that `read_issue` needs, except for `IN_SPRINT`.
-const LIST_COLUMNS: &str =
+pub(super) const LIST_COLUMNS: &str =
     "issues.id, key, summary, status, priority, assignee, updated_ms, fields";
-const IN_SPRINT: &str = r#"issues.id IN (
+pub(super) const IN_SPRINT: &str = r#"issues.id IN (
         SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
         WHERE name = '{"kind":"sprint"}'
     ) AS in_sprint"#;
@@ -866,7 +866,7 @@ pub(super) fn read_issues(
 
 /// `show_changes` fills in `is_mine`, `is_flagged` and `impediment`, because they depend on unsent
 /// changes too.
-fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
+pub(super) fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
     let fields: Option<Fields> = read_json(row, "fields")?;
     Ok(Issue {
         id: row.get("id")?,
@@ -886,14 +886,14 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
 }
 
 /// What the site says about all of its issues.
-struct Site {
+pub(super) struct Site {
     flags: Vec<String>,
     impediments: HashMap<String, Impediment>,
     has_watching: bool,
 }
 
 impl Site {
-    fn read(db: &Connection) -> Result<Self, StoreError> {
+    pub(super) fn read(db: &Connection) -> Result<Self, StoreError> {
         let flags = flags(db)?;
         Ok(Self {
             impediments: impediments(db, &flags)?,
@@ -913,7 +913,7 @@ impl Site {
     }
 }
 
-fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, site: &Site) {
+pub(super) fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, site: &Site) {
     for change in unsent {
         if change.issue_id == issue.id {
             change.edit.apply_to(issue);

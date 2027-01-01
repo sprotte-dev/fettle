@@ -99,9 +99,12 @@ The last row is the time between two frames while the list scrolls and all 10,00
 | Move to the next column | 13 ms | 14 ms |
 | Move a card | 15 ms | 16 ms |
 | Open a project | 14 ms | 16 ms |
+| Select one more, 100 in total | 14 ms | 16 ms |
+| Open the people for 100 selected issues | 15 ms | 17 ms |
+| Assign 100 selected issues | 41 ms | 43 ms |
 | Scroll during a sync | 14 ms | 15 ms |
 
-Measured on 2026-12-28 on an Apple M5 Pro.
+Measured on 2026-12-28 on an Apple M5 Pro, the three rows with 100 issues on 2027-01-01.
 
 ## Layout
 

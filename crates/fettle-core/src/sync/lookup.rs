@@ -1,5 +1,6 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
+use super::lists::load_blocks;
 use crate::{
     fields::{Field, FieldOption, FieldTab},
     issue::{Issue, IssueDetails, Person, Search, find_key},
@@ -46,6 +47,17 @@ impl Login {
             account: self.account.clone(),
             issue,
         })
+    }
+
+    /// What lists show of these issues, with one more field. Those that Jira cannot send are missing.
+    pub async fn issue_rows(
+        &self,
+        ids: &[String],
+        field_id: &str,
+    ) -> Result<Vec<Issue>, JiraError> {
+        let loaded = load_blocks(&self.jira, ids, &[field_id.to_owned()], false).await?;
+        let issues = loaded.issues.into_iter();
+        Ok(issues.map(|details| details.issue).collect())
     }
 
     /// The tabs of the fields, for this issue and all others like it. `None` when Jira has already

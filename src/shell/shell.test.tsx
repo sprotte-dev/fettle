@@ -370,6 +370,41 @@ test("explains rejected changes one after another", async () => {
   ]);
 });
 
+test("explains the same rejected change of several issues together", async () => {
+  const value = { id: "2", name: "Winter" };
+  const edit: Edit = {
+    field: "entries",
+    value: {
+      id: "fixVersions",
+      name: "Fix versions",
+      type: "versions",
+      added: [value],
+      removed: [],
+    },
+  };
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8];
+  const changes = ids.map((id) => ({
+    ...rejection(edit, id === 3 ? "The issue is locked." : "The release is archived."),
+    id,
+    issueId: String(id),
+    issueKey: `DEMO-${id}`,
+  }));
+  const other = {
+    ...rejection({ field: "labels", value: { added: ["hot"], removed: [] } }, "No"),
+    id: 9,
+  };
+  backend.changes = { waiting: 0, rejected: [...changes, other] };
+  const user = await renderApp();
+  const alert = within(await screen.findByRole("alert"));
+  alert.getByText("DEMO-1, DEMO-2, DEMO-3, DEMO-4, DEMO-5 and 3 more: Fix versions not changed.");
+  alert.getByText("DEMO-3: The issue is locked.");
+  alert.getByText("1 of 2");
+
+  await user.click(alert.getByRole("button", { name: "Try again" }));
+  await screen.findByText(/Labels not changed/);
+  expect(backend.requests).toEqual(ids.map((id) => ["retry_change", id]));
+});
+
 test("names every kind of rejected change", async () => {
   const field = { id: "7", name: "Severity" };
   const chosen = { id: "1", name: "High" };

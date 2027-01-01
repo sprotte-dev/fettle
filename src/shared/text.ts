@@ -46,3 +46,14 @@ export function branchName({ key, summary }: { key: string; summary: string }) {
   const short = /^.{1,50}(?=-|$)/.exec(words)?.[0] ?? words.slice(0, 50);
   return short ? `${key}-${short}` : key;
 }
+
+/** More names would say less. */
+const MOST_NAMES = 5;
+
+export const issuesText = (count: number) => (count === 1 ? "1 issue" : `${count} issues`);
+
+/** Like "DEMO-1, DEMO-2 and 8 more". */
+export function keysText(keys: string[]) {
+  if (keys.length <= MOST_NAMES + 1) return keys.join(", ");
+  return `${keys.slice(0, MOST_NAMES).join(", ")} and ${keys.length - MOST_NAMES} more`;
+}

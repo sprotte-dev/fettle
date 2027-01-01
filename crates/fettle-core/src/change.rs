@@ -618,6 +618,15 @@ pub(crate) fn is_same_content(a: Option<&FieldValue>, b: Option<&FieldValue>) ->
     }
 }
 
+/// An edit of one of several issues that change together.
+#[derive(Debug, Clone, Deserialize)]
+pub struct IssueEdit {
+    pub id: String,
+    pub edit: Edit,
+    /// What the field contained when the user began to edit it.
+    pub before: Option<Edit>,
+}
+
 /// An edit that Jira does not have yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
