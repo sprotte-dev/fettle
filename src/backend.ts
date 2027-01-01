@@ -904,6 +904,26 @@ export const readIssue = (id: string) => invoke<IssueDetails | null>("read_issue
 /** The issue as in a list, without its details. */
 export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
 
+/**
+ * Several issues as lists show them, in no particular order. Those that are not saved any more are
+ * missing. With a field, `others` has its value as well, unless only Jira knows it.
+ */
+export const readIssueRows = (ids: string[], fieldId?: string) =>
+  invoke<Issue[]>("read_issue_rows", { ids, fieldId });
+
+/** The same from Jira, which takes one request for up to 100 issues. */
+export const findIssueRows = (ids: string[], fieldId: string) =>
+  invoke<Issue[]>("find_issue_rows", { ids, fieldId });
+
+/** Issues in which the user can change the same fields. */
+export interface FormGroup {
+  issueIds: string[];
+  /** Empty when Jira lets the user change nothing. `null` until Fettle has loaded one of them. */
+  fields: FormField[] | null;
+}
+
+export const formsOf = (ids: string[]) => invoke<FormGroup[]>("forms_of", { ids });
+
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
 
@@ -1106,6 +1126,20 @@ export const listChanges = () => invoke<Changes>("list_changes");
 export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
   invoke<void>("change_issue", { account, id, edit, before });
 
+export interface IssueEdit {
+  id: string;
+  edit: Edit;
+  before?: Edit;
+}
+
+/** Like `changeIssue` for several issues. Either all of them change or none. */
+export const changeSeveralIssues = (account: string, edits: IssueEdit[]) =>
+  invoke<void>("change_several_issues", { account, edits });
+
+/** Keeps these issues, even if the user's own changes take them out of every list. */
+export const saveSelectedIssues = (account: string, ids: string[]) =>
+  invoke<void>("save_selected_issues", { account, ids });
+
 /** The edit that flags an issue as an impediment, or takes the flag away. */
 export const flagEdit = (id: string, isFlagged: boolean) =>
   invoke<Edit>("flag_edit", { id, isFlagged });
@@ -1123,6 +1157,9 @@ export const saveDraft = (account: string, id: string, field: DraftField, draft:
 
 /** Tries a rejected change again, on top of what Jira has now. */
 export const retryChange = (id: number) => invoke<void>("retry_change", { id });
+
+/** Like `retryChange` for several changes. Either all of them wait again or none. */
+export const retryChanges = (ids: number[]) => invoke<void>("retry_changes", { ids });
 
 /** Fails while another change to the same text waits, which editing this one would replace. */
 export const expectEditable = (id: number) => invoke<void>("expect_editable", { id });

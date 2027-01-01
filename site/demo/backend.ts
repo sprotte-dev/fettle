@@ -4,16 +4,19 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type {
   Board,
+  Choice,
   Comment,
   CreateField,
   CreateForm,
   Dashboard,
   Draft,
   Edit,
+  Field,
   FilterView,
   InboxItem,
   Issue,
   IssueDetails,
+  IssueEdit,
   KnownStatus,
   ListField,
   ListId,
@@ -29,11 +32,14 @@ import type {
 } from "../../src/backend";
 import { countIssues } from "../../src/releases/release";
 import { listKey } from "../../src/shared/saved";
+import { valueAfter, withValue } from "../../src/shared/filled";
 import {
+  COMPONENT_OPTIONS,
+  FIX_VERSIONS,
+  formOf,
   BOARDS,
   DASHBOARDS,
   detailsOf,
-  FORM_OF_ISSUE,
   historyOf,
   ISSUES,
   KINDS,
@@ -49,6 +55,8 @@ import {
   RIGHTS,
   STATUSES,
 } from "./data";
+
+type EntriesEdit = Extract<Edit, { field: "entries" }>["value"];
 
 /** How long a change needs to reach the made-up Jira. */
 const SENDING = 900;
@@ -188,10 +196,9 @@ function save(id: string, edit: Edit) {
     const labels = issue.labels.filter((label) => !removed.includes(label));
     change(id, { labels: [...labels, ...added] });
   } else if (edit.field === "entries") {
-    // Only the page of a release does this, and it only adds.
-    for (const { id: release } of edit.value.added) (lists[`release:${release}`] ??= []).push(id);
+    changeEntries(issue, edit.value);
   } else if (edit.field === "field") {
-    // Only the reporter, see `FORM_OF_ISSUE`.
+    // Only the reporter, see `formOf`.
     const { value } = edit.value;
     change(id, { reporter: value?.kind === "people" ? value.content[0] : null });
   } else {
@@ -200,6 +207,31 @@ function save(id: string, edit: Edit) {
   }
   send();
 }
+
+/** Only releases and components. */
+function changeEntries(issue: IssueDetails, edit: EntriesEdit) {
+  const { content } = issue;
+  if (!content) return;
+  const fields = content.fields ?? [];
+  const value = valueAfter({ field: "entries", value: edit }, fields, edit, issue);
+  change(issue.id, { content: { ...content, fields: withValue(fields, edit, value) } });
+  if (edit.type !== "versions") return;
+  const without = ({ id }: Choice) =>
+    (lists[`release:${id}`] ?? []).filter((other) => other !== issue.id);
+  for (const release of edit.removed) lists[`release:${release.id}`] = without(release);
+  for (const release of edit.added)
+    lists[`release:${release.id}`] = [...without(release), issue.id];
+}
+
+/** The value of a field that no list shows comes from the details. */
+const rowsOf = (ids: string[], fieldId: string | undefined) =>
+  issues
+    .filter(({ id }) => ids.includes(id))
+    .map((issue) => {
+      if (!fieldId) return issue;
+      const field = issue.content?.fields?.find(({ id }) => id === fieldId);
+      return { ...issue, others: { ...issue.others, [fieldId]: field?.value ?? null } };
+    });
 
 const search = (query: string, among = issues) => {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -269,7 +301,7 @@ function create({ project, kind, ...fields }: NewIssue) {
         webLinks: [],
         subtasks: [],
         fields: [],
-        form: FORM_OF_ISSUE,
+        form: formOf(project.id),
         rights: RIGHTS,
         deletable: "all",
       },
@@ -291,10 +323,15 @@ function create({ project, kind, ...fields }: NewIssue) {
 const isOpen = (id: string) => byId(id)?.status.category !== "done";
 
 function moveIssues(from: string, to: string | undefined, isMoved: (id: string) => boolean) {
-  const all = lists[`release:${from}`] ?? [];
-  lists[`release:${from}`] = all.filter((id) => !isMoved(id));
-  if (to) lists[`release:${to}`] = [...(lists[`release:${to}`] ?? []), ...all.filter(isMoved)];
+  const entries = (id: string | undefined) => releases.filter((release) => release.id === id);
+  const edit = { ...FIX_VERSIONS, removed: entries(from), added: entries(to) };
+  for (const id of (lists[`release:${from}`] ?? []).filter(isMoved)) changeEntries(byId(id)!, edit);
 }
+
+const optionsOf = (fieldId: string) =>
+  fieldId === FIX_VERSIONS.id
+    ? releases.map(({ id, name, isReleased }) => ({ id, name, isReleased }))
+    : COMPONENT_OPTIONS;
 
 const tellAboutReleases = () =>
   emit("sync", {
@@ -338,6 +375,7 @@ type Payload = Record<string, string> & {
   onProgress: Channel<number>;
   release: NewRelease;
   change: ReleaseChange;
+  edits: IssueEdit[];
 };
 
 function answer(command: string, payload: Payload): unknown {
@@ -454,6 +492,18 @@ function answer(command: string, payload: Payload): unknown {
     case "read_issue":
     case "read_issue_row":
       return byId(id) ?? null;
+    case "read_issue_rows":
+    case "find_issue_rows":
+      return rowsOf(payload.ids, payload.fieldId);
+    case "forms_of":
+      return payload.ids.map((id) => ({
+        issueIds: [id],
+        fields: byId(id)?.content?.form?.fields ?? [],
+      }));
+    case "field_options":
+      return optionsOf(payload.fieldId);
+    case "find_field_options":
+      return optionsOf((payload.field as unknown as Field).id);
     case "search_issues":
       return search(query).slice(0, 50);
     case "find_in_jira":
@@ -476,10 +526,19 @@ function answer(command: string, payload: Payload): unknown {
       return { waiting, rejected };
     case "change_issue":
       return save(id, payload.edit);
+    case "change_several_issues":
+      for (const { id, edit } of payload.edits) save(id, edit);
+      return;
     case "retry_change": {
       const again = rejected.find((change) => change.id === Number(id));
       rejected = rejected.filter((change) => change !== again);
       return again && save(again.issueId, again.edit);
+    }
+    case "retry_changes": {
+      const again = rejected.filter((change) => payload.ids.some((id) => Number(id) === change.id));
+      rejected = rejected.filter((change) => !again.includes(change));
+      for (const { issueId, edit } of again) save(issueId, edit);
+      return;
     }
     case "discard_change":
       rejected = rejected.filter((change) => change.id !== Number(id));

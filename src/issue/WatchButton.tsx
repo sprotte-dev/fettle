@@ -18,7 +18,7 @@ export function WatchButton({ watching: { isWatching, count } }: { watching: Wat
       aria-label={text}
       data-watching={isWatching || undefined}
       {...tip(text, "watch")}
-      onClick={() => actions.run("watch")}
+      onClick={() => actions.run("watch", actions.parts.panel?.issue)}
     >
       <WatchIcon />
       {count > 0 && count}

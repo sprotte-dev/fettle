@@ -54,6 +54,7 @@ import { IssuePanel } from "../issue/IssuePanel";
 import { Uploads, UploadsContext } from "../issue/uploads";
 import { ArrangedPage } from "../lists/ArrangedPage";
 import { projectOf, titleOf } from "../lists/names";
+import { findSelectionBar } from "../lists/SelectionBar";
 import { StatusOrderDialog } from "../lists/StatusOrderDialog";
 import { useRank } from "../lists/useArrangement";
 import { useStatusOrder } from "../lists/useStatusOrder";
@@ -95,6 +96,7 @@ import { hasNoFocus, isForTab, TEXT_FIELDS } from "../shared/keys";
 import { Menu, MenuItems } from "../shared/Menu";
 import { Message, Page } from "../shared/Page";
 import { FieldPicker, type Picked } from "../shared/FieldPicker";
+import { SeveralPicker, type SeveralPicked } from "../shared/severalPickers";
 import { isDialogOpen, type Anchor } from "../shared/Popover";
 import {
   announceLocal,
@@ -355,6 +357,7 @@ function Window({ savers, session, isNew }: Props) {
   const [creating, setCreating] = useState<Start>();
   /** Both keep their issue even if a sync moves the selection meanwhile. */
   const [picker, setPicker] = useState<Picked>();
+  const [severalPicker, setSeveralPicker] = useState<SeveralPicked>();
   const [menu, setMenu] = useState<{ issue: Issue; anchor: Anchor }>();
   const isNarrow = useSyncExternalStore(onWidthChange, () => narrow().matches);
   const [sidebar, setSidebar] = useState({ isShown: true, isShownNarrow: false });
@@ -452,6 +455,8 @@ function Window({ savers, session, isNew }: Props) {
         const saving = flagEdit(id, isFlagged).then((edit) => saveEdit(memory.account, id, edit));
         void common.tell(saving, isFlagged ? `Flagged ${key}` : `Removed the flag of ${key}`);
       },
+      pickForAll: (field, ticked, anchor) =>
+        setSeveralPicker({ field, ticked, anchor: anchor ?? findSelectionBar() }),
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done?: string) =>
         work.then(
@@ -558,11 +563,11 @@ function Window({ savers, session, isNew }: Props) {
         alwaysCovers: () => narrow().matches || otherHalf(shownTabs.current, id) !== undefined,
         isActive: () => shownTabs.current.activeId === id,
         closeIssue: () => change((history) => go(history, withoutIssue(history.route))),
-        pick(field, issue, anchor) {
+        pick(field, issue, anchor, isTicked) {
           if (typeof field === "object" && field.type === "longText") {
             return actions.parts.panel?.editField?.(field.id);
           }
-          setPicker({ field, issue, anchor: anchor ?? findField(issue, field) });
+          setPicker({ field, issue, anchor: anchor ?? findField(issue, field), isTicked });
         },
       });
       return actions;
@@ -1047,6 +1052,14 @@ function Window({ savers, session, isNew }: Props) {
           {...picker}
           // It can take a while to close, and another one may be open by then.
           onClose={() => setPicker((current) => (current === picker ? undefined : current))}
+        />
+      )}
+      {severalPicker && (
+        <SeveralPicker
+          {...severalPicker}
+          onClose={() =>
+            setSeveralPicker((current) => (current === severalPicker ? undefined : current))
+          }
         />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}

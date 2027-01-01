@@ -444,6 +444,8 @@ async fn sync_until_login_ends(
     let mut failures = 0;
     let mut next_round = Instant::now();
     let mut needs_sync = true;
+    let window = app.clone();
+    syncer.on_progress(move |changed| notify(&window, changed));
     loop {
         if Instant::now() >= next_round {
             // The round that starts now covers everything that happened before.

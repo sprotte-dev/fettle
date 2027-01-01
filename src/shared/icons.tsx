@@ -67,6 +67,14 @@ export const ChevronIcon = () => (
   </svg>
 );
 
+/** A box. The styles decide whether its tick is visible. */
+export const TickIcon = () => (
+  <svg viewBox="0 0 12 12" aria-hidden>
+    <rect x="0.5" y="0.5" width="11" height="11" rx="2.5" />
+    <path d="m3.2 6.2 2 2 3.6-4.2" />
+  </svg>
+);
+
 export const PlusIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M8 3.5v9M3.5 8h9" />

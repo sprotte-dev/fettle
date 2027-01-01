@@ -30,6 +30,7 @@ import type {
   Issue,
   InboxItem,
   IssueDetails,
+  IssueEdit,
   KnownStatus,
   ListField,
   ListId,
@@ -256,6 +257,8 @@ const freshBackend = () => ({
   })),
   /** Issues without details until `load_issue` has loaded them. */
   notLoaded: new Set<string>(),
+  /** Issues whose fields only Jira has, except for those of the lists. */
+  unknownValues: new Set<string>(),
   /** Makes `load_issue` fail. */
   loadError: undefined as string | undefined,
   /** Makes `save_draft` fail. */
@@ -284,6 +287,8 @@ const freshBackend = () => ({
   askedForTabs: [] as string[],
   kept: [] as string[],
   inTabs: [] as string[],
+  /** Selected issues that stay saved. */
+  selected: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
   canUpdate: false,
@@ -345,6 +350,21 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
     tabs: isLoaded ? backend.tabs : null,
   };
 }
+
+/** The value of a field that no list shows comes from the details. */
+const rowsWith = (
+  fieldId: string | undefined,
+  issues: Issue[],
+  ids: string[],
+  isKnown: (issue: Issue) => boolean,
+) =>
+  issues
+    .filter(({ id }) => ids.includes(id))
+    .map((issue) => {
+      if (!fieldId || fieldId in issue.others || !isKnown(issue)) return issue;
+      const field = contentOf(issue.id).fields?.find(({ id }) => id === fieldId);
+      return { ...issue, others: { ...issue.others, [fieldId]: field?.value ?? null } };
+    });
 
 export const EMPTY_CONTENT: Content = {
   attachments: [],
@@ -567,6 +587,10 @@ async function save(id: string, edit: Edit) {
   if (edit.field === "entries" && edit.value.id === "fixVersions") {
     for (const release of edit.value.added)
       (backend.lists[`release:${release.id}`] ??= []).push(id);
+    for (const release of edit.value.removed) {
+      const key = `release:${release.id}`;
+      backend.lists[key] = (backend.lists[key] ?? []).filter((other) => other !== id);
+    }
   }
   backend.issues = (backend.issues as Issue[]).map((issue) => {
     if (issue.id !== id || ["comment", "commentText", "description"].includes(edit.field))
@@ -657,6 +681,7 @@ type Payload = Record<string, string> & {
   release: NewRelease;
   change: ReleaseChange;
   error: WindowError;
+  edits: IssueEdit[];
 };
 
 async function create(
@@ -697,6 +722,8 @@ async function answer(command: string, payload: Payload) {
   if (
     [
       "change_issue",
+      "change_several_issues",
+      "save_selected_issues",
       "add_link",
       "remove_link",
       "add_web_link",
@@ -917,7 +944,9 @@ async function answer(command: string, payload: Payload) {
     }
     case "field_options":
     case "options_for_new":
-      return backend.options[payload.fieldId] ?? null;
+      return (
+        backend.options[`${id}/${payload.fieldId}`] ?? backend.options[payload.fieldId] ?? null
+      );
     case "find_field_options":
     case "find_options_for_new":
       return backend.onFindOptions(query);
@@ -925,6 +954,21 @@ async function answer(command: string, payload: Payload) {
       return readIssue(id, issues);
     case "read_issue_row":
       return issues.find((issue) => issue.id === id) ?? null;
+    case "read_issue_rows":
+      return rowsWith(
+        payload.fieldId,
+        issues,
+        payload.ids,
+        ({ id }) => !backend.unknownValues.has(id),
+      );
+    case "find_issue_rows":
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      return rowsWith(payload.fieldId, issues, payload.ids, () => true);
+    case "forms_of":
+      return payload.ids.map((id) => ({
+        issueIds: [id],
+        fields: backend.notLoaded.has(id) ? null : contentOf(id).form!.fields,
+      }));
     case "load_issue":
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(id);
@@ -945,9 +989,27 @@ async function answer(command: string, payload: Payload) {
       if (JSON.stringify(edit.value).includes("Too much")) throw "The disk is full";
       backend.before.push(payload.before);
       return save(id, edit);
+    case "change_several_issues":
+      if (JSON.stringify(payload.edits).includes("Too much")) throw "The disk is full";
+      for (const { id, edit, before } of payload.edits) {
+        backend.before.push(before);
+        await save(id, edit);
+      }
+      return;
+    case "save_selected_issues":
+      backend.selected = payload.ids;
+      return;
     case "expect_editable":
       if (backend.textWaiting) throw backend.textWaiting;
       return;
+    case "retry_changes": {
+      backend.requests.push([command, payload.ids]);
+      const ids = new Set(payload.ids.map(Number));
+      const { rejected, waiting } = backend.changes;
+      const others = rejected.filter((change) => !ids.has(change.id));
+      backend.changes = { waiting: waiting + rejected.length - others.length, rejected: others };
+      return;
+    }
     case "retry_change":
     case "discard_change": {
       backend.requests.push([command, id]);

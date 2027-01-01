@@ -9,7 +9,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { changeIssue, keepIssue, readIssueRow, type Edit, type SyncEvent } from "../backend";
+import {
+  changeIssue,
+  changeSeveralIssues,
+  keepIssue,
+  readIssueRow,
+  type Edit,
+  type IssueEdit,
+  type SyncEvent,
+} from "../backend";
 
 /** What changes without a sync. */
 type Local = "session" | "savedFilters";
@@ -27,6 +35,37 @@ export async function announce(changed: Changed) {
 
 export const announceLocal = (local: Local) =>
   announce({ issues: [], lists: [], projects: false, local });
+
+type Handler = (issueIds: string[]) => (isSaved: boolean) => void;
+const startListeners = new Set<Handler>();
+
+/**
+ * Runs before an edit anywhere in the window is saved, while everything still looks as before. What
+ * it returns runs once the edit is on the screen, or has failed.
+ */
+export function useEditing(handle: Handler) {
+  const listener = useEffectEvent(handle);
+  useEffect(() => {
+    const listen: Handler = (issueIds) => listener(issueIds);
+    startListeners.add(listen);
+    return () => {
+      startListeners.delete(listen);
+    };
+  }, []);
+}
+
+/** `save` edits these issues. Resolves once everything shows it. */
+export async function saveAndShow(issueIds: string[], save: () => Promise<unknown>) {
+  const ends = [...startListeners].map((listener) => listener(issueIds));
+  try {
+    await save();
+    await announce("all");
+  } catch (error) {
+    for (const end of ends) end(false);
+    throw error;
+  }
+  for (const end of ends) end(true);
+}
 
 const editListeners = new Set<(issueId: string, edit: Edit) => void>();
 
@@ -47,9 +86,18 @@ export function useEdited(handle: (issueId: string, edit: Edit) => void) {
  * field contained when the user began to change it, for fields that take a while.
  */
 export async function saveEdit(account: string, issueId: string, edit: Edit, before?: Edit) {
-  await changeIssue(account, issueId, edit, before);
-  await announce("all");
+  await saveAndShow([issueId], () => changeIssue(account, issueId, edit, before));
   for (const listener of editListeners) listener(issueId, edit);
+}
+
+/** Like `saveEdit` for several issues. Either all of them change or none. */
+export async function saveEdits(account: string, edits: IssueEdit[]) {
+  if (edits.length === 0) return;
+  const ids = edits.map(({ id }) => id);
+  await saveAndShow(ids, () => changeSeveralIssues(account, edits));
+  for (const { id, edit } of edits) {
+    for (const listener of editListeners) listener(id, edit);
+  }
 }
 
 export function useChanged(handle: (changed: Changed) => unknown) {
@@ -82,6 +130,13 @@ export class Memory {
    * no issue any more, and their ID says nothing.
    */
   readonly names = new Map<string, string>();
+  /**
+   * The IDs of the issues that stay saved although the user's changes can take them out of every
+   * list, by the page where they are ticked.
+   */
+  readonly selected = new Map<string, string[]>();
+  /** The IDs in `selected` that the database knows. */
+  savedSelection?: string;
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly account = "") {

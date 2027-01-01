@@ -12,7 +12,7 @@ export function FlagButton({ isFlagged }: { isFlagged: boolean }) {
       className={isFlagged ? "flagged" : "icon-button"}
       aria-label={isFlagged ? `Flagged, ${text.toLowerCase()}` : text}
       {...tip(text, "flag")}
-      onClick={() => actions.run("flag")}
+      onClick={() => actions.run("flag", actions.parts.panel?.issue)}
     >
       {isFlagged ? (
         <>

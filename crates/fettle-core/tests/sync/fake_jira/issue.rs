@@ -272,6 +272,9 @@ impl FakeJira {
         }
         issue.changed = true;
         issue.version += 1;
+        if let Some((left, _)) = &mut self.stops_after {
+            *left -= 1;
+        }
         if self.breaks_after_change {
             self.breaks_at = Some(issue.id);
         }

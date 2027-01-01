@@ -14,6 +14,7 @@ mod lists;
 mod own_comments;
 mod releases;
 mod setup;
+mod several;
 mod status;
 mod watching;
 

@@ -5,6 +5,8 @@ import { IS_WINDOWS } from "./shared/system";
 
 const MOD = IS_WINDOWS ? { ctrlKey: true } : { metaKey: true };
 const RUNS = 30;
+/** As many issues change together. */
+const SEVERAL = 100;
 const LONGEST_WAIT = 5000;
 /** The first read also creates and fills the database. */
 const STARTUP_TIMEOUT = 30_000;
@@ -39,6 +41,9 @@ async function run() {
   const nextColumn: number[] = [];
   const moveCard: number[] = [];
   const openProject: number[] = [];
+  const selectSeveral: number[] = [];
+  const openSeveral: number[] = [];
+  const changeSeveral: number[] = [];
 
   for (let run = 0; run < RUNS; run++) {
     const before = selectedRow();
@@ -135,6 +140,39 @@ async function run() {
     );
   }
 
+  const extend = (key: string) => press(key, { shiftKey: true });
+  for (let count = 2; count < SEVERAL; count++) {
+    extend("ArrowDown");
+    await shown(() => countSelected() === count);
+  }
+  for (let run = 0; run < RUNS; run++) {
+    selectSeveral.push(
+      await time(
+        () => extend("ArrowDown"),
+        () => countSelected() === SEVERAL,
+      ),
+    );
+    openSeveral.push(
+      await time(
+        () => press("a"),
+        () => find(".choice") !== null,
+      ),
+    );
+    // Everybody gets the same, and the next time nobody does.
+    const before = assigneesOfSelected()[0];
+    changeSeveral.push(
+      await time(
+        () => press("Enter", { target: find(".palette input")! }),
+        () =>
+          find(".palette") === null &&
+          assigneesOfSelected().every((assignee) => assignee !== before),
+      ),
+    );
+    extend("ArrowUp");
+    await shown(() => countSelected() === SEVERAL - 1);
+  }
+  press("Escape");
+
   goTo("My issues");
   await shown(() => find('.list[aria-label="My issues"] .row') !== null);
   const scroll = await scrollDuringSync();
@@ -152,6 +190,9 @@ async function run() {
     nextColumn,
     moveCard,
     openProject,
+    selectSeveral,
+    openSeveral,
+    changeSeveral,
     scroll,
   };
   const lines = Object.entries(results).map(([action, times]) => {
@@ -248,4 +289,9 @@ const find = (selector: string) => document.querySelector(selector);
 const selectedRow = () => find('[aria-selected="true"]')?.id;
 const selectedColumn = () => find('.card[aria-selected="true"]')?.closest(".column") ?? null;
 const selectedStatus = () => find('.list [aria-selected="true"] .status-icon')?.ariaLabel;
+const countSelected = () => parseInt(find(".selection strong")?.textContent ?? "0");
+const assigneesOfSelected = () =>
+  [...document.querySelectorAll('.row[aria-checked="true"] .assignee')].map(
+    ({ textContent }) => textContent,
+  );
 const issueTitle = () => find(".issue h1")?.textContent;

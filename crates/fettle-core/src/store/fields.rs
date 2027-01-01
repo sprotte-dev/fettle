@@ -302,7 +302,7 @@ fn impediment_in(options: &[FieldOption], has_retired: bool) -> Option<&Choice> 
     meant.next().is_none().then_some(first)
 }
 
-fn form_of(issue: &Issue) -> Option<String> {
+pub(super) fn form_of(issue: &Issue) -> Option<String> {
     shared("edit form", issue)
 }
 

@@ -5,6 +5,8 @@ import {
   issueUrl,
   openInJira,
   type Dashboard,
+  type Field as AnyField,
+  type FieldType,
   type FieldValue,
   type FilterView,
   type FormField,
@@ -31,6 +33,24 @@ export type OtherField = FormField & { value?: FieldValue };
 
 /** What the shell can change. For a field from a list, Jira's form says whether and how. */
 export type Pickable = Field | OtherField | ListField | "any";
+
+/** What can change in several issues at once. "any" asks for the field first. */
+export type SeveralField = "assignee" | "priority" | "labels" | "any" | AnyField;
+
+/** The fields without a key of their own that can change in several issues at once. */
+export const isForSeveral = (type: FieldType) => type === "versions" || type === "components";
+
+/** The issues that the user has selected in a list. */
+export interface Ticked {
+  /** Empty when the list hides all of them. Then nothing can change. */
+  issues: Issue[];
+  has: (issue: Issue) => boolean;
+  /**
+   * Throws if a sync has hidden or removed one of these issues since a picker has opened. The list
+   * says that it stays as it is.
+   */
+  expectActive: (ids: string[]) => void;
+}
 
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
 export const isLoaded = (issue: Issue, field: Field) =>
@@ -69,7 +89,9 @@ export interface Shell {
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.
    */
-  pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
+  pick: (field: Pickable, issue: Issue, anchor?: Anchor, isTicked?: boolean) => void;
+  /** Like `pick`, for all selected issues. */
+  pickForAll: (field: SeveralField, ticked: Ticked, anchor?: Anchor) => void;
   /** Lets the user watch the issue, or stop doing so. */
   watch: (issue: Issue, isWatching: boolean) => void;
   /** Flags the issue as an impediment, or takes the flag away. */
@@ -118,6 +140,13 @@ export type Direction = Side | Vertical;
 /** What the list or board on the screen offers. */
 export interface View {
   selected?: Issue;
+  /** What the user has selected to change it together. */
+  ticked?: Ticked;
+  /** Adds the issue with the focus to them, or takes it out. */
+  tick?: () => void;
+  tickAll?: () => void;
+  /** Moves the focus and selects what it passes. */
+  extend?: (to: Vertical) => void;
   move?: (to: Move) => void;
   /** The ID of the comment that the row of the issue quotes. */
   commentOf?: (issue: Issue) => string | undefined;
@@ -138,6 +167,8 @@ export interface View {
   createRelease?: () => void;
   /** Both only on the page of a release that can be changed. */
   addToRelease?: () => void;
+  /** Asks for another release. Also only there. */
+  moveIssues?: (issues: Issue[], anchor?: Anchor) => void;
   editRelease?: () => void;
   chooseSprint?: () => void;
   /** Asks which columns of the board to show. */
@@ -226,6 +257,14 @@ export interface Context extends Parts {
   shell: Shell;
   /** The issue the action is about: the one that was clicked, the open one or the selected one. */
   issue?: Issue;
+  /** The one that a change is for, if it is only one. A selected issue comes before the others. */
+  target?: Issue;
+  /** Whether `target` is the only selected issue. */
+  isTicked: boolean;
+  /** Set when a change is for all of them. There are at least two. */
+  several?: Ticked;
+  /** Whether everything that a change would be for is hidden. Then `target` is missing. */
+  isHidden: boolean;
   /** Whether the user has chosen it with the mouse. */
   isClicked: boolean;
   /** What was clicked. */
@@ -242,6 +281,11 @@ export interface Action {
   isInMenu?: boolean;
   /** Only useful with its key, so Cmd+K leaves it out. */
   isKeyOnly?: boolean;
+  /**
+   * With several issues selected: whether it changes all of them, or only works for one at a time.
+   * Left out when it changes no issue. See `forOne`.
+   */
+  scope?: "one" | "all";
   /**
    * Returns what to do, in a new tab if it opens a list and is asked to, or nothing while the
    * action is not allowed. Left out when the part of the
@@ -303,19 +347,45 @@ const moveCard = (name: string, to: Side, key: string): Action => ({
   },
 });
 
-const moveTile = (name: string, to: Vertical, key: string): Action => ({
+/** A dashboard has no selection, and a list has nothing to move. */
+const extendOrMoveTile = (name: string, to: Vertical, key: string): Action => ({
   name,
   keys: [key],
-  prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.moveTile?.(to)),
+  prepare: ({ view, panel }) => {
+    if (panel?.coversView) return;
+    return view?.moveTile ? view.moveTile(to) : view?.extend && (() => view.extend?.(to));
+  },
+});
+
+/** With several issues selected, it must not pick one of them. */
+const forOne = (action: Action): Action => ({
+  ...action,
+  scope: "one",
+  prepare: (context) => (context.several ? undefined : action.prepare?.(context)),
 });
 
 const pick = (name: string, field: Field, key: string): Action => ({
   name,
   keys: [key],
   isInMenu: true,
-  prepare: ({ shell, issue, anchor }) =>
-    issue && isLoaded(issue, field) ? () => shell.pick(field, issue, anchor) : undefined,
+  prepare({ shell, target, anchor, isTicked }) {
+    if (!target || !isLoaded(target, field)) return;
+    return () => shell.pick(field, target, anchor, isTicked);
+  },
 });
+
+const pickForAll = (name: string, field: Field & SeveralField, key: string): Action => {
+  const action = pick(name, field, key);
+  return {
+    ...action,
+    scope: "all",
+    prepare(context) {
+      const { shell, several, anchor } = context;
+      if (!several) return action.prepare?.(context);
+      return () => shell.pickForAll(field, several, anchor);
+    },
+  };
+};
 
 /** Only for the open issue. */
 const onPage = (
@@ -411,41 +481,60 @@ const ALL = {
       return () => shell.openBeside(issue, startOf(issue, context));
     },
   },
-  status: pick("Change status", "status", "s"),
-  assignee: pick("Assign", "assignee", "a"),
-  priority: pick("Change priority", "priority", "p"),
-  labels: pick("Change labels", "labels", "l"),
-  due: pick("Change due date", "due", "d"),
-  parent: pick("Change parent", "parent", "shift+p"),
+  status: forOne(pick("Change status", "status", "s")),
+  assignee: pickForAll("Assign", "assignee", "a"),
+  priority: pickForAll("Change priority", "priority", "p"),
+  labels: pickForAll("Change labels", "labels", "l"),
+  due: forOne(pick("Change due date", "due", "d")),
+  parent: forOne(pick("Change parent", "parent", "shift+p")),
   otherField: {
     name: "Change another field",
     keys: ["shift+f"],
     isInMenu: true,
-    prepare: ({ shell, issue }) => issue && (() => shell.pick("any", issue)),
+    scope: "all",
+    prepare({ shell, target, several, anchor, isTicked }) {
+      if (several) return () => shell.pickForAll("any", several, anchor);
+      return target && (() => shell.pick("any", target, undefined, isTicked));
+    },
   },
-  watch: {
+  moveIssues: {
+    name: "Move to another release",
+    keys: ["shift+v"],
+    isInMenu: true,
+    scope: "all",
+    prepare({ view, panel, target, several, anchor }) {
+      const issues = several?.issues ?? (target && [target]);
+      if (panel?.coversView || !view?.moveIssues || !issues) return;
+      return () => view.moveIssues?.(issues, anchor);
+    },
+  },
+  watch: forOne({
     name: "Watch or stop watching",
     keys: ["shift+s"],
     isInMenu: true,
-    prepare: ({ shell, issue }) => {
-      const watching = issue?.watching;
-      return watching ? () => shell.watch(issue, !watching.isWatching) : undefined;
+    prepare({ shell, target }) {
+      const watching = target?.watching;
+      return watching ? () => shell.watch(target, !watching.isWatching) : undefined;
     },
-  },
-  flag: {
+  }),
+  flag: forOne({
     name: "Flag or remove flag",
     keys: ["x"],
     isInMenu: true,
-    prepare: ({ shell, issue }) =>
-      issue && issue.impediment !== null ? () => shell.flag(issue, !issue.impediment) : undefined,
-  },
-  createSubtask: {
+    prepare({ shell, target }) {
+      if (!target || target.impediment === null) return;
+      return () => shell.flag(target, !target.impediment);
+    },
+  }),
+  createSubtask: forOne({
     name: "Create subtask",
     keys: ["shift+n"],
     isInMenu: true,
-    prepare: ({ shell, issue }) =>
-      issue?.project && issue.kind && !issue.kind.isSubtask ? () => shell.create(issue) : undefined,
-  },
+    prepare({ shell, target }) {
+      if (!target?.project || !target.kind || target.kind.isSubtask) return;
+      return () => shell.create(target);
+    },
+  }),
   openParent: onPage("Open parent", "openParent", "u"),
   summary: onPage("Edit summary", "editSummary", "e"),
   description: onPage("Edit description", "editDescription", "shift+e"),
@@ -487,14 +576,26 @@ const ALL = {
   },
   next: move("Next issue", "next", ["j", "ArrowDown"]),
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
+  tick: {
+    name: "Select or deselect",
+    keys: ["t"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.tick),
+  },
+  tickAll: {
+    name: "Select all issues",
+    keys: ["mod+a"],
+    // The text of the open issue can be selected as well.
+    prepare: ({ view, panel }) =>
+      panel?.coversView || panel?.hasFocus() ? undefined : view?.tickAll,
+  },
   first: move("First issue", "first", ["Home"]),
   last: move("Last issue", "last", ["End"]),
   columnLeft: moveAcross("Previous column", "left", "ArrowLeft"),
   columnRight: moveAcross("Next column", "right", "ArrowRight"),
   cardLeft: moveCard("Move card or list left", "left", "shift+ArrowLeft"),
   cardRight: moveCard("Move card or list right", "right", "shift+ArrowRight"),
-  tileUp: moveTile("Move list up", "up", "shift+ArrowUp"),
-  tileDown: moveTile("Move list down", "down", "shift+ArrowDown"),
+  tileUp: extendOrMoveTile("Extend selection or move list up", "up", "shift+ArrowUp"),
+  tileDown: extendOrMoveTile("Extend selection or move list down", "down", "shift+ArrowDown"),
   tileMenu: {
     name: "Options of the list",
     keys: ["m"],
@@ -713,12 +814,22 @@ export function usePickField() {
   const actions = useActions();
   const chosen = useListFields();
   return (id: string, issue: Issue, anchor: Element) => {
+    const context = actions.context(issue, anchor, true);
     // The parent can be a chosen field too, but only its action can change it.
-    if (id in ACTIONS) return actions.run(id as ActionId, issue, anchor);
+    if (id in ACTIONS) return actions.prepare(id as ActionId, context)?.();
     const field = chosen.find((field) => field.id === id);
-    if (field) actions.shell.pick(field, issue, anchor);
+    if (!field) return;
+    const { shell, several, isTicked } = context;
+    if (!several) shell.pick(field, issue, anchor, isTicked);
+    else if (isForSeveral(field.type)) shell.pickForAll(field, several, anchor);
+    else shell.tell(Promise.reject(onlyForOne(`Change ${field.name}`)));
   };
 }
+
+const onlyForOne = (name: string) =>
+  `"${name}" works for one issue at a time. Clear the selection with ${keyLabel("Escape")} first.`;
+
+const ALL_HIDDEN = `All selected issues are hidden here. Clear the selection with ${keyLabel("Escape")} first.`;
 
 /** Runs actions on whatever is on the screen. */
 export class Actions {
@@ -736,19 +847,39 @@ export class Actions {
     this.listeners.notify();
   }
 
-  context(issue?: Issue, anchor?: Anchor): Context {
+  /**
+   * Without an issue, it is about what the keys reach. An issue that was clicked `inList` stands for
+   * all selected ones if it is one of them.
+   */
+  context(issue?: Issue, anchor?: Anchor, inList = false): Context {
     const { view, panel } = this.parts;
+    const ticked = panel?.coversView ? undefined : view?.ticked;
+    const isForTicked = ticked && (issue ? inList && ticked.has(issue) : true);
+    const chosen = issue ?? (panel ? panel.issue : view?.selected);
     return {
       shell: this.shell,
       ...this.parts,
-      issue: issue ?? (panel ? panel.issue : view?.selected),
+      issue: chosen,
+      target: isForTicked ? ticked.issues[0] : chosen,
+      isTicked: isForTicked === true && ticked.issues.length === 1,
+      several: isForTicked && ticked.issues.length > 1 ? ticked : undefined,
+      isHidden: isForTicked === true && ticked.issues.length === 0,
       isClicked: issue !== undefined,
       anchor,
     };
   }
 
+  /** Returns what to do, which can also be to say why nothing happens. */
+  prepare(id: ActionId, context = this.context()) {
+    const { name, scope, prepare } = ACTIONS[id];
+    const reason =
+      (scope && context.isHidden && ALL_HIDDEN) ||
+      (scope === "one" && context.several && onlyForOne(name));
+    return reason ? () => context.shell.tell(Promise.reject(reason)) : prepare?.(context);
+  }
+
   run(id: ActionId, issue?: Issue, anchor?: Anchor) {
-    ACTIONS[id].prepare?.(this.context(issue, anchor))?.();
+    this.prepare(id, this.context(issue, anchor))?.();
   }
 }
 

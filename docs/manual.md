@@ -22,10 +22,12 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | Enter | Open the issue next to the list. The arrow keys then scroll it, J K still move on. Another Enter opens it in the full view. |
 | Z | Full view: the issue covers the list. Again, or Esc, shows both next to each other. |
 | Space | Preview the issue |
-| Esc | Leave the full view, then close the issue, the preview or the filter. On a board, it also cancels a move. |
+| T | In a list: select the issue, or deselect it. See [several issues at once](#several-issues-at-once). |
+| Cmd+A | In a list: select all issues |
+| Esc | Leave the full view, then close the issue, the preview, the selection or the filter. On a board, it also cancels a move. |
 | ← → | On a board or dashboard: move between the columns |
 | Shift+← Shift+→ | On a board: move the card to the next column that is not hidden. On a dashboard: move the list. |
-| Shift+↑ Shift+↓ | On a dashboard: move the list up or down |
+| Shift+↑ Shift+↓ | In a list: select more issues or fewer. On a dashboard: move the list up or down. |
 | M | On a dashboard: rename, resize, move or remove the list |
 | Shift+D | Add the list to a dashboard, or lists to the dashboard you are on |
 | I | Inbox: what others have done lately |
@@ -62,6 +64,7 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | L | Choose labels or add new ones |
 | D | Change the due date: click a day or type one, such as "fri", "31 jan" or "in 2 weeks" |
 | Shift+P | Change the parent |
+| Shift+V | On the page of a release: move the issue to another release |
 | Shift+S | Watch the issue, or stop watching it |
 | X | Flag the issue as an impediment, or remove the flag |
 | U | Open the parent |
@@ -142,11 +145,23 @@ If a board in Jira has swimlanes, Fettle shows the same ones as rows across the 
 
 A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed since. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
+## Several issues at once
+
+In a list, rest on a row and click the box in front of it to select the issue. Shift+click selects everything up to a row, and Shift+↑ and Shift+↓ do it with the keyboard. T selects or deselects a single issue, and Cmd+A selects all. Cmd+click still opens a tab. Selected issues have a tick and a green background, and the one that the arrow keys have reached is darker. Esc clears the selection, and so does another list. Boards, dashboards and the inbox have no selection.
+
+The bar below the list says how many issues are selected and what can change in all of them: the assignee, the priority, labels, fix versions, affected versions and components. The keys, a click on a value in a selected row and the right-click menu do the same, and every picker repeats the number. What works only for one issue, such as the status or the due date, says so instead of changing one of them. A click in an issue that is open next to the list is only for that issue.
+
+For a field with several values, a ✓ marks what all of them have, and "3 of 10" what only some have. A click adds a value to those that do not have it. A click on a ✓ removes it from all of them, and "Remove" or Shift+Enter does so for what only some have. All other values stay. Versions and components belong to a project, so issues of several projects only get what exists in all of them, no matter if something has the same name elsewhere. Fettle names the issues in which a field cannot change.
+
+What a filter or a collapsed group hides stays as it is, and the bar says how many that are. While it hides all selected issues, the keys change nothing. An issue that leaves the list because of your own change stays selected, so that you can go on with the next field. "No longer shown here" in the bar lists these issues and deselects them one by one.
+
+Every issue gets a change of its own, which works without a connection like every other. Either the changes of all issues are saved or none.
+
 ## Releases
 
 "Releases" below a project in the sidebar shows all of its releases, which Jira also calls versions: first those that are planned, the next one at the top, then the released and the archived ones. Each has its dates and how many of its issues are done. ↑ and ↓ or J and K go through them, and Enter opens one.
 
-The page of a release shows its issues, that is all issues that have it as a fix version, however long ago they were done. It works like every other list: search, filter, group and sort it, or put it on a dashboard. "Add issues" finds issues of the project, by key or by words, also those that only Jira has. Every click or Enter adds one at once and keeps its other fix versions. This works without a connection too, like every change to an issue, and only an archived release does not offer it. To take an issue out, change its fix versions, for example with Shift+F. A new issue that you create there starts with the project of the release and with the release as its fix version, which you can remove or change. An archived release is not filled in, and neither is one that the type of the issue has no field for. A click on a fix version of an open issue leads to the page of its release, and Cmd+← back to the issue.
+The page of a release shows its issues, that is all issues that have it as a fix version, however long ago they were done. It works like every other list: search, filter, group and sort it, or put it on a dashboard. "Add issues" finds issues of the project, by key or by words, also those that only Jira has. Every click or Enter adds one at once and keeps its other fix versions. This works without a connection too, like every change to an issue, and only an archived release does not offer it. To take an issue out, change its fix versions, for example with Shift+F. "Move to another release" in the right-click menu, or Shift+V, does both at once: it takes the issue, or all selected ones, out of this release and puts them into the other one. Their other fix versions stay. A new issue that you create there starts with the project of the release and with the release as its fix version, which you can remove or change. An archived release is not filled in, and neither is one that the type of the issue has no field for. A click on a fix version of an open issue leads to the page of its release, and Cmd+← back to the issue.
 
 "New release" creates one. The page of a release and a right-click in the overview have everything else: change its name, description and dates, release it, archive it or delete it. Before Fettle releases it, it asks for the day and says how many issues are not resolved yet. They can stay, or move to another release that is still planned. "Unrelease" and "Unarchive" undo these steps. All of this happens in Jira at once, for everyone, so it needs a connection and the right to administer the project.
 
@@ -200,7 +215,7 @@ A new issue shows the fields that Jira offers for its project and type. Its desc
 
 ## Changes
 
-Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. You can then try again, edit a text once more, fill in what Jira asks for, or dismiss the message. This also goes for the resolution of a finished issue: if Jira already has another one, Fettle asks before it replaces that. If you have changed the same text again and that is still waiting, Jira has to get it before you can try the refused one again or edit it, even if you have filled in one of them for a status.
+Changes show immediately and reach Jira in the background. Without a connection they wait, also after a restart, and the bottom right corner shows how many are left. If Jira refuses a change, or someone else has changed the same field in the meantime, Fettle shows what Jira has and explains why. The same change to several issues is one message that names them. You can then try again, edit a text once more, fill in what Jira asks for, or dismiss the message. This also goes for the resolution of a finished issue: if Jira already has another one, Fettle asks before it replaces that. If you have changed the same text again and that is still waiting, Jira has to get it before you can try the refused one again or edit it, even if you have filled in one of them for a status.
 
 If Jira does not answer a change properly, Fettle tries it again a few times over about 15 minutes. Meanwhile, only later changes to the same issue wait for it. After that, Fettle tells you and leaves the decision to you. If Fettle cannot tell whether a comment has arrived, it asks you before sending it again. One exception: an internal comment can arrive twice if the connection breaks while it is sent and someone rewrites or deletes it in Jira right after that.
 

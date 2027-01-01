@@ -1,13 +1,12 @@
 import { useState } from "react";
-import { listFields, openIssue, type Issue, type ProjectChoice, type Release } from "../backend";
+import { openIssue, type Issue, type ProjectChoice, type Release } from "../backend";
 import { useIssueSearch } from "../issue/useIssueSearch";
 import { useList } from "../lists/useList";
 import { MOST_ROWS, Picker } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
 import { saveEdit, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
-
-const FIX_VERSIONS = "fixVersions";
+import { fixVersionsEdit } from "./fixVersions";
 
 interface Props {
   release: Release;
@@ -41,17 +40,7 @@ export function AddIssues({ release, project, anchor, onFail, onClose }: Props) 
     try {
       // One that only Jira has must be saved before it can change.
       const issueId = await openIssue(issue.key);
-      const field = (await listFields()).find((field) => field.id === FIX_VERSIONS);
-      await saveEdit(account, issueId, {
-        field: "entries",
-        value: {
-          id: FIX_VERSIONS,
-          name: field?.name ?? "Fix versions",
-          type: "versions",
-          added: [{ id, name }],
-          removed: [],
-        },
-      });
+      await saveEdit(account, issueId, await fixVersionsEdit([release], []));
     } catch (error) {
       setError(String(error));
       onFail(String(error));

@@ -50,6 +50,8 @@ pub struct Syncer {
     saved_account: Option<String>,
     store: Store,
     changed: Changed,
+    /// Hears what is different while more changes still have to be sent.
+    on_progress: Option<Box<dyn Fn(Changed) + Send + Sync>>,
     alerts: Vec<Alert>,
     lists: Lists,
     /// Issues whose changes have failed, and when they can be tried again. A restart forgets it.
@@ -78,6 +80,7 @@ impl Syncer {
             saved_account: store.sync_state()?.map(|state| state.account),
             store,
             changed: Changed::default(),
+            on_progress: None,
             alerts: Vec::new(),
             lists: Lists::default(),
             held: HashMap::new(),
@@ -142,6 +145,12 @@ impl Syncer {
     /// What is different since the last call, even if something failed meanwhile.
     pub fn take_changed(&mut self) -> Changed {
         mem::take(&mut self.changed)
+    }
+
+    /// Sending many changes takes minutes. With this, the window does not have to wait for the last
+    /// one. What it has heard is not in `take_changed` any more.
+    pub fn on_progress(&mut self, tell: impl Fn(Changed) + Send + Sync + 'static) {
+        self.on_progress = Some(Box::new(tell));
     }
 
     /// What the user should hear about since the last call.

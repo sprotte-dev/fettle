@@ -1,10 +1,10 @@
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::{
-    change::{Changes, Draft, DraftField, Edit, has_unfinished_picture},
+    change::{Changes, Draft, DraftField, Edit, IssueEdit, has_unfinished_picture},
     fields::{Field, FieldOption},
     issue::{Comment, HistoryEntry, Issue, IssueDetails, Person, Priority},
-    store::Store,
+    store::{Store, several::FormGroup},
     sync::lookup::Login,
 };
 use serde::Serialize;
@@ -20,6 +20,40 @@ pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDeta
 #[tauri::command(async)]
 pub fn read_issue_row(store: State<LocalStore>, id: &str) -> Result<Option<Issue>, String> {
     store.with(|store| store.issue_row(id))
+}
+
+/// Several issues as lists show them. With a field, `others` has its value unless Fettle would have to
+/// ask Jira.
+#[tauri::command(async)]
+pub fn read_issue_rows(
+    store: State<LocalStore>,
+    ids: Vec<String>,
+    field_id: Option<&str>,
+) -> Result<Vec<Issue>, String> {
+    store.with(|store| store.issue_rows(&ids, field_id))
+}
+
+/// The same from Jira.
+#[tauri::command]
+pub async fn find_issue_rows(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    ids: Vec<String>,
+    field_id: String,
+) -> Result<Vec<Issue>, String> {
+    if is_demo() {
+        return store.with(|store| store.issue_rows(&ids, Some(&field_id)));
+    }
+    let login = background.login_for(&store)?;
+    let found = login.issue_rows(&ids, &field_id).await;
+    let found = found.map_err(|error| error.to_string())?;
+    store.with(|store| store.show_found_for(login.account(), found))
+}
+
+/// What the user can change in these issues, as far as Fettle knows.
+#[tauri::command(async)]
+pub fn forms_of(store: State<LocalStore>, ids: Vec<String>) -> Result<Vec<FormGroup>, String> {
+    store.with(|store| store.forms_of(&ids))
 }
 
 /// Loads everything about an issue that is only saved in part or outdated.
@@ -242,6 +276,29 @@ pub fn change_issue(
     Ok(())
 }
 
+/// Saves the changes of several issues, or none of them.
+#[tauri::command(async)]
+pub fn change_several_issues(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    account: &str,
+    edits: Vec<IssueEdit>,
+) -> Result<(), String> {
+    store.with(|store| store.change_issues_for(account, edits))?;
+    background.issue_changed();
+    Ok(())
+}
+
+/// Keeps these issues, even if the user's own changes take them out of every list.
+#[tauri::command(async)]
+pub fn save_selected_issues(
+    store: State<LocalStore>,
+    account: &str,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    store.with(|store| store.save_selected_issues(account, &ids))
+}
+
 /// The change that flags the issue as an impediment, or takes the flag away.
 #[tauri::command(async)]
 pub fn flag_edit(store: State<LocalStore>, id: &str, is_flagged: bool) -> Result<Edit, String> {
@@ -255,6 +312,18 @@ pub fn retry_change(
     id: i64,
 ) -> Result<(), String> {
     store.with(|store| store.retry_change(id))?;
+    background.issue_changed();
+    Ok(())
+}
+
+/// Tries the same change of several issues again, or none of them.
+#[tauri::command(async)]
+pub fn retry_changes(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    ids: Vec<i64>,
+) -> Result<(), String> {
+    store.with(|store| store.retry_changes(&ids))?;
     background.issue_changed();
     Ok(())
 }

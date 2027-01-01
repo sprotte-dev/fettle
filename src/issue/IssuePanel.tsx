@@ -396,7 +396,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         <span className="space" />
         {issue?.watching && <WatchButton watching={issue.watching} />}
         {issue && ACTIONS.createSubtask.prepare?.(actions.context(issue)) && (
-          <ActionButton action="createSubtask">
+          <ActionButton action="createSubtask" onClick={() => actions.run("createSubtask", issue)}>
             <SubtaskIcon />
           </ActionButton>
         )}
