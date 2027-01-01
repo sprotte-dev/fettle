@@ -243,6 +243,20 @@ test("asks Jira for values that Fettle does not know, and says so without a conn
   expect(edits().map(([id]) => id)).toEqual(["2", "4"]);
 });
 
+test("still removes what issues have while Jira cannot say what there is", async () => {
+  backend.onFindOptions = () => {
+    throw "No connection";
+  };
+  backend.contents["2"] = contentWith([COMPONENTS], { components: [choice("Lid")] });
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Components"));
+  await screen.findByText("Nothing can be added now. No connection");
+  await entry("Lid");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(edits().map(([id]) => id)).toEqual(["2"]);
+});
+
 test("leaves out issues whose form cannot be loaded, and asks for one at a time", async () => {
   backend.loadError = "No connection";
   backend.notLoaded = new Set(["2"]);

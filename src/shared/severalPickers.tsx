@@ -522,13 +522,14 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
       notLoadedText(unloaded),
       projects.length > 1 && `Only what all ${projects.length} projects have can be added.`,
     );
-    let known: Content = { holders: able.map(toHolder), options: [], note: fixed };
+    let known: Omit<Content, "note"> = { holders: able.map(toHolder), options: [] };
+    const problems: string[] = [];
     // Before both are there, a click could add what it should remove.
     let hasOptions = false;
     let hasValues = false;
-    const show = (change: Partial<Content>) => {
+    const show = (change: Partial<typeof known>) => {
       known = { ...known, ...change };
-      if (hasOptions && hasValues) setContent(known);
+      if (hasOptions && hasValues) setContent({ ...known, note: sentences(fixed, ...problems) });
     };
 
     async function loadOptions() {
@@ -546,7 +547,10 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
       try {
         common((await read((issue) => findFieldOptions(issue.id, field, ""))).map((l) => l ?? []));
       } catch (error) {
-        if (!isKnown) throw error;
+        if (isKnown) return;
+        // What the issues have can still be removed.
+        problems.push(`Nothing can be added now. ${String(error)}`);
+        common([]);
       }
     }
 
@@ -566,13 +570,8 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
       }
       const left = known.holders.filter(({ entries }) => !entries);
       if (left.length === 0) return;
-      show({
-        note: sentences(
-          fixed,
-          `Nobody knows what ${keysOf(left)} ${left.length === 1 ? "has" : "have"}.`,
-          problem,
-        ),
-      });
+      const text = `Nobody knows what ${keysOf(left)} ${left.length === 1 ? "has" : "have"}.`;
+      problems.push(problem ? `${text} ${problem}` : text);
     }
 
     async function loadAllValues() {
