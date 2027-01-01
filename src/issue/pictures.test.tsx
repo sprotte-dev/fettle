@@ -303,3 +303,20 @@ test("attaches what is dropped on a text that it cannot be in", async () => {
   await waitFor(() => expect(backend.attached).toHaveLength(2));
   expect(field().textContent).toBe("");
 });
+
+test("puts a picture beside a table, which React draws", async () => {
+  const cell = { type: "tableCell", content: [p("Tea")] };
+  const table = { type: "table", content: [{ type: "tableRow", content: [cell] }] };
+  const content = [p("First"), table, p("Second")];
+  backend.descriptions["2"] = { type: "doc", version: 1, content };
+  const user = await openIssue();
+  await user.keyboard("{Shift>}e{/Shift}");
+  const tea = await within(field("Description")).findByRole("cell");
+  const drop = hold(tea, [picture()]);
+  expect(cover()).toBeNull();
+  expect(tea.closest(".kept")?.previousElementSibling?.className).toContain("drop-line");
+  drop();
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toContain("media new 0"));
+  expect(tea.closest(".kept")?.previousElementSibling?.className).toContain("kept");
+  expect(backend.attached).toHaveLength(1);
+});
