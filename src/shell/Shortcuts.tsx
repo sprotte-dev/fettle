@@ -69,6 +69,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "createSubtask",
       "copyKey",
       "copyLink",
+      "copyBranch",
       "openInJira",
     ],
   ],

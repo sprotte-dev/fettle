@@ -25,6 +25,7 @@ import { ACTIONS, actionKey, useActions, useProvide } from "../shared/actions";
 import { commentDraftName, editedIn, editOf, repliedTo, useUnsent } from "../shared/drafts";
 import { FlagIcon } from "../shared/FlagIcon";
 import {
+  BranchIcon,
   CloseIcon,
   ExpandIcon,
   ExternalIcon,
@@ -379,6 +380,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         )}
         <ActionButton action="copyLink">
           <LinkIcon />
+        </ActionButton>
+        <ActionButton action="copyBranch">
+          <BranchIcon />
         </ActionButton>
         <ActionButton action="openInJira">
           <ExternalIcon />

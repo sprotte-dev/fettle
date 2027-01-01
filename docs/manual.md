@@ -73,6 +73,7 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | Shift+L | Link the open issue: choose how, then find the other one |
 | Y | Copy the key |
 | Shift+Y | Copy the link |
+| Shift+B | Copy a name for a Git branch, such as `TEA-12-order-more-tea` |
 | O | Open in Jira |
 
 The mouse works as well: click a value, the summary or the description to change it, right-click an issue for its menu, and rest on its summary for a preview. Drag the edge of the sidebar to change its width, a double-click resets it. Tooltips show the keys.

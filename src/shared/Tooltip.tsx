@@ -60,6 +60,7 @@ export function ActionButton({ action, ...props }: ActionButtonProps) {
     <button
       type="button"
       className="icon-button"
+      data-action={action}
       aria-label={name}
       {...tip(name, action)}
       onClick={() => actions.run(action)}
