@@ -196,6 +196,8 @@ export interface Panel {
   /** Asks which attachment. Missing when the user can delete none. */
   deleteAttachment?: () => void;
   link?: () => void;
+  /** Asks for a link to another website. */
+  webLink?: () => void;
   /** Goes on to the next one of comments, history and both. */
   switchActivity?: () => void;
 }
@@ -454,6 +456,7 @@ const ALL = {
   attach: onPage("Attach files", "attach", "shift+a"),
   deleteAttachment: onPage("Delete an attachment", "deleteAttachment"),
   link: onPage("Link an issue", "link", "shift+l"),
+  webLink: onPage("Add a web link", "webLink"),
   switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },

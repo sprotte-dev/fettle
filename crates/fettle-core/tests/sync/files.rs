@@ -9,7 +9,10 @@ use std::{
 use fettle_core::{
     files::Size,
     issue::{Attachment, Content, Deletable, HistoryValue, WebLink},
-    jira::files::{DeletionError, TransferError},
+    jira::{
+        files::{DeletionError, TransferError},
+        links::{NewWebLink, WebLinkError},
+    },
     sync::{Syncer, lookup::Login},
 };
 use flate2::{Compression, read::GzEncoder};
@@ -483,6 +486,78 @@ async fn keeps_the_links_to_other_websites_until_they_are_loaded_again() {
     assert!(login.web_links("1").await.is_err());
     setup.change(|jira| jira.has_no_links = true);
     assert_eq!(login.web_links("1").await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn adds_a_web_link_only_once() {
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        loses_responses: true,
+        ..Default::default()
+    })
+    .await;
+    let try_again = |mark: &str, url: &str, is_corrected: bool| {
+        let link = NewWebLink {
+            mark: mark.into(),
+            url: url.into(),
+            title: "Design".into(),
+            is_corrected,
+        };
+        login.add_web_link("1", link)
+    };
+    let add = |mark: &str, url: &str| try_again(mark, url, false);
+    let title = async || login.web_links("1").await.unwrap()[0].title.clone();
+
+    add("a", "https://example.com/tea").await.unwrap_err();
+    setup.change(|jira| {
+        jira.loses_responses = false;
+        jira.web_links[0]["object"]["title"] = "Changed by someone else".into();
+    });
+    add("a", "https://example.com/tea").await.unwrap();
+    assert_eq!(title().await, "Changed by someone else");
+    try_again("a", "https://example.com/tea", true)
+        .await
+        .unwrap();
+    assert_eq!(title().await, "Design");
+    let again = add("b", "HTTPS://example.com/tea").await;
+    assert!(matches!(again, Err(WebLinkError::Known)));
+    let mail = add("c", "mailto:tea@example.com").await;
+    assert!(matches!(mail, Err(WebLinkError::NoWebsite)));
+
+    let links = login.web_links("1").await.unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].url, "https://example.com/tea");
+}
+
+#[tokio::test]
+async fn removes_only_the_web_link_that_the_user_has_seen() {
+    let link = |id: u32| {
+        let url = format!("https://example.com/{id}");
+        json!({ "id": id, "object": { "url": url, "title": "Design" } })
+    };
+    let (setup, _, login) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        web_links: vec![link(1), link(2), link(3)],
+        ..Default::default()
+    })
+    .await;
+    let seen = login.web_links("1").await.unwrap();
+
+    setup.change(|jira| jira.web_links[0]["object"]["url"] = "https://example.com/new".into());
+    let changed = login.remove_web_link("1", &seen[0]).await;
+    assert!(matches!(changed, Err(WebLinkError::Changed)));
+    setup.change(|jira| jira.refusal = Some("No permission"));
+    let refused = login.remove_web_link("1", &seen[1]).await.unwrap_err();
+    assert!(refused.to_string().contains("No permission"));
+    assert_eq!(login.web_links("1").await.unwrap().len(), 3);
+
+    setup.change(|jira| jira.refusal = None);
+    login.remove_web_link("1", &seen[1]).await.unwrap();
+    // Someone else was faster.
+    login.remove_web_link("1", &seen[1]).await.unwrap();
+    setup.change(|jira| jira.loses_responses = true);
+    login.remove_web_link("1", &seen[2]).await.unwrap();
+    assert_eq!(login.web_links("1").await.unwrap().len(), 1);
 }
 
 #[tokio::test]

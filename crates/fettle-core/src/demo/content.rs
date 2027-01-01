@@ -15,6 +15,7 @@ use crate::{
         Attachment, Comment, CommentRights, Content, Deletable, Link, LinkType, LinkedIssue,
         WebLink,
     },
+    jira::links::NewWebLink,
     store::{Changed, Store, StoreError},
 };
 
@@ -110,47 +111,25 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
 
 /// As people and apps add them. Confluence does not tell the titles of its pages.
 fn web_links() -> Vec<WebLink> {
-    let link = |id: &str, host: &str, path: &str, title: &str| WebLink {
-        id: id.into(),
-        url: format!("https://{host}/{path}"),
-        host: host.into(),
-        title: title.into(),
-        summary: None,
-        relation: None,
-        app: None,
-    };
-    let confluence = WebLink {
-        relation: Some("mentioned in".into()),
-        app: Some("Confluence".into()),
-        ..link(
-            "2",
-            "demo.example.com",
-            "wiki/pages/viewpage.action?pageId=1201",
-            "Page",
-        )
-    };
-    let case = WebLink {
-        summary: Some("The kettle stays silent when it boils".into()),
-        relation: Some("is caused by".into()),
-        app: Some("Help desk".into()),
-        ..link("3", "help.example.org", "cases/418", "CASE-418")
-    };
-    vec![
-        link(
-            "1",
-            "design.example.com",
-            "kettle/whistle",
-            "Design of the new whistle",
-        ),
-        confluence,
-        case,
-        link(
-            "4",
-            "www.example.com",
-            "manuals/kettle.html",
+    let mut links = [
+        ("https://design.example.com/kettle/whistle", "Design of the new whistle"),
+        ("https://demo.example.com/wiki/pages/viewpage.action?pageId=1201", "Page"),
+        ("https://help.example.org/cases/418", "CASE-418"),
+        (
+            "https://www.example.com/manuals/kettle.html",
             "Manual of the kettle, with everything about descaling, the lid, the filter and the whistle",
         ),
     ]
+    .iter()
+    .zip(1..)
+    .filter_map(|((url, title), id): (_, u32)| WebLink::new(id.to_string(), url, (*title).into()))
+    .collect::<Vec<_>>();
+    links[1].relation = Some("mentioned in".into());
+    links[1].app = Some("Confluence".into());
+    links[2].summary = Some("The kettle stays silent when it boils".into());
+    links[2].relation = Some("is caused by".into());
+    links[2].app = Some("Help desk".into());
+    links
 }
 
 fn linked(number: usize) -> LinkedIssue {
@@ -317,6 +296,32 @@ pub fn remove_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Change
     store.change_content(ACCOUNT, issue_id, |content| {
         if let Some(content) = content {
             content.links.retain(|link| link.id != id);
+        }
+    })
+}
+
+pub fn add_web_link(
+    store: &mut Store,
+    issue_id: &str,
+    new: NewWebLink,
+) -> Result<Changed, StoreError> {
+    let id = format!("new-{}", Timestamp::now().as_millisecond());
+    store.change_content(ACCOUNT, issue_id, |content| {
+        let links = content
+            .get_or_insert_default()
+            .web_links
+            .get_or_insert_default();
+        links.extend(WebLink::new(id, &new.url, new.title));
+    })
+}
+
+pub fn remove_web_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Changed, StoreError> {
+    store.change_content(ACCOUNT, issue_id, |content| {
+        if let Some(links) = content
+            .as_mut()
+            .and_then(|content| content.web_links.as_mut())
+        {
+            links.retain(|link| link.id != id);
         }
     })
 }

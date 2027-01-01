@@ -98,6 +98,32 @@ impl FakeJira {
         }
     }
 
+    pub(super) fn answer_web_link(&mut self, id: &str, request: &Request) -> ResponseTemplate {
+        if request.method == "GET" {
+            return ok(self.web_links.clone().into());
+        }
+        if let Some(refusal) = self.refusal {
+            return refused(refusal);
+        }
+        if let Some(id) = id.strip_prefix('/') {
+            assert_eq!(request.method, "DELETE");
+            self.web_links
+                .retain(|link| link["id"].as_u64() != id.parse().ok());
+            return ResponseTemplate::new(if self.loses_responses { 504 } else { 204 });
+        }
+        assert_eq!(request.method, "POST");
+        let mut link: Value = serde_json::from_slice(&request.body).unwrap();
+        let mut known = self.web_links.iter_mut();
+        match known.find(|known| known["globalId"] == link["globalId"]) {
+            Some(known) => known["object"] = link["object"].clone(),
+            None => {
+                link["id"] = (self.web_links.len() + 1).into();
+                self.web_links.push(link);
+            }
+        }
+        ResponseTemplate::new(if self.loses_responses { 504 } else { 201 })
+    }
+
     pub(super) fn answer_link(&mut self, path: &str, request: &Request) -> ResponseTemplate {
         let method = request.method.as_str();
         if (method, path) == ("GET", "Type") {

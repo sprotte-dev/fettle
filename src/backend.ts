@@ -1003,6 +1003,21 @@ const readPart = (part: Blob) =>
 /** Loads the links to other websites. `readIssue` has them afterwards. Needs a connection. */
 export const loadWebLinks = (id: string) => invoke<void>("load_web_links", { id });
 
+/**
+ * Adds a link to a website. `mark` has to be the same when the user tries again, so that the link is
+ * only there once. `isCorrected` says that it is not the same link as in the last try. Needs a
+ * connection, like removing one.
+ */
+export const addWebLink = (
+  account: string,
+  issueId: string,
+  link: Pick<WebLink, "url" | "title"> & { mark: string; isCorrected: boolean },
+) => invoke<void>("add_web_link", { account, issueId, link });
+
+/** Rejects when the link is not like this any more. */
+export const removeWebLink = (account: string, issueId: string, link: WebLink) =>
+  invoke<void>("remove_web_link", { account, issueId, link });
+
 /** Every way to link two issues on this site. Needs a connection. */
 export const linkTypes = () => invoke<LinkType[]>("link_types");
 

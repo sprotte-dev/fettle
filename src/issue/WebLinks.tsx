@@ -1,13 +1,15 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
-import { loadWebLinks, type WebLink } from "../backend";
+import { loadWebLinks, removeWebLink, type WebLink } from "../backend";
 import { useActions } from "../shared/actions";
 import { copy } from "../shared/clipboard";
+import { CloseIcon } from "../shared/icons";
 import { MenuItems } from "../shared/Menu";
 import type { Anchor } from "../shared/Popover";
+import { useAccount } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import { SETTLED } from "../shared/useIssue";
-import { Section } from "./Links";
+import { RemoveLink, Section } from "./Links";
 
 interface Props {
   issueId: string;
@@ -15,15 +17,20 @@ interface Props {
   updated: string | undefined;
   /** `null` when they were never loaded. */
   links: WebLink[] | null;
+  /** Gives the focus back to the page when the row that had it is gone. */
+  onRemoved: () => void;
 }
 
 /** The links to other websites. Nothing is loaded from there, also no icon. */
-export function WebLinks({ issueId, updated, links }: Props) {
+export function WebLinks({ issueId, updated, links, onRemoved }: Props) {
+  const account = useAccount();
   const { shell } = useActions();
   const { error, retry } = useLoading(issueId, updated);
-  const [menu, setMenu] = useState<{ id: string; anchor: Anchor }>();
+  // Both keep the link as it was shown, so that nobody removes what it has become since.
+  const [menu, setMenu] = useState<{ link: WebLink; anchor: Anchor }>();
+  const [removing, setRemoving] = useState<{ link: WebLink; anchor: Anchor }>();
   // Loading them again can change or remove it while its menu is open.
-  const marked = links?.find((link) => link.id === menu?.id);
+  const marked = links?.find(({ id }) => id === menu?.link.id);
 
   if (!links) {
     if (error === undefined) return null;
@@ -51,7 +58,7 @@ export function WebLinks({ issueId, updated, links }: Props) {
               onClick={() => shell.tell(openUrl(link.url))}
               onContextMenu={(event) => {
                 event.preventDefault();
-                setMenu({ id: link.id, anchor: { x: event.clientX, y: event.clientY } });
+                setMenu({ link, anchor: { x: event.clientX, y: event.clientY } });
               }}
             >
               <span className="name">
@@ -59,6 +66,17 @@ export function WebLinks({ issueId, updated, links }: Props) {
               </span>{" "}
               <span className="host muted">{link.host}</span>
             </button>
+            {canRemove(link) && (
+              <button
+                type="button"
+                className="icon-button quiet"
+                aria-label={`Remove link to ${link.title}`}
+                {...tip("Remove link")}
+                onClick={(event) => setRemoving({ link, anchor: event.currentTarget })}
+              >
+                <CloseIcon />
+              </button>
+            )}
           </li>
         ))}
       </ul>
@@ -72,13 +90,36 @@ export function WebLinks({ issueId, updated, links }: Props) {
               name: "Copy address",
               run: () => shell.tell(copy(marked.url), "Copied the address"),
             },
+            ...(canRemove(marked)
+              ? [
+                  {
+                    name: "Remove link",
+                    run: () => setRemoving({ link: menu.link, anchor: menu.anchor }),
+                  },
+                ]
+              : []),
           ]}
           onClose={() => setMenu(undefined)}
         />
       )}
+      {removing && links.some(({ id }) => id === removing.link.id) && (
+        <RemoveLink
+          key={removing.link.id}
+          anchor={removing.anchor}
+          issueIds={[issueId]}
+          onRemove={() => removeWebLink(account, issueId, removing.link)}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={onRemoved}
+        >
+          <strong>{removing.link.title}</strong> {removing.link.host}
+        </RemoveLink>
+      )}
     </Section>
   );
 }
+
+/** What an app has added says something about its page, and not every app adds it again. */
+const canRemove = ({ app }: WebLink) => app === null;
 
 /** What apps say about the page. Their title alone is often only "Page". */
 const about = ({ summary, relation, app }: WebLink) =>

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { attachmentLink, issueLink } from "./urls";
+import { attachmentLink, issueLink, typedUrl } from "./urls";
 
 const SITE = "https://tea.atlassian.net";
 
@@ -42,4 +42,18 @@ test("finds the attachment that a link leads to", () => {
     `${SITE}/browse/TEA-12`,
   ];
   expect(others.filter((url) => attachmentLink(url, SITE))).toEqual([]);
+});
+
+test("completes what someone has typed, unless it has a scheme of its own", () => {
+  expect(typedUrl("example.com:8080/tea")).toBe("https://example.com:8080/tea");
+  expect(typedUrl("localhost:3000/tea")).toBe("https://localhost:3000/tea");
+  expect(typedUrl("mailto:12@example.com")).toBe("mailto:12@example.com");
+  const others = [
+    "x-notes://tea",
+    "x-notes:12@example.com",
+    "x-notes:12",
+    "tel:1234",
+    "javascript:alert(1)",
+  ];
+  expect(others.map(typedUrl)).toEqual(others.map(() => null));
 });
