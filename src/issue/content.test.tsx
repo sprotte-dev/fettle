@@ -422,13 +422,17 @@ test("does not guess which file a text means", async () => {
   screen.getByText(/It may be used in the description and Notes\.$/);
 });
 
-test.each(["uuid", null])("a deleted image with the ID %s leaves the text", async (mediaId) => {
+test.each([
+  ["uuid", "tea.txt"],
+  ["uuid", "kettle.png"],
+  [null, "tea.txt"],
+])("a deleted image with the ID %s leaves the text, next to %s", async (mediaId, other) => {
   backend.descriptions["2"] = image(KETTLE);
   const file = { ...attachment("7", "kettle.png"), mediaId };
-  const user = await open({ attachments: [file, attachment("8", "tea.txt")] });
+  const user = await open({ attachments: [file, attachment("8", other)] });
   fireEvent.load(screen.getByRole("button", { name: "Show kettle.png" }).querySelector("img")!);
 
-  await askToDelete(user, rowOf("kettle.png"));
+  await askToDelete(user, files().getAllByRole("button", { name: /^kettle.png/ })[0]);
   await user.click(screen.getByRole("button", { name: "Delete" }));
 
   const missing = await screen.findByRole("button", { name: "kettle.png, open in Jira" });

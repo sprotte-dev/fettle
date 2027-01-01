@@ -91,9 +91,11 @@ function Picture({ files, image, fileId, size }: PictureProps) {
   /** The attachments with which it has failed. Other ones are worth another try. */
   const [failedWith, setFailedWith] = useState<Attachment[]>();
   const [knownId, setKnownId] = useState(fileId);
-  if (fileId && fileId !== knownId) setKnownId(fileId);
   // A deleted image must not stay on the screen.
   const isDeleted = !!knownId && !!attachments && !attachments.some(({ id }) => id === knownId);
+  // Another file with its name does not take its place.
+  const isCertain = image.attachment !== undefined || !isDeleted;
+  if (fileId && fileId !== knownId && isCertain) setKnownId(fileId);
   const isMissing = isDeleted || (failedWith !== undefined && !isShown);
 
   return (
