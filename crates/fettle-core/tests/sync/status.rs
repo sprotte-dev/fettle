@@ -699,6 +699,12 @@ async fn a_second_resolution_replaces_the_first_one_after_a_lost_attempt() {
 
 #[tokio::test]
 async fn an_issue_only_keeps_the_resolution_that_it_still_has() {
+    for has_unsent_status in [false, true] {
+        keeps_only_its_resolution(has_unsent_status).await;
+    }
+}
+
+async fn keeps_only_its_resolution(has_unsent_status: bool) {
     let (setup, mut syncer) = setup_with(Value::Null).await;
     let first = setup.jira().issues[0].status.clone();
     let fixed = finish("7", "Fixed");
@@ -708,9 +714,15 @@ async fn an_issue_only_keeps_the_resolution_that_it_still_has() {
     else {
         unreachable!()
     };
+    let shown = if has_unsent_status {
+        change(&setup, to("2", vec![]));
+        "2"
+    } else {
+        &first
+    };
     let before = Edit::Status(NewStatus {
         resolution: kept,
-        ..status(&first).into()
+        ..status(shown).into()
     });
     let mut store = setup.store();
     let account = store.sync_state().unwrap().unwrap().account;

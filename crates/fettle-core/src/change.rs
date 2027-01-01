@@ -177,6 +177,7 @@ impl NewStatus {
                 before.fields.retain(is_own);
                 later.fields.retain(|filled| !is_own(filled));
                 before.keep(later.fields);
+                before.resolution = before.resolution.or(later.resolution);
                 Some(Edit::Status(before))
             }
             (own, _) => own,
