@@ -48,7 +48,7 @@
 
 /* There is no space for all of them. */
 @container issue-panel (width < 440px) {
-  .issue-panel .toolbar :is(.parent:has(~ .unsent), .flagged span) {
+  .issue-panel .toolbar :is(.parent:has(~ .unsent), .flagged span, [data-action="copyBranch"]) {
     display: none;
   }
 

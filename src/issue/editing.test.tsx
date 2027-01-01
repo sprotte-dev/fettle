@@ -383,7 +383,7 @@ test("opens the parent with a click and with a key", async () => {
   await screen.findByRole("article", { name: "DEMO-4" });
 });
 
-test("copies the key and the link and opens the issue in Jira", async () => {
+test("copies the key, the link and a branch name, and opens the issue in Jira", async () => {
   // jsdom has no clipboard items.
   vi.stubGlobal(
     "ClipboardItem",
@@ -402,6 +402,9 @@ test("copies the key and the link and opens the issue in Jira", async () => {
   await user.click(screen.getByRole("button", { name: "Copy link" }));
   await screen.findByText("Copied the link to DEMO-2");
   expect(await copied()).toBe("https://example.atlassian.net/browse/DEMO-2");
+  await user.keyboard("{Shift>}b{/Shift}");
+  await screen.findByText("Copied DEMO-2-kettle-does-not-whistle");
+  expect(await copied()).toBe("DEMO-2-kettle-does-not-whistle");
   await user.keyboard("o");
   await waitFor(() => expect(backend.opened).toHaveLength(1));
   vi.unstubAllGlobals();

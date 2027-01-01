@@ -21,6 +21,7 @@ import { keyLabel, matchesKey } from "./keys";
 import { useListFields } from "./listFields";
 import { createListeners } from "./listeners";
 import { listKey } from "./saved";
+import { branchName } from "./text";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
 export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "parent";
@@ -437,6 +438,10 @@ const ALL = {
   copyLink: share("Copy link", "shift+y", ({ id, key }, tell) =>
     tell(copy(issueUrl(id)), `Copied the link to ${key}`),
   ),
+  copyBranch: share("Copy branch name", "shift+b", (issue, tell) => {
+    const name = branchName(issue);
+    tell(copy(name), `Copied ${name}`);
+  }),
   openInJira: share("Open in Jira", "o", ({ id }, tell) => tell(openInJira(id))),
   read: {
     name: "Mark as read or unread",

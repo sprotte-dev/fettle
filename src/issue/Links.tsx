@@ -9,6 +9,7 @@ import { useChoosing } from "../shared/pickers";
 import { Popover, type Anchor } from "../shared/Popover";
 import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
+import { branchName } from "../shared/text";
 import { tip } from "../shared/Tooltip";
 import "./Links.css";
 
@@ -90,6 +91,13 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
             {
               name: "Copy key",
               run: () => shell.tell(copy(menu.issue.key), `Copied ${menu.issue.key}`),
+            },
+            {
+              name: ACTIONS.copyBranch.name,
+              run: () => {
+                const name = branchName(menu.issue);
+                shell.tell(copy(name), `Copied ${name}`);
+              },
             },
             ...(marked
               ? [

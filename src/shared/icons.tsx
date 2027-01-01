@@ -125,6 +125,15 @@ export const LinkIcon = () => (
   </svg>
 );
 
+export const BranchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M4.5 5.2v5.6M11.5 6.7v.3a2 2 0 0 1-2 2h-3a2 2 0 0 0-2 1.8" />
+    <circle cx="4.5" cy="3.7" r="1.5" />
+    <circle cx="4.5" cy="12.3" r="1.5" />
+    <circle cx="11.5" cy="5.2" r="1.5" />
+  </svg>
+);
+
 export const ExternalIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M9.5 3h3.5v3.5M13 3 7.5 8.5M11.5 9.5V12A1.5 1.5 0 0 1 10 13.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5" />

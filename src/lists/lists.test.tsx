@@ -206,6 +206,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     "Change another field ⇧F",
     "Copy key Y",
     "Copy link ⇧Y",
+    "Copy branch name ⇧B",
     "Open in Jira O",
   ]);
   await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
