@@ -218,6 +218,8 @@ impl Cache {
     /// Removes what was still open when it was deleted, also before a restart. Returns whether
     /// everything is gone.
     pub fn remove_deleted(&self) -> bool {
+        // A download that brings a file back removes its mark.
+        let _no_downloads = self.deletions_so_far();
         let places = self.accounts().chain(self.temporary_accounts());
         let places = places.flat_map(|account| folders(&account));
         let deleted = places.filter(|place| place.join(DELETED).exists());

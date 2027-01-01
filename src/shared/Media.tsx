@@ -47,7 +47,8 @@ export function Media({ node }: { node: AdfNode }) {
   const image = { url, name: known?.name ?? name, attachment: known };
 
   if (isImage && node.type === "media") {
-    return <Picture key={url} files={files} image={image} size={[Number(width), Number(height)]} />;
+    const size: PictureProps["size"] = [Number(width), Number(height)];
+    return <Picture key={url} files={files} image={image} fileId={file?.id} size={size} />;
   }
   const [open, hint] = isImage
     ? [() => files.showImage(image), "Show the image"]
@@ -78,19 +79,21 @@ function FileButton(props: { name: string; hint: string; onClick: () => void }) 
 interface PictureProps {
   files: Files;
   image: ShownImage;
+  /** The ID of the attachment, also when only its name says so. */
+  fileId: string | undefined;
   size: [width: number, height: number];
 }
 
 /** Takes its space before it is loaded, and keeps it when the image is not available. */
-function Picture({ files, image, size }: PictureProps) {
+function Picture({ files, image, fileId, size }: PictureProps) {
   const { attachments, showImage, openInJira } = files;
   const [isShown, setShown] = useState(false);
   /** The attachments with which it has failed. Other ones are worth another try. */
   const [failedWith, setFailedWith] = useState<Attachment[]>();
-  const [wasAttached, setWasAttached] = useState(false);
-  if (image.attachment && !wasAttached) setWasAttached(true);
+  const [knownId, setKnownId] = useState(fileId);
+  if (fileId && fileId !== knownId) setKnownId(fileId);
   // A deleted image must not stay on the screen.
-  const isDeleted = wasAttached && !image.attachment;
+  const isDeleted = !!knownId && !!attachments && !attachments.some(({ id }) => id === knownId);
   const isMissing = isDeleted || (failedWith !== undefined && !isShown);
 
   return (

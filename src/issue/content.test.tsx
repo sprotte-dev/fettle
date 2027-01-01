@@ -422,9 +422,9 @@ test("does not guess which file a text means", async () => {
   screen.getByText(/It may be used in the description and Notes\.$/);
 });
 
-test("an image does not stay in the text when its file is deleted", async () => {
+test.each(["uuid", null])("a deleted image with the ID %s leaves the text", async (mediaId) => {
   backend.descriptions["2"] = image(KETTLE);
-  const file = { ...attachment("7", "kettle.png"), mediaId: "uuid" };
+  const file = { ...attachment("7", "kettle.png"), mediaId };
   const user = await open({ attachments: [file, attachment("8", "tea.txt")] });
   fireEvent.load(screen.getByRole("button", { name: "Show kettle.png" }).querySelector("img")!);
 

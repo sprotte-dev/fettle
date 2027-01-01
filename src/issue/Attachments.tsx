@@ -51,7 +51,8 @@ export function Attachments(props: Props) {
   const [deleting, setDeleting] = useState<{ attachment: Attachment; uses: string }>();
   const askToDelete = (attachment: Attachment) =>
     setDeleting({ attachment, uses: usesOf(attachment) });
-  if (attachments.length === 0 && sending.length === 0 && !deleting) return null;
+  const isAsking = isChoosing || deleting !== undefined;
+  if (attachments.length === 0 && sending.length === 0 && !isAsking) return null;
 
   const newest = [...attachments].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
   const shown = showsAll ? newest : newest.slice(0, FEW);
