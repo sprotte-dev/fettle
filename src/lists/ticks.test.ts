@@ -113,3 +113,9 @@ test("a range that gets shorter forgets the changes of what it leaves out", () =
   const ticks = startChange(tickTo(toggle(NO_TICKS, one), LIST, three), ["2", "3"]);
   expect([...tickTo(ticks, LIST, two).changed.keys()]).toEqual(["2"]);
 });
+
+test("an issue that the user hides while its change is saved stays hidden", () => {
+  const saving = startChange(tickAll(NO_TICKS, [one, two]), ["1", "2"]);
+  const ticks = endChange(forgetHidden(saving, LIST, [two]), ["1", "2"]);
+  expect(parts(ticks, LIST, [two])).toEqual({ active: "2", away: "", hidden: "1" });
+});

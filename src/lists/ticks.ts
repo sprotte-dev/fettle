@@ -85,7 +85,11 @@ const withProgress = (ticks: Ticks, ids: string[], progress: Progress): Ticks =>
 export const startChange = (ticks: Ticks, ids: string[]) => withProgress(ticks, ids, "saving");
 
 /** When it is on the screen. `settle` comes next. */
-export const endChange = (ticks: Ticks, ids: string[]) => withProgress(ticks, ids, "saved");
+export function endChange(ticks: Ticks, ids: string[]) {
+  // The user can have hidden some of them on purpose meanwhile.
+  const isSaving = (id: string) => ticks.changed.get(id) === "saving";
+  return withProgress(ticks, ids.filter(isSaving), "saved");
+}
 
 /** When it has failed. `before` is from the time before `startChange`. */
 export function undoChange(ticks: Ticks, ids: string[], { changed }: Ticks): Ticks {

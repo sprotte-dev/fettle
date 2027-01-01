@@ -523,13 +523,21 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
       projects.length > 1 && `Only what all ${projects.length} projects have can be added.`,
     );
     let known: Content = { holders: able.map(toHolder), options: [], note: fixed };
-    const show = (change: Partial<Content>) => setContent((known = { ...known, ...change }));
+    // Before both are there, a click could add what it should remove.
+    let hasOptions = false;
+    let hasValues = false;
+    const show = (change: Partial<Content>) => {
+      known = { ...known, ...change };
+      if (hasOptions && hasValues) setContent(known);
+    };
 
     async function loadOptions() {
       const read = (load: (issue: Issue) => Promise<FieldOption[] | null>) =>
         Promise.all(projects.map(load));
-      const common = (lists: FieldOption[][]) =>
+      const common = (lists: FieldOption[][]) => {
+        hasOptions = true;
         show({ options: inSections(inAll(lists).map(optionChoice)) });
+      };
       const saved = await read((issue) => fieldOptions(issue.id, id));
       const isKnown = saved.every((list) => list !== null);
       if (isKnown) common(saved);
@@ -567,7 +575,13 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
       });
     }
 
-    await Promise.all([loadOptions(), loadValues()]);
+    async function loadAllValues() {
+      await loadValues();
+      hasValues = true;
+      show({});
+    }
+
+    await Promise.all([loadOptions(), loadAllValues()]);
   });
   useEffect(() => {
     start().catch((error) => setError(String(error)));
