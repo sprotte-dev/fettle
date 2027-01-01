@@ -2,6 +2,20 @@
 
 What is new in each version, in words for users. Fettle shows these texts before an update, so they only use paragraphs and lists with `-`.
 
+## 0.8.0
+
+- Select several issues in a list and change them at once: status, assignee, priority, labels, sprint, components and releases. Click the box in front of a row, or press T, Shift+↑ and Shift+↓. Fettle says beforehand which issues cannot change, and asks only once for what Jira requires.
+- On the page of a release, Shift+V moves an issue, or all selected ones, to another release.
+- Paste or drop a picture into a description or a comment, and it appears right there in the text, in Fettle and in Jira. In a service project, a picture stays a normal attachment, and while you create an issue, this does not work yet.
+- Issues show their web links, such as pages in Confluence or designs. Open them with a click, add new ones, and remove wrong ones.
+- Flag an issue as an impediment, or remove the flag, with X.
+- Watch an issue, or stop watching it, with Shift+S or the eye at its top. Your inbox follows your choice.
+- Delete attachments with a right-click, if Jira allows it. This also removes the copy that Fettle keeps on your computer.
+- Copy a name for a Git branch, such as `TEA-12-order-more-tea`, with Shift+B.
+- Trying a refused change again, or editing it, no longer replaces a newer text that is still waiting to be sent.
+
+On the Mac, the system asks for your password after the update, because Fettle has no certificate from Apple yet. Choose "Always Allow".
+
 ## 0.7.0
 
 - Reply to comments, and edit or delete your own, also without a connection. In a service project, a reply is only for your team unless you choose otherwise. Press Shift+C to reply and Shift+M to edit.
