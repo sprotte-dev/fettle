@@ -267,6 +267,8 @@ pub enum StoreError {
     AlreadyCreating,
     #[error("Another change to this text is still waiting to be sent. Jira has to get it first.")]
     TextWaiting,
+    #[error("Jira does not let you flag this issue.")]
+    NoFlag,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
 }

@@ -519,8 +519,9 @@ fn add(
     };
     let replaced = match replaced {
         // Jira lets people watch what they comment on, so the last choice has to come after a
-        // comment that was written in between.
-        Some(replaced) if matches!(new.edit, Edit::Watching(_)) => {
+        // comment that was written in between. The same goes for entries and other changes of their
+        // field.
+        Some(replaced) if matches!(new.edit, Edit::Watching(_) | Edit::Entries(_)) => {
             db.execute("DELETE FROM changes WHERE id = ?1", [replaced.id])?;
             None
         }

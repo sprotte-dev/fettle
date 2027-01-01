@@ -444,6 +444,7 @@ impl From<&StoreError> for Cause {
             StoreError::UnknownProject => Self::new("project gone"),
             StoreError::AlreadyCreating => Self::new("another new issue is waiting"),
             StoreError::TextWaiting => Self::new("another text is waiting"),
+            StoreError::NoFlag => Self::new("no option for a flag"),
             StoreError::NoAccount => Self::new(NOT_LOGGED_IN),
         }
     }

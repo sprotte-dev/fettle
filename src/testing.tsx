@@ -20,6 +20,7 @@ import type {
   Dashboard,
   Draft,
   Edit,
+  Field,
   FieldOption,
   FieldTab,
   FieldValue,
@@ -86,6 +87,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     updated: "2026-12-01T10:00:00Z",
     isMine: true,
     isFlagged: false,
+    impediment: null,
     kind: null,
     labels: [],
     parent: null,
@@ -506,6 +508,15 @@ export const attachment = (id: string, name: string): Attachment => ({
   mediaId: null,
 });
 
+const FLAG: Field = { id: "customfield_10021", name: "Flagged", type: "choices" };
+const IMPEDIMENT = { id: "10019", name: "Impediment" };
+
+/** Like `flag_edit` of the real backend. */
+export function flagged(isFlagged: boolean): Edit {
+  const [added, removed] = isFlagged ? [[IMPEDIMENT], []] : [[], [IMPEDIMENT]];
+  return { field: "entries", value: { ...FLAG, added, removed } };
+}
+
 function withEntries(
   before: FieldValue | undefined,
   { type, added, removed }: Extract<Edit, { field: "entries" }>["value"],
@@ -537,6 +548,10 @@ async function save(id: string, edit: Edit) {
     if (issue.id !== id || ["comment", "commentText", "description"].includes(edit.field))
       return { ...issue };
     if (reporter) return { ...issue, ...reporter };
+    if (edit.field === "entries" && edit.value.id === FLAG.id) {
+      const impediment = edit.value.added.length > 0;
+      return { ...issue, impediment, isFlagged: impediment };
+    }
     if (edit.field === "field" || edit.field === "entries") {
       const { id: fieldId } = edit.value;
       if (!(fieldId in issue.others)) return { ...issue };
@@ -742,6 +757,8 @@ async function answer(command: string, payload: Payload) {
     case "delete_release":
     case "count_unresolved":
       return answerReleases(command, payload);
+    case "flag_edit":
+      return flagged(Boolean(payload.isFlagged));
     case "has_watching":
       return backend.hasWatching;
     case "list_fields":

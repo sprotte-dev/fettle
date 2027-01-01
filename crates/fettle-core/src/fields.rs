@@ -132,6 +132,10 @@ impl IssueDetails {
         self.details_from >= Some(self.issue.updated)
     }
 
+    pub(crate) fn form(&self) -> Option<&Form> {
+        self.content.as_ref()?.form.as_ref()
+    }
+
     /// What is in a field that has no place of its own.
     pub(crate) fn other_value(&self, field_id: &str) -> Option<&FieldValue> {
         let fields = self.content.as_ref()?.fields.as_ref()?;

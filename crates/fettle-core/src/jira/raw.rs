@@ -423,8 +423,8 @@ fn convert<A, B: From<A>>(raw: Vec<A>) -> Vec<B> {
     raw.into_iter().map(B::from).collect()
 }
 
-/// `is_mine`, `in_sprint` and `is_flagged` depend on more than the issue itself, so the store fills
-/// them in.
+/// `is_mine`, `in_sprint`, `is_flagged` and `impediment` depend on more than the issue itself, so
+/// the store fills them in.
 impl From<RawIssue> for IssueDetails {
     fn from(raw: RawIssue) -> Self {
         let fields = raw.fields;
@@ -440,6 +440,7 @@ impl From<RawIssue> for IssueDetails {
                 is_mine: false,
                 in_sprint: false,
                 is_flagged: false,
+                impediment: None,
                 fields: Fields {
                     kind: fields.issuetype.map(Kind::from),
                     labels: fields.labels,
@@ -455,6 +456,7 @@ impl From<RawIssue> for IssueDetails {
                     has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
                     project: fields.project.map(|raw| raw.project),
                     watching: fields.watches,
+                    is_locked: false,
                     others: ListValues::new(),
                 },
                 is_complete: true,

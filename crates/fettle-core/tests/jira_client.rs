@@ -147,6 +147,7 @@ async fn loads_all_pages_of_a_search() {
                     is_mine: false,
                     in_sprint: false,
                     is_flagged: false,
+                    impediment: None,
                     fields: Fields {
                         kind: Some(Kind {
                             id: "10004".into(),
@@ -174,6 +175,7 @@ async fn loads_all_pages_of_a_search() {
                         }),
                         has_customers: None,
                         watching: None,
+                        is_locked: false,
                         others: Default::default(),
                     },
                     is_complete: true,
@@ -273,6 +275,7 @@ async fn loads_all_pages_of_a_search() {
                     is_mine: false,
                     in_sprint: false,
                     is_flagged: false,
+                    impediment: None,
                     fields: Fields::default(),
                     is_complete: true,
                 },
@@ -301,6 +304,7 @@ async fn loads_all_pages_of_a_search() {
                     is_mine: false,
                     in_sprint: false,
                     is_flagged: false,
+                    impediment: None,
                     fields: Fields::default(),
                     is_complete: true,
                 },

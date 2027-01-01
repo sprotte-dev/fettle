@@ -232,6 +232,12 @@ pub fn change_issue(
     Ok(())
 }
 
+/// The change that flags the issue as an impediment, or takes the flag away.
+#[tauri::command(async)]
+pub fn flag_edit(store: State<LocalStore>, id: &str, is_flagged: bool) -> Result<Edit, String> {
+    store.with(|store| store.flag_edit(id, is_flagged))
+}
+
 #[tauri::command(async)]
 pub fn retry_change(
     store: State<LocalStore>,

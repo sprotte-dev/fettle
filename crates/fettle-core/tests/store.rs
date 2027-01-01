@@ -35,6 +35,7 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
             is_mine: true,
             in_sprint: false,
             is_flagged: false,
+            impediment: None,
         },
         details_from: Some(updated.parse().unwrap()),
         description: None,

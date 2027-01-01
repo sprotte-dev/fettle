@@ -506,6 +506,7 @@ async fn every_field_reaches_jira_and_shows_at_once() {
     sent.details_from = details.details_from;
     // Sending has loaded the issue on its own, which also tells what can be changed.
     sent.content.as_mut().unwrap().form = None;
+    sent.issue.fields.is_locked = false;
     assert_eq!(sent, details);
     assert_eq!(setup.jira().issues[0].fields["duedate"], "2027-01-31");
     assert_eq!(setup.jira().issues[0].fields["description"], text);

@@ -248,6 +248,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       created: now,
       isMine: fields.assignee?.id === ME.id,
       isFlagged: false,
+      impediment: null,
       kind,
       due: null,
       reporter: ME,

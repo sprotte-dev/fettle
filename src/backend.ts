@@ -82,6 +82,11 @@ export interface Issue {
   isMine: boolean;
   /** Someone has marked it as an impediment in Jira. */
   isFlagged: boolean;
+  /**
+   * Whether the option for an impediment is chosen, see `flagEdit`. `null` when Jira does not let the
+   * user change it, or when Fettle does not know for certain.
+   */
+  impediment: boolean | null;
   kind: Kind | null;
   labels: string[];
   parent: Parent | null;
@@ -1074,6 +1079,10 @@ export const listChanges = () => invoke<Changes>("list_changes");
  */
 export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
   invoke<void>("change_issue", { account, id, edit, before });
+
+/** The edit that flags an issue as an impediment, or takes the flag away. */
+export const flagEdit = (id: string, isFlagged: boolean) =>
+  invoke<Edit>("flag_edit", { id, isFlagged });
 
 /** The fields of the issue with an unfinished text, whether or not the issue still has them. */
 export const unfinishedFields = (account: string, id: string) =>

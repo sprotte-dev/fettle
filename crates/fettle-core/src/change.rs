@@ -328,7 +328,10 @@ impl Edit {
     fn is_same_field(&self, other: &Self) -> bool {
         match self {
             // Every one of them stands for itself.
-            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => false,
+            Self::Comment(_) | Self::Labels(_) => false,
+            Self::Entries(edit) => {
+                matches!(other, Self::Entries(other) if edit.is_about_the_same(other))
+            }
             Self::Field(edit) => {
                 matches!(other, Self::Field(other) if edit.field.id == other.field.id)
             }
@@ -516,6 +519,15 @@ impl Edit {
 }
 
 impl EntriesEdit {
+    /// Whether both add or remove exactly the same entries.
+    fn is_about_the_same(&self, other: &Self) -> bool {
+        let ids = |edit: &Self| -> BTreeSet<String> {
+            let entries = edit.added.iter().chain(&edit.removed);
+            entries.map(|entry| entry.id.clone()).collect()
+        };
+        self.field.id == other.field.id && ids(self) == ids(other)
+    }
+
     pub(crate) fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
         let mut entries = value.map_or_else(Vec::new, FieldValue::entries);
         entries.retain(|entry| !contains(&self.removed, entry) && !contains(&self.added, entry));
@@ -530,7 +542,7 @@ fn entries_in(details: &IssueDetails, field: &Field) -> Vec<Choice> {
         .map_or_else(Vec::new, FieldValue::entries)
 }
 
-fn contains(entries: &[Choice], entry: &Choice) -> bool {
+pub(crate) fn contains(entries: &[Choice], entry: &Choice) -> bool {
     entries.iter().any(|other| other.id == entry.id)
 }
 

@@ -387,6 +387,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             is_mine,
             in_sprint: false,
             is_flagged: false,
+            impediment: None,
             fields: Fields {
                 kind: Some(Kind {
                     id: kind.0.into(),
@@ -412,6 +413,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                     is_watching: number.is_multiple_of(2),
                     count: (number % 4 + 1) as u32,
                 }),
+                is_locked: false,
                 project: Some(project),
                 others: ListValues::new(),
             },
@@ -462,6 +464,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             is_mine: false,
             in_sprint: false,
             is_flagged: false,
+            impediment: None,
             fields: Fields {
                 kind: Some(new.kind),
                 labels: new.labels,
@@ -475,6 +478,7 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                     is_watching: true,
                     count: 1,
                 }),
+                is_locked: false,
                 project: Some(new.project),
                 others: ListValues::new(),
             },

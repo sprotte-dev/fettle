@@ -331,6 +331,7 @@ export const ISSUES: Issue[] = ROWS.map(
       updated: hoursAgo(hours),
       isMine: assignee === ME,
       isFlagged: more.isFlagged ?? false,
+      impediment: null,
       kind: kind(type),
       labels: more.labels ?? [],
       parent: parent ? { id: idOf(parent[0]), key: parent[0], summary: parent[1] } : null,
