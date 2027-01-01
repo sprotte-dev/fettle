@@ -6,6 +6,7 @@ import type { useTicks } from "./useTicks";
 import "./SelectionBar.css";
 
 const LABELS: [ActionId, string][] = [
+  ["status", "Status"],
   ["assignee", "Assign"],
   ["priority", "Priority"],
   ["labels", "Labels"],

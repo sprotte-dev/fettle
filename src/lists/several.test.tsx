@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
-import type { Choice, Content, Edit, FieldType, FormField } from "../backend";
+import type { Choice, Content, Edit, FieldType, FormField, Status, Transition } from "../backend";
 import { saveEdit } from "../shared/saved";
 import {
   backend,
@@ -320,15 +320,13 @@ test("changes nothing while everything selected is hidden", async () => {
 test("says that an action is only for one issue instead of picking one", async () => {
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
-  for (const key of ["s", "d", "x", "{Shift>}p{/Shift}", "{Shift>}s{/Shift}"]) {
+  for (const key of ["d", "x", "{Shift>}p{/Shift}", "{Shift>}s{/Shift}"]) {
     await user.keyboard(key);
     await screen.findByText(/works for one issue at a time. Clear the selection with Esc first/);
   }
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(edits()).toEqual([]);
 
-  await user.click(row("2").querySelector("[data-field=status]")!);
-  expect(screen.queryByRole("dialog")).toBeNull();
   // It is not one of the selected ones.
   await user.click(row("3").querySelector("[data-field=status]")!);
   await screen.findByRole("dialog", { name: /DEMO-3/ });
@@ -341,7 +339,7 @@ test("the menu of a selected issue says what is for all of them", async () => {
   const menu = within(await screen.findByRole("menu"));
   menu.getByRole("heading", { name: "2 issues" });
   menu.getByRole("heading", { name: "DEMO-4" });
-  expect(menu.queryByRole("menuitem", { name: /Change status/ })).toBeNull();
+  expect(menu.queryByRole("menuitem", { name: /Change due date/ })).toBeNull();
   await user.click(menu.getByRole("menuitem", { name: /Assign/ }));
   await screen.findByRole("dialog", { name: "Assign 2 issues" });
   closeDialog();
@@ -438,4 +436,169 @@ test("moves issues to another release in one step", async () => {
   // Those that are gone already cannot move again.
   await user.keyboard("{Shift>}v{/Shift}");
   await screen.findByText(/3 selected issues are not in it/);
+});
+
+const to = (status: Status, changes: Partial<Transition> = {}): Transition => ({
+  to: status,
+  needsInput: false,
+  resolutions: [],
+  fields: [],
+  optional: [],
+  hasUnknownForm: false,
+  ...changes,
+});
+const named = (name: string) => backend.transitions.find(({ to }) => to.name === name)!.to;
+/** The list behind the picker has rows with the same names. */
+const status = async (name: string) =>
+  within(await screen.findByRole("dialog")).findByRole("option", { name: new RegExp(`^${name}`) });
+const FIXED = { id: "1", name: "Fixed" };
+const WONT_DO = { id: "2", name: "Won't do" };
+
+test("changes the status of all selected issues that do not have it yet", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}a{/Meta}s");
+  await screen.findByRole("dialog", { name: "Change status of 4 issues" });
+  const open = named("To Do");
+  await user.click(await status("To Do"));
+  const others = ISSUES.filter(({ status }) => status.id !== open.id).map(({ id }) => id);
+  await waitFor(() => expect(edits()).toHaveLength(others.length));
+  expect(
+    edits()
+      .map(([id]) => id)
+      .toSorted(),
+  ).toEqual(others.toSorted());
+  for (const [, edit] of edits()) expect(edit).toEqual({ field: "status", value: open });
+  const before = ISSUES.find(({ id }) => id === edits()[0][0])!.status;
+  expect(backend.before[0]).toEqual({ field: "status", value: before });
+});
+
+test("asks once for a resolution that all issues can get", async () => {
+  const done = named("Done");
+  backend.transitionsOf["2"] = [to(done, { resolutions: [FIXED, WONT_DO] })];
+  backend.transitionsOf["4"] = [to(done, { resolutions: [{ id: "3", name: "Fixed" }, WONT_DO] })];
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  await screen.findByRole("dialog", { name: "Resolution for 2 issues in Done" });
+  expect(screen.queryByRole("option", { name: "Fixed" })).toBeNull();
+  await user.click(await entry("Won't do"));
+  const edit = { field: "status", value: { ...done, resolution: WONT_DO } };
+  await waitFor(() =>
+    expect(edits()).toEqual([
+      ["2", edit],
+      ["4", edit],
+    ]),
+  );
+});
+
+test("says before the change which issues cannot get the status", async () => {
+  const done = named("Done");
+  backend.transitionsOf["4"] = [];
+  backend.transitionsOf["3"] = [to(done, { needsInput: true })];
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}s");
+  expect((await status("Done")).textContent).toContain("2 of 3 cannot");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 1 issue to Done" });
+  expect(dialog.textContent).toContain("2 issues stay as they are.");
+  expect(dialog.textContent).toContain("Jira does not allow it for DEMO-4.");
+  expect(dialog.textContent).toContain("Jira asks for more than Fettle can fill in: DEMO-3.");
+  expect(edits()).toEqual([]);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(edits()).toEqual([["2", { field: "status", value: done }]]));
+  bar().getByText("3 selected");
+});
+
+test("asks for required fields once and only sends them where they are missing", async () => {
+  const done = named("Done");
+  const notes = { ...formField("customfield_8", "Notes", "text"), isRequired: true };
+  backend.transitionsOf["2"] = [to(done, { fields: [notes], resolutions: [FIXED] })];
+  backend.transitionsOf["4"] = [to(done, { fields: [notes] })];
+  backend.transitionsOf["3"] = [to(done)];
+  // Only Jira knows that this one has notes already.
+  backend.unknownValues.add("4");
+  backend.contents["4"] = {
+    ...contentWith([]),
+    fields: [{ ...notes, value: { kind: "text", content: "Known" } }],
+  };
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 3 issues to Done" });
+  await user.click(within(dialog).getByRole("button", { name: /^Change status/ }));
+  expect(within(dialog).getAllByText("Jira requires this.")).toHaveLength(2);
+
+  await user.click(within(dialog).getByRole("button", { name: /^Resolution/ }));
+  await user.click(await entry("Fixed"));
+  await user.click(within(dialog).getByRole("button", { name: /^Notes/ }));
+  await user.keyboard("Works{Enter}");
+  await user.click(within(dialog).getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(edits()).toHaveLength(3));
+  const values = Object.fromEntries(edits().map(([id, { value }]) => [id, value]));
+  expect(values["2"]).toMatchObject({
+    resolution: FIXED,
+    fields: [{ id: notes.id, value: { kind: "text", content: "Works" } }],
+  });
+  expect(values["4"]).toEqual(done);
+  expect(values["3"]).toEqual(done);
+});
+
+test("loads missing statuses at once, and goes on without those that cannot be loaded", async () => {
+  backend.notLoaded.add("2").add("4");
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+  backend.loadError = "Jira cannot be reached.";
+  await user.keyboard("s");
+  await screen.findByText("Not loaded yet: DEMO-2, DEMO-4. Jira cannot be reached.");
+  closeDialog();
+
+  backend.loadError = undefined;
+  backend.loaded = [];
+  await user.keyboard("s");
+  await status("Done");
+  expect(screen.queryByText(/Not loaded yet/)).toBeNull();
+  expect(backend.loaded).toEqual(["2 4"]);
+});
+
+test("loads what a status asks for from one issue of each type", async () => {
+  const done = named("Done");
+  for (const id of ["2", "4", "3"]) {
+    backend.transitionsOf[id] = [to(done, { hasUnknownForm: true })];
+  }
+  const user = await renderApp();
+  backend.loaded = [];
+  backend.onLoad = () => {
+    for (const id of ["2", "4", "3"]) backend.transitionsOf[id] = [to(done)];
+  };
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  await waitFor(() => expect(edits()).toHaveLength(3));
+  expect(backend.loaded).toEqual(["2"]);
+});
+
+test("moves all issues to another sprint or out of it", async () => {
+  const SPRINT = formField("customfield_5", "Sprint", "sprint");
+  const next = choice("Oolong");
+  backend.options[SPRINT.id] = [choice("Darjeeling")];
+  backend.onFindOptions = () => [choice("Darjeeling"), next];
+  backend.contents["2"] = contentWith([SPRINT], { [SPRINT.id]: [choice("Darjeeling")] });
+  backend.contents["4"] = contentWith([SPRINT]);
+  backend.contents["3"] = contentWith([]);
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}f{/Shift}");
+  await user.click(await entry("Sprint"));
+  await screen.findByRole("dialog", { name: "Change Sprint of 2 issues" });
+  await screen.findByText("Sprint cannot change in DEMO-3.");
+  expect((await entry("Darjeeling")).textContent).toContain("1 of 2");
+  await user.click(await entry("Oolong"));
+  const field = { id: SPRINT.id, name: "Sprint", type: "sprint" };
+  const edit = (content: Choice[] | null) => ({
+    field: "field",
+    value: { ...field, value: content && { kind: "choices", content } },
+  });
+  expect(edits()).toEqual([
+    ["2", edit([next])],
+    ["4", edit([next])],
+  ]);
+  expect(backend.before).toEqual([edit([choice("Darjeeling")]), edit(null)]);
 });

@@ -1,5 +1,5 @@
 // Changes the status of an issue, together with everything that Jira asks for.
-import { use, useState } from "react";
+import { use, useState, type ComponentProps } from "react";
 import {
   loadIssue,
   openInJira,
@@ -157,11 +157,11 @@ export function TransitionQuestions({
   return needsForm || resolution ? (
     <StatusForm {...props} chosen={resolution} />
   ) : (
-    <ResolutionPicker {...props} onMore={setResolution} />
+    <ResolutionQuestion {...props} onMore={setResolution} />
   );
 }
 
-function ResolutionPicker({
+function ResolutionQuestion({
   issue,
   before,
   transition: { to, resolutions, optional },
@@ -173,16 +173,12 @@ function ResolutionPicker({
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   return (
-    <Picker
+    <ResolutionPicker
       label={`Resolution for ${to.name}`}
       anchor={anchor}
-      choices={resolutions.map((resolution) => ({
-        ...resolutionChoice(resolution),
-        hasMore: !!optional?.length,
-      }))}
-      onMore={onMore}
+      resolutions={resolutions}
+      onMore={optional?.length ? onMore : undefined}
       error={error}
-      empty=""
       onQuery={clearError}
       isBusy={isBusy}
       onChoose={(resolution) =>
@@ -196,6 +192,21 @@ function ResolutionPicker({
     />
   );
 }
+
+type ResolutionProps = Omit<ComponentProps<typeof Picker<Resolution>>, "choices" | "empty"> & {
+  resolutions: Resolution[];
+};
+
+export const ResolutionPicker = ({ resolutions, ...props }: ResolutionProps) => (
+  <Picker
+    {...props}
+    choices={resolutions.map((resolution) => ({
+      ...resolutionChoice(resolution),
+      hasMore: props.onMore !== undefined,
+    }))}
+    empty=""
+  />
+);
 
 /** The way to a status with everything it requires. Asks Jira when that is not known yet. */
 export async function findTransition(issueId: string, statusId: string) {

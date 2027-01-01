@@ -228,6 +228,49 @@ async fn a_field_that_no_list_has_comes_from_one_request_with_unsent_changes() {
 }
 
 #[tokio::test]
+async fn one_issue_tells_what_a_status_asks_for_in_all_others_like_it() {
+    let someone_elses = |id, kind| FakeIssue {
+        assignee: Some(SAM.into()),
+        ..issue(id, kind, &[])
+    };
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![
+            someone_elses(1, "task"),
+            someone_elses(2, "task"),
+            someone_elses(3, "bug"),
+        ],
+        custom_fields: vec![(COMPONENTS, "Parts", "multiselect")],
+        asks_for_resolution: true,
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let ids = texts(&[1, 2, 3, 4]);
+    // For each issue, the number of resolutions to choose from and whether that is only a guess.
+    let done = || {
+        let all = setup.store().transitions_of(&ids).unwrap();
+        let ways = all.into_iter().map(|changes| {
+            let ways = changes.transitions?;
+            let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+            Some((done.resolutions.len(), done.has_unknown_form))
+        });
+        ways.collect::<Vec<_>>()
+    };
+    // The sync loads one issue of each type.
+    let known = Some((2, false));
+    assert_eq!(done(), [known, None, known]);
+
+    let login = syncer.login().unwrap();
+    let path = "/rest/api/3/issue/bulkfetch";
+    let before = setup.requests_to(path).await;
+    let fields = setup.store().fields_to_load().unwrap();
+    let loaded = login.transitions(&ids[1..3], &fields).await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    assert_eq!(setup.requests_to(path).await, before + 1);
+    assert_eq!(done(), [known; 3]);
+}
+
+#[tokio::test]
 async fn a_selected_issue_stays_saved_outside_of_every_list() {
     let (setup, mut syncer) = with(vec![mine(1), mine(2)]).await;
     let account = setup.store().sync_state().unwrap().unwrap().account;

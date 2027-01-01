@@ -104,6 +104,36 @@ fn is_settled(setup: &Setup) -> bool {
 }
 
 #[tokio::test]
+async fn several_issues_are_only_asked_for_what_each_of_them_lacks() {
+    let (setup, mut syncer) = setup().await;
+    let asked = |setup: &Setup| {
+        let changes = setup.store().transitions_of(&["1".to_owned()]).unwrap();
+        let ways = changes[0].transitions.clone().unwrap();
+        let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+        let fields = done.fields.into_iter().map(|asked| asked.field.name);
+        fields.collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&setup), ["Notes", "Reviewer"]);
+
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Works")
+    });
+    sync(&mut syncer).await;
+    assert_eq!(asked(&setup), ["Reviewer"]);
+
+    // A value that is not sent yet counts as well.
+    let value = FieldValue::People(vec![sam()]);
+    change(
+        &setup,
+        Edit::Field(FieldEdit {
+            field: reviewer(sam()).field,
+            value: Some(value),
+        }),
+    );
+    assert!(asked(&setup).is_empty());
+}
+
+#[tokio::test]
 async fn another_status_keeps_what_was_filled_in_for_the_first_one() {
     let (setup, mut syncer) = setup().await;
     change(&setup, to("3", vec![reviewer(sam()), notes("Works")]));

@@ -350,6 +350,20 @@ pub struct Transition {
     pub has_unknown_form: bool,
 }
 
+impl Transition {
+    /// An older version has not saved the optional fields, so its forms are loaded again.
+    pub(crate) fn has_known_form(&self) -> bool {
+        !self.has_unknown_form && self.optional.is_some()
+    }
+
+    pub(crate) fn take_form_of(&mut self, known: &Self) {
+        *self = Self {
+            to: self.to.clone(),
+            ..known.clone()
+        };
+    }
+}
+
 /// Why an issue is finished, such as "Fixed" or "Won't do".
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Resolution {

@@ -3,7 +3,6 @@
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
-    slice,
 };
 
 use jiff::Timestamp;
@@ -143,21 +142,22 @@ impl Store {
         Ok(changed)
     }
 
-    /// Saves an issue that was loaded with this account, unless the user has switched to another.
+    /// Saves issues that were loaded with this account, unless the user has switched to another.
     pub(crate) fn save_loaded(
         &mut self,
         account: &str,
-        issue: &IssueDetails,
+        issues: &[IssueDetails],
         opened: bool,
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let mut changed = if opened {
-            keep(&transaction, &issue.issue.id)?
-        } else {
-            Changed::default()
-        };
-        changed.extend(save_and_name(&transaction, slice::from_ref(issue))?);
+        let mut changed = Changed::default();
+        if opened {
+            for details in issues {
+                changed.extend(keep(&transaction, &details.issue.id)?);
+            }
+        }
+        changed.extend(save_and_name(&transaction, issues)?);
         transaction.commit()?;
         Ok(changed)
     }
@@ -243,54 +243,9 @@ impl Store {
         else {
             return Ok(None);
         };
-        let status_in_jira = details.issue.status.clone();
         let unsent = queue::unsent(&snapshot, &state.account)?;
         let site = Site::read(&snapshot)?;
-        show_changes(&mut details.issue, &unsent, &state.user, &site);
-
-        // Until the new status is sent, the user can always go back.
-        if details.issue.status.id != status_in_jira.id
-            && let Some(transitions) = &mut details.transitions
-        {
-            transitions.retain(|transition| transition.to.id != status_in_jira.id);
-            transitions.push(Transition {
-                id: String::new(),
-                to: status_in_jira,
-                needs_input: false,
-                resolutions: Vec::new(),
-                fields: Vec::new(),
-                optional: Some(Vec::new()),
-                options: Options::new(),
-                has_unknown_form: false,
-            });
-        }
-        for change in unsent.iter().filter(|change| change.issue_id == id) {
-            match &change.edit {
-                Edit::Comment(comment) => {
-                    let has_customers = details.issue.fields.has_customers;
-                    details.comment_count += 1;
-                    details.comments.push(Comment {
-                        id: format!("waiting-{}", change.id),
-                        parent_id: comment.parent_id.clone(),
-                        author: Some(state.user.clone()),
-                        created: change.created,
-                        updated: None,
-                        body: comment.body.clone(),
-                        is_waiting: true,
-                        is_internal: match comment.audience {
-                            Some(audience) => audience == Audience::Team,
-                            None => has_customers == Some(true),
-                        },
-                    });
-                }
-                Edit::CommentText(text) => {
-                    details.change_comment(text, change.created);
-                    details.own_comments.edits.push(text.clone());
-                }
-                // `show_changes` has only applied what lists show as well.
-                edit => edit.apply_to_details(&mut details),
-            }
-        }
+        show_all_changes(&mut details, &unsent, &state.user, &site);
         details.own_comments.user_id = state.user.id.clone();
         if let Some(content) = &mut details.content {
             details.own_comments.rights = content.rights.unwrap_or_default();
@@ -693,15 +648,9 @@ fn add_known_forms<'a>(
         .optional()?;
     let known = known.flatten().unwrap_or_default();
     for transition in transitions.iter_mut().filter(|way| way.has_unknown_form) {
-        // An older version has not saved the optional fields, so its forms are loaded again.
-        let same = |known: &&Transition| {
-            known.id == transition.id && !known.has_unknown_form && known.optional.is_some()
-        };
+        let same = |known: &&Transition| known.id == transition.id && known.has_known_form();
         if let Some(known) = known.iter().find(same) {
-            *transition = Transition {
-                to: transition.to.clone(),
-                ..known.clone()
-            };
+            transition.take_form_of(known);
         }
     }
     Ok(transitions.into())
@@ -807,6 +756,62 @@ fn show_saved(
     Ok(())
 }
 
+/// Like `show_changes`, for everything that only the page of an issue shows as well.
+pub(super) fn show_all_changes(
+    details: &mut IssueDetails,
+    unsent: &[Change],
+    user: &Person,
+    site: &Site,
+) {
+    let status_in_jira = details.issue.status.clone();
+    show_changes(&mut details.issue, unsent, user, site);
+
+    // Until the new status is sent, the user can always go back.
+    if details.issue.status.id != status_in_jira.id
+        && let Some(transitions) = &mut details.transitions
+    {
+        transitions.retain(|transition| transition.to.id != status_in_jira.id);
+        transitions.push(Transition {
+            id: String::new(),
+            to: status_in_jira,
+            needs_input: false,
+            resolutions: Vec::new(),
+            fields: Vec::new(),
+            optional: Some(Vec::new()),
+            options: Options::new(),
+            has_unknown_form: false,
+        });
+    }
+    let id = details.issue.id.clone();
+    for change in unsent.iter().filter(|change| change.issue_id == id) {
+        match &change.edit {
+            Edit::Comment(comment) => {
+                let has_customers = details.issue.fields.has_customers;
+                details.comment_count += 1;
+                details.comments.push(Comment {
+                    id: format!("waiting-{}", change.id),
+                    parent_id: comment.parent_id.clone(),
+                    author: Some(user.clone()),
+                    created: change.created,
+                    updated: None,
+                    body: comment.body.clone(),
+                    is_waiting: true,
+                    is_internal: match comment.audience {
+                        Some(audience) => audience == Audience::Team,
+                        None => has_customers == Some(true),
+                    },
+                });
+            }
+            Edit::CommentText(text) => {
+                details.change_comment(text, change.created);
+                details.own_comments.edits.push(text.clone());
+            }
+            // `show_changes` has only applied what lists show as well.
+            edit => edit.apply_to_details(details),
+        }
+    }
+}
+
 /// The issue without the changes that Jira does not have yet.
 pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDetails>, StoreError> {
     let details = db
@@ -817,23 +822,25 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
  FROM issues LEFT JOIN issue_details ON issue_id = issues.id WHERE issues.id = ?1"
             ),
             [id],
-            |row| {
-                Ok(IssueDetails {
-                    issue: read_issue(row)?,
-                    details_from: read_optional_time(row, "details_ms")?,
-                    description: row.get("description")?,
-                    transitions: read_json(row, "transitions")?,
-                    resolution: None,
-                    comments: read_json(row, "comments")?,
-                    comment_count: row.get("comment_count")?,
-                    content: read_json(row, "content")?,
-                    tabs: None,
-                    own_comments: OwnComments::default(),
-                })
-            },
+            read_details,
         )
         .optional()?;
     Ok(details)
+}
+
+pub(super) fn read_details(row: &Row) -> rusqlite::Result<IssueDetails> {
+    Ok(IssueDetails {
+        issue: read_issue(row)?,
+        details_from: read_optional_time(row, "details_ms")?,
+        description: row.get("description")?,
+        transitions: read_json(row, "transitions")?,
+        resolution: None,
+        comments: read_json(row, "comments")?,
+        comment_count: row.get("comment_count")?,
+        content: read_json(row, "content")?,
+        tabs: None,
+        own_comments: OwnComments::default(),
+    })
 }
 
 /// Every column that `read_issue` needs, except for `IN_SPRINT`.

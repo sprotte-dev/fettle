@@ -485,6 +485,25 @@ const NEEDS_RESOLUTION = rejection(
   true,
 );
 
+test("lets the user fill in one by one what several issues need", async () => {
+  const edit: Edit = { field: "status", value: STATUSES[2] };
+  const rejected = ["1", "2"].map((issueId, index) => ({
+    ...rejection(edit, "Jira needs a resolution for this.", true),
+    id: index + 1,
+    issueId,
+    issueKey: `DEMO-${issueId}`,
+  }));
+  backend.changes = { waiting: 0, rejected };
+  const user = await renderApp();
+  const alert = () => within(screen.getByRole("alert"));
+  alert().getByText(/^DEMO-1, DEMO-2: /);
+  expect(alert().queryByRole("button", { name: "Try again" })).toBeNull();
+  await user.click(alert().getByRole("button", { name: "Fill in one by one" }));
+  alert().getByText(/^DEMO-1: /);
+  alert().getByText("1 of 2");
+  alert().getByRole("button", { name: "Fill in" });
+});
+
 test("counts rejected changes at logout and explains that they need attention", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();
