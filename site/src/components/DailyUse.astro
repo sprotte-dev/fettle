@@ -136,6 +136,18 @@ import Shot from "./Shot.astro";
           ["Shift+P", "Parent"],
           ["E", "Summary"],
           ["Shift+E", "Description"],
+          ["X", "Flag as an impediment"],
+          ["Shift+S", "Watch, or stop watching"],
+        ]}
+      />
+      <KeyTable
+        caption="Several issues at once"
+        rows={[
+          ["T", "Select the issue, or deselect it"],
+          ["Shift+↑ Shift+↓", "Select more or fewer"],
+          ["Cmd+A", "Select all"],
+          ["Shift+V", "In a release: move to another one"],
+          ["Esc", "Clear the selection"],
         ]}
       />
       <KeyTable
@@ -162,6 +174,7 @@ import Shot from "./Shot.astro";
         rows={[
           ["Y", "Copy the key"],
           ["Shift+Y", "Copy the link"],
+          ["Shift+B", "Copy a branch name"],
           ["O", "Open in Jira"],
         ]}
       />
