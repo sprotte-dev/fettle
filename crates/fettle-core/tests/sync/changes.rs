@@ -616,8 +616,10 @@ async fn a_rejected_text_stays_until_the_user_decides() {
 #[tokio::test]
 async fn trying_an_older_text_again_never_replaces_a_newer_one_that_still_waits() {
     let document = |text: &str| NewComment::from(text).body;
-    let texts = |text: &str| {
-        let steps = Edit::Field(FieldEdit {
+    let summary = |text: &str| (Edit::Summary(text.into()), json!(text));
+    let description = |text| (Edit::Description(Some(document(text))), document(text));
+    let steps = |text| {
+        let edit = Edit::Field(FieldEdit {
             field: Field {
                 id: "customfield_9".into(),
                 name: "Steps".into(),
@@ -625,19 +627,13 @@ async fn trying_an_older_text_again_never_replaces_a_newer_one_that_still_waits(
             },
             value: Some(FieldValue::LongText(document(text))),
         });
-        [
-            ("summary", Edit::Summary(text.into()), json!(text)),
-            (
-                "description",
-                Edit::Description(Some(document(text))),
-                document(text),
-            ),
-            ("customfield_9", steps, document(text)),
-        ]
+        (edit, document(text))
     };
-    for ((id, older, old_value), (_, newer, new_value)) in
-        texts("First").into_iter().zip(texts("Second"))
-    {
+    for (id, (older, old_value), (newer, new_value)) in [
+        ("summary", summary("First"), summary("Second")),
+        ("description", description("First"), description("Second")),
+        ("customfield_9", steps("First"), steps("Second")),
+    ] {
         for was_attempted in [false, true] {
             let (setup, mut syncer) = synced().await;
             let in_jira = || setup.jira().issues[0].fields[id].clone();

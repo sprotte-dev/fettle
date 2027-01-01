@@ -308,6 +308,23 @@ async fn keeps_the_text_when_jira_refuses_it() {
 }
 
 #[tokio::test]
+async fn trying_a_text_again_does_not_bring_back_a_comment_that_is_about_to_be_deleted() {
+    let (setup, mut syncer) = with_comments().await;
+    change(&setup, "c0", "Tea", Some("Green tea"));
+    setup.change(|jira| jira.refusal = Some("Not allowed"));
+    syncer.sync().await.unwrap();
+    setup.change(|jira| jira.refusal = None);
+    let refused = rejected(&setup).id;
+    change(&setup, "c0", "Tea", None);
+
+    let again = setup.store().retry_change(refused);
+    assert!(matches!(again, Err(StoreError::TextWaiting)));
+    syncer.sync().await.unwrap();
+    assert_eq!(in_jira(&setup), [body("Milk")]);
+    assert_eq!(rejected(&setup).edit, text("c0", Some("Green tea")));
+}
+
+#[tokio::test]
 async fn knows_what_jira_allows_once_the_issue_was_opened() {
     let (setup, mut syncer) = with_comments().await;
     let rights = |setup: &Setup| setup.details("1").own_comments.rights;

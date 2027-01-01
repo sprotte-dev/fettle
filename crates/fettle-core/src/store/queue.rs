@@ -69,7 +69,7 @@ impl Store {
     }
 
     /// Tries a rejected change once more, now on top of what Jira has. A status with fields only
-    /// replaces what the user knows about. Another text for the same field has to be sent first.
+    /// replaces what the user knows about. Another change to the same text has to be sent first.
     pub fn retry_change(&mut self, id: i64) -> Result<(), StoreError> {
         let transaction = self.write()?;
         let change = transaction
@@ -93,7 +93,8 @@ impl Store {
             Some(mut change) => {
                 // `add` lets the latest edit win, but this one is not the latest.
                 if unsent(&transaction, &change.account)?.iter().any(|other| {
-                    other.issue_id == change.issue_id && other.edit.has_text_for(&change.edit)
+                    other.issue_id == change.issue_id
+                        && other.edit.is_about_the_same_text(&change.edit)
                 }) {
                     return Err(StoreError::TextWaiting);
                 }

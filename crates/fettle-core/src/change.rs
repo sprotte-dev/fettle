@@ -419,14 +419,18 @@ impl Edit {
         }
     }
 
-    /// Whether this contains a text that `other` would replace, also one filled in for a status.
-    pub(crate) fn has_text_for(&self, other: &Self) -> bool {
+    /// Whether both change the same text, or one of them empties or deletes it. It can also be
+    /// filled in for a status.
+    pub(crate) fn is_about_the_same_text(&self, other: &Self) -> bool {
         match self {
             Self::Status(new) => {
                 let mut fields = new.fields.iter().map(Self::from);
-                fields.any(|field| field.has_text_for(other))
+                fields.any(|field| field.is_about_the_same_text(other))
             }
-            _ => self.is_same_field(other) && self.would_get_lost(other, None),
+            _ => {
+                self.is_same_field(other)
+                    && (self.would_get_lost(other, None) || other.would_get_lost(self, None))
+            }
         }
     }
 

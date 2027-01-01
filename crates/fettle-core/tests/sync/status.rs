@@ -528,20 +528,34 @@ async fn trying_again_does_not_vanish_behind_another_attempt() {
 }
 
 #[tokio::test]
-async fn trying_a_text_again_does_not_replace_a_newer_one_that_waits_with_a_status() {
-    let (setup, mut syncer) = setup().await;
-    setup.change(|jira| jira.refusal = Some("Not today"));
-    change(&setup, Edit::from(&notes("Older")));
-    sync(&mut syncer).await;
-    setup.change(|jira| jira.refusal = None);
-    change(&setup, to("3", vec![reviewer(me()), notes("Newer")]));
+async fn trying_a_text_again_keeps_a_newer_one_of_a_status_and_a_newer_decision_to_empty_it() {
+    let emptied = Edit::Field(FieldEdit {
+        field: notes("").field,
+        value: None,
+    });
+    for (newer, expected) in [
+        (
+            to("3", vec![reviewer(me()), notes("Newer")]),
+            json!("Newer"),
+        ),
+        (emptied, Value::Null),
+    ] {
+        let (setup, mut syncer) = setup().await;
+        change(&setup, Edit::from(&notes("Old")));
+        sync(&mut syncer).await;
+        setup.change(|jira| jira.refusal = Some("Not today"));
+        change(&setup, Edit::from(&notes("Refused")));
+        sync(&mut syncer).await;
+        setup.change(|jira| jira.refusal = None);
+        change(&setup, newer);
 
-    let id = setup.store().changes().unwrap().rejected[0].id;
-    let again = setup.store().retry_change(id);
-    assert!(matches!(again, Err(StoreError::TextWaiting)));
-    sync(&mut syncer).await;
-    assert_eq!(in_jira(&setup), ("3".into(), json!(ME), json!("Newer")));
-    assert_eq!(setup.store().changes().unwrap().rejected.len(), 1);
+        let id = setup.store().changes().unwrap().rejected[0].id;
+        let again = setup.store().retry_change(id);
+        assert!(matches!(again, Err(StoreError::TextWaiting)));
+        sync(&mut syncer).await;
+        assert_eq!(in_jira(&setup).2, expected);
+        assert_eq!(setup.store().changes().unwrap().rejected.len(), 1);
+    }
 }
 
 #[tokio::test]
