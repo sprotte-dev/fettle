@@ -240,6 +240,7 @@ pub fn run() {
             files::add_to_upload,
             files::cancel_upload,
             files::finish_upload,
+            files::find_attached_picture,
             links::load_web_links,
             links::add_web_link,
             links::remove_web_link,

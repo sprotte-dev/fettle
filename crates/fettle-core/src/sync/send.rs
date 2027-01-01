@@ -26,6 +26,10 @@ const MOST_FAILURES_AT_ONCE: usize = 3;
 const SHORTEST_HOLD: Duration = Duration::from_secs(5);
 const MAY_HAVE_ARRIVED: &str =
     "This comment may already be in Jira. Check it there before trying again.";
+/// All that Jira says about a picture or another file in a text that it does not accept.
+const REFUSED_FILE: &str = "ATTACHMENT_VALIDATION_ERROR";
+const NO_SUCH_FILE: &str = "Jira does not accept a picture or another file in this text. Edit the \
+                            text and remove it there. This does not delete any attachment.";
 const NOT_INTERNAL: &str = "Jira did not keep this reply internal";
 
 /// An attempt that did not get through.
@@ -79,7 +83,11 @@ impl Arrival {
                     status: 400..=499,
                     message,
                 },
-            ) => refusal(message),
+            ) => refusal(if message.contains(REFUSED_FILE) {
+                NO_SUCH_FILE.to_owned()
+            } else {
+                message
+            }),
             (Self::Nothing, error) => refusal(error.to_string()),
             (Self::Unknown, error) => arrived(format!("{MAY_HAVE_ARRIVED} {error}")),
             (Self::Unformatted, error) => arrived(format!(

@@ -1,8 +1,12 @@
 import type { Node as EditorNode } from "prosemirror-model";
 import type { EditorView, NodeViewConstructor } from "prosemirror-view";
 import type { AdfNode } from "../shared/RichText";
+import { pictureName } from "./pictures";
 
-/** Shows a part that Fettle only passes on. Returns a function that removes it. */
+/**
+ * Shows a part that only React can show, again with another node for the same place. Returns a
+ * function that removes it.
+ */
 export type ShowKept = (node: AdfNode, place: HTMLElement) => () => void;
 
 const kept =
@@ -18,6 +22,25 @@ const kept =
     // Between two such parts, Chromium moves the cursor to the start when the mouse is released.
     dom.addEventListener("click", () => view.focus());
     return { dom, destroy: show(node, dom), ignoreMutation: () => true };
+  };
+
+/** Stays the same while it gets finished, so that nothing flickers. */
+const picture =
+  (show: ShowKept): NodeViewConstructor =>
+  (first, ...others) => {
+    const view = kept("div", show)(first, ...others);
+    const dom = view.dom;
+    const name = pictureName(first.attrs.node);
+    delete dom.dataset.tip;
+    dom.dataset.name = name;
+    return {
+      ...view,
+      update({ type, attrs }) {
+        if (type !== first.type || pictureName(attrs.node) !== name) return false;
+        show(attrs.node, dom);
+        return true;
+      },
+    };
   };
 
 /** The same levels as in `RichText`. */
@@ -60,9 +83,13 @@ const taskItem: NodeViewConstructor = (first, view, getPos) => {
   };
 };
 
-export const views = (show: ShowKept): Record<string, NodeViewConstructor> => ({
+export const views = (
+  show: ShowKept,
+  showPicture: ShowKept,
+): Record<string, NodeViewConstructor> => ({
   heading,
   taskItem,
+  picture: picture(showPicture),
   keptTop: kept("div", show),
   keptNested: kept("div", show),
   keptInline: kept("span", show),

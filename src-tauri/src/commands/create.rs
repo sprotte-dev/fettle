@@ -9,7 +9,7 @@ use fettle_core::{
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
-use crate::{LocalStore, is_demo, sync};
+use crate::{LocalStore, commands::issue::expect_finished, is_demo, sync};
 
 #[tauri::command(async)]
 pub fn unfinished_issue(store: State<LocalStore>) -> Result<Unfinished, String> {
@@ -186,6 +186,7 @@ pub async fn create_issue(
     is_again: bool,
     draft: Option<Value>,
 ) -> Result<Creation, String> {
+    expect_finished(&issue)?;
     #[cfg(debug_assertions)]
     if is_demo() {
         let (creation, changed) = store.with(|store| demo::create(store, issue))?;

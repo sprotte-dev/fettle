@@ -250,6 +250,27 @@ async fn a_refused_change_is_undone_and_explained() {
 }
 
 #[tokio::test]
+async fn explains_that_jira_does_not_accept_a_picture() {
+    let (setup, mut syncer) = synced().await;
+    setup.change(|jira| jira.refusal = Some("ATTACHMENT_VALIDATION_ERROR"));
+    let text = json!({ "type": "doc", "version": 1, "content": [] });
+
+    change(&setup, Edit::Description(Some(text.clone())));
+    syncer.sync().await.unwrap();
+
+    let (reason, is_conflict) = rejection(&setup);
+    assert!(
+        reason.starts_with("Jira does not accept a picture"),
+        "{reason}"
+    );
+    assert!(!is_conflict);
+    assert_eq!(
+        changes(&setup).rejected[0].edit,
+        Edit::Description(Some(text))
+    );
+}
+
+#[tokio::test]
 async fn someone_elses_change_of_the_same_field_wins() {
     let (setup, mut syncer) = synced().await;
     change(&setup, Edit::Status(status("3").into()));

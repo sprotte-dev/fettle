@@ -59,7 +59,7 @@ pub struct CreateForm {
 }
 
 /// What the user has filled in. Fields that are not on the form are left out.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewIssue {
     pub project: Project,

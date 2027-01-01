@@ -80,6 +80,20 @@ impl Login {
         Ok(found)
     }
 
+    /// Fails when Jira does not list the attachments, because then the file may still be there.
+    pub async fn has_attachment_named(
+        &self,
+        issue_id: &str,
+        name: &str,
+    ) -> Result<bool, JiraError> {
+        self.jira.has_attachment_named(issue_id, name).await
+    }
+
+    /// How texts refer to an attachment. `None` when Jira does not tell.
+    pub async fn media_id(&self, attachment_id: &str) -> Result<Option<String>, JiraError> {
+        self.jira.media_id(attachment_id).await
+    }
+
     pub async fn download(
         &self,
         attachment: &Attachment,

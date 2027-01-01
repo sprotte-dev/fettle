@@ -4,6 +4,7 @@
 import { Fragment, type Mark, type Node as EditorNode, type NodeType } from "prosemirror-model";
 import type { AdfNode } from "../shared/RichText";
 import { isBlank, isSame } from "./document";
+import { PLACEHOLDER } from "./pictures";
 import { schema, type Extra } from "./schema";
 
 type AdfMark = NonNullable<AdfNode["marks"]>[number];
@@ -26,7 +27,7 @@ const ATTRIBUTES: Record<string, string[]> = {
 const SIMPLE_MARKS = ["strong", "em", "underline", "strike", "code"];
 const NODE_PARTS = ["type", "attrs", "marks", "content", "text"];
 
-const { keptTop, keptNested, keptInline, paragraph } = schema.nodes;
+const { keptTop, keptNested, keptInline, paragraph, picture } = schema.nodes;
 
 /** What a node was made from. The nodes of the editor never change, they only get replaced. */
 const origins = new WeakMap<EditorNode, AdfNode>();
@@ -66,6 +67,7 @@ export const writePart = (part: Fragment): AdfNode => ({
 /** Every node is taken back to where it came from before the editor may have it. */
 function read(node: AdfNode, parent: NodeType) {
   const isTop = parent === schema.nodes.doc;
+  if (node.type === PLACEHOLDER && !parent.inlineContent) return picture.create({ node });
   try {
     const made = make(node);
     made.check();
@@ -117,7 +119,7 @@ function give(node: EditorNode, isTop = false) {
 /** `isTop` is for the document and what is directly in it. */
 function build(node: EditorNode, isTop: boolean): AdfNode {
   const { type, attrs, marks } = node;
-  if (type.name.startsWith("kept")) return attrs.node;
+  if (type === picture || type.name.startsWith("kept")) return attrs.node;
   if (node.isText) {
     return {
       type: "text",

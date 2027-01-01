@@ -71,6 +71,31 @@
   background: var(--selected);
 }
 
+.added-picture {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+}
+
+.added-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 6px;
+}
+
+.added-picture[aria-busy="true"] img {
+  opacity: 0.5;
+}
+
+.added-picture progress {
+  position: absolute;
+  inset: auto auto 12px 12px;
+  width: min(120px, 100% - 24px);
+  height: 4px;
+}
+
 .editor-text li.ProseMirror-selectednode::after {
   border-color: var(--patina);
 }

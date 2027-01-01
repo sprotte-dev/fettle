@@ -5,7 +5,8 @@ import { afterEach, expect, test } from "vitest";
 import type { AdfNode } from "../shared/RichText";
 import { open, write } from "./adf";
 import { linkAddress, setLink } from "./commands";
-import { withLists } from "./paste";
+import { insertPictures, withLists } from "./paste";
+import { placeholder } from "./pictures";
 import { newState } from "./state";
 import { doc, text } from "./testing";
 
@@ -538,4 +539,56 @@ test.each(["paste", "command"])("%s links only text around inline atoms", (actio
   });
   expect(content()).toEqual([p(linked("a"), mention, emoji, linked("b"))]);
   expect([...view.dom.querySelectorAll("a")].map((link) => link.textContent)).toEqual(["a", "b"]);
+});
+
+const shown = placeholder("tea.png");
+const task = (text_: string, localId: string) => ({
+  ...node("taskItem", text(text_)),
+  attrs: { state: "TODO", localId },
+});
+
+test.each<[string, AdfNode[], number, AdfNode[]]>([
+  ["at the end", [p("ab")], 0, [p("ab"), shown, p("!")]],
+  ["in the middle", [p("ab")], 1, [p("a"), shown, p("!b")]],
+  ["in front of the next text", [p("ab"), p("c")], 3, [p("ab"), shown, p("!c")]],
+  [
+    "in a list",
+    [node("bulletList", item(p("a")))],
+    0,
+    [node("bulletList", item(p("a"), shown, p("!")))],
+  ],
+  ["in a quote", [node("blockquote", p("a"))], 0, [node("blockquote", p("a"), shown, p("!"))]],
+  ["behind code", [node("codeBlock", text("a"))], 0, [node("codeBlock", text("a")), shown, p("!")]],
+  [
+    "between tasks",
+    [{ ...node("taskList", task("a", "1"), task("b", "2")), attrs: { localId: "3" } }],
+    3,
+    [
+      { ...node("taskList", task("a", "1")), attrs: { localId: "3" } },
+      shown,
+      p("!"),
+      { ...node("taskList", task("b", "2")), attrs: { localId: ID } },
+    ],
+  ],
+])("puts a picture %s and goes on behind it", (_, before, back, after) => {
+  start(...before);
+  const { tr, selection } = view.state;
+  view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(selection.from - back), -1)));
+  insertPictures(view, [shown]);
+  type("!");
+  expect(content()).toEqual(after);
+});
+
+test("replaces an empty line and selected text with a picture", () => {
+  start(p("a"));
+  type("{Enter}");
+  insertPictures(view, [shown]);
+  expect(content()).toEqual([p("a"), shown, p()]);
+
+  view.destroy();
+  start(p("tea time"));
+  select("tea ");
+  insertPictures(view, [shown]);
+  type("!");
+  expect(content()).toEqual([shown, p("!time")]);
 });

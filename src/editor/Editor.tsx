@@ -3,6 +3,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type 
 import type { Person } from "../backend";
 import { RichText, type AdfNode } from "../shared/RichText";
 import { isBlank } from "./document";
+import type { Pictures } from "./pictures";
 import type { RichEditor } from "./RichEditor";
 import "./Editor.css";
 
@@ -29,6 +30,8 @@ export interface EditorProps {
   onChange: (value: AdfNode | null) => void;
   /** Without it, nobody can be mentioned. */
   people?: People;
+  /** Without it, the page gets pasted pictures. */
+  pictures?: Pictures;
   /** Cmd+Enter. */
   onSend: () => void;
   /** Esc. */

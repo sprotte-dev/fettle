@@ -177,6 +177,19 @@ fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Att
         .with(|store| store.attachments(issue_id))
 }
 
+/// Fails when the user has switched to another account than the window still shows.
+fn attachments_of(
+    app: &AppHandle,
+    expected: &str,
+    issue_id: &str,
+) -> Result<Vec<Attachment>, String> {
+    let (account, attachments) = saved_attachments(app, issue_id)?;
+    if account != expected {
+        return Err(OTHER_ACCOUNT.into());
+    }
+    Ok(attachments)
+}
+
 /// `None` unless the attachment is certain.
 async fn find_media(
     app: &AppHandle,
@@ -313,10 +326,7 @@ fn find_attachment(
     issue_id: &str,
     id: &str,
 ) -> Result<Attachment, String> {
-    let (account, attachments) = saved_attachments(app, issue_id)?;
-    if account != expected {
-        return Err(OTHER_ACCOUNT.into());
-    }
+    let attachments = attachments_of(app, expected, issue_id)?;
     let attachment = attachments.into_iter().find(|known| known.id == id);
     attachment.ok_or(NOT_ATTACHED.into())
 }
@@ -577,6 +587,59 @@ async fn send(
     // If this fails, the next sync brings the file.
     let _ = load(app, store, &login, &upload.issue_id).await;
     Ok(outcome)
+}
+
+/// An attached picture, as far as texts can show it.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachedPicture {
+    id: String,
+    /// `None` when Jira does not tell how texts refer to it.
+    media_id: Option<String>,
+}
+
+/// Finds an attachment of the issue by a name that no other one has. Returns `None` when Jira does
+/// not have it.
+#[tauri::command]
+pub async fn find_attached_picture(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    account: String,
+    issue_id: String,
+    name: String,
+) -> Result<Option<AttachedPicture>, String> {
+    let find_saved = || {
+        let attachments = attachments_of(&app, &account, &issue_id)?;
+        Ok::<_, String>(attachments.into_iter().find(|known| known.name == name))
+    };
+    let mut found = find_saved()?;
+    if !is_demo() && found.as_ref().is_none_or(|known| known.media_id.is_none()) {
+        let login = background.login_for_account(&store, &account)?;
+        if found.is_none() {
+            if !login
+                .has_attachment_named(&issue_id, &name)
+                .await
+                .map_err(text)?
+            {
+                return Ok(None);
+            }
+            load(&app, &store, &login, &issue_id).await?;
+            // Otherwise, the file would be attached a second time.
+            found = Some(find_saved()?.ok_or("Jira does not list the attached file yet.")?);
+        }
+        if let Some(attachment) = &mut found
+            && attachment.media_id.is_none()
+            && let Some(media_id) = login.media_id(&attachment.id).await.map_err(text)?
+        {
+            attachment.media_id = Some(media_id.clone());
+            let learned = HashMap::from([(attachment.id.clone(), media_id)]);
+            let changed =
+                store.with(|store| store.save_media_ids(&account, &issue_id, &learned))?;
+            sync::notify(&app, changed);
+        }
+    }
+    Ok(found.map(|Attachment { id, media_id, .. }| AttachedPicture { id, media_id }))
 }
 
 #[cfg(test)]

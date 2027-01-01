@@ -16,6 +16,25 @@ use crate::{
     issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
 };
 
+/// Stands for a picture in an unfinished text until Jira has the file, see `src/editor/pictures.ts`.
+const UNFINISHED_PICTURE: &str = "fettlePicture";
+
+/// Whether a text in it still waits for a picture, so that Jira must not get it.
+pub fn has_unfinished_picture(value: &impl Serialize) -> bool {
+    fn is_in(value: &Value) -> bool {
+        match value {
+            Value::Object(node) => {
+                node.get("type")
+                    .is_some_and(|kind| kind == UNFINISHED_PICTURE)
+                    || node.values().any(is_in)
+            }
+            Value::Array(nodes) => nodes.iter().any(is_in),
+            _ => false,
+        }
+    }
+    serde_json::to_value(value).is_ok_and(|value| is_in(&value))
+}
+
 /// What the user wants an issue to look like.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", content = "value", rename_all = "camelCase")]
@@ -834,6 +853,20 @@ fn is_nothing(value: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_a_picture_that_is_not_attached_yet_anywhere_in_a_text() {
+        let text = |kind: &str| {
+            let item = json!({ "type": "listItem", "content": [{ "type": kind }] });
+            let list = json!({ "type": "bulletList", "content": [item] });
+            json!({ "type": "doc", "version": 1, "content": [list] })
+        };
+        let description = |kind: &str| Edit::Description(Some(text(kind)));
+        assert!(has_unfinished_picture(&description("fettlePicture")));
+        assert!(!has_unfinished_picture(&description("mediaSingle")));
+        let named = Edit::Summary(r#""type": "fettlePicture""#.into());
+        assert!(!has_unfinished_picture(&named));
+    }
 
     #[test]
     fn names_the_field_of_a_draft_by_key_or_id() {

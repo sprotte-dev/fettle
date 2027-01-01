@@ -1,19 +1,11 @@
 import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
+import { filesIn } from "../editor/pictures";
 import { useActions } from "../shared/actions";
 import { TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
 import { PASTED_IMAGE } from "./uploads";
 
 const hasFiles = ({ types }: DataTransfer) => types.includes("Files");
-
-/** Without folders, because reading them like a file fails or sends something nobody wants. */
-function filesIn({ items }: DataTransfer) {
-  const all = [...items].filter(({ kind }) => kind === "file");
-  const files = all
-    .filter((item) => !item.webkitGetAsEntry?.()?.isDirectory)
-    .flatMap((item) => item.getAsFile() ?? []);
-  return { files, hasFolder: files.length < all.length };
-}
 
 /**
  * Receives files that the user drops on the page of an issue or pastes while it is open. In a split

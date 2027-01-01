@@ -19,9 +19,12 @@ import {
   finishSync,
   issue,
   ISSUES,
+  openIssue,
+  pause,
   renderApp,
   SAM,
   selected,
+  transfer,
   useBackend,
 } from "../testing";
 
@@ -986,4 +989,38 @@ test("an issue that could not be loaded still counts as created", async () => {
 
   await screen.findByText("Created DEMO-9. Fettle could not load it yet.");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("leaves out a copied picture that still waits for an upload, because nothing finishes it here", async () => {
+  backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: false }));
+  const { promise } = pause();
+  backend.onSend = () => promise;
+  const user = await openIssue();
+  await user.keyboard("cTea");
+  const comment = screen.getByRole("textbox", { name: "Add a comment" });
+  const image = new File(["tea"], "image.png", { type: "image/png" });
+  fireEvent.paste(comment, { clipboardData: transfer([image]) });
+  await user.keyboard("{Meta>}a{/Meta}");
+  const copied = new Map<string, string>();
+  const clipboardData = {
+    types: ["text/html"],
+    items: [],
+    clearData: () => copied.clear(),
+    setData: (type: string, data: string) => copied.set(type, data),
+    getData: (type: string) => copied.get(type) ?? "",
+  };
+  fireEvent.copy(comment, { clipboardData });
+  expect(copied.get("text/html")).toContain("Tea");
+
+  await user.keyboard("{Escape}n");
+  await isReady();
+  await user.keyboard("Kettle leaks{Enter}");
+  fireEvent.paste(description(), { clipboardData });
+  expect(description().textContent).toContain("Tea");
+  expect(within(description()).queryByText(/image-/)).toBeNull();
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+  const sent = JSON.stringify(backend.requests.at(-1));
+  expect(sent).toContain("Tea");
+  expect(sent).not.toContain("fettlePicture");
 });

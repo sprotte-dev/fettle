@@ -28,11 +28,13 @@ import {
   issue,
   ISSUES,
   ME,
+  pause,
   plain,
   renderApp,
   SAM,
   SESSION,
   STATUSES,
+  transfer,
   useBackend,
 } from "../testing";
 import { Uploads } from "./uploads";
@@ -79,22 +81,8 @@ const files = () => within(screen.getByRole("region", { name: "Attachments" }));
 
 const newFile = (name: string, content = "tea") => new File([content], name);
 
-/** What the browser reports for files that are dragged or pasted. */
-const transfer = (files: File[], text = "") => ({
-  types: text ? ["text/plain", "Files"] : ["Files"],
-  getData: (type: string) => (type === "text/plain" ? text : ""),
-  items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
-});
-
 const cancel = () =>
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
-
-/** A promise that the test decides about. */
-function pause() {
-  let resume = () => {};
-  const promise = new Promise<void>((resolve) => (resume = resolve));
-  return { promise, resume: () => act(async () => resume()) };
-}
 
 test("shows an image at its place with its space reserved, and large after a click", async () => {
   backend.descriptions["2"] = image(KETTLE);

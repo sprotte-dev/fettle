@@ -995,6 +995,17 @@ export async function uploadFile(
   return invoke<UploadOutcome>("finish_upload", { id, onProgress: progress });
 }
 
+/**
+ * Finds an attachment by a name that no other one has. `null` when Jira does not have it. `mediaId` is
+ * `null` when Jira does not tell how texts refer to it.
+ */
+export const findAttachedPicture = (account: string, issueId: string, name: string) =>
+  invoke<{ id: string; mediaId: string | null } | null>("find_attached_picture", {
+    account,
+    issueId,
+    name,
+  });
+
 const readPart = (part: Blob) =>
   part.arrayBuffer().catch(() => {
     throw "Fettle cannot read the file. It may have been moved or changed.";

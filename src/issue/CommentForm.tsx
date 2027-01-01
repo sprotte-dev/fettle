@@ -6,6 +6,7 @@ import { ACTIONS, actionKey } from "../shared/actions";
 import { replyTo } from "../shared/drafts";
 import { hasNoFocus } from "../shared/keys";
 import type { Thread } from "./threads";
+import { usePictures } from "./usePictures";
 import { useText, withText } from "./useText";
 
 interface Props {
@@ -36,6 +37,7 @@ export function CommentForm({ details, people, field, thread, onFocus, onLeave }
   const wanted = isForTeam ? "team" : (comment.audience ?? chosen ?? "team");
   const audience = hasCustomers ? wanted : undefined;
   const body = trim(comment.document);
+  const { pictures, isWaiting } = usePictures(details, comment.document);
 
   // A new comment above pushes the text field down while the user is still in it.
   useEffect(() => {
@@ -50,7 +52,7 @@ export function CommentForm({ details, people, field, thread, onFocus, onLeave }
   }
 
   async function send() {
-    if (!body) return;
+    if (!body || isWaiting) return;
     // The next comment starts with the team again.
     setChosen(undefined);
     const own = form.current;
@@ -85,6 +87,7 @@ export function CommentForm({ details, people, field, thread, onFocus, onLeave }
         value={comment.document}
         onChange={(document) => comment.change({ ...withText(document), audience })}
         people={people}
+        pictures={pictures}
         onSend={send}
         onCancel={onLeave}
         onBlur={comment.flush}
@@ -116,7 +119,7 @@ export function CommentForm({ details, people, field, thread, onFocus, onLeave }
             ))}
           </fieldset>
         )}
-        <button disabled={!body}>
+        <button disabled={!body || isWaiting}>
           {thread ? "Reply" : "Comment"} <kbd>{actionKey(ACTIONS.send)}</kbd>
         </button>
         {thread && (
