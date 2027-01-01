@@ -14,6 +14,7 @@ const ONCE: ActionId[] = [
   "newTab",
   "closeTab",
   "watch",
+  "flag",
 ];
 /** These use Enter and Space themselves. */
 const CONTROLS = "button, a, summary";

@@ -1,14 +1,17 @@
 //! The queue of changes that Jira does not have yet. It is part of the database, so it survives
 //! a restart.
 
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeSet, HashSet},
+    slice,
+};
 
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
-    issues::{expect_account, issue_in_jira, save_issue},
+    issues::{expect_account, issue_in_jira, save_all},
     json,
     lists::add_to_list,
     read_json, read_time,
@@ -235,13 +238,15 @@ impl Store {
             Ok(user.as_ref().filter(|_| rows > 0))
         };
         let releases = touched_by(&transaction, &change.edit)?;
+        // The form that comes with an answer can also be about other issues.
+        let mut saved = BTreeSet::new();
         match outcome {
             Outcome::Rejected { rejection, current } => {
                 // The reason is about `current`, even if a newer version is saved by now.
                 let mut in_jira = current;
                 if user.is_some() {
                     if let Some(current) = &in_jira {
-                        save_issue(&transaction, current)?;
+                        saved = save_all(&transaction, slice::from_ref(current))?;
                     } else {
                         in_jira = issue_in_jira(&transaction, &change.issue_id)?.map(Box::new);
                     }
@@ -250,20 +255,25 @@ impl Store {
             }
             Outcome::Confirmed(current) => {
                 if let Some(user) = remove()? {
-                    save_applied(&transaction, &current, user)?;
+                    saved = save_applied(&transaction, &current, user)?;
                     tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
             Outcome::Applied(comment) => {
                 if let Some(user) = remove()? {
-                    apply(&transaction, change, comment, user)?;
+                    saved = apply(&transaction, change, comment, user)?;
                     tell_rejected(&transaction, change)?;
                     move_issue(&transaction, &change.issue_id, &releases)?;
                 }
             }
         }
-        let mut changed = Changed::issue(&transaction, &change.issue_id)?;
+        saved.insert(change.issue_id.clone());
+        let mut changed = Changed {
+            issues: saved,
+            ..Default::default()
+        };
+        changed.add_lists(&transaction)?;
         // These lists also show unsent changes, and one may have been undone just now.
         changed.lists.insert(ListId::Mine);
         changed
@@ -274,15 +284,15 @@ impl Store {
     }
 }
 
-/// Changes the saved issue like Jira has done.
+/// Changes the saved issue like Jira has done. Returns the IDs of the issues that are different now.
 fn apply(
     db: &Connection,
     change: &Change,
     comment: Option<Comment>,
     user: &Person,
-) -> Result<(), StoreError> {
+) -> Result<BTreeSet<String>, StoreError> {
     let Some(mut details) = issue_in_jira(db, &change.issue_id)? else {
-        return Ok(());
+        return Ok(BTreeSet::new());
     };
     change.edit.apply_to_details(&mut details);
     if let Edit::CommentText(text) = &change.edit {
@@ -328,8 +338,12 @@ fn apply(
     save_applied(db, &details, user)
 }
 
-fn save_applied(db: &Connection, details: &IssueDetails, user: &Person) -> Result<(), StoreError> {
-    save_issue(db, details)?;
+fn save_applied(
+    db: &Connection,
+    details: &IssueDetails,
+    user: &Person,
+) -> Result<BTreeSet<String>, StoreError> {
+    let changed = save_all(db, slice::from_ref(details))?;
     // It stays in the user's list, even if the next sync fails.
     if details
         .issue
@@ -339,7 +353,7 @@ fn save_applied(db: &Connection, details: &IssueDetails, user: &Person) -> Resul
     {
         add_to_list(db, &ListId::Mine, &details.issue.id)?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 /// The status that the user has set now is no change of someone else for those that were rejected.
@@ -493,12 +507,21 @@ fn add(
         db.execute("DELETE FROM changes WHERE id = ?1", [change.id])?;
     }
 
+    let newest_entries = unsent
+        .iter()
+        .rfind(|change| {
+            change.issue_id == new.issue_id && change.edit.has_entries_of_same_field(&new.edit)
+        })
+        .map(|change| change.id);
     let mut waiting: Vec<_> = unsent
         .into_iter()
         .filter(|change| change.is_about_the_same(&new))
         .collect();
-    // Jira never sees this one, only the new edit.
-    let replaced = waiting.pop_if(|change| !change.may_have_arrived);
+    // Jira never sees this one, only the new edit. Entries can be needed by what the user has done
+    // since, for example when a field must not be empty.
+    let replaced = waiting.pop_if(|change| {
+        !change.may_have_arrived && newest_entries.is_none_or(|id| id == change.id)
+    });
     let earlier = waiting.pop();
     for queued in replaced.iter().chain(&earlier) {
         stay_internal(&mut new.edit, Some(&queued.edit));
@@ -519,8 +542,9 @@ fn add(
     };
     let replaced = match replaced {
         // Jira lets people watch what they comment on, so the last choice has to come after a
-        // comment that was written in between.
-        Some(replaced) if matches!(new.edit, Edit::Watching(_)) => {
+        // comment that was written in between. The same goes for entries and a status that fills in
+        // their field.
+        Some(replaced) if matches!(new.edit, Edit::Watching(_) | Edit::Entries(_)) => {
             db.execute("DELETE FROM changes WHERE id = ?1", [replaced.id])?;
             None
         }

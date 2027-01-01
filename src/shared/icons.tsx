@@ -42,6 +42,13 @@ export const WatchIcon = () => (
   </svg>
 );
 
+export const EmptyFlagIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M4 2.5v11" />
+    <path d="M4 3h8.5l-1.8 3 1.8 3H4Z" />
+  </svg>
+);
+
 export const HideIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4ZM3 13 13 3" />

@@ -31,6 +31,7 @@ const BASE: Issue = {
   hasCustomers: false,
   watching: null,
   isFlagged: false,
+  impediment: null,
   others: {},
 };
 

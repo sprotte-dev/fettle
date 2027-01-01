@@ -29,6 +29,9 @@ pub struct Issue {
     pub in_sprint: bool,
     /// Someone has marked it as an impediment.
     pub is_flagged: bool,
+    /// Whether the option for an impediment is chosen, which the user can change. `None` when Jira
+    /// does not allow that, or when Fettle does not know for certain.
+    pub impediment: Option<bool>,
     #[serde(flatten)]
     pub fields: Fields,
     /// Whether `fields` and the ID of the priority are known. Issues saved by an older version of
@@ -64,6 +67,10 @@ pub struct Fields {
     pub has_customers: Option<bool>,
     /// `None` when Jira does not say so, or when nobody can watch issues on this site.
     pub watching: Option<Watching>,
+    /// Jira lets the user change nothing in this version of the issue, for example because it is
+    /// closed. Only known once Fettle has asked for the issue itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_locked: bool,
     /// The fields without a place of their own that the user has chosen for lists.
     #[serde(deserialize_with = "read_values")]
     pub others: ListValues,

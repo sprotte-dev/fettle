@@ -225,6 +225,7 @@ pub fn run() {
             issue::possible_parents,
             issue::list_changes,
             issue::change_issue,
+            issue::flag_edit,
             issue::retry_change,
             issue::expect_editable,
             issue::discard_change,

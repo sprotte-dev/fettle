@@ -233,6 +233,7 @@ fn form(raw: Vec<RawField>) -> CreateForm {
                     Some(FormField {
                         field: Field::due(meta.name),
                         is_required,
+                        has_retired_options: false,
                     })
                 } else {
                     meta.read(id.clone(), &["set"], &mut form.options)

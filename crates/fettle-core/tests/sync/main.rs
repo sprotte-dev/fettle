@@ -7,6 +7,7 @@ mod fake_jira;
 mod fields;
 mod files;
 mod filters;
+mod flagging;
 mod inbox;
 mod list_fields;
 mod lists;

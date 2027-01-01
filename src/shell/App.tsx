@@ -13,6 +13,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  flagEdit,
   listFields,
   listFilters,
   listProjects,
@@ -446,6 +447,10 @@ function Window({ savers, session, isNew }: Props) {
       watch({ id, key }, isWatching) {
         const saving = saveEdit(memory.account, id, { field: "watching", value: isWatching });
         void common.tell(saving, `${isWatching ? "Watching" : "No longer watching"} ${key}`);
+      },
+      flag({ id, key }, isFlagged) {
+        const saving = flagEdit(id, isFlagged).then((edit) => saveEdit(memory.account, id, edit));
+        void common.tell(saving, isFlagged ? `Flagged ${key}` : `Removed the flag of ${key}`);
       },
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done?: string) =>

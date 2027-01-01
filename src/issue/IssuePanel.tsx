@@ -47,6 +47,7 @@ import { Attachments } from "./Attachments";
 import { CommentForm } from "./CommentForm";
 import { Description, isCurrent, LongText } from "./Description";
 import { Fields } from "./Fields";
+import { FlagButton } from "./FlagButton";
 import { FileViewer } from "./FileViewer";
 import { usesOf, type LoadedComments } from "./fileUses";
 import { IssueLinks } from "./IssueLinks";
@@ -367,11 +368,12 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
         >
           {issue?.key}
         </button>
-        {issue?.isFlagged && (
+        {issue?.isFlagged && !issue.impediment && (
           <span className="flagged">
             <FlagIcon /> <span>Flagged</span>
           </span>
         )}
+        {issue && issue.impediment !== null && <FlagButton isFlagged={issue.impediment} />}
         {unsent.length > 0 && (
           <button
             type="button"

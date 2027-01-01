@@ -182,6 +182,10 @@ pub struct FakeJira {
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
     /// The one of the custom fields that flags an issue. Its name is in the user's language.
     pub flag: Option<&'static str>,
+    /// What the user can choose for it, by ID and name. Only the form of an issue says it.
+    pub flag_options: Vec<(&'static str, &'static str)>,
+    /// Replaces what the form says about the field for flags.
+    pub flag_meta: Option<(&'static str, Value)>,
     /// Whether an issue needs a reporter. `None` when the user must not change it.
     pub needs_reporter: Option<bool>,
     /// The one of the custom fields that a search cannot use, as a search calls it.
@@ -382,6 +386,15 @@ impl FakeJira {
                 })
             });
             answer["editmeta"] = json!({ "fields": fields });
+            if let (Some(flag), [_, ..]) = (self.flag, &self.flag_options[..]) {
+                let options = self.flag_options.iter();
+                answer["editmeta"]["fields"][flag]["allowedValues"] = options
+                    .map(|(id, name)| json!({ "id": id, "value": name }))
+                    .collect();
+            }
+            if let (Some(flag), Some((name, value))) = (self.flag, &self.flag_meta) {
+                answer["editmeta"]["fields"][flag][name] = value.clone();
+            }
             if let Some(is_required) = self.needs_reporter {
                 answer["editmeta"]["fields"]["reporter"] = json!({
                     "name": "Reporter", "schema": { "type": "user", "system": "reporter" },

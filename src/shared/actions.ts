@@ -72,6 +72,8 @@ export interface Shell {
   pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
   /** Lets the user watch the issue, or stop doing so. */
   watch: (issue: Issue, isWatching: boolean) => void;
+  /** Flags the issue as an impediment, or takes the flag away. */
+  flag: (issue: Issue, isFlagged: boolean) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   /** Opens the dialog for a new issue, or goes on with the unfinished one. */
   create: (parent?: Issue) => void;
@@ -427,6 +429,13 @@ const ALL = {
       const watching = issue?.watching;
       return watching ? () => shell.watch(issue, !watching.isWatching) : undefined;
     },
+  },
+  flag: {
+    name: "Flag or remove flag",
+    keys: ["x"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) =>
+      issue && issue.impediment !== null ? () => shell.flag(issue, !issue.impediment) : undefined,
   },
   createSubtask: {
     name: "Create subtask",

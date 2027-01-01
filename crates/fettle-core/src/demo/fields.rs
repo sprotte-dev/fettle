@@ -19,11 +19,12 @@ use crate::{
 
 /// The ID, name and type of every field, by name. Both reviewers exist at once: Jira allows it, and
 /// only the ID tells them apart.
-const KITCHEN: [(&str, &str, FieldType); 12] = [
+const KITCHEN: [(&str, &str, FieldType); 13] = [
     ("versions", "Affects versions", FieldType::Versions),
     ("components", "Components", FieldType::Components),
     ("environment", "Environment", FieldType::LongText),
     ("fixVersions", "Fix versions", FieldType::Versions),
+    (FLAG, "Flagged", FieldType::Choices),
     ("customfield_101", "QA engineer", FieldType::Person),
     ("customfield_102", "Reviewer", FieldType::People),
     ("customfield_103", "Rooms", FieldType::Choices),
@@ -33,8 +34,9 @@ const KITCHEN: [(&str, &str, FieldType); 12] = [
     ("customfield_106", "Test notes", FieldType::LongText),
     ("customfield_107", "Tested on", FieldType::DateTime),
 ];
-const TEA: [(&str, &str, FieldType); 11] = [
+const TEA: [(&str, &str, FieldType); 12] = [
     ("customfield_201", "Approver groups", FieldType::Groups),
+    (FLAG, "Flagged", FieldType::Choices),
     ("customfield_202", "Kind of tea", FieldType::Cascade),
     ("customfield_203", "Manual", FieldType::Url),
     ("customfield_204", "Order number", FieldType::Text),
@@ -47,7 +49,7 @@ const TEA: [(&str, &str, FieldType); 11] = [
     ("customfield_208", "Target start", FieldType::Date),
 ];
 
-/// Marks an impediment. Like in Jira, no form has it.
+/// Marks an impediment.
 pub(super) const FLAG: &str = "customfield_303";
 
 /// Reviewer and story points.
@@ -104,6 +106,7 @@ pub(super) fn form(project: &Project) -> Form {
     let fields = all(project).chain([reporter]).map(|field| FormField {
         // Some projects also need a reporter.
         is_required: field.name == "Severity" || field.id == REPORTER && project.key == "TEA",
+        has_retired_options: false,
         field,
     });
     let options = all(project).filter_map(|field| Some((field.id.clone(), options(&field)?)));
@@ -136,6 +139,7 @@ pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options
     let due = FormField {
         field: Field::due("Due date".into()),
         is_required: false,
+        has_retired_options: false,
     };
     let fields = form.fields.into_iter().chain([due]);
     // Whoever creates an issue is its reporter.
@@ -182,6 +186,7 @@ pub(super) fn for_review(number: usize) -> Vec<FormField> {
         fields.push(FormField {
             field,
             is_required: false,
+            has_retired_options: false,
         });
     }
     for field in &mut fields {
@@ -222,6 +227,7 @@ fn options(field: &Field) -> Option<Vec<FieldOption>> {
         "Affects versions" | "Fix versions" => &["Autumn", "Hotfix", "Winter 2027", "Spring 2027"],
         "Components" => &["Cupboard", "Fridge", "Sink", "Stove", "Table"],
         "Rooms" => &["Kitchen", "Living room", "Tea room"],
+        "Flagged" => &["Impediment"],
         "Severity" => &["Harmless", "Annoying", "Critical"],
         "Approver groups" => &["Kitchen team", "Tea tasters"],
         "Kind of tea" => &["Black tea", "Green tea", "Herbal tea"],
@@ -280,16 +286,6 @@ pub(super) fn filled(number: usize, updated: Timestamp) -> Vec<FilledField> {
             FieldValue::Unreadable,
         ));
     }
-    if number % 9 == 4 {
-        filled.push(FilledField {
-            field: Field {
-                id: FLAG.into(),
-                name: "Flagged".into(),
-                kind: FieldType::Choices,
-            },
-            value: FieldValue::Choices(vec![choice("Impediment")]),
-        });
-    }
     sort(&mut filled);
     filled
 }
@@ -320,6 +316,7 @@ fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue>
         }
         ("fixVersions", _) if number % 37 == 21 => choices(&["Hotfix"]),
         ("fixVersions", _) if number < 160 && is_filled(2) => choices(&["Winter 2027"]),
+        (FLAG, _) if number % 9 == 4 => choices(&["Impediment"]),
         ("customfield_103", _) if is_filled(0) => choices(&["Kitchen", "Tea room"]),
         ("customfield_104", _) => choices(&[["Harmless", "Annoying", "Critical"][number % 3]]),
         (_, FieldType::Number) if is_filled(1) => {

@@ -11,7 +11,10 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
-    fields::{share_form, share_status_options, shared_form, shared_tabs},
+    fields::{
+        Impediment, flag_form_of, impediments, issues_with_flag_form, share_form,
+        share_status_options, shared_form, shared_tabs,
+    },
     json,
     list_fields::{fields_to_load, flags, has_watching, path_of},
     lists::{account, keep},
@@ -19,8 +22,8 @@ use super::{
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
 };
 use crate::{
-    change::{Audience, Change, Edit},
-    fields::Options,
+    change::{Audience, Change, Edit, contains},
+    fields::{FieldValue, Options},
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, OwnComments,
         Person, Search, Transition, WebLink,
@@ -510,11 +513,28 @@ pub(super) fn save_all(
     db: &Connection,
     issues: &[IssueDetails],
 ) -> Result<BTreeSet<String>, StoreError> {
+    let flags = if issues.iter().any(|details| details.form().is_some()) {
+        flags(db)?
+    } else {
+        Vec::new()
+    };
+    let before = impediments(db, &flags)?;
     let mut changed = BTreeSet::new();
     for details in issues {
         if save_issue(db, details)? {
             changed.insert(details.issue.id.clone());
         }
+    }
+    // A form is also about all other issues of the same project and type.
+    let after = impediments(db, &flags)?;
+    let forms = issues
+        .iter()
+        .filter_map(|details| flag_form_of(&details.issue));
+    let forms: BTreeSet<_> = forms
+        .filter(|form| before.get(form) != after.get(form))
+        .collect();
+    if !forms.is_empty() {
+        changed.extend(issues_with_flag_form(db, &forms)?);
     }
     Ok(changed)
 }
@@ -546,7 +566,11 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             None
         }
     };
-    let fields = add_chosen_fields(db, details)?;
+    let mut fields = add_chosen_fields(db, details)?;
+    let is_locked = is_locked(db, details)?;
+    if fields.is_locked != is_locked {
+        fields.to_mut().is_locked = is_locked;
+    }
     let mut upsert = db.prepare_cached(
         "INSERT INTO issues (id, key, summary, status, priority, assignee, updated_ms, fields)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -611,6 +635,22 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
         ])?;
     }
     Ok(rows > 0)
+}
+
+/// What the form of the issue says, or what is known about this version of it. Answers for lists do
+/// not have the form.
+fn is_locked(db: &Connection, details: &IssueDetails) -> Result<bool, StoreError> {
+    let issue = &details.issue;
+    if let Some(form) = details.form().filter(|_| details.is_current()) {
+        return Ok(!form.can_edit);
+    }
+    let mut known = db.prepare_cached(
+        "SELECT 1 FROM issues WHERE id = ?1 AND updated_ms = ?2 AND fields ->> '$.isLocked'",
+    )?;
+    Ok(
+        issue.fields.is_locked
+            || known.exists(params![issue.id, issue.updated.as_millisecond()])?,
+    )
 }
 
 /// An answer with all fields also has those that the user has chosen for lists. In all others, they
@@ -824,7 +864,8 @@ pub(super) fn read_issues(
     Ok(issues)
 }
 
-/// `show_changes` fills in `is_mine` and `is_flagged`, because they depend on unsent changes too.
+/// `show_changes` fills in `is_mine`, `is_flagged` and `impediment`, because they depend on unsent
+/// changes too.
 fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
     let fields: Option<Fields> = read_json(row, "fields")?;
     Ok(Issue {
@@ -838,6 +879,7 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
         is_mine: false,
         in_sprint: row.get("in_sprint")?,
         is_flagged: false,
+        impediment: None,
         is_complete: fields.is_some(),
         fields: fields.unwrap_or_default(),
     })
@@ -846,15 +888,28 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
 /// What the site says about all of its issues.
 struct Site {
     flags: Vec<String>,
+    impediments: HashMap<String, Impediment>,
     has_watching: bool,
 }
 
 impl Site {
     fn read(db: &Connection) -> Result<Self, StoreError> {
+        let flags = flags(db)?;
         Ok(Self {
-            flags: flags(db)?,
+            impediments: impediments(db, &flags)?,
+            flags,
             has_watching: has_watching(db)?,
         })
+    }
+
+    fn impediment_of(&self, issue: &Issue) -> Option<bool> {
+        if self.impediments.is_empty() {
+            return None;
+        }
+        let Impediment { field, option } = self.impediments.get(&flag_form_of(issue)?)?;
+        // Missing while the field is not loaded.
+        let value = issue.fields.others.get(&field.id)?;
+        Some(matches!(value, Some(FieldValue::Choices(chosen)) if contains(chosen, option)))
     }
 }
 
@@ -870,6 +925,7 @@ fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, site: &Site
         .flags
         .iter()
         .any(|id| matches!(others.get(id), Some(Some(_))));
+    issue.impediment = site.impediment_of(issue);
     if !site.has_watching {
         issue.fields.watching = None;
     }
