@@ -336,6 +336,7 @@ pub fn attach(
 ) -> Result<Changed, StoreError> {
     let created = Timestamp::now();
     let id = format!("new-{}", created.as_nanosecond());
+    let media_id = Some(media_id(&id));
     let size = fs::metadata(path)?.len();
     // The demo has no Jira to download the file again.
     if size > MOST_BYTES {
@@ -352,7 +353,7 @@ pub fn attach(
         author_id: Some(me().id),
         created,
         is_image: is_image("", name),
-        media_id: None,
+        media_id,
     };
     let result = store.change_content(ACCOUNT, issue_id, |content| {
         content.get_or_insert_default().attachments.push(attachment);

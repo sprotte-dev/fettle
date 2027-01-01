@@ -219,6 +219,8 @@ const freshBackend = () => ({
   /** Runs before a file or a link is changed, which waits for a promise. */
   onSend: (): unknown => undefined,
   uploadOutcome: { result: "attached" } as UploadOutcome,
+  /** Whether Jira tells how texts refer to attachments. */
+  hasMediaIds: true,
   /** Whether no other app has a deleted file open. */
   isCopyGone: true,
   /** What was attached: the issue, the name and the content. */
@@ -471,6 +473,14 @@ async function answerContent(command: string, payload: Payload) {
       backend.contents[issueId] = { ...others, attachments: [...attachments, added] };
       return backend.uploadOutcome;
     }
+    case "find_attached_picture": {
+      backend.requests.push([command, issueId, payload.name]);
+      const { attachments } = contentOf(issueId);
+      const found = attachments.find(({ name }) => name === payload.name);
+      return found
+        ? { id: found.id, mediaId: backend.hasMediaIds ? `media ${found.id}` : null }
+        : null;
+    }
     case "load_web_links": {
       const webLinks = backend.webLinks[id];
       if (webLinks instanceof Error) throw webLinks.message;
@@ -696,6 +706,7 @@ async function answer(command: string, payload: Payload) {
       "save_attachment",
       "delete_attachment",
       "begin_upload",
+      "find_attached_picture",
       "create_release",
       "change_release",
       "delete_release",
@@ -1075,6 +1086,12 @@ export function useBackend() {
       unobserve() {}
       disconnect() {}
     };
+    // jsdom loads no images.
+    HTMLImageElement.prototype.decode = async () => {};
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { value: 640 });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", { value: 400 });
+    URL.createObjectURL = (file) => `blob:${(file as File).name}`;
+    URL.revokeObjectURL = () => {};
     HTMLElement.prototype.showPopover = function () {
       this.style.display = "block";
     };
@@ -1150,3 +1167,17 @@ export async function openIssue() {
 }
 
 export const selected = () => screen.getByRole("option", { selected: true }).textContent;
+
+/** What the browser reports for files that are dragged or pasted. */
+export const transfer = (files: File[], text = "") => ({
+  types: text ? ["text/plain", "Files"] : ["Files"],
+  getData: (type: string) => (type === "text/plain" ? text : ""),
+  items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
+});
+
+/** A promise that the test decides about. */
+export function pause() {
+  let resume = () => {};
+  const promise = new Promise<void>((resolve) => (resume = resolve));
+  return { promise, resume: () => act(async () => resume()) };
+}

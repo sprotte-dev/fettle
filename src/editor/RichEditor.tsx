@@ -10,6 +10,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type ReactPortal,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -22,6 +23,8 @@ import { linkAddress, linkAt, setLink } from "./commands";
 import { isSame } from "./document";
 import type { EditorProps } from "./Editor";
 import { LINK_SIZE, LinkDialog } from "./LinkDialog";
+import { insertPictures } from "./paste";
+import { pastedFiles, pictureName } from "./pictures";
 import { newId, schema } from "./schema";
 import { newState } from "./state";
 import { Toolbar } from "./Toolbar";
@@ -34,7 +37,7 @@ const EMPTY = schema.nodes.paragraph.create();
 
 export function RichEditor(props: EditorProps) {
   const { ref, label, placeholder, value, people, isReadOnly, fallback, children } = props;
-  const { takesFocus, clicked } = props;
+  const { takesFocus, clicked, pictures } = props;
   const place = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const mounted = useRef<EditorView>(null);
@@ -49,9 +52,9 @@ export function RichEditor(props: EditorProps) {
   const [isFocused, setIsFocused] = useState(false);
   const mentions = useMentions(view, state, people, isFocused);
 
-  function showKept(node: AdfNode, place: HTMLElement) {
+  function showIn(place: HTMLElement, content: ReactNode) {
     setKept((kept) =>
-      new Map(kept).set(place, createPortal(<RichText node={node} />, place, newId())),
+      new Map(kept).set(place, createPortal(content, place, kept.get(place)?.key ?? newId())),
     );
     return () =>
       setKept((kept) => {
@@ -60,6 +63,12 @@ export function RichEditor(props: EditorProps) {
         return others;
       });
   }
+  const showKept = useEffectEvent((node: AdfNode, place: HTMLElement) =>
+    showIn(place, <RichText node={node} />),
+  );
+  const showPicture = useEffectEvent((node: AdfNode, place: HTMLElement) =>
+    showIn(place, pictures ? pictures.show(node) : <RichText node={node} />),
+  );
 
   const editLink = (view: EditorView) =>
     setLinkDialog(besideLine(view, view.state.selection.from, LINK_SIZE.height));
@@ -102,6 +111,23 @@ export function RichEditor(props: EditorProps) {
     if (undoDepth(view.state) > 0) linkAddress(view.state, view.dispatch);
   }
 
+  const onPaste = useEffectEvent((view: EditorView, event: ClipboardEvent) => {
+    const nodes = (view.editable && pictures?.add(pastedFiles(event.clipboardData))) || [];
+    if (nodes.length === 0) return false;
+    event.preventDefault();
+    insertPictures(view, nodes);
+    return true;
+  });
+
+  function removePicture(name: string) {
+    const { tr, doc } = view!.state;
+    doc.descendants((node, position) => {
+      const isIt = node.type === schema.nodes.picture && pictureName(node.attrs.node) === name;
+      if (isIt) tr.deleteRange(tr.mapping.map(position), tr.mapping.map(position + node.nodeSize));
+    });
+    view!.dispatch(tr);
+  }
+
   const onBlur = useEffectEvent((view: EditorView) => {
     setIsFocused(false);
     finishAddress(view);
@@ -139,12 +165,13 @@ export function RichEditor(props: EditorProps) {
       { mount: place.current! },
       {
         state: newState(doc),
-        nodeViews: views(showKept),
+        nodeViews: views(showKept, showPicture),
         scrollThreshold: SCROLL_SPACE,
         scrollMargin: SCROLL_SPACE,
         dispatchTransaction: (tr) => update(view, view.state.apply(tr)),
         handleKeyDown: onKeyDown,
         handleDOMEvents: {
+          paste: onPaste,
           blur: onBlur,
           focus(view) {
             setIsFocused(true);
@@ -190,6 +217,18 @@ export function RichEditor(props: EditorProps) {
     mounted.current = view;
     setEditor({ view, state: view.state });
   }, [value]);
+
+  const finish = pictures?.finish;
+  useLayoutEffect(() => {
+    if (!finish || !view || view.isDestroyed) return;
+    const { tr, doc } = view.state;
+    doc.descendants((node, position) => {
+      const finished = node.type === schema.nodes.picture && finish(node.attrs.node);
+      if (finished) tr.setNodeAttribute(position, "node", finished);
+    });
+    // Undoing brings the placeholder back at most for a moment.
+    if (tr.docChanged) view.dispatch(tr.setMeta("addToHistory", false));
+  }, [view, state?.doc, finish]);
 
   const actions = use(ActionsContext);
   // Only now, all parts have their size.
@@ -264,6 +303,7 @@ export function RichEditor(props: EditorProps) {
       {isUnsafe && fallback}
       {[...kept.values()]}
       <div ref={footer} className="editor-footer">
+        {view && pictures?.report({ remove: removePicture, focus: () => view.focus() })}
         {children}
         {state && !isReadOnly && (
           <Toolbar

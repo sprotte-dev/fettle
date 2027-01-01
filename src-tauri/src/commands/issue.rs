@@ -1,12 +1,13 @@
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::{
-    change::{Changes, Draft, DraftField, Edit},
+    change::{Changes, Draft, DraftField, Edit, has_unfinished_picture},
     fields::{Field, FieldOption},
     issue::{Comment, HistoryEntry, Issue, IssueDetails, Person, Priority},
     store::Store,
     sync::lookup::Login,
 };
+use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::{LocalStore, is_demo, sync};
@@ -218,6 +219,14 @@ pub fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
     store.with(|store| store.changes())
 }
 
+/// Jira would refuse the whole text.
+pub fn expect_finished(text: &impl Serialize) -> Result<(), String> {
+    if has_unfinished_picture(text) {
+        return Err("A picture in this text is not attached yet. Wait for it or remove it.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn change_issue(
     store: State<LocalStore>,
@@ -227,6 +236,7 @@ pub fn change_issue(
     edit: Edit,
     before: Option<Edit>,
 ) -> Result<(), String> {
+    expect_finished(&edit)?;
     store.with(|store| store.change_for(account, id, edit, before))?;
     background.issue_changed();
     Ok(())

@@ -63,7 +63,7 @@
   text-overflow: ellipsis;
 }
 
-:is(.file-button, .picture, .files) svg {
+:is(.file-button, .picture, .files, .added-picture) svg {
   flex-shrink: 0;
   width: 16px;
   height: 16px;

@@ -586,6 +586,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                         })}
                         canEdit={false}
                         isRequired
+                        takesPictures
                         isEditing={isOpen}
                         onEdit={() => editComment(comment.id)}
                         onLeave={leaveText}

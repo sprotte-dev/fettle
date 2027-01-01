@@ -80,6 +80,11 @@ impl Login {
         Ok(found)
     }
 
+    /// How texts refer to an attachment. `None` when Jira does not tell.
+    pub async fn media_id(&self, attachment_id: &str) -> Result<Option<String>, JiraError> {
+        self.jira.media_id(attachment_id).await
+    }
+
     pub async fn download(
         &self,
         attachment: &Attachment,
