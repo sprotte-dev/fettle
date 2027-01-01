@@ -166,13 +166,15 @@ impl FieldMeta {
         if !needed.iter().all(can) {
             field.kind = FieldType::Other;
         }
+        let allowed: Vec<_> = self.allowed_values.iter().filter_map(option).collect();
+        let has_retired_options = allowed.len() < self.allowed_values.len();
         if field.kind != FieldType::Other && !self.allowed_values.is_empty() {
-            let allowed = self.allowed_values.iter().filter_map(option).collect();
             options.insert(field.id.clone(), allowed);
         }
         FormField {
             field,
             is_required: self.required,
+            has_retired_options,
         }
     }
 }
@@ -995,6 +997,8 @@ mod tests {
             ]
         );
         assert!(form.fields[0].is_required);
+        let retired: Vec<_> = form.fields.iter().map(|f| f.has_retired_options).collect();
+        assert_eq!(retired, [false, true, false, false]);
         let options = form.options.unwrap();
         assert_eq!(options["customfield_1"].len(), 1);
         assert_eq!(options["customfield_3"][0].below[0].name, "Sencha");

@@ -444,8 +444,15 @@ impl Syncer {
                 Edit::Watching(is_watching) => self.jira.watch(id, user_id, *is_watching).await,
                 edit => self.jira.edit(id, edit).await,
             };
-            confirm(&self.jira, id, &change.edit, sent).await?;
-            return Ok(Some(Outcome::Applied(None)));
+            return match confirm(&self.jira, id, &change.edit, sent).await {
+                Ok(()) => Ok(Some(Outcome::Applied(None))),
+                // Its form can say that Jira lets the user change nothing.
+                Err(error) if error.is_refusal() => Ok(Some(Outcome::Rejected {
+                    rejection: Arrival::Nothing.explain(error),
+                    current: Some(Box::new(current)),
+                })),
+                Err(error) => Err(error.into()),
+            };
         };
         // The user may have picked from an outdated list.
         let transition = match transition_to(&current, new) {

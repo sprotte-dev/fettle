@@ -106,6 +106,7 @@ pub(super) fn form(project: &Project) -> Form {
     let fields = all(project).chain([reporter]).map(|field| FormField {
         // Some projects also need a reporter.
         is_required: field.name == "Severity" || field.id == REPORTER && project.key == "TEA",
+        has_retired_options: false,
         field,
     });
     let options = all(project).filter_map(|field| Some((field.id.clone(), options(&field)?)));
@@ -138,6 +139,7 @@ pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options
     let due = FormField {
         field: Field::due("Due date".into()),
         is_required: false,
+        has_retired_options: false,
     };
     let fields = form.fields.into_iter().chain([due]);
     // Whoever creates an issue is its reporter.
@@ -184,6 +186,7 @@ pub(super) fn for_review(number: usize) -> Vec<FormField> {
         fields.push(FormField {
             field,
             is_required: false,
+            has_retired_options: false,
         });
     }
     for field in &mut fields {

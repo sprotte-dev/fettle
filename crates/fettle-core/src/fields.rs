@@ -244,6 +244,9 @@ pub struct FormField {
     pub field: Field,
     /// It must not be empty.
     pub is_required: bool,
+    /// Jira has named options that nobody should choose any more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_retired_options: bool,
 }
 
 /// How Jira stores a field. The value alone does not tell.

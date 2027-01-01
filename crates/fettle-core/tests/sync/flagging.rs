@@ -1,7 +1,8 @@
 //! Flagging issues as an impediment, with a simulated Jira.
 
 use fettle_core::{
-    change::{Changes, Edit},
+    change::{Changes, Edit, EntriesEdit},
+    fields::Choice,
     store::StoreError,
     sync::Syncer,
 };
@@ -158,7 +159,7 @@ async fn the_last_choice_also_wins_over_another_change_of_the_field() {
     let Edit::Entries(mut both) = setup.store().flag_edit("1", false).unwrap() else {
         panic!("the field has several options");
     };
-    both.added = vec![fettle_core::fields::Choice {
+    both.added = vec![Choice {
         id: "10020".into(),
         name: "Waiting".into(),
     }];
@@ -221,6 +222,21 @@ async fn nobody_can_flag_what_fettle_is_not_sure_about() {
         },
         FakeJira {
             flag_options: vec![IMPEDIMENT, ("10020", IMPEDIMENT.1)],
+            ..jira()
+        },
+        // The only one that is left can mean something else.
+        FakeJira {
+            flag_meta: Some((
+                "allowedValues",
+                json!([
+                    { "id": "10019", "value": "Impediment", "disabled": true },
+                    { "id": "10020", "value": "Waiting" },
+                ]),
+            )),
+            ..jira()
+        },
+        FakeJira {
+            flag_meta: Some(("required", json!(true))),
             ..jira()
         },
         // Two fields can be the one for flags.
@@ -296,33 +312,95 @@ async fn the_form_of_one_issue_tells_the_lists_of_all_others_like_it() {
 
 #[tokio::test]
 async fn learns_what_version_0_7_0_has_not_saved() {
-    let (setup, _) = loaded(FakeJira {
-        locked: vec![1],
+    let (setup, syncer) = loaded(FakeJira {
+        locked: vec![1, 3],
         issues: vec![
             with_kind(mine(1), "1", Value::Null),
-            with_kind(someone_elses(2), "2", Value::Null),
+            with_kind(someone_elses(2), "1", Value::Null),
+            with_kind(someone_elses(3), "2", Value::Null),
         ],
         ..jira()
     })
     .await;
+    // The user has opened the locked one.
+    let opened = syncer.login().unwrap().issue("1").await.unwrap();
+    opened.save(&mut setup.store()).unwrap();
     let as_before = "DELETE FROM choices WHERE what LIKE 'edit form flags %';
         UPDATE issues SET fields = json_remove(fields, '$.isLocked')";
     setup.connection().execute_batch(as_before).unwrap();
-    // The saved page of the first one still says that it is locked.
-    assert_eq!(setup.details("1").issue.impediment, None);
-    assert!(setup.store().flag_edit("1", true).is_err());
-    assert_eq!(shown(&setup), [(false, None); 2]);
+    assert_eq!(shown(&setup), [(false, None); 3]);
 
-    let mut syncer = setup.syncer();
-    sync(&mut syncer).await;
-    load_all(&mut syncer, None).await;
-    assert_eq!(shown(&setup), [(false, None), (false, Some(false))]);
+    // Only the second one has to be loaded for the form of the first two.
+    let opened = syncer.login().unwrap().issue("2").await.unwrap();
+    opened.save(&mut setup.store()).unwrap();
+    assert_eq!(
+        shown(&setup),
+        [(false, None), (false, Some(false)), (false, None)]
+    );
 
-    // The answer about the locked one is known now, so the next start does not ask again.
-    let path = "/rest/api/3/issue/1";
+    // Once Jira has said again that the third one is locked, the next start does not ask.
+    restart_and_load(&setup).await;
+    let path = "/rest/api/3/issue/3";
     let asked = setup.requests_to(path).await;
+    restart_and_load(&setup).await;
+    assert_eq!(setup.requests_to(path).await, asked);
+}
+
+async fn restart_and_load(setup: &Setup) {
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
     load_all(&mut syncer, None).await;
-    assert_eq!(setup.requests_to(path).await, asked);
+}
+
+#[tokio::test]
+async fn a_refusal_shows_what_jira_does_not_allow() {
+    let (setup, mut syncer) = loaded(jira()).await;
+    setup.change(|jira| {
+        jira.locked = vec![2];
+        jira.refusal = Some("It is closed.");
+    });
+    flag(&setup, "2", true);
+    syncer.sync().await.unwrap();
+    assert_eq!(shown(&setup), [(false, Some(false)), (false, None)]);
+
+    // The same form is about the other one.
+    setup.change(|jira| {
+        jira.locked.clear();
+        jira.flag_options = vec![("10020", "Waiting"), ("10021", "Ill")];
+    });
+    syncer.take_changed();
+    flag(&setup, "1", true);
+    syncer.sync().await.unwrap();
+    assert!(syncer.take_changed().issues.contains("2"));
+    assert_eq!(shown(&setup), [(false, None); 2]);
+}
+
+#[tokio::test]
+async fn entries_that_a_later_change_needs_are_still_sent() {
+    let (setup, _) = loaded(jira()).await;
+    let Edit::Entries(edit) = setup.store().flag_edit("1", true).unwrap() else {
+        panic!("the field has several options");
+    };
+    let change = |added: &[&str], removed: &[&str]| {
+        let choices = |ids: &[&str]| {
+            let ids = ids.iter().map(|id| (*id).to_owned());
+            ids.map(|id| Choice {
+                name: id.clone(),
+                id,
+            })
+            .collect()
+        };
+        let edit = Edit::Entries(EntriesEdit {
+            added: choices(added),
+            removed: choices(removed),
+            ..edit.clone()
+        });
+        setup.store().change("1", edit).unwrap();
+    };
+    // Without "b" in between, the field would be empty for a moment. Jira may not allow that.
+    change(&["b"], &[]);
+    change(&[], &["a"]);
+    change(&["c"], &[]);
+    change(&[], &["b"]);
+    assert_eq!(changes(&setup).waiting, 4);
 }

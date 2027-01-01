@@ -32,6 +32,9 @@ const FLAG_FORM_NAME: &str = "edit form flags";
 const FLAG_FORM: &str =
     "printf('edit form flags %s %s', fields ->> '$.project.id', fields ->> '$.kind.id')";
 
+/// The fields with several options, each with the one that flags an issue if it is a field for that.
+type FlagForm = Vec<(Field, Option<Choice>)>;
+
 /// The option that flags an issue, and its field.
 #[derive(PartialEq)]
 pub(super) struct Impediment {
@@ -171,21 +174,35 @@ pub(super) fn share_form(db: &Connection, details: &IssueDetails) -> Result<(), 
     let Some(form) = details.form().filter(|form| form.can_edit) else {
         return Ok(());
     };
-    if let (Some(options), Some(what)) = (&form.options, form_of(&details.issue)) {
-        save_choices(db, &what, &SavedForm { form, options })?;
+    let issue = &details.issue;
+    let (Some(options), Some(what), Some(flag_form)) =
+        (&form.options, form_of(issue), shared(FLAG_FORM_NAME, issue))
+    else {
+        return Ok(());
+    };
+    save_choices(db, &what, &SavedForm { form, options })?;
+    if choice::<FlagForm>(db, &flag_form)?.is_none() {
+        // Version 0.7.0 and older have not noted in the issues themselves which ones are locked.
+        db.execute(
+            &format!(
+                "UPDATE issues SET fields = json_set(fields, '$.isLocked', json('true'))
+                 WHERE {FLAG_FORM} = ?1 AND EXISTS (
+                    SELECT 1 FROM issue_details WHERE issue_id = id AND details_ms >= updated_ms
+                    AND content ->> '$.form.canEdit' IS FALSE)"
+            ),
+            [&flag_form],
+        )?;
     }
-    if let (Some(options), Some(what)) = (&form.options, shared(FLAG_FORM_NAME, &details.issue)) {
-        // Every list needs this, and a form can have thousands of options. Which field is the one
-        // for flags can still be unknown. Jira does not let the user change one of another type.
-        let fields = form.fields.iter().map(|asked| &asked.field);
-        let fields = fields.filter(|field| field.kind == FieldType::Choices);
-        let fields = fields.map(|field| {
-            let options = options.get(&field.id);
-            (field, options.and_then(|options| impediment_in(options)))
-        });
-        save_choices(db, &what, &fields.collect::<Vec<_>>())?;
-    }
-    Ok(())
+    // Every list needs this, and a form can have thousands of options. Which field is the one for
+    // flags can still be unknown. Jira does not let the user change one of another type.
+    let fields = form.fields.iter();
+    let fields = fields.filter(|asked| asked.field.kind == FieldType::Choices);
+    let fields = fields.map(|asked| {
+        let options = options.get(&asked.field.id).filter(|_| !asked.is_required);
+        let option = options.and_then(|options| impediment_in(options, asked.has_retired_options));
+        (asked.field.clone(), option.cloned())
+    });
+    save_choices(db, &flag_form, &fields.collect::<FlagForm>())
 }
 
 pub(super) fn shared_tabs(
@@ -250,7 +267,7 @@ pub(super) fn impediments(
     let mut query =
         db.prepare_cached("SELECT what, choices FROM choices WHERE what GLOB 'edit form flags *'")?;
     let forms = query.query_map([], |row| {
-        let fields: Vec<(Field, Option<Choice>)> = read_json(row, "choices")?;
+        let fields: FlagForm = read_json(row, "choices")?;
         let mut fields = fields
             .into_iter()
             .filter(|(field, _)| flags.contains(&field.id));
@@ -277,8 +294,8 @@ pub(super) fn issues_with_flag_form(
 }
 
 /// The only option, or the one with Jira's own name if a site has added others.
-fn impediment_in(options: &[FieldOption]) -> Option<&Choice> {
-    let is_only = options.len() == 1;
+fn impediment_in(options: &[FieldOption], has_retired: bool) -> Option<&Choice> {
+    let is_only = options.len() == 1 && !has_retired;
     let options = options.iter().map(|option| &option.choice);
     let mut meant = options.filter(|option| is_only || option.name == IMPEDIMENT);
     let first = meant.next()?;

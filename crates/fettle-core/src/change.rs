@@ -342,6 +342,10 @@ impl Edit {
         }
     }
 
+    pub(crate) fn has_entries_of_same_field(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Entries(a), Self::Entries(b)) if a.field.id == b.field.id)
+    }
+
     /// Compares by ID, because names can be renamed at any time.
     pub(crate) fn is_same_value(&self, other: Option<&Self>) -> bool {
         match (self, other) {

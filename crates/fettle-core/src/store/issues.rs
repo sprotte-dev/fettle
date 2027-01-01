@@ -809,7 +809,7 @@ fn show_saved(
 
 /// The issue without the changes that Jira does not have yet.
 pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDetails>, StoreError> {
-    let mut details = db
+    let details = db
         .query_row(
             &format!(
                 "SELECT {LIST_COLUMNS}, {IN_SPRINT}, transitions, details_ms, description,
@@ -833,11 +833,6 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
             },
         )
         .optional()?;
-    if let Some(details) = &mut details {
-        // Version 0.7.0 and older have only saved the form.
-        details.issue.fields.is_locked |=
-            details.is_current() && details.form().is_some_and(|form| !form.can_edit);
-    }
     Ok(details)
 }
 

@@ -908,6 +908,7 @@ fn remembers_what_can_be_changed_until_the_issue_changes() {
                 kind: FieldType::Person,
             },
             is_required: false,
+            has_retired_options: false,
         }],
         can_edit: true,
     };
