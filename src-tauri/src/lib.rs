@@ -224,6 +224,7 @@ pub fn run() {
             issue::list_changes,
             issue::change_issue,
             issue::retry_change,
+            issue::expect_editable,
             issue::discard_change,
             issue::unfinished_fields,
             issue::read_draft,

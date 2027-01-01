@@ -559,6 +559,48 @@ async fn trying_a_text_again_keeps_a_newer_one_of_a_status_and_a_newer_decision_
 }
 
 #[tokio::test]
+async fn trying_a_status_again_keeps_a_newer_text_that_still_waits() {
+    let older = || to("3", vec![reviewer(me()), notes("Older")]);
+    for (newer, is_kept) in [
+        (to("2", vec![notes("Newer")]), true),
+        (Edit::from(&notes("Newer")), true),
+        // Nothing gets lost here, so the latest choice wins.
+        (to("2", vec![notes("Older")]), false),
+        (to("2", vec![reviewer(sam())]), false),
+    ] {
+        for was_attempted in [false, true] {
+            let (setup, mut syncer) = setup().await;
+            setup.change(|jira| jira.refusal = Some("Not today"));
+            change(&setup, older());
+            sync(&mut syncer).await;
+            setup.change(|jira| jira.refusal = None);
+            change(&setup, newer.clone());
+            if was_attempted {
+                lose_attempt(&setup);
+            }
+
+            let before = setup.store().changes().unwrap();
+            let id = before.rejected[0].id;
+            // Editing it would send it in place of the newer one as well.
+            let editable = setup.store().expect_editable(id);
+            assert_eq!(editable.is_err(), is_kept, "{newer:?}");
+            let again = setup.store().retry_change(id);
+            if is_kept {
+                assert!(matches!(again, Err(StoreError::TextWaiting)), "{newer:?}");
+                assert_eq!(setup.store().changes().unwrap(), before);
+                sync(&mut syncer).await;
+                assert_eq!(in_jira(&setup).2, json!("Newer"));
+            } else {
+                again.unwrap();
+                sync(&mut syncer).await;
+                assert!(is_settled(&setup), "{newer:?}");
+                assert_eq!(in_jira(&setup), ("3".into(), json!(ME), json!("Older")));
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn trying_a_status_without_fields_again_does_not_vanish() {
     let (setup, _) = setup().await;
     setup.store().change("1", to("2", vec![])).unwrap();

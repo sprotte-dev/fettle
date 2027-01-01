@@ -249,6 +249,8 @@ const freshBackend = () => ({
   loadError: undefined as string | undefined,
   /** Makes `save_draft` fail. */
   draftError: undefined as string | undefined,
+  /** Makes `expect_editable` fail. */
+  textWaiting: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
   /** Run before an edit or a draft is saved, which waits for a promise. */
@@ -864,6 +866,9 @@ async function answer(command: string, payload: Payload) {
       if (JSON.stringify(edit.value).includes("Too much")) throw "The disk is full";
       backend.before.push(payload.before);
       return save(id, edit);
+    case "expect_editable":
+      if (backend.textWaiting) throw backend.textWaiting;
+      return;
     case "retry_change":
     case "discard_change": {
       backend.requests.push([command, id]);

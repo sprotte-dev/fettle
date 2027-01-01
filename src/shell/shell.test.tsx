@@ -742,6 +742,34 @@ test("turns a rejected text into a draft again instead of losing it", async () =
   });
 });
 
+test.each<[string, Edit]>([
+  ["text", { field: "summary", value: "Older" }],
+  [
+    "status",
+    {
+      field: "status",
+      value: {
+        ...STATUSES[2],
+        fields: [
+          { id: "11", name: "Notes", type: "text", value: { kind: "text", content: "Older" } },
+        ],
+      },
+    },
+  ],
+])("does not edit a rejected %s while a newer text waits", async (_, edit) => {
+  backend.changes = { waiting: 1, rejected: [rejection(edit, "No")] };
+  backend.transitions = [];
+  backend.textWaiting = "Another change to this text is still waiting to be sent.";
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+  await screen.findByText(backend.textWaiting);
+  expect(screen.queryByRole("button", { name: /^Change status/ })).toBeNull();
+  expect(backend.drafts).toEqual({});
+  expect(backend.requests).toEqual([]);
+});
+
 test("keeps a rejected text while there is another unsent one", async () => {
   backend.drafts["comment 2"] = { text: "Newer", before: null };
   backend.changes = {

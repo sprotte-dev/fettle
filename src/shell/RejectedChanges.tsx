@@ -1,6 +1,7 @@
 import { use, useState } from "react";
 import {
   discardChange,
+  expectEditable,
   openInJira,
   readIssue,
   retryChange,
@@ -92,6 +93,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }
 
   async function ask(transition: Transition, anchor: Element) {
+    await expectEditable(id);
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, statusForm(transition.to.id));
@@ -100,6 +102,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 
   /** Makes the text a draft again, so that the user can change it. */
   async function editAgain({ field, name = field, ...written }: Written) {
+    await expectEditable(id);
     const issue = await readIssue(issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, field);
