@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState, type DragEvent } from "react";
-import { filesIn } from "../editor/pictures";
+import { filesIn, mayHavePictures, takesPictures } from "../editor/pictures";
 import { useActions } from "../shared/actions";
 import { TEXT_FIELDS } from "../shared/keys";
 import { isDialogOpen } from "../shared/Popover";
@@ -10,7 +10,8 @@ const hasFiles = ({ types }: DataTransfer) => types.includes("Files");
 /**
  * Receives files that the user drops on the page of an issue or pastes while it is open. In a split
  * view, the half with the keys gets what is pasted. Spread
- * `page` on the page, and `cover` on something that lies on top of it while `isOver`.
+ * `page` on the page, and `cover` on something that lies on top of it while `isOver`. A text that can
+ * have pictures is not covered and takes them itself.
  */
 export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) => void) {
   const [isOver, setOver] = useState(false);
@@ -40,11 +41,11 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
       if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
-      setOver(true);
+      setOver(!mayHavePictures(event.dataTransfer) || !takesPictures(elementBelow(event)));
     },
     onDrop(event: DragEvent) {
       setOver(false);
-      if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
+      if (event.defaultPrevented || !hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       const { files, hasFolder } = filesIn(event.dataTransfer);
       onFiles(files, hasFolder);
@@ -54,6 +55,9 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
   const cover = { onDragLeave: () => setOver(false) };
   return { isOver, page, cover };
 }
+
+const elementBelow = ({ clientX, clientY }: DragEvent) =>
+  document.elementsFromPoint(clientX, clientY).find((element) => !element.matches(".drop-cover"));
 
 /** A file that is dropped anywhere else would replace the whole window. */
 export function useDropGuard() {

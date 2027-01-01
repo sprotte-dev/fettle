@@ -254,3 +254,52 @@ test("undoing and redoing a picture never brings back an unfinished one", async 
   within(field()).getByRole("img");
   expect(waits()).toBeNull();
 });
+
+/** jsdom has no layout, so the test says what is below the mouse, which is at its end. */
+function hold(place: HTMLElement, files: File[]) {
+  const dataTransfer = { ...transfer(files), dropEffect: "none" };
+  document.elementsFromPoint = () => [place];
+  document.elementFromPoint = () => place;
+  document.caretRangeFromPoint = () => {
+    const range = document.createRange();
+    range.selectNodeContents(place);
+    range.collapse();
+    return range;
+  };
+  fireEvent.dragOver(place, { dataTransfer });
+  return () => fireEvent.drop(place, { dataTransfer });
+}
+const cover = () => screen.queryByText("Drop to attach to DEMO-2");
+
+test("puts a dropped picture at the line that shows where it goes", async () => {
+  const user = await openIssue();
+  await user.keyboard("cFirst{Enter}Second");
+  const [first] = field().querySelectorAll("p");
+  const drop = hold(first, [picture()]);
+  expect(cover()).toBeNull();
+  expect(first.nextElementSibling?.className).toContain("drop-line");
+  drop();
+  expect(field().querySelector(".drop-line")).toBeNull();
+
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toContain("media new 0"));
+  await send(user);
+  await waitFor(() => expect(edits()).toHaveLength(1));
+  const content = [p("First"), shown("media new 0"), p("Second")];
+  expect(edits()).toMatchObject([["2", { value: { body: { content } } }]]);
+  expect(backend.attached).toHaveLength(1);
+});
+
+test("attaches what is dropped on a text that it cannot be in", async () => {
+  await openIssue();
+  hold(field(), [new File(["tea"], "menu.txt", { type: "text/plain" })])();
+  await waitFor(() => expect(backend.attached).toEqual([["2", "menu.txt", "tea"]]));
+  cleanup();
+
+  backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: null }));
+  await openIssue();
+  const drop = hold(field(), [picture()]);
+  expect(cover()).not.toBeNull();
+  drop();
+  await waitFor(() => expect(backend.attached).toHaveLength(2));
+  expect(waits()).toBeNull();
+});

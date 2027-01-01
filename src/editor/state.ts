@@ -4,6 +4,7 @@ import { history } from "prosemirror-history";
 import { keymap } from "prosemirror-keymap";
 import type { Node as EditorNode } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import { dropLine } from "./drop";
 import { KEYS, linkBeforeBreak, numbering } from "./commands";
 import { inserting } from "./paste";
 import { typing } from "./rules";
@@ -25,6 +26,7 @@ const linking = new Plugin({
 const plugins = [
   linking,
   inserting,
+  dropLine,
   typing,
   keymap(KEYS),
   keymap(baseKeymap),

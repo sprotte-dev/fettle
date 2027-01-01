@@ -1086,6 +1086,8 @@ export function useBackend() {
       unobserve() {}
       disconnect() {}
     };
+    // jsdom has no layout.
+    document.elementsFromPoint = () => [];
     // jsdom loads no images.
     HTMLImageElement.prototype.decode = async () => {};
     Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { value: 640 });

@@ -24,8 +24,9 @@ import { linkAddress, linkAt, setLink } from "./commands";
 import { isSame } from "./document";
 import type { EditorProps } from "./Editor";
 import { LINK_SIZE, LinkDialog } from "./LinkDialog";
+import { dropLine } from "./drop";
 import { insertPictures, withoutWaiting } from "./paste";
-import { pastedFiles, pictureName } from "./pictures";
+import { filesIn, pastedFiles, pictureName } from "./pictures";
 import { newId, schema } from "./schema";
 import { newState } from "./state";
 import { Toolbar } from "./Toolbar";
@@ -120,6 +121,18 @@ export function RichEditor(props: EditorProps) {
     return true;
   });
 
+  const onDrop = useEffectEvent((view: EditorView, event: DragEvent) => {
+    const place = dropLine.getState(view.state);
+    if (typeof place !== "number" || !event.dataTransfer) return false;
+    const { files, hasFolder } = filesIn(event.dataTransfer);
+    const nodes = (!hasFolder && pictures?.add(files)) || [];
+    if (nodes.length === 0) return false;
+    event.preventDefault();
+    insertPictures(view, nodes, place);
+    view.focus();
+    return true;
+  });
+
   const transformPasted = useEffectEvent((slice: Slice) =>
     pictures ? slice : withoutWaiting(slice),
   );
@@ -178,6 +191,7 @@ export function RichEditor(props: EditorProps) {
         handleKeyDown: onKeyDown,
         handleDOMEvents: {
           paste: onPaste,
+          drop: onDrop,
           blur: onBlur,
           focus(view) {
             setIsFocused(true);
@@ -305,7 +319,12 @@ export function RichEditor(props: EditorProps) {
         if (isCancel || event.defaultPrevented) event.stopPropagation();
       }}
     >
-      <div ref={place} className="editor-text rich-text" hidden={isUnsafe} />
+      <div
+        ref={place}
+        className="editor-text rich-text"
+        data-takes-pictures={(pictures?.isAllowed && !isReadOnly) || undefined}
+        hidden={isUnsafe}
+      />
       {isUnsafe && fallback}
       {[...kept.values()]}
       <div ref={footer} className="editor-footer">
