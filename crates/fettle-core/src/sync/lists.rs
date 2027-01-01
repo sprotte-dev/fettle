@@ -543,6 +543,9 @@ impl Syncer {
                 .save_site_fields(&fields.for_lists, &fields.flags)?;
             self.changed.extend(changed);
         }
+        if let Some(is_on) = unless_failed(self.jira.has_watching().await, &mut has_failed)? {
+            self.changed.extend(self.store.save_has_watching(is_on)?);
+        }
         self.lists.needs_choices = has_failed;
         Ok(true)
     }

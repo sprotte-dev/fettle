@@ -62,6 +62,7 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | L | Choose labels or add new ones |
 | D | Change the due date: click a day or type one, such as "fri", "31 jan" or "in 2 weeks" |
 | Shift+P | Change the parent |
+| Shift+S | Watch the issue, or stop watching it |
 | U | Open the parent |
 | E | Edit the summary of the open issue. Enter saves it. |
 | Shift+E | Edit the description, Cmd+Enter saves it |
@@ -80,7 +81,9 @@ The mouse works as well: click a value, the summary or the description to change
 
 ## Inbox
 
-The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, issues where someone has added you to a field for people such as a reviewer, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it in Jira. A mention counts everywhere, and so does being added to a field.
+The inbox has one row for every issue in which others have done something, however much it was. "For you" contains mentions, issues that were assigned to you or taken from you, issues where someone has added you to a field for people such as a reviewer, and comments and status changes on issues that you work on or have reported. "Also changed" has the rest: other changes on issues that you follow, and new issues in your projects. What you do yourself never appears, and neither does technical noise such as a new order on a board. You follow an issue when it is assigned to you, when you have reported it or when you watch it. A mention counts everywhere, and so does being added to a field.
+
+So you decide what lands here: press Shift+S on an issue to watch it or to stop, and the inbox follows with the next sync. News that are already there stay. An issue that is assigned to you or that you have reported stays in the inbox even if you do not watch it. Jira can also start watching for you, for example when you create an issue or write a comment.
 
 The fields that you have chosen for your lists matter here as well: "Also changed" tells you when someone changes one of them (except the parent) on an issue that you follow, and you also follow every issue that has you in one of them. With Reviewer in your lists, you hear about everything that you review.
 
@@ -163,6 +166,8 @@ The parent, a linked issue, a link to an issue in a text or a search result open
 A link in a text that leads to an issue of your Jira opens in Fettle, at the comment if it names one. A right-click on it offers Jira instead. A link to an attachment of the open issue shows the file. All other links open in the browser, also those to files of other issues.
 
 The page of an issue also shows its attachments, subtasks, linked issues and comments. A click on one shows it in Fettle: images, PDF files, CSV files as a table, Markdown with its formatting (up to 500,000 characters), and everything else that is text, such as logs or JSON (in color), up to 5 MB (50 MB for a PDF). From there, or with a right-click on the attachment, save the file in Downloads or open it in its default app. That is also what Fettle offers for files without a preview. Everything that could be a program is never opened, Fettle only shows it in its folder. To attach files, drop them on the page or paste them. If an upload fails, only you can start it again. If Fettle is closed during an upload, it names the file at the next start, because the file may or may not have arrived. Attachments, links, older comments and the history need a connection, but files you have looked at stay on your computer, up to 500 MB. An image that Fettle cannot match with certainty shows its name and opens Jira instead.
+
+The eye at the top shows how many people watch the issue, and it is colored when you are one of them. A click or Shift+S changes that, and so does the right-click menu in lists and on boards. Whoever watches an issue gets Jira's own notifications about it, and [your inbox](#inbox) follows it too. If the administrators of your Jira have turned off watching, Fettle shows nothing of this.
 
 Below that, "Activity" has the comments. "History" shows who has changed what since the issue was created, with the value before and after, and "All" puts both in one order. The latest is at the bottom, where you write a comment. Replies are below the comment that they reply to, as in Jira, so a new one can be further up. To write one, rest on a comment and click "Reply", or press Shift+C and choose the comment. A reply to a reply goes into the same thread, because Jira has only one level. You can reply to your own new comment as soon as Jira has it.
 

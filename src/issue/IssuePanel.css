@@ -60,6 +60,17 @@
   color: var(--patina);
 }
 
+.issue-panel .toolbar .watch {
+  grid-auto-flow: column;
+  gap: 5px;
+  width: auto;
+  padding: 0 5px;
+}
+
+.issue-panel .toolbar .watch[data-watching] {
+  color: var(--patina);
+}
+
 .issue {
   container: issue / size;
   flex: 1;

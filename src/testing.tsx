@@ -95,6 +95,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     project: null,
     isComplete: true,
     hasCustomers: false,
+    watching: { isWatching: false, count: 2 },
     others: {},
   };
 }
@@ -152,6 +153,7 @@ const freshBackend = () => ({
   projects: [] as ProjectChoice[],
   /** All fields that lists can show. */
   listFields: [] as ListField[],
+  hasWatching: true,
   session: SESSION,
   /** The one that is in use. */
   token: "",
@@ -516,6 +518,10 @@ async function save(id: string, edit: Edit) {
       const value = edit.field === "field" ? edit.value.value : withEntries(before, edit.value);
       return { ...issue, others: { ...issue.others, [fieldId]: value } };
     }
+    if (edit.field === "watching") {
+      const count = issue.watching!.count + (edit.value ? 1 : -1);
+      return { ...issue, watching: { isWatching: edit.value, count } };
+    }
     if (edit.field === "labels") {
       const { added, removed } = edit.value;
       const labels = issue.labels.filter((label) => !removed.includes(label));
@@ -709,6 +715,8 @@ async function answer(command: string, payload: Payload) {
     case "delete_release":
     case "count_unresolved":
       return answerReleases(command, payload);
+    case "has_watching":
+      return backend.hasWatching;
     case "list_fields":
       return backend.listFields;
     case "choose_field":

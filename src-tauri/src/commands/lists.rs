@@ -77,6 +77,12 @@ pub fn list_fields(store: State<LocalStore>) -> Result<Vec<FieldChoice>, String>
     store.with(|store| store.list_fields())
 }
 
+/// Whether people can watch the issues of the site.
+#[tauri::command(async)]
+pub fn has_watching(store: State<LocalStore>) -> Result<bool, String> {
+    store.with(|store| store.has_watching())
+}
+
 #[tauri::command(async)]
 pub fn choose_field(
     app: AppHandle,

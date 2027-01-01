@@ -62,9 +62,22 @@ pub struct Fields {
     pub project: Option<Project>,
     /// Whether customers can see the issue and its comments. `None` when Jira has not said so yet.
     pub has_customers: Option<bool>,
+    /// `None` when Jira does not say so, or when nobody can watch issues on this site.
+    pub watching: Option<Watching>,
     /// The fields without a place of their own that the user has chosen for lists.
     #[serde(deserialize_with = "read_values")]
     pub others: ListValues,
+}
+
+/// Jira tells everyone who watches an issue about its changes, and the inbox follows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watching {
+    /// Whether the user does.
+    pub is_watching: bool,
+    /// How many people do, including the user.
+    #[serde(alias = "watchCount")]
+    pub count: u32,
 }
 
 /// The type of an issue, such as bug or story.

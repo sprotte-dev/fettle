@@ -234,6 +234,8 @@ function describe({ edit, hasArrived }: RejectedChange) {
       return edit.value ? `Due date not changed to ${edit.value}.` : "Due date not removed.";
     case "parent":
       return edit.value ? `Not moved to ${edit.value.key}.` : "Parent not removed.";
+    case "watching":
+      return edit.value ? "Not watching this issue." : "Still watching this issue.";
     case "entries":
       return `${edit.value.name} not changed.`;
     case "field": {

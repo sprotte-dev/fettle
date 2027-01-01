@@ -511,9 +511,20 @@ fn add(
             (Edit::Status(new), None) => {
                 edit.is_in(&details) && (new.fields.is_empty() || details.is_current())
             }
+            // A comment in between can change it.
+            (Edit::Watching(_), _) => false,
             _ => true,
         };
         comes_anyway && edit.is_same_value(before)
+    };
+    let replaced = match replaced {
+        // Jira lets people watch what they comment on, so the last choice has to come after a
+        // comment that was written in between.
+        Some(replaced) if matches!(new.edit, Edit::Watching(_)) => {
+            db.execute("DELETE FROM changes WHERE id = ?1", [replaced.id])?;
+            None
+        }
+        replaced => replaced,
     };
     if let Some(replaced) = replaced {
         let mut before = replaced.before;

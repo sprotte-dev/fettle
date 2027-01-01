@@ -101,6 +101,7 @@ import {
   listKey,
   Memory,
   MemoryContext,
+  saveEdit,
   useChanged,
   useEdited,
   useSaved,
@@ -442,6 +443,10 @@ function Window({ savers, session, isNew }: Props) {
         queueMicrotask(() => changeTabs((tabs) => leaveGoneIssue(tabs, id)));
       },
       create: (parent) => setCreating({ parent }),
+      watch({ id, key }, isWatching) {
+        const saving = saveEdit(memory.account, id, { field: "watching", value: isWatching });
+        void common.tell(saving, `${isWatching ? "Watching" : "No longer watching"} ${key}`);
+      },
       showMenu: (issue, anchor) => setMenu({ issue, anchor }),
       tell: (work, done?: string) =>
         work.then(

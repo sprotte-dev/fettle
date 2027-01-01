@@ -32,6 +32,9 @@ pub enum Edit {
     Labels(LabelChange),
     Due(Option<Date>),
     Parent(Option<Parent>),
+    /// Whether the user watches the issue. Jira also decides this on its own, for example after a
+    /// comment, so the latest choice always gets sent and nothing counts as a conflict.
+    Watching(bool),
     /// A field that Fettle only knows by its type, or the reporter.
     Field(FieldEdit),
     /// The same for a field that can contain several values.
@@ -316,7 +319,9 @@ impl Edit {
             }),
             // The saved issue does not have all comments, so only a request for this one can tell.
             Self::CommentText(_) => return None,
-            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) | Self::Watching(_) => {
+                return None;
+            }
         })
     }
 
@@ -364,6 +369,7 @@ impl Edit {
                 a.id == b.id && a.body.as_ref().map(essence) == b.body.as_ref().map(essence)
             }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
+            (Self::Watching(a), Some(Self::Watching(b))) => a == b,
             (Self::Field(a), Some(Self::Field(b))) => {
                 a.field.id == b.field.id && is_same_content(a.value.as_ref(), b.value.as_ref())
             }
@@ -387,6 +393,10 @@ impl Edit {
                 let entries = entries_in(details, field);
                 added.iter().all(|entry| contains(&entries, entry))
                     && !removed.iter().any(|entry| contains(&entries, entry))
+            }
+            Self::Watching(is_watching) => {
+                let watching = details.issue.fields.watching;
+                watching.is_some_and(|now| now.is_watching == *is_watching)
             }
             _ => self.is_same_value(self.current(details).as_ref()),
         }
@@ -467,6 +477,15 @@ impl Edit {
             Self::Entries(edit) => {
                 if let Some(known) = issue.fields.others.get_mut(&edit.field.id) {
                     *known = edit.apply_to(known.as_ref());
+                }
+            }
+            Self::Watching(is_watching) => {
+                if let Some(now) = &mut issue.fields.watching
+                    && now.is_watching != *is_watching
+                {
+                    now.is_watching = *is_watching;
+                    let change = if *is_watching { 1 } else { -1 };
+                    now.count = now.count.saturating_add_signed(change);
                 }
             }
             Self::Comment(_) | Self::CommentText(_) | Self::Description(_) => {}

@@ -70,6 +70,8 @@ export interface Shell {
    * for the field first.
    */
   pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
+  /** Lets the user watch the issue, or stop doing so. */
+  watch: (issue: Issue, isWatching: boolean) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   /** Opens the dialog for a new issue, or goes on with the unfinished one. */
   create: (parent?: Issue) => void;
@@ -414,6 +416,15 @@ const ALL = {
     keys: ["shift+f"],
     isInMenu: true,
     prepare: ({ shell, issue }) => issue && (() => shell.pick("any", issue)),
+  },
+  watch: {
+    name: "Watch or stop watching",
+    keys: ["shift+s"],
+    isInMenu: true,
+    prepare: ({ shell, issue }) => {
+      const watching = issue?.watching;
+      return watching ? () => shell.watch(issue, !watching.isWatching) : undefined;
+    },
   },
   createSubtask: {
     name: "Create subtask",

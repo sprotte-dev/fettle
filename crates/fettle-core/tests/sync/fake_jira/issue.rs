@@ -16,6 +16,7 @@ enum Write {
     /// Also changes only the text.
     Format(usize),
     Delete(usize),
+    Watch(bool),
 }
 
 impl FakeJira {
@@ -94,6 +95,16 @@ impl FakeJira {
             ("POST", "/transitions") => Write::Transition,
             ("POST", "/comment") => Write::Comment,
             ("POST", "internal comment") => Write::InternalComment,
+            ("POST", "/watchers") => {
+                let user: Value = serde_json::from_slice(&request.body).unwrap();
+                assert_eq!(user, self.user.unwrap_or(ME));
+                Write::Watch(true)
+            }
+            ("DELETE", "/watchers") => {
+                let user = param(request, "accountId");
+                assert_eq!(user.as_deref(), Some(self.user.unwrap_or(ME)));
+                Write::Watch(false)
+            }
             (_, path) if let Some(id) = path.strip_prefix("/comment/") => {
                 let Some(index) = place(issue, id) else {
                     return no_comment();
@@ -107,7 +118,7 @@ impl FakeJira {
             _ => panic!("unexpected {method} issue/{id}{suffix}"),
         };
         let mut body: Value = match write {
-            Write::Delete(_) => json!({}),
+            Write::Delete(_) | Write::Watch(_) => json!({}),
             _ => serde_json::from_slice(&request.body).unwrap(),
         };
         assert!(body.is_object());
@@ -160,6 +171,8 @@ impl FakeJira {
                 }
                 body["by"] = self.user.unwrap_or(ME).into();
                 issue.comments.push(body);
+                // Jira lets people watch what they comment on.
+                issue.is_watched = true;
                 let comment = comments(issue, false)["comments"]
                     .as_array()
                     .unwrap()
@@ -209,6 +222,7 @@ impl FakeJira {
             Write::Delete(index) => {
                 issue.delete_comment(index);
             }
+            Write::Watch(is_watched) => issue.is_watched = is_watched,
             Write::Edit => {
                 assert!(body["fields"].is_object() || body["update"].is_object());
                 let fields = issue.fields.as_object_mut().unwrap();
@@ -320,6 +334,8 @@ pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
         "assignee": issue.assignee.as_deref().map(user),
         "updated": format!("2026-12-01T10:00:{:02}.000+0100", issue.version),
         "comment": comments,
+        // Someone else always does.
+        "watches": { "watchCount": 1 + u32::from(issue.is_watched), "isWatching": issue.is_watched },
     });
     let others = issue.fields.as_object().unwrap().clone();
     fields.as_object_mut().unwrap().extend(others);
