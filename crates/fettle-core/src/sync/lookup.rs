@@ -1,8 +1,10 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
+use std::slice;
+
 use super::lists::load_blocks;
 use crate::{
-    fields::{Field, FieldOption, FieldTab},
+    fields::{Field, FieldOption, FieldTab, FieldValue},
     issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
@@ -34,6 +36,12 @@ pub struct Loaded {
     issue: IssueDetails,
 }
 
+/// Like `Loaded`, for what a list shows of several issues.
+pub struct LoadedRows {
+    account: String,
+    issues: Vec<IssueDetails>,
+}
+
 impl Login {
     /// Loads everything about an issue, by its ID or key.
     pub async fn issue(&self, id_or_key: &str) -> Result<Loaded, LookupError> {
@@ -56,8 +64,30 @@ impl Login {
         field_id: &str,
     ) -> Result<Vec<Issue>, JiraError> {
         let loaded = load_blocks(&self.jira, ids, &[field_id.to_owned()], false).await?;
-        let issues = loaded.issues.into_iter();
-        Ok(issues.map(|details| details.issue).collect())
+        let issues = loaded.issues.into_iter().map(|mut details| {
+            if field_id == "description" {
+                // No list shows it, so it is not with the other fields.
+                let description = details.description.take().map(FieldValue::LongText);
+                let others = &mut details.issue.fields.others;
+                others.insert(field_id.to_owned(), description);
+            }
+            details.issue
+        });
+        Ok(issues.collect())
+    }
+
+    /// How the status of these issues can change, without what Jira asks for. `fields` are those
+    /// that lists need.
+    pub async fn transitions(
+        &self,
+        ids: &[String],
+        fields: &[String],
+    ) -> Result<LoadedRows, JiraError> {
+        let loaded = load_blocks(&self.jira, ids, fields, true).await?;
+        Ok(LoadedRows {
+            account: self.account.clone(),
+            issues: loaded.issues,
+        })
     }
 
     /// The tabs of the fields, for this issue and all others like it. `None` when Jira has already
@@ -128,14 +158,20 @@ impl Login {
     }
 }
 
+impl LoadedRows {
+    pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
+        store.save_loaded(&self.account, &self.issues, false)
+    }
+}
+
 impl Loaded {
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
-        store.save_loaded(&self.account, &self.issue, false)
+        store.save_loaded(&self.account, slice::from_ref(&self.issue), false)
     }
 
     /// Saves the issue as recently opened, which also keeps it. Returns its ID.
     pub fn save_as_opened(&self, store: &mut Store) -> Result<(String, Changed), StoreError> {
-        let changed = store.save_loaded(&self.account, &self.issue, true)?;
+        let changed = store.save_loaded(&self.account, slice::from_ref(&self.issue), true)?;
         Ok((self.issue.issue.id.clone(), changed))
     }
 }

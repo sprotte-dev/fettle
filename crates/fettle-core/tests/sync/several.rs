@@ -228,6 +228,140 @@ async fn a_field_that_no_list_has_comes_from_one_request_with_unsent_changes() {
 }
 
 #[tokio::test]
+async fn one_issue_tells_what_a_status_asks_for_in_all_others_like_it() {
+    let someone_elses = |id, kind| FakeIssue {
+        assignee: Some(SAM.into()),
+        ..issue(id, kind, &[])
+    };
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![
+            someone_elses(1, "task"),
+            someone_elses(2, "task"),
+            someone_elses(3, "bug"),
+        ],
+        custom_fields: vec![(COMPONENTS, "Parts", "multiselect")],
+        asks_for_resolution: true,
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let ids = texts(&[1, 2, 3, 4]);
+    // For each issue, the number of resolutions to choose from and whether that is only a guess.
+    let done = || {
+        let all = setup.store().transitions_of(&ids).unwrap();
+        let ways = all.into_iter().map(|changes| {
+            let ways = changes.transitions?;
+            let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+            Some((done.resolutions.len(), done.has_unknown_form))
+        });
+        ways.collect::<Vec<_>>()
+    };
+    // The sync loads one issue of each type.
+    let known = Some((2, false));
+    assert_eq!(done(), [known, None, known]);
+
+    let login = syncer.login().unwrap();
+    let path = "/rest/api/3/issue/bulkfetch";
+    let before = setup.requests_to(path).await;
+    let fields = setup.store().fields_to_load().unwrap();
+    let loaded = login.transitions(&ids[1..3], &fields).await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    assert_eq!(setup.requests_to(path).await, before + 1);
+    assert_eq!(done(), [known; 3]);
+}
+
+#[tokio::test]
+async fn a_status_asks_again_for_what_can_have_become_empty() {
+    let text = |text: &str| {
+        let paragraph = json!({ "type": "text", "text": text });
+        let content = json!([{ "type": "paragraph", "content": [paragraph] }]);
+        json!({ "type": "doc", "version": 1, "content": content })
+    };
+    let mut first = FakeIssue {
+        assignee: Some(SAM.into()),
+        ..issue(1, "task", &["1"])
+    };
+    first.fields["description"] = text("Old");
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![first],
+        custom_fields: vec![
+            (COMPONENTS, "Parts", "multiselect"),
+            ("resolution", "Resolution", "resolution"),
+        ],
+        asks_for_fields: json!({
+            COMPONENTS: {
+                "name": "Parts",
+                "required": true,
+                "operations": ["set"],
+                "schema": {
+                    "type": "array",
+                    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:multiselect",
+                },
+            },
+            "description": {
+                "name": "Description",
+                "required": true,
+                "operations": ["set"],
+                "schema": { "type": "string", "system": "description" },
+            },
+        }),
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let login = syncer.login().unwrap();
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let asked = || {
+        let changes = setup.store().transitions_of(&texts(&[1])).unwrap();
+        let ways = changes[0].transitions.clone().unwrap();
+        let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+        let ids = done.fields.into_iter().map(|asked| asked.field.id);
+        ids.collect::<Vec<_>>()
+    };
+    assert!(asked().is_empty());
+
+    // A list brings in a new version of the issue, but not these fields.
+    setup.change(|jira| {
+        jira.issues[0].fields[COMPONENTS] = json!([]);
+        jira.issues[0].fields["description"] = text("New");
+        jira.issues[0].version += 1;
+    });
+    let lists_show = setup.store().fields_to_load().unwrap();
+    let loaded = login.transitions(&texts(&[1]), &lists_show).await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let mut missing = asked();
+    missing.sort();
+    assert_eq!(missing, [COMPONENTS, "description"]);
+
+    // The window finds out which of them are empty.
+    let value = async |id: &str| {
+        let rows = login.issue_rows(&texts(&[1]), id).await.unwrap();
+        rows[0].fields.others[id].clone()
+    };
+    assert_eq!(value(COMPONENTS).await, None);
+    let description = Some(FieldValue::LongText(text("New")));
+    assert_eq!(value("description").await, description);
+
+    change(&setup, &texts(&[1]), &add("2")).unwrap();
+    assert_eq!(asked(), ["description"]);
+
+    // Nobody can fill it in, but the window has to know whether there is one.
+    assert_eq!(value("resolution").await, None);
+    setup.jira().issues[0].fields["resolution"] = json!({ "id": "7", "name": "Fixed" });
+    let fixed = Choice {
+        id: "7".into(),
+        name: "Fixed".into(),
+    };
+    let fixed = Some(FieldValue::Choices(vec![fixed]));
+    assert_eq!(value("resolution").await, fixed);
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let known = setup.store().issue_rows(&texts(&[1]), Some("resolution"));
+    assert_eq!(known.unwrap()[0].fields.others["resolution"], fixed);
+}
+
+#[tokio::test]
 async fn a_selected_issue_stays_saved_outside_of_every_list() {
     let (setup, mut syncer) = with(vec![mine(1), mine(2)]).await;
     let account = setup.store().sync_state().unwrap().unwrap().account;

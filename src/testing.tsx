@@ -255,6 +255,8 @@ const freshBackend = () => ({
     optional: [],
     hasUnknownForm: false,
   })),
+  /** Instead of `transitions`, by issue. */
+  transitionsOf: {} as Record<string, Transition[]>,
   /** Issues without details until `load_issue` has loaded them. */
   notLoaded: new Set<string>(),
   /** Issues whose fields only Jira has, except for those of the lists. */
@@ -338,7 +340,7 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
       : id in backend.descriptions
         ? backend.descriptions[id]
         : plain(`Description ${id}`),
-    transitions: isLoaded ? backend.transitions : null,
+    transitions: isLoaded ? (backend.transitionsOf[id] ?? backend.transitions) : null,
     comments: [...comments],
     commentCount: comments.length + (Array.isArray(older) ? older.length : 1),
     ownComments: {
@@ -969,6 +971,17 @@ async function answer(command: string, payload: Payload) {
         issueIds: [id],
         fields: backend.notLoaded.has(id) ? null : contentOf(id).form!.fields,
       }));
+    case "transitions_of":
+      return payload.ids.map((id) => ({
+        issueId: id,
+        transitions:
+          readIssue(id, issues)?.transitions?.map((way) => ({ ...way, id: way.to.id })) ?? null,
+      }));
+    case "load_transitions":
+      if (backend.loadError) throw backend.loadError;
+      backend.loaded.push(payload.ids.join(" "));
+      for (const id of payload.ids) backend.notLoaded.delete(id);
+      return backend.onLoad();
     case "load_issue":
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(id);

@@ -500,6 +500,11 @@ function answer(command: string, payload: Payload): unknown {
         issueIds: [id],
         fields: byId(id)?.content?.form?.fields ?? [],
       }));
+    case "transitions_of":
+      return payload.ids.map((id) => ({
+        issueId: id,
+        transitions: byId(id)?.transitions?.map((way) => ({ ...way, id: way.to.id })) ?? null,
+      }));
     case "field_options":
       return optionsOf(payload.fieldId);
     case "find_field_options":

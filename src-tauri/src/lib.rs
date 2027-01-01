@@ -212,6 +212,8 @@ pub fn run() {
             issue::read_issue_rows,
             issue::find_issue_rows,
             issue::forms_of,
+            issue::transitions_of,
+            issue::load_transitions,
             issue::load_issue,
             issue::load_tabs,
             issue::all_comments,

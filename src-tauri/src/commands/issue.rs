@@ -4,7 +4,10 @@ use fettle_core::{
     change::{Changes, Draft, DraftField, Edit, IssueEdit, has_unfinished_picture},
     fields::{Field, FieldOption},
     issue::{Comment, HistoryEntry, Issue, IssueDetails, Person, Priority},
-    store::{Store, several::FormGroup},
+    store::{
+        Store,
+        several::{FormGroup, StatusChanges},
+    },
     sync::lookup::Login,
 };
 use serde::Serialize;
@@ -54,6 +57,34 @@ pub async fn find_issue_rows(
 #[tauri::command(async)]
 pub fn forms_of(store: State<LocalStore>, ids: Vec<String>) -> Result<Vec<FormGroup>, String> {
     store.with(|store| store.forms_of(&ids))
+}
+
+/// How the status of these issues can change, as far as Fettle knows.
+#[tauri::command(async)]
+pub fn transitions_of(
+    store: State<LocalStore>,
+    ids: Vec<String>,
+) -> Result<Vec<StatusChanges>, String> {
+    store.with(|store| store.transitions_of(&ids))
+}
+
+/// Asks Jira how the status of these issues can change.
+#[tauri::command]
+pub async fn load_transitions(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    ids: Vec<String>,
+) -> Result<(), String> {
+    if is_demo() {
+        return Ok(());
+    }
+    let login = background.login_for(&store)?;
+    let fields = store.with(|store| store.fields_to_load())?;
+    let loaded = login.transitions(&ids, &fields).await;
+    let loaded = loaded.map_err(|error| error.to_string())?;
+    sync::notify(&app, store.with(|store| loaded.save(store))?);
+    Ok(())
 }
 
 /// Loads everything about an issue that is only saved in part or outdated.

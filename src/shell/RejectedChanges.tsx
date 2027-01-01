@@ -32,16 +32,23 @@ const ASKS_FOR_NOTHING = {
 
 /** Explains changes that Jira did not accept, one at a time. The same change of several issues is one. */
 export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
+  /** Those that the user wants to see one by one, by ID. */
+  const [split, setSplit] = useState<number[]>([]);
   const groups = new Map<string, RejectedChange[]>();
   for (const change of rejected) {
-    const key = groupOf(change);
+    const key = split.includes(change.id) ? String(change.id) : groupOf(change);
     groups.set(key, [...(groups.get(key) ?? []), change]);
   }
   const [first] = groups;
   if (!first) return;
   const [key, changes] = first;
   return changes.length > 1 ? (
-    <RejectedGroup key={key} changes={changes} count={groups.size} />
+    <RejectedGroup
+      key={key}
+      changes={changes}
+      count={groups.size}
+      onSplit={() => setSplit([...split, ...changes.map(({ id }) => id)])}
+    />
   ) : (
     <Rejected key={changes[0].id} change={changes[0]} count={groups.size} />
   );
@@ -51,12 +58,21 @@ export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
 function groupOf(change: RejectedChange) {
   const { id, edit, isConflict, isIncomplete } = change;
   const isComment = edit.field === "comment" || edit.field === "commentText";
-  const hasAnswers = edit.field === "status" && !!edit.value.fields?.length;
-  if (isComment || hasAnswers || isIncomplete || writtenIn(change)) return String(id);
-  return JSON.stringify([edit, isConflict]);
+  if (isComment || writtenIn(change)) return String(id);
+  return JSON.stringify([edit, isConflict, isIncomplete]);
 }
 
-function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: number }) {
+const answersIn = ({ edit }: RejectedChange) =>
+  edit.field === "status" && !!edit.value.fields?.length;
+
+interface GroupProps {
+  changes: RejectedChange[];
+  count: number;
+  onSplit: () => void;
+}
+
+function RejectedGroup({ changes, count, onSplit }: GroupProps) {
+  const [{ isConflict, isIncomplete }] = changes;
   const [error, setError] = useState<string>();
   const [isBusy, setBusy] = useState(false);
   const keys = changes.map(({ issueKey }) => issueKey);
@@ -91,9 +107,14 @@ function RejectedGroup({ changes, count }: { changes: RejectedChange[]; count: n
         {error !== undefined && <span>{error}</span>}
       </p>
       {count > 1 && <span className="muted">1 of {count}</span>}
-      <button disabled={isBusy} onClick={() => void run(retry())}>
-        {changes[0].isConflict ? "Change anyway" : "Try again"}
+      <button disabled={isBusy} onClick={onSplit}>
+        {isIncomplete ? "Fill in" : answersIn(changes[0]) ? "Edit" : "Decide"} one by one
       </button>
+      {!isIncomplete && (
+        <button disabled={isBusy} onClick={() => void run(retry())}>
+          {isConflict ? "Change anyway" : "Try again"}
+        </button>
+      )}
       <button disabled={isBusy} onClick={() => void run(dismiss())}>
         Dismiss
       </button>

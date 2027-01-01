@@ -410,6 +410,9 @@ impl FakeJira {
 }
 
 fn schema(kind: &str) -> Value {
+    if kind == "resolution" {
+        return json!({ "type": kind, "system": kind });
+    }
     json!({ "type": "any", "custom": format!("{CUSTOM}{kind}") })
 }
 

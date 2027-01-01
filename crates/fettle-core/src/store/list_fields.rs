@@ -150,7 +150,7 @@ impl Store {
         Ok(transaction.commit()?)
     }
 
-    pub(crate) fn fields_to_load(&self) -> Result<Vec<String>, StoreError> {
+    pub fn fields_to_load(&self) -> Result<Vec<String>, StoreError> {
         fields_to_load(&self.db)
     }
 }

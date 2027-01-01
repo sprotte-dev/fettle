@@ -35,10 +35,11 @@ export type OtherField = FormField & { value?: FieldValue };
 export type Pickable = Field | OtherField | ListField | "any";
 
 /** What can change in several issues at once. "any" asks for the field first. */
-export type SeveralField = "assignee" | "priority" | "labels" | "any" | AnyField;
+export type SeveralField = "status" | "assignee" | "priority" | "labels" | "any" | AnyField;
 
 /** The fields without a key of their own that can change in several issues at once. */
-export const isForSeveral = (type: FieldType) => type === "versions" || type === "components";
+export const isForSeveral = (type: FieldType) =>
+  type === "versions" || type === "components" || type === "sprint";
 
 /** The issues that the user has selected in a list. */
 export interface Ticked {
@@ -481,7 +482,7 @@ const ALL = {
       return () => shell.openBeside(issue, startOf(issue, context));
     },
   },
-  status: forOne(pick("Change status", "status", "s")),
+  status: pickForAll("Change status", "status", "s"),
   assignee: pickForAll("Assign", "assignee", "a"),
   priority: pickForAll("Change priority", "priority", "p"),
   labels: pickForAll("Change labels", "labels", "l"),

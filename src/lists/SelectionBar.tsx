@@ -6,6 +6,7 @@ import type { useTicks } from "./useTicks";
 import "./SelectionBar.css";
 
 const LABELS: [ActionId, string][] = [
+  ["status", "Status"],
   ["assignee", "Assign"],
   ["priority", "Priority"],
   ["labels", "Labels"],
@@ -36,32 +37,35 @@ export function SelectionBar({ ticks, canMove, onShown, onClear }: Props) {
   }, []);
   return (
     <div className="selection" role="group" aria-label="Selected issues">
-      <strong role="status">{active.length} selected</strong>
-      {active.length > 0 &&
-        LABELS.filter(([id]) => id !== "moveIssues" || canMove).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-label={ACTIONS[id].name}
-            onClick={(event) => actions.run(id, undefined, event.currentTarget)}
-          >
-            {label} <kbd>{actionKey(ACTIONS[id])}</kbd>
+      <div className="changes">
+        <strong role="status">{active.length} selected</strong>
+        {active.length > 0 &&
+          LABELS.filter(([id]) => id !== "moveIssues" || canMove).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-label={ACTIONS[id].name}
+              onClick={(event) => actions.run(id, undefined, event.currentTarget)}
+            >
+              {label} <kbd>{actionKey(ACTIONS[id])}</kbd>
+            </button>
+          ))}
+      </div>
+      <div className="others">
+        {away.length > 0 && (
+          <button type="button" onClick={(event) => setAnchor(event.currentTarget)}>
+            {away.length} no longer shown here
           </button>
-        ))}
-      <span className="space" />
-      {away.length > 0 && (
-        <button type="button" onClick={(event) => setAnchor(event.currentTarget)}>
-          {away.length} no longer shown here
+        )}
+        {hidden.length > 0 && (
+          <span className="muted">
+            {hidden.length} hidden, {hidden.length === 1 ? "stays" : "stay"} unchanged
+          </span>
+        )}
+        <button type="button" onClick={onClear}>
+          Clear <kbd>{actionKey(ACTIONS.close)}</kbd>
         </button>
-      )}
-      {hidden.length > 0 && (
-        <span className="muted">
-          {hidden.length} hidden, {hidden.length === 1 ? "stays" : "stay"} unchanged
-        </span>
-      )}
-      <button type="button" onClick={onClear}>
-        Clear <kbd>{actionKey(ACTIONS.close)}</kbd>
-      </button>
+      </div>
       {anchor && away.length > 0 && (
         <AwayPicker
           issues={away}

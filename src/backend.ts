@@ -924,6 +924,23 @@ export interface FormGroup {
 
 export const formsOf = (ids: string[]) => invoke<FormGroup[]>("forms_of", { ids });
 
+/** Without the optional fields. Issues of the same project and type share what an ID asks for. */
+export interface StatusWay extends Transition {
+  id: string;
+}
+
+/** How the status of an issue can change. `null` until Fettle has loaded it. */
+export interface StatusChanges {
+  issueId: string;
+  transitions: StatusWay[] | null;
+}
+
+/** Issues that are not saved any more are missing. */
+export const transitionsOf = (ids: string[]) => invoke<StatusChanges[]>("transitions_of", { ids });
+
+/** Loads them from Jira, which takes one request for up to 100 issues. */
+export const loadTransitions = (ids: string[]) => invoke<void>("load_transitions", { ids });
+
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
 

@@ -1,7 +1,7 @@
 //! Status changes together with the fields that Jira requires for them.
 
 use fettle_core::{
-    change::{Edit, FieldEdit, NewStatus, RejectedChange},
+    change::{Edit, FieldEdit, IssueEdit, NewStatus, RejectedChange},
     fields::{Field, FieldType, FieldValue, FilledField},
     issue::{Person, Resolution},
     store::StoreError,
@@ -101,6 +101,36 @@ fn in_jira(setup: &Setup) -> (String, Value, Value) {
 fn is_settled(setup: &Setup) -> bool {
     let changes = setup.store().changes().unwrap();
     changes.waiting == 0 && changes.rejected.is_empty()
+}
+
+#[tokio::test]
+async fn several_issues_are_only_asked_for_what_each_of_them_lacks() {
+    let (setup, mut syncer) = setup().await;
+    let asked = |setup: &Setup| {
+        let changes = setup.store().transitions_of(&["1".to_owned()]).unwrap();
+        let ways = changes[0].transitions.clone().unwrap();
+        let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+        let fields = done.fields.into_iter().map(|asked| asked.field.name);
+        fields.collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&setup), ["Notes", "Reviewer"]);
+
+    meanwhile(&setup, |issue| {
+        issue.fields["customfield_8"] = json!("Works")
+    });
+    sync(&mut syncer).await;
+    assert_eq!(asked(&setup), ["Reviewer"]);
+
+    // A value that is not sent yet counts as well.
+    let value = FieldValue::People(vec![sam()]);
+    change(
+        &setup,
+        Edit::Field(FieldEdit {
+            field: reviewer(sam()).field,
+            value: Some(value),
+        }),
+    );
+    assert!(asked(&setup).is_empty());
 }
 
 #[tokio::test]
@@ -665,6 +695,59 @@ async fn a_second_resolution_replaces_the_first_one_after_a_lost_attempt() {
         assert_eq!(setup.jira().issues[0].status, "3");
         assert_eq!(resolution(&setup), "Duplicate");
     }
+}
+
+#[tokio::test]
+async fn an_issue_only_keeps_the_resolution_that_it_still_has() {
+    for has_unsent_status in [false, true] {
+        keeps_only_its_resolution(has_unsent_status).await;
+    }
+}
+
+async fn keeps_only_its_resolution(has_unsent_status: bool) {
+    let (setup, mut syncer) = setup_with(Value::Null).await;
+    let first = setup.jira().issues[0].status.clone();
+    let fixed = finish("7", "Fixed");
+    let Edit::Status(NewStatus {
+        resolution: kept, ..
+    }) = fixed.clone()
+    else {
+        unreachable!()
+    };
+    let shown = if has_unsent_status {
+        change(&setup, to("2", vec![]));
+        "2"
+    } else {
+        &first
+    };
+    let before = Edit::Status(NewStatus {
+        resolution: kept,
+        ..status(shown).into()
+    });
+    let mut store = setup.store();
+    let account = store.sync_state().unwrap().unwrap().account;
+    let edit = IssueEdit {
+        id: "1".into(),
+        edit: fixed,
+        before: Some(before),
+    };
+    store.change_issues_for(&account, vec![edit]).unwrap();
+    meanwhile(&setup, |issue| {
+        issue.fields["resolution"] = json!({ "id": "8", "name": "Duplicate" });
+    });
+    sync(&mut syncer).await;
+    let rejected = setup.store().changes().unwrap().rejected.remove(0);
+    let news = "The issue already has the resolution Duplicate.";
+    assert_eq!(rejected.rejection.reason, news);
+    assert!(rejected.rejection.is_conflict);
+    assert_eq!(setup.jira().issues[0].status, first);
+
+    // Now the user knows it.
+    setup.store().retry_change(rejected.id).unwrap();
+    sync(&mut syncer).await;
+    assert!(is_settled(&setup));
+    assert_eq!(setup.jira().issues[0].status, "3");
+    assert_eq!(resolution(&setup), "Fixed");
 }
 
 #[tokio::test]

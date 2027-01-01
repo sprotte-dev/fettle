@@ -1,6 +1,6 @@
 //! What the window needs to change several issues at once.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::params;
 use serde::Serialize;
@@ -8,12 +8,19 @@ use serde::Serialize;
 use super::{
     Store, StoreError,
     fields::{form_of, shared_form},
-    issues::{IN_SPRINT, LIST_COLUMNS, Site, expect_account, read_issue, show_changes},
+    issues::{
+        IN_SPRINT, LIST_COLUMNS, Site, expect_account, read_details, read_issue, show_all_changes,
+        show_changes,
+    },
     json,
     lists::SELECTED,
     queue, read_json, save_setting, sync_state,
 };
-use crate::{change::IssueEdit, fields::FormField, issue::Issue};
+use crate::{
+    change::IssueEdit,
+    fields::FormField,
+    issue::{Issue, IssueDetails, Transition},
+};
 
 /// Issues in which the user can change the same fields.
 #[derive(Debug, PartialEq, Serialize)]
@@ -22,6 +29,15 @@ pub struct FormGroup {
     pub issue_ids: Vec<String>,
     /// Empty when Jira lets the user change nothing. `None` until Fettle has loaded one of them.
     pub fields: Option<Vec<FormField>>,
+}
+
+/// How the status of an issue can change.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusChanges {
+    pub issue_id: String,
+    /// Like in `IssueDetails`. `None` until Fettle has loaded them.
+    pub transitions: Option<Vec<Transition>>,
 }
 
 impl Store {
@@ -81,6 +97,71 @@ impl Store {
             })
         });
         groups.collect()
+    }
+
+    /// How the status of these issues can change, without the optional fields and in no particular
+    /// order. Those that are not saved any more are missing.
+    ///
+    /// Jira decides for each issue what is possible, but what it asks for only depends on the
+    /// project and the type. So one of them is enough to know it for all.
+    pub fn transitions_of(&self, ids: &[String]) -> Result<Vec<StatusChanges>, StoreError> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let Some(state) = sync_state(&snapshot)? else {
+            return Ok(Vec::new());
+        };
+        let unsent = queue::unsent(&snapshot, &state.account)?;
+        let site = Site::read(&snapshot)?;
+        // Comments and attachments would take most of the time.
+        let mut query = snapshot.prepare(&format!(
+            "SELECT {LIST_COLUMNS}, 0 AS in_sprint, transitions, details_ms, description,
+                '[]' AS comments, 0 AS comment_count,
+                json_object('fields', content -> '$.fields') AS content
+             FROM issues LEFT JOIN issue_details ON issue_id = issues.id
+             WHERE issues.id IN (SELECT value FROM json_each(?1))"
+        ))?;
+        let all = query.query_map([json(&ids)], |row| {
+            let mut details = read_details(row)?;
+            if !details.is_current() {
+                // By now, a field can be empty. The window asks Jira for those that matter.
+                details.description = None;
+                if let Some(content) = &mut details.content {
+                    content.fields = Some(Vec::new());
+                }
+            }
+            show_all_changes(&mut details, &unsent, &state.user, &site);
+            Ok(details)
+        })?;
+        let mut all: Vec<IssueDetails> = all.collect::<Result<_, _>>()?;
+
+        let mut forms = HashMap::new();
+        for details in &all {
+            let Some(form) = form_of(&details.issue) else {
+                continue;
+            };
+            let ways = details.transitions.iter().flatten();
+            for way in ways.filter(|way| way.has_known_form()) {
+                let key = (form.clone(), way.id.clone());
+                forms.entry(key).or_insert_with(|| way.clone());
+            }
+        }
+        for details in &mut all {
+            let form = form_of(&details.issue);
+            for way in details.transitions.iter_mut().flatten() {
+                let known = form.as_ref().filter(|_| way.has_unknown_form);
+                if let Some(known) =
+                    known.and_then(|form| forms.get(&(form.clone(), way.id.clone())))
+                {
+                    way.take_form_of(known);
+                }
+                way.optional = Some(Vec::new());
+            }
+            details.ask_only_for_missing();
+        }
+        let changes = all.into_iter().map(|details| StatusChanges {
+            issue_id: details.issue.id,
+            transitions: details.transitions,
+        });
+        Ok(changes.collect())
     }
 
     fn rows_in_jira(&self, ids: &[String]) -> Result<Vec<Issue>, StoreError> {

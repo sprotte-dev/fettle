@@ -144,16 +144,17 @@ impl NewStatus {
         let mut is_unnamed = is_conflict;
         if status.id == self.id {
             before.status = status.clone();
-            if let Some(now) = &in_jira.resolution
-                && self.resolution.is_some()
-                && !before.has_resolution(now)
-                && (self.has_resolution(now) || mem::take(&mut is_unnamed))
-            {
-                before.resolution = Some(now.clone());
-            }
         } else if is_unnamed && status.id != before.id {
             before.status = status.clone();
             is_unnamed = false;
+        }
+        if let Some(now) = &in_jira.resolution
+            && self.resolution.is_some()
+            && (status.id == self.id || before.resolution.is_some())
+            && !before.has_resolution(now)
+            && (self.has_resolution(now) || mem::take(&mut is_unnamed))
+        {
+            before.resolution = Some(now.clone());
         }
         for FilledField { field, value } in &self.fields {
             let now = in_jira.value_of(&field.id);
@@ -176,6 +177,7 @@ impl NewStatus {
                 before.fields.retain(is_own);
                 later.fields.retain(|filled| !is_own(filled));
                 before.keep(later.fields);
+                before.resolution = before.resolution.or(later.resolution);
                 Some(Edit::Status(before))
             }
             (own, _) => own,
