@@ -50,6 +50,7 @@ import type {
   SyncEvent,
   SyncStatus,
   Transition,
+  WebLink,
   UploadOutcome,
   WindowError,
 } from "./backend";
@@ -209,6 +210,8 @@ const freshBackend = () => ({
     { id: "1", outward: "blocks", inward: "is blocked by" },
     { id: "2", outward: "relates to", inward: "relates to" },
   ] as LinkType[],
+  /** What `load_web_links` finds, or why it fails, by issue ID. All others stay as they are. */
+  webLinks: {} as Record<string, WebLink[] | Error>,
   /** What `preview_attachment` returns, or why it fails, by the ID of the attachment. */
   previews: {} as Record<string, Preview | Error>,
   /** Runs before a file or a link is changed, which waits for a promise. */
@@ -342,6 +345,7 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
 export const EMPTY_CONTENT: Content = {
   attachments: [],
   links: [],
+  webLinks: [],
   subtasks: [],
   fields: [],
   form: { fields: [], canEdit: true, isGeneral: false },
@@ -464,6 +468,16 @@ async function answerContent(command: string, payload: Payload) {
       const added = attachment(`new ${attachments.length}`, name);
       backend.contents[issueId] = { ...others, attachments: [...attachments, added] };
       return backend.uploadOutcome;
+    }
+    case "load_web_links": {
+      const webLinks = backend.webLinks[id];
+      if (webLinks instanceof Error) throw webLinks.message;
+      if (!webLinks) return;
+      backend.contents[id] = { ...contentOf(id), webLinks };
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [id], lists: [], projects: false },
+      });
     }
     case "link_types":
       return backend.linkTypes;

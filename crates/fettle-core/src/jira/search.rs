@@ -46,6 +46,7 @@ pub(crate) struct SiteFields {
 #[serde(rename_all = "camelCase")]
 struct RawConfiguration {
     watching_enabled: bool,
+    issue_linking_enabled: Option<bool>,
 }
 
 /// The issues a search has found, or parts of them.
@@ -188,8 +189,16 @@ impl JiraClient {
 
     /// Whether the administrators let people watch issues.
     pub(crate) async fn has_watching(&self) -> Result<bool, JiraError> {
-        let site: RawConfiguration = self.send(self.get("/rest/api/3/configuration")).await?;
-        Ok(site.watching_enabled)
+        Ok(self.configuration().await?.watching_enabled)
+    }
+
+    /// Whether the administrators have turned off links.
+    pub(super) async fn has_no_links(&self) -> Result<bool, JiraError> {
+        Ok(self.configuration().await?.issue_linking_enabled == Some(false))
+    }
+
+    async fn configuration(&self) -> Result<RawConfiguration, JiraError> {
+        self.send(self.get("/rest/api/3/configuration")).await
     }
 
     async fn all_fields(&self) -> Result<Vec<RawField>, JiraError> {

@@ -59,6 +59,7 @@ import { isOwn, threadIdOf } from "./threads";
 import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
 import { WatchButton } from "./WatchButton";
+import { WebLinks } from "./WebLinks";
 import { useActivityView } from "./useActivityView";
 import { useFiles } from "./useFiles";
 import { saveSpot, useSpot } from "./useSpot";
@@ -517,6 +518,14 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
                           content={content}
                           onOpen={(other, inTab) => shell.tell(openOther(other, inTab))}
                           onRemoved={focusPage}
+                        />
+                      )}
+                      {content && (
+                        <WebLinks
+                          key={`web links ${id}`}
+                          issueId={id}
+                          updated={isLoading ? undefined : details.updated}
+                          links={content.webLinks}
                         />
                       )}
                       <p className="add-content">

@@ -264,6 +264,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       content: {
         attachments: [],
         links: [],
+        webLinks: [],
         subtasks: [],
         fields: [],
         form: FORM_OF_ISSUE,

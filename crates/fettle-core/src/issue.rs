@@ -192,10 +192,12 @@ pub enum Deletable {
 
 /// Everything on the page of an issue that is not text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Content {
     pub attachments: Vec<Attachment>,
     pub links: Vec<Link>,
+    /// `None` until someone has opened the issue, because they take a request of their own.
+    pub web_links: Option<Vec<WebLink>>,
     pub subtasks: Vec<LinkedIssue>,
     /// All fields that are filled and have no place of their own, see `fields`. `None` when they
     /// are not loaded.
@@ -243,6 +245,22 @@ pub struct LinkedIssue {
     pub key: String,
     pub summary: String,
     pub status: Status,
+}
+
+/// A link to a page outside of Jira, such as a document or a design.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebLink {
+    pub id: String,
+    /// Always `http` or `https`.
+    pub url: String,
+    /// The website that it really leads to, whatever the texts say.
+    pub host: String,
+    pub title: String,
+    pub summary: Option<String>,
+    /// What the page has to do with the issue, such as "mentioned in". Only apps say so.
+    pub relation: Option<String>,
+    /// The name of the app that has added it, such as "Confluence". `None` for a person.
+    pub app: Option<String>,
 }
 
 /// A way to link two issues.

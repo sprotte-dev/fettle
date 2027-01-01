@@ -226,6 +226,7 @@ async fn loads_all_pages_of_a_search() {
                 }],
                 comment_count: 21,
                 content: Some(Content {
+                    web_links: None,
                     attachments: vec![Attachment {
                         id: "501".into(),
                         name: "kettle.png".into(),

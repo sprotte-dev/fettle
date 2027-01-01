@@ -389,6 +389,7 @@ impl RawIssue {
         let content = Content {
             attachments: convert(mem::take(&mut fields.attachment)),
             links: links.filter_map(RawLink::read).collect(),
+            web_links: None,
             subtasks: convert(mem::take(&mut fields.subtasks)),
             fields: Some(names.read(mem::take(&mut fields.others))),
             form: self.editmeta.take().map(EditMeta::read),

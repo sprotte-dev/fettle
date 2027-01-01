@@ -8,7 +8,7 @@ use std::{
 
 use fettle_core::{
     files::Size,
-    issue::{Attachment, Content, Deletable, HistoryValue},
+    issue::{Attachment, Content, Deletable, HistoryValue, WebLink},
     jira::files::{DeletionError, TransferError},
     sync::{Syncer, lookup::Login},
 };
@@ -418,6 +418,71 @@ async fn removes_a_link_and_notices_when_jira_does_not() {
     setup.change(|jira| jira.refusal = Some("No permission"));
     let error = login.remove_link("1", "2", "62").await.unwrap_err();
     assert!(error.to_string().contains("No permission"));
+}
+
+#[tokio::test]
+async fn keeps_the_links_to_other_websites_until_they_are_loaded_again() {
+    let page = json!({
+        "id": 11, "globalId": "appId=1&pageId=2",
+        "application": { "type": "com.atlassian.confluence", "name": "Confluence" },
+        "relationship": "mentioned in",
+        "object": {
+            "url": "https://example.atlassian.net@wiki.example.com:8080/pages?pageId=2",
+            "title": "Page", "icon": {}, "status": { "icon": {} },
+        },
+    });
+    let plain = |id: u32, url: &str| {
+        json!({
+            "id": id, "application": {}, "object": { "url": url, "title": "Design", "icon": {} },
+        })
+    };
+    let (setup, mut syncer, login) = logged_in(FakeJira {
+        issues: vec![mine(1)],
+        web_links: vec![
+            page,
+            plain(12, "javascript:alert(1)"),
+            plain(9, "HTTPS://Example.com"),
+        ],
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(content(&setup).web_links, None);
+    let load = async || {
+        let links = login.web_links("1").await.unwrap();
+        let mut store = setup.store();
+        store.save_web_links(login.account(), "1", links).unwrap()
+    };
+
+    assert!(!load().await.is_empty());
+    // Nothing has changed.
+    assert!(load().await.is_empty());
+    setup.change(|jira| jira.issues[0].changed = true);
+    sync(&mut syncer).await;
+
+    let design = WebLink {
+        id: "9".into(),
+        url: "https://example.com/".into(),
+        host: "example.com".into(),
+        title: "Design".into(),
+        summary: None,
+        relation: None,
+        app: None,
+    };
+    let page = WebLink {
+        id: "11".into(),
+        url: "https://example.atlassian.net@wiki.example.com:8080/pages?pageId=2".into(),
+        host: "wiki.example.com:8080".into(),
+        title: "Page".into(),
+        relation: Some("mentioned in".into()),
+        app: Some("Confluence".into()),
+        ..design.clone()
+    };
+    assert_eq!(content(&setup).web_links, Some(vec![design, page]));
+
+    setup.change(|jira| jira.failing = Some(("issue/1/remotelink", 403)));
+    assert!(login.web_links("1").await.is_err());
+    setup.change(|jira| jira.has_no_links = true);
+    assert_eq!(login.web_links("1").await.unwrap(), []);
 }
 
 #[tokio::test]

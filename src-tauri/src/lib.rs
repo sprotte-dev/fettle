@@ -239,6 +239,7 @@ pub fn run() {
             files::add_to_upload,
             files::cancel_upload,
             files::finish_upload,
+            links::load_web_links,
             links::link_types,
             links::add_link,
             links::remove_link,

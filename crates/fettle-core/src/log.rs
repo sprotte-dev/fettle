@@ -51,8 +51,8 @@ const PROBLEM: &str = "!";
 const KNOWN_PARTS: &str = "rest api agile servicedeskapi greenhopper secure \
     QuickEditIssue!default.jspa allData.json assignable attachment attachments autocompletedata \
     board bulkfetch changelog comment configuration content createmeta favourite field filter \
-    groups issue issueLink issueLinkType issuetypes jql label list meta myself picker priority \
-    project removeAndSwap request search serverInfo sprint statuses suggestions thumbnail \
+    groups issue issueLink issueLinkType issuetypes jql label list meta mypermissions myself picker priority \
+    project remotelink removeAndSwap request search serverInfo sprint statuses suggestions thumbnail \
     transitions unresolvedIssueCount user version viewissue watchers work xboard";
 
 static WRITER: OnceLock<SyncSender<Message>> = OnceLock::new();

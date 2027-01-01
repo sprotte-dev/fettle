@@ -152,6 +152,10 @@ pub struct FakeJira {
     pub upload_limit: u64,
     /// The ends of every link, as Fettle has sent them.
     pub new_links: Vec<Value>,
+    /// The links of every issue to other websites, as Jira sends them.
+    pub web_links: Vec<Value>,
+    /// The administrators have turned off links.
+    pub has_no_links: bool,
     /// Nobody can watch issues.
     pub has_no_watching: bool,
     /// Issues whose fields nobody can change.
@@ -261,6 +265,10 @@ impl FakeJira {
         {
             return self.receive_file(id, request);
         }
+        if path.ends_with("/remotelink") {
+            assert_eq!(method, "GET");
+            return ok(self.web_links.clone().into());
+        }
         if let Some(path) = path.strip_prefix("filter/") {
             return self.answer_filter(path, request);
         }
@@ -302,7 +310,10 @@ impl FakeJira {
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
-            "configuration" => ok(json!({ "watchingEnabled": !self.has_no_watching })),
+            "configuration" => ok(json!({
+                "watchingEnabled": !self.has_no_watching,
+                "issueLinkingEnabled": !self.has_no_links,
+            })),
             "mypermissions" => {
                 let rights = param(request, "permissions").unwrap();
                 let rights = rights.split(',').map(|name| {

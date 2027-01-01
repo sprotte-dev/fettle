@@ -5,7 +5,7 @@ use std::{collections::HashMap, path::Path};
 use super::lookup::Login;
 use crate::{
     files::Size,
-    issue::{Attachment, Comment, HistoryEntry, LinkType},
+    issue::{Attachment, Comment, HistoryEntry, LinkType, WebLink},
     jira::{
         JiraError,
         files::{DeletionError, TransferError},
@@ -123,6 +123,11 @@ impl Login {
         let found = self.jira.history(&[issue_id.to_owned()], &[]).await?;
         let entries = found.into_values().flatten();
         Ok(entries.filter_map(Entry::readable).collect())
+    }
+
+    /// The links to other websites, oldest first.
+    pub async fn web_links(&self, issue_id: &str) -> Result<Vec<WebLink>, JiraError> {
+        self.jira.web_links(issue_id).await
     }
 
     pub async fn link_types(&self) -> Result<Vec<LinkType>, JiraError> {
