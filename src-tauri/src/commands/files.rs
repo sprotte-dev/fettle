@@ -625,7 +625,8 @@ pub async fn find_attached_picture(
                 return Ok(None);
             }
             load(&app, &store, &login, &issue_id).await?;
-            found = find_saved()?;
+            // Otherwise, the file would be attached a second time.
+            found = Some(find_saved()?.ok_or("Jira does not list the attached file yet.")?);
         }
         if let Some(attachment) = &mut found
             && attachment.media_id.is_none()
