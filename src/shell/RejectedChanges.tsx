@@ -32,12 +32,11 @@ const ASKS_FOR_NOTHING = {
 
 /** Explains changes that Jira did not accept, one at a time. The same change of several issues is one. */
 export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
-  /** The groups that the user wants to see one by one. */
-  const [split, setSplit] = useState<string[]>([]);
+  /** Those that the user wants to see one by one, by ID. */
+  const [split, setSplit] = useState<number[]>([]);
   const groups = new Map<string, RejectedChange[]>();
   for (const change of rejected) {
-    const group = groupOf(change);
-    const key = split.includes(group) ? String(change.id) : group;
+    const key = split.includes(change.id) ? String(change.id) : groupOf(change);
     groups.set(key, [...(groups.get(key) ?? []), change]);
   }
   const [first] = groups;
@@ -48,7 +47,7 @@ export function RejectedChanges({ rejected }: { rejected: RejectedChange[] }) {
       key={key}
       changes={changes}
       count={groups.size}
-      onSplit={() => setSplit([...split, key])}
+      onSplit={() => setSplit([...split, ...changes.map(({ id }) => id)])}
     />
   ) : (
     <Rejected key={changes[0].id} change={changes[0]} count={groups.size} />

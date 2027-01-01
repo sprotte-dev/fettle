@@ -453,6 +453,8 @@ const status = async (name: string) =>
   within(await screen.findByRole("dialog")).findByRole("option", { name: new RegExp(`^${name}`) });
 const FIXED = { id: "1", name: "Fixed" };
 const WONT_DO = { id: "2", name: "Won't do" };
+/** Fettle cannot fill it in. */
+const CHECKLIST = { ...formField("customfield_6", "Checklist", "other"), isRequired: true };
 
 test("changes the status of all selected issues that do not have it yet", async () => {
   const user = await renderApp();
@@ -494,7 +496,7 @@ test("asks once for a resolution that all issues can get", async () => {
 test("says before the change which issues cannot get the status", async () => {
   const done = named("Done");
   backend.transitionsOf["4"] = [];
-  backend.transitionsOf["3"] = [to(done, { needsInput: true })];
+  backend.transitionsOf["3"] = [to(done, { needsInput: true, fields: [CHECKLIST] })];
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}s");
   expect((await status("Done")).textContent).toContain("2 of 3 cannot");
@@ -601,4 +603,61 @@ test("moves all issues to another sprint or out of it", async () => {
     ["4", edit([next])],
   ]);
   expect(backend.before).toEqual([edit([choice("Darjeeling")]), edit(null)]);
+});
+
+test("keeps the unfinished form of a single issue instead of changing its status", async () => {
+  const done = named("Done");
+  const fields = [
+    {
+      ...formField("customfield_8", "Notes", "text"),
+      value: { kind: "text" as const, content: "Half" },
+    },
+  ];
+  const draft = { text: "", status: { ...done, fields }, before: null };
+  const form = `status:${done.id} 4`;
+  backend.drafts[form] = draft;
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 1 issue to Done" });
+  expect(dialog.textContent).toContain("finish or discard that first: DEMO-4.");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(edits()).toEqual([["2", { field: "status", value: done }]]));
+  expect(backend.drafts).toEqual({ [form]: draft });
+});
+
+test("does not hide that someone else has changed a status since the picker opened", async () => {
+  const done = named("Done");
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await status("Done");
+  const before = ["2", "4"].map((id) => ISSUES.find((issue) => issue.id === id)!.status);
+  const other = backend.transitions.find(({ to }) => to.id !== done.id && to.id !== before[0].id)!;
+  backend.issues = ISSUES.map((issue) =>
+    issue.id === "2" ? { ...issue, status: other.to } : issue,
+  );
+  await finishSync({ changed: { issues: ["2"], lists: [{ kind: "mine" }] } });
+  await user.click(await status("Done"));
+  await waitFor(() => expect(edits()).toHaveLength(2));
+  expect(backend.before).toEqual(before.map((value) => ({ field: "status", value })));
+});
+
+test("asks Jira whether a field that only works there is filled in already", async () => {
+  const done = named("Done");
+  for (const id of ["2", "4"]) {
+    backend.transitionsOf[id] = [to(done, { needsInput: true, fields: [CHECKLIST] })];
+    backend.unknownValues.add(id);
+  }
+  backend.contents["4"] = {
+    ...contentWith([]),
+    fields: [{ ...CHECKLIST, value: { kind: "text", content: "Complete" } }],
+  };
+  const user = await renderApp();
+  await user.keyboard("{Shift>}{ArrowDown}{/Shift}s");
+  await user.click(await status("Done"));
+  const dialog = await screen.findByRole("dialog", { name: "Change 1 issue to Done" });
+  expect(dialog.textContent).toContain("Jira asks for more than Fettle can fill in: DEMO-2.");
+  expect(within(dialog).queryByText(/Checklist/)).toBeNull();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(edits()).toEqual([["4", { field: "status", value: done }]]));
 });

@@ -502,6 +502,12 @@ test("lets the user fill in one by one what several issues need", async () => {
   alert().getByText(/^DEMO-1: /);
   alert().getByText("1 of 2");
   alert().getByRole("button", { name: "Fill in" });
+
+  // The next time, it is one message again.
+  const again = rejected.map((change) => ({ ...change, id: change.id + 2 }));
+  backend.changes = { waiting: 0, rejected: again };
+  await finishSync({});
+  await screen.findByText(/^DEMO-1, DEMO-2: /);
 });
 
 test("counts rejected changes at logout and explains that they need attention", async () => {

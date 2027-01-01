@@ -4,7 +4,7 @@ use std::slice;
 
 use super::lists::load_blocks;
 use crate::{
-    fields::{Field, FieldOption, FieldTab},
+    fields::{Field, FieldOption, FieldTab, FieldValue},
     issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
@@ -64,8 +64,16 @@ impl Login {
         field_id: &str,
     ) -> Result<Vec<Issue>, JiraError> {
         let loaded = load_blocks(&self.jira, ids, &[field_id.to_owned()], false).await?;
-        let issues = loaded.issues.into_iter();
-        Ok(issues.map(|details| details.issue).collect())
+        let issues = loaded.issues.into_iter().map(|mut details| {
+            if field_id == "description" {
+                // No list shows it, so it is not with the other fields.
+                let description = details.description.take().map(FieldValue::LongText);
+                let others = &mut details.issue.fields.others;
+                others.insert(field_id.to_owned(), description);
+            }
+            details.issue
+        });
+        Ok(issues.collect())
     }
 
     /// How the status of these issues can change, without what Jira asks for. `fields` are those

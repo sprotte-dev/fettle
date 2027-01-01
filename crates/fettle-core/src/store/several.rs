@@ -121,6 +121,13 @@ impl Store {
         ))?;
         let all = query.query_map([json(&ids)], |row| {
             let mut details = read_details(row)?;
+            if !details.is_current() {
+                // By now, a field can be empty. The window asks Jira for those that matter.
+                details.description = None;
+                if let Some(content) = &mut details.content {
+                    content.fields = Some(Vec::new());
+                }
+            }
             show_all_changes(&mut details, &unsent, &state.user, &site);
             Ok(details)
         })?;

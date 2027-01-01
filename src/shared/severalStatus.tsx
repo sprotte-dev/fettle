@@ -1,6 +1,6 @@
 // Changes the status of several issues. Jira decides for each of them what is possible and what it
 // asks for, so the user sees in advance for how many it works.
-import { useState } from "react";
+import { use, useState } from "react";
 import {
   findIssueRows,
   loadTransitions,
@@ -16,10 +16,13 @@ import {
 import type { People } from "../editor/Editor";
 import type { Ticked } from "./actions";
 import { AnswerForm, type Filled } from "./AnswerForm";
+import { DraftsContext, statusForm, type Drafts } from "./drafts";
+import { valueOf } from "./filled";
 import { valueIn } from "./listFields";
 import { Picker } from "./Picker";
 import { useChoices, useChoosing } from "./pickers";
 import {
+  allKeysOf,
   goneText,
   idsOf,
   inAll,
@@ -61,7 +64,7 @@ interface Plan {
   /** Jira does not allow it. */
   refused: Issue[];
   /** Jira asks for something that Fettle cannot fill in. */
-  onlyInJira: Issue[];
+  onlyInJira: Way[];
   notLoaded: Issue[];
 }
 
@@ -74,6 +77,8 @@ interface Question {
 /** With what the user has to fill in first, once for all. */
 interface Chosen extends Plan {
   to: Status;
+  /** The user has begun to fill in the form of a single one. Changing it here would drop that. */
+  unfinished: Issue[];
   resolutions: Resolution[];
   questions: Question[];
 }
@@ -110,23 +115,34 @@ function planFor(statusId: string, { rows, transitions }: Saved): Plan {
     const transition = ways?.find(({ to }) => to.id === statusId);
     if (!ways) plan.notLoaded.push(issue);
     else if (!transition) plan.refused.push(issue);
-    else if (transition.needsInput) plan.onlyInJira.push(issue);
+    else if (transition.needsInput) plan.onlyInJira.push({ issue, transition });
     else (transition.hasUnknownForm ? plan.unsure : plan.able).push({ issue, transition });
   }
   return plan;
 }
 
-const unableIn = ({ refused, onlyInJira, notLoaded }: Plan) => [
+const issuesOf = (ways: Way[]) => ways.map(({ issue }) => issue);
+
+type Unable = Plan & Partial<Pick<Chosen, "unfinished">>;
+
+const unableIn = ({ refused, onlyInJira, notLoaded, unfinished = [] }: Unable) => [
   ...refused,
-  ...onlyInJira,
+  ...issuesOf(onlyInJira),
   ...notLoaded,
+  ...unfinished,
 ];
 
-const unableText = ({ refused, onlyInJira, notLoaded }: Plan) =>
+const unableText = (
+  { refused, onlyInJira, notLoaded, unfinished = [] }: Unable,
+  namesOf = keysOf,
+) =>
   sentences(
-    refused.length > 0 && `Jira does not allow it for ${keysOf(refused)}.`,
-    onlyInJira.length > 0 && `Jira asks for more than Fettle can fill in: ${keysOf(onlyInJira)}.`,
-    notLoadedText(notLoaded),
+    refused.length > 0 && `Jira does not allow it for ${namesOf(refused)}.`,
+    onlyInJira.length > 0 &&
+      `Jira asks for more than Fettle can fill in: ${namesOf(issuesOf(onlyInJira))}.`,
+    unfinished.length > 0 &&
+      `You have begun to fill in this status, so finish or discard that first: ${namesOf(unfinished)}.`,
+    notLoadedText(notLoaded, namesOf),
   );
 
 /** With the statuses first that most of the issues can get. */
@@ -138,7 +154,7 @@ function statusChoices(saved: Saved) {
   const names = [...statuses.values()].map(({ name }) => name);
   const choices = [...statuses.values()].flatMap((to) => {
     const plan = planFor(to.id, saved);
-    const able = [...plan.able, ...plan.unsure].map(({ issue }) => issue);
+    const able = issuesOf([...plan.able, ...plan.unsure]);
     const count = unableIn(plan).length;
     if (able.length + count === 0) return [];
     // Two projects can have different statuses with the same name.
@@ -156,10 +172,13 @@ function statusChoices(saved: Saved) {
   return choices.toSorted((a, b) => a.count - b.count).map(({ choice }) => choice);
 }
 
-/** Loads one issue for each form of the status that is not known yet. */
-async function completePlan(ticked: Ticked, { id }: Status) {
+/**
+ * Loads one issue for each form of the status that is not known yet. The issues stay as they were
+ * when the picker opened. Otherwise the change would hide that someone else was faster.
+ */
+async function completePlan(ticked: Ticked, { id }: Status, { rows }: Saved) {
   const { found, reason } = await loadSamples(
-    () => readSaved(ticked),
+    async () => ({ ...(await readSaved(ticked)), rows }),
     (saved) => {
       const groups = new Map<string, string[]>();
       for (const { issue, transition } of planFor(id, saved).unsure) {
@@ -170,7 +189,7 @@ async function completePlan(ticked: Ticked, { id }: Status) {
     },
   );
   const { unsure, ...plan } = planFor(id, found);
-  const notLoaded = [...plan.notLoaded, ...unsure.map(({ issue }) => issue)];
+  const notLoaded = [...plan.notLoaded, ...issuesOf(unsure)];
   return { plan: { ...plan, unsure: [], notLoaded }, reason };
 }
 
@@ -189,7 +208,7 @@ async function withoutValue(issues: Issue[], fieldId: string) {
   return issues.filter(({ id }) => !filled.has(id));
 }
 
-function commonResolutions({ able }: Plan, to: Status) {
+function commonResolutions(able: Way[], to: Status) {
   const asking = able.map(({ transition }) => transition.resolutions).filter((all) => all.length);
   const resolutions = inAll(asking);
   if (asking.length > 0 && resolutions.length === 0) {
@@ -198,28 +217,61 @@ function commonResolutions({ able }: Plan, to: Status) {
   return resolutions;
 }
 
-async function questionsFor({ able }: Plan): Promise<Question[]> {
+/** What the issues lack, also in fields that Fettle cannot fill in. */
+async function missingFields(ways: Way[]): Promise<Question[]> {
   const asked = new Map<string, Question>();
-  for (const { issue, transition } of able) {
+  for (const { issue, transition } of ways) {
     for (const field of transition.fields) {
       const issues = asked.get(field.id)?.issues ?? [];
       asked.set(field.id, { field, issues: [...issues, issue] });
     }
   }
-  const questions = await Promise.all(
+  return Promise.all(
     [...asked.values()].map(async ({ field, issues }) => ({
       field,
       issues: await withoutValue(issues, field.id),
     })),
   );
-  return questions.filter(({ issues }) => issues.length > 0);
+}
+
+/**
+ * With what the user has to fill in. Only now is it certain which issues Fettle cannot change,
+ * because one without its details can have a value in the field that Jira asks for.
+ */
+async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Chosen> {
+  const ways = [...plan.able, ...plan.onlyInJira];
+  const missing = await missingFields(ways);
+  const beyond = new Set(
+    missing.flatMap(({ field, issues }) => (field.type === "other" ? issues : [])),
+  );
+  const possible = ways.filter(({ issue }) => !beyond.has(issue));
+  const field = statusForm(to.id);
+  await Promise.all(possible.map(({ issue }) => drafts.read(issue.id, field)));
+  // One that cannot be read counts as well.
+  const isUnfinished = ({ issue }: Way) => drafts.state(issue.id, field).draft !== null;
+  const able = possible.filter((way) => !isUnfinished(way));
+  const left = new Set(issuesOf(able));
+  const questions = missing.map(({ field, issues }) => ({
+    field,
+    issues: issues.filter((issue) => left.has(issue)),
+  }));
+  return {
+    ...plan,
+    to,
+    able,
+    onlyInJira: ways.filter(({ issue }) => beyond.has(issue)),
+    unfinished: issuesOf(possible.filter(isUnfinished)),
+    resolutions: commonResolutions(able, to),
+    questions: questions.filter(({ issues }) => issues.length > 0),
+  };
 }
 
 export function SeveralStatusPicker(props: SeveralProps) {
   const { ticked, anchor, onClose } = props;
   const [chosen, setChosen] = useState<Chosen>();
-  const [count, setCount] = useState(ticked.issues.length);
+  const [opened, setOpened] = useState<Saved>();
   const [note, setNote] = useState<string>();
+  const drafts = use(DraftsContext);
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const save = useSaveStatus(ticked);
   const loaded = useChoices(async () => {
@@ -229,19 +281,19 @@ export function SeveralStatusPicker(props: SeveralProps) {
       throw reason ?? "The possible statuses of these issues are not loaded yet.";
     }
     const unknown = rows.filter(({ id }) => !transitions.has(id));
-    setCount(rows.length);
+    setOpened(saved);
     setNote(sentences(goneText(gone), notLoadedText(unknown), reason));
     return statusChoices(saved);
   });
 
-  async function choose(to: Status, isOpen: () => boolean) {
-    const { plan, reason } = await completePlan(ticked, to);
-    if (plan.able.length === 0) throw sentences(unableText(plan), reason) ?? "Nothing to change.";
-    const resolutions = commonResolutions(plan, to);
-    const questions = await questionsFor(plan);
+  async function choose(to: Status, opened: Saved, isOpen: () => boolean) {
+    const { plan, reason } = await completePlan(ticked, to, opened);
+    const next = await withQuestions(plan, to, drafts);
+    if (next.able.length === 0) throw sentences(unableText(next), reason) ?? "Nothing to change.";
     if (!isOpen()) return;
-    const next = { ...plan, to, resolutions, questions };
-    const isSimple = resolutions.length + questions.length + unableIn(plan).length === 0;
+    // The picker can have said that some cannot, and now they can.
+    const unable = [...unableIn(next), ...unableIn(planFor(to.id, opened))];
+    const isSimple = next.resolutions.length + next.questions.length + unable.length === 0;
     if (isSimple) return save(next, { fields: [] });
     setChosen(next);
     return "stay";
@@ -250,7 +302,7 @@ export function SeveralStatusPicker(props: SeveralProps) {
   if (chosen) return <StatusQuestions {...props} chosen={chosen} />;
   return (
     <Picker
-      label={`Change status of ${issuesText(count)}`}
+      label={`Change status of ${issuesText(opened?.rows.length ?? ticked.issues.length)}`}
       anchor={anchor}
       choices={loaded.choices}
       error={loaded.error ?? error}
@@ -258,7 +310,7 @@ export function SeveralStatusPicker(props: SeveralProps) {
       empty="Jira allows no other status for these issues"
       onQuery={clearError}
       isBusy={isBusy}
-      onChoose={(to) => run((isOpen) => choose(to, isOpen))}
+      onChoose={(to) => opened && run((isOpen) => choose(to, opened, isOpen))}
       onClose={onClose}
     />
   );
@@ -270,9 +322,10 @@ function useSaveStatus(ticked: Ticked) {
   return ({ able, questions, to }: Chosen, { fields, resolution }: Filled) =>
     saveAll(
       able.map(({ issue, transition }) => {
-        const own = fields.filter(({ id }) =>
-          questions.some(({ field, issues }) => field.id === id && issues.includes(issue)),
-        );
+        const own = questions.flatMap(({ field: { id, name, type }, issues }) => {
+          const value = issues.includes(issue) && valueOf(fields, id);
+          return value ? [{ id, name, type, value }] : [];
+        });
         const value: NewStatus = {
           ...to,
           ...(transition.resolutions.length > 0 && { resolution }),
@@ -294,7 +347,7 @@ function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { c
   const save = useSaveStatus(ticked);
   const [filled, setFilled] = useState<Filled>({ fields: [] });
   const unable = unableIn(chosen);
-  if (questions.length + unable.length === 0) {
+  if (resolutions.length > 0 && questions.length + unable.length === 0) {
     return (
       <ResolutionPicker
         label={`Resolution for ${issuesText(able.length)} in ${to.name}`}
@@ -314,7 +367,7 @@ function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { c
       label={title}
       title={title}
       resolutions={resolutions}
-      required={questions.map(({ field }) => field)}
+      required={questions.map((question) => labelled(question, questions))}
       optional={[]}
       filled={filled}
       onChange={setFilled}
@@ -328,11 +381,17 @@ function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { c
       {unable.length > 0 && (
         <p>
           {issuesText(unable.length)} {unable.length === 1 ? "stays as it is" : "stay as they are"}.{" "}
-          {unableText(chosen)}
+          {unableText(chosen, allKeysOf)}
         </p>
       )}
     </AnswerForm>
   );
+}
+
+/** Two projects can have different fields with the same name. */
+function labelled({ field, issues }: Question, all: Question[]): FormField {
+  const isUnique = all.filter(({ field: { name } }) => name === field.name).length === 1;
+  return isUnique ? field : { ...field, name: `${field.name} (${projectsText(issues)})` };
 }
 
 /** Only what fits for each of the issues. */

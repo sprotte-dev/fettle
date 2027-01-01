@@ -271,6 +271,80 @@ async fn one_issue_tells_what_a_status_asks_for_in_all_others_like_it() {
 }
 
 #[tokio::test]
+async fn a_status_asks_again_for_what_can_have_become_empty() {
+    let text = |text: &str| {
+        let paragraph = json!({ "type": "text", "text": text });
+        let content = json!([{ "type": "paragraph", "content": [paragraph] }]);
+        json!({ "type": "doc", "version": 1, "content": content })
+    };
+    let mut first = FakeIssue {
+        assignee: Some(SAM.into()),
+        ..issue(1, "task", &["1"])
+    };
+    first.fields["description"] = text("Old");
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: vec![first],
+        custom_fields: vec![(COMPONENTS, "Parts", "multiselect")],
+        asks_for_fields: json!({
+            COMPONENTS: {
+                "name": "Parts",
+                "required": true,
+                "operations": ["set"],
+                "schema": {
+                    "type": "array",
+                    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:multiselect",
+                },
+            },
+            "description": {
+                "name": "Description",
+                "required": true,
+                "operations": ["set"],
+                "schema": { "type": "string", "system": "description" },
+            },
+        }),
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let login = syncer.login().unwrap();
+    let loaded = login.issue("1").await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let asked = || {
+        let changes = setup.store().transitions_of(&texts(&[1])).unwrap();
+        let ways = changes[0].transitions.clone().unwrap();
+        let done = ways.into_iter().find(|way| way.to.id == "3").unwrap();
+        let ids = done.fields.into_iter().map(|asked| asked.field.id);
+        ids.collect::<Vec<_>>()
+    };
+    assert!(asked().is_empty());
+
+    // A list brings in a new version of the issue, but not these fields.
+    setup.change(|jira| {
+        jira.issues[0].fields[COMPONENTS] = json!([]);
+        jira.issues[0].fields["description"] = text("New");
+        jira.issues[0].version += 1;
+    });
+    let lists_show = setup.store().fields_to_load().unwrap();
+    let loaded = login.transitions(&texts(&[1]), &lists_show).await.unwrap();
+    loaded.save(&mut setup.store()).unwrap();
+    let mut missing = asked();
+    missing.sort();
+    assert_eq!(missing, [COMPONENTS, "description"]);
+
+    // The window finds out which of them are empty.
+    let value = async |id: &str| {
+        let rows = login.issue_rows(&texts(&[1]), id).await.unwrap();
+        rows[0].fields.others[id].clone()
+    };
+    assert_eq!(value(COMPONENTS).await, None);
+    let description = Some(FieldValue::LongText(text("New")));
+    assert_eq!(value("description").await, description);
+
+    change(&setup, &texts(&[1]), &add("2")).unwrap();
+    assert_eq!(asked(), ["description"]);
+}
+
+#[tokio::test]
 async fn a_selected_issue_stays_saved_outside_of_every_list() {
     let (setup, mut syncer) = with(vec![mine(1), mine(2)]).await;
     let account = setup.store().sync_state().unwrap().unwrap().account;

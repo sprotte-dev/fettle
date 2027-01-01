@@ -19,13 +19,16 @@ export const idsOf = (issues: Issue[]) => issues.map(({ id }) => id);
 
 export const keysOf = (issues: { key: string }[]) => keysText(issues.map(({ key }) => key));
 
+/** For where the user has to see each of them. */
+export const allKeysOf = (issues: { key: string }[]) => issues.map(({ key }) => key).join(", ");
+
 export const sentences = (...parts: (string | false | undefined)[]) =>
   parts.filter(Boolean).join(" ") || undefined;
 
 export const goneText = (gone: Issue[]) =>
   gone.length > 0 && `Not saved any more: ${keysOf(gone)}.`;
-export const notLoadedText = (issues: Issue[]) =>
-  issues.length > 0 && `Not loaded yet: ${keysOf(issues)}.`;
+export const notLoadedText = (issues: Issue[], namesOf = keysOf) =>
+  issues.length > 0 && `Not loaded yet: ${namesOf(issues)}.`;
 
 /** What the list shows can be older, and then a change would look like one against someone else's. */
 export async function readRows({ issues }: Ticked, fieldId?: string) {
