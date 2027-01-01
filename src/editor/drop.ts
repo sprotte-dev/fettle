@@ -12,8 +12,8 @@ const ANY = new Slice(Fragment.from(schema.nodes.picture.create({ node: placehol
 const below = new WeakSet<EditorView>();
 
 /** Without parts of the text itself, which can contain files too. */
-const takesFiles = (view: EditorView, { dataTransfer }: DragEvent) =>
-  !view.dragging && takesPictures(view.dom) && dataTransfer!.types.includes("Files");
+const hasFiles = (view: EditorView, { dataTransfer }: DragEvent) =>
+  !view.dragging && dataTransfer!.types.includes("Files");
 
 /** Its state is the position in the document, always between two blocks. */
 export const dropLine: Plugin<number | null> = new Plugin<number | null>({
@@ -34,7 +34,9 @@ export const dropLine: Plugin<number | null> = new Plugin<number | null>({
     handleDOMEvents: {
       dragover(view, event) {
         const dataTransfer = event.dataTransfer!;
-        if (!takesFiles(view, event) || !mayHavePictures(dataTransfer)) return false;
+        if (!hasFiles(view, event) || !takesPictures(view.dom) || !mayHavePictures(dataTransfer)) {
+          return false;
+        }
         below.add(view);
         event.preventDefault();
         dataTransfer.dropEffect = "copy";
@@ -51,7 +53,7 @@ export const dropLine: Plugin<number | null> = new Plugin<number | null>({
       drop(view, event) {
         move(view, null);
         // The page attaches what is left. ProseMirror would only insert the names as text.
-        return takesFiles(view, event);
+        return hasFiles(view, event);
       },
     },
   },

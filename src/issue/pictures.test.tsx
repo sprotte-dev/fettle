@@ -258,7 +258,6 @@ test("undoing and redoing a picture never brings back an unfinished one", async 
 /** jsdom has no layout, so the test says what is below the mouse, which is at its end. */
 function hold(place: HTMLElement, files: File[], text?: string) {
   const dataTransfer = { ...transfer(files, text), dropEffect: "none" };
-  document.elementsFromPoint = () => [place];
   document.elementFromPoint = () => place;
   document.caretRangeFromPoint = () => {
     const range = document.createRange();
@@ -298,9 +297,9 @@ test("attaches what is dropped on a text that it cannot be in", async () => {
 
   backend.issues = ISSUES.map((issue) => ({ ...issue, hasCustomers: null }));
   await openIssue();
-  const drop = hold(field(), [picture()]);
+  const drop = hold(field(), [picture()], "image.png");
   expect(cover()).not.toBeNull();
   drop();
   await waitFor(() => expect(backend.attached).toHaveLength(2));
-  expect(waits()).toBeNull();
+  expect(field().textContent).toBe("");
 });

@@ -55,15 +55,13 @@ export interface Pictures {
 }
 
 /** Whether files that are held above the window can be pictures. Not every system tells their type. */
-export function mayHavePictures({ types, items }: DataTransfer) {
+export function mayHavePictures({ items }: DataTransfer) {
   const files = [...items].filter(({ kind }) => kind === "file");
-  const isPossible = files.length === 0 || files.some((file) => !file.type || isPicture(file));
-  return types.includes("Files") && isPossible;
+  return files.length === 0 || files.some((file) => !file.type || isPicture(file));
 }
 
 /** Whether what is at this place belongs to a text that can have new pictures. */
-export const takesPictures = (place: Element | undefined) =>
-  place?.closest("[data-takes-pictures]") != null;
+export const takesPictures = (place: Element) => place.closest("[data-takes-pictures]") !== null;
 
 /** Without folders, because reading them like a file fails or sends something nobody wants. */
 export function filesIn({ items }: DataTransfer) {

@@ -42,7 +42,7 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
       if (!hasFiles(event.dataTransfer) || isDialogOpen()) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
-      setOver(!mayHavePictures(event.dataTransfer) || !takesPictures(elementBelow(event)));
+      setOver(!mayHavePictures(event.dataTransfer) || !takesPictures(event.target as Element));
     },
     onDragLeave() {
       clearTimeout(leaving.current);
@@ -59,9 +59,6 @@ export function useIncomingFiles(onFiles: (files: File[], hasFolder: boolean) =>
   };
   return { isOver, page };
 }
-
-const elementBelow = ({ clientX, clientY }: DragEvent) =>
-  document.elementsFromPoint(clientX, clientY).find((element) => !element.matches(".drop-cover"));
 
 /** A file that is dropped anywhere else would replace the whole window. */
 export function useDropGuard() {

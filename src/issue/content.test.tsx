@@ -544,8 +544,8 @@ test("attaches files that are dropped on the page, but not on the list", async (
   const dataTransfer = transfer([newFile("menu.txt")]);
 
   fireEvent.dragOver(page, { dataTransfer });
-  const cover = screen.getByText("Drop to attach to DEMO-2");
-  fireEvent.dragLeave(cover);
+  screen.getByText("Drop to attach to DEMO-2");
+  fireEvent.dragLeave(page);
   await waitFor(() => expect(screen.queryByText("Drop to attach to DEMO-2")).toBeNull());
 
   fireEvent.dragOver(page, { dataTransfer });
