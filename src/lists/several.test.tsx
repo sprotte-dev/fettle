@@ -81,6 +81,24 @@ test("selects with the mouse and the keyboard, one by one and as a range", async
   expect(ticked()).toBe("2431");
 });
 
+test("shows the list again after clearing the selection", async () => {
+  const user = await renderApp();
+  const clearWith = (keys: string) => () => user.keyboard(keys);
+  const ways = [
+    { select: "t", clear: clearWith("{Escape}") },
+    { select: "t", clear: clearWith("t") },
+    { select: "{Meta>}a{/Meta}", clear: clearWith("{Escape}") },
+    { select: "t", clear: () => user.click(bar().getByRole("button", { name: /^Clear/ })) },
+  ];
+  for (const { select, clear } of ways) {
+    await user.keyboard(select);
+    bar();
+    await clear();
+    expect(screen.queryByRole("group", { name: "Selected issues" })).toBeNull();
+    expect(screen.getAllByRole("option")).toHaveLength(4);
+  }
+});
+
 test("assigns all selected issues and keeps those selected that leave the list", async () => {
   const user = await renderApp();
   await user.keyboard("{Shift>}{ArrowDown}{/Shift}a");

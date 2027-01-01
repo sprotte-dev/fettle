@@ -1137,7 +1137,8 @@ export function useBackend() {
     // jsdom has no layout, no dialogs and no media queries.
     Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
     Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
-    Element.prototype.scrollIntoView = () => {};
+    // Chromium returns a promise, which an effect must not return in turn.
+    Element.prototype.scrollIntoView = async () => {};
     Object.defineProperty(Element.prototype, "scrollHeight", { value: 1_000_000 });
     Element.prototype.scrollTo = function (this: Element, options) {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
