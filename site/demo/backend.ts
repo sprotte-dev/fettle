@@ -255,6 +255,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       project,
       isComplete: true,
       hasCustomers: false,
+      watching: null,
       others: {},
       detailsFrom: now,
       transitions: issues[0].transitions,

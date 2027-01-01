@@ -341,6 +341,7 @@ export const ISSUES: Issue[] = ROWS.map(
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
       hasCustomers: false,
+      watching: null,
       others: {},
     };
   },
