@@ -89,9 +89,10 @@ async function readKnown(ticked: Ticked, field: "assignee" | "priority" | "label
   return { known, note: sentences(goneText(gone), notLoadedText(others)) };
 }
 
+const projectOf = ({ key }: { key: string }) => key.slice(0, key.lastIndexOf("-"));
+
 /** People, versions and components belong to a project, so one issue can ask for all others in it. */
 function onePerProject(issues: Issue[]) {
-  const projectOf = ({ key }: Issue) => key.slice(0, key.lastIndexOf("-"));
   return [...new Map(issues.map((issue) => [projectOf(issue), issue])).values()];
 }
 
@@ -283,6 +284,10 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
   const others = [...inIssues.values()].filter((entry) => !isOption(entry));
   // As it was at the beginning, so that nothing moves while the user chooses.
   const held = new Set(holders.flatMap(({ entries = [] }) => entries.map(({ id }) => id)));
+  const names = new Map<string, number>();
+  for (const { name } of [...others, ...options.map(({ value }) => value)]) {
+    names.set(name, (names.get(name) ?? 0) + 1);
+  }
   const choices =
     content &&
     inSections(
@@ -291,11 +296,19 @@ function EntriesPicker({ ticked, anchor, onClose, content, ...props }: EntriesPr
       ),
     ).map(withCount);
 
+  /** Two projects can have different entries with the same name. */
+  function projectsOf({ id, name }: Entry) {
+    if (names.get(name) === 1) return;
+    const owners = holders.filter(({ entries }) => entries?.some((entry) => entry.id === id));
+    return [...new Set(owners.map(projectOf))].join(", ");
+  }
+
   function withCount(choice: Choice<Entry>): Choice<Entry> {
     const inHow = countOf(choice.value);
     const isMixed = inHow > 0 && inHow < count;
     return {
       ...choice,
+      hint: held.has(choice.id) ? projectsOf(choice.value) : undefined,
       isChosen: isMixed ? "mixed" : inHow === count,
       remark: isMixed ? `${inHow} of ${count}` : undefined,
       hasMore: isMixed,
@@ -480,7 +493,7 @@ function FieldEntriesPicker(props: Props & { field: Field }) {
     const { groups, reason } = await loadForms(ticked.issues);
     const asked = new Map<string, FormField>();
     for (const { issueIds, fields } of groups) {
-      const own = fields?.find((other) => other.id === id);
+      const own = fields?.find((other) => other.id === id && other.type === type);
       if (own) for (const issueId of issueIds) asked.set(issueId, own);
     }
     const { rows, gone } = await readRows(ticked, id);

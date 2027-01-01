@@ -1,5 +1,6 @@
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import type { Issue } from "../backend";
-import type { Pickable } from "./actions";
+import { useActions, type Pickable } from "./actions";
 import {
   DuePicker,
   LabelsPicker,
@@ -17,10 +18,29 @@ export interface Picked {
   field: Pickable;
   issue: Issue;
   anchor?: Anchor;
+  /** Whether it is for the selected issue of the list, and so only as long as that is in sight. */
+  isTicked?: boolean;
 }
 
 /** Changes a field of an issue, whatever it can contain. */
-export function FieldPicker({ field, ...props }: PickerProps & Picked) {
+export function FieldPicker({ field, isTicked = false, ...props }: PickerProps & Picked) {
+  const { issue, onClose } = props;
+  const { subscribe, current, shell } = useActions();
+  const isActive = useSyncExternalStore(
+    subscribe,
+    () => current().view?.ticked?.issues.some(({ id }) => id === issue.id) ?? false,
+  );
+  const close = useEffectEvent(() => {
+    onClose();
+    shell.tell(
+      Promise.reject(`Nothing has changed: the list does not show ${issue.key} any more.`),
+    );
+  });
+  const isGone = isTicked && !isActive;
+  useEffect(() => {
+    if (isGone) close();
+  }, [isGone]);
+
   if (typeof field === "object" && "isChosen" in field) {
     return <ListValuePicker field={field} {...props} />;
   }

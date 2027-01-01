@@ -74,7 +74,7 @@ test("what is still in sight after the user's change is only hidden by someone e
   const before = tickAll(NO_TICKS, [one, two]);
   const saving = startChange(before, ["1", "2"]);
   // Saved, and the first one has left.
-  const ticks = settle(endChange(saving, ["1", "2"]), [two, three]);
+  const ticks = settle(endChange(saving, ["1", "2"]), [two, three], [two, three]);
   expect(parts(ticks, [two, three])).toEqual({ active: "21", away: "1", hidden: "" });
   expect(parts(ticks, [two, three], [three])).toEqual({ active: "1", away: "1", hidden: "2" });
   expect(parts(ticks, [three])).toEqual({ active: "1", away: "1", hidden: "" });
@@ -95,4 +95,21 @@ test("an issue that someone else has removed is not ticked when it comes back", 
   const left = forgetGone(startChange(ticks, ["1"]), [three, four, five], false);
   expect(ids(left)).toBe("134");
   expect(ids(extendTo(left, LIST, five, four))).toBe("1345");
+  // The next range does not start at an issue that was gone.
+  const gone = forgetGone(toggle(NO_TICKS, one), [four, five], false);
+  expect(ids(tickTo(gone, LIST, five, four))).toBe("45");
+});
+
+test("an issue that Jira gives back is hidden if a new filter hides it", () => {
+  const saved = endChange(startChange(tickAll(NO_TICKS, [one, two]), ["1"]), ["1"]);
+  const left = settle(saved, [two, three], [two, three]);
+  expect(parts(left, [two, three])).toEqual({ active: "21", away: "1", hidden: "" });
+  const filtered = forgetHidden(left, [two, three], [two]);
+  const back = settle(filtered, [one, two, three], [two]);
+  expect(parts(back, [one, two, three], [two])).toEqual({ active: "2", away: "", hidden: "1" });
+});
+
+test("a range that gets shorter forgets the changes of what it leaves out", () => {
+  const ticks = startChange(tickTo(toggle(NO_TICKS, one), LIST, three), ["2", "3"]);
+  expect([...tickTo(ticks, LIST, two).changed.keys()]).toEqual(["2"]);
 });

@@ -199,6 +199,16 @@ test("offers only what fits in every project, whatever its name is", async () =>
   await user.click(await entry("Lid"));
   await screen.findByText(/Not all of these issues can get Lid/);
   expect(edits()).toEqual([]);
+  closeDialog();
+
+  // Both are called the same and are not.
+  backend.contents["4"] = contentWith([COMPONENTS], {
+    components: [{ id: "shop-lid", name: "Lid" }],
+  });
+  await user.keyboard("{Shift>}f{/Shift}");
+  await user.click(await entry("Components"));
+  await entry("Lid ?DEMO ?1 of 2");
+  await entry("Lid ?SHOP ?1 of 2");
 });
 
 test("does not take the last value of a required field", async () => {
@@ -334,6 +344,15 @@ test("an open picker changes nothing that a sync has hidden since then", async (
   await finishSync({ changed: { issues: ["4"], lists: [{ kind: "mine" }] } });
   await user.click(await entry("Low"));
   await screen.findByText(/the list does not show DEMO-4 any more/);
+  closeDialog();
+
+  // Only one is left.
+  await user.keyboard("p");
+  await screen.findByRole("dialog", { name: "Change priority of DEMO-2" });
+  backend.issues = ISSUES.filter(({ id }) => id !== "4" && id !== "2");
+  await finishSync({ changed: { issues: ["2"], lists: [{ kind: "mine" }] } });
+  await screen.findByText("Nothing has changed: the list does not show DEMO-2 any more.");
+  expect(screen.queryByRole("dialog")).toBeNull();
   expect(edits()).toEqual([]);
 });
 

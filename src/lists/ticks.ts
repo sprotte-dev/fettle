@@ -6,9 +6,10 @@ type IssuesById = ReadonlyMap<string, Issue>;
 
 /**
  * How far the last change of the user is. Until it is on the screen, it can take the issue out of
- * sight. What still is in sight after that only disappears because of someone else.
+ * sight. What still is in sight after that only disappears because of someone else. What has left
+ * the list can come back, if Jira refuses the change.
  */
-type Progress = "saving" | "saved" | "settled";
+type Progress = "saving" | "saved" | "left" | "settled";
 
 export interface Ticks {
   /** By ID, as they were when the user ticked them. */
@@ -47,9 +48,10 @@ export function tickTo(ticks: Ticks, visible: Issue[], to: Issue, focused = to):
   const isVisible = new Set(visible.map(({ id }) => id));
   const others = [...ticks.issues.values()].filter(({ id }) => !isVisible.has(id));
   const [start, end] = [indexOf(from), indexOf(to.id)].sort((a, b) => a - b);
+  const issues = withIssues(before, [...others, ...visible.slice(Math.max(start, 0), end + 1)]);
   return {
-    issues: withIssues(before, [...others, ...visible.slice(Math.max(start, 0), end + 1)]),
-    changed: ticks.changed,
+    issues,
+    changed: without(ticks.changed, (id) => !issues.has(id)),
     range: { from, to: to.id, before },
   };
 }
@@ -94,15 +96,19 @@ export function undoChange(ticks: Ticks, ids: string[], { changed }: Ticks): Tic
   };
 }
 
-/** Notes which issues are still in sight after the user's change. */
-export function settle(ticks: Ticks, visible: Issue[]): Ticks {
-  const settled = visible.filter(({ id }) => ticks.changed.get(id) === "saved");
-  return settled.length > 0
-    ? withProgress(
-        ticks,
-        settled.map(({ id }) => id),
-        "settled",
-      )
+/** Notes what the user's changes have done to the list. */
+export function settle(ticks: Ticks, all: Issue[], visible: Issue[]): Ticks {
+  if (ticks.changed.size === 0) return ticks;
+  const inList = new Set(all.map(({ id }) => id));
+  const isVisible = new Set(visible.map(({ id }) => id));
+  const next = (id: string, progress: Progress): Progress => {
+    if (progress === "saved" && !inList.has(id)) return "left";
+    const isBack = progress === "left" && inList.has(id);
+    return isBack || (progress === "saved" && isVisible.has(id)) ? "settled" : progress;
+  };
+  const changed = [...ticks.changed].map(([id, progress]) => [id, next(id, progress)] as const);
+  return changed.some(([id, progress]) => progress !== ticks.changed.get(id))
+    ? { ...ticks, changed: new Map(changed) }
     : ticks;
 }
 
@@ -114,8 +120,10 @@ export function forgetHidden(ticks: Ticks, all: Issue[], visible: Issue[]): Tick
 }
 
 /** Whether the user's own change has taken an issue out of sight. */
-const isAway = (progress: Progress | undefined, isListed: boolean, leavesLate: boolean) =>
-  progress !== undefined && (progress !== "settled" || (leavesLate && !isListed));
+function isAway(progress: Progress | undefined, isListed: boolean, leavesLate: boolean) {
+  if (progress === "left") return !isListed;
+  return progress === "settled" ? leavesLate && !isListed : progress !== undefined;
+}
 
 /**
  * Without the issues that someone else has taken out of the list. Otherwise, they would be selected
@@ -125,9 +133,11 @@ export function forgetGone(ticks: Ticks, all: Issue[], leavesLate: boolean): Tic
   if (ticks.issues.size === 0) return ticks;
   const inList = new Set(all.map(({ id }) => id));
   const isLeft = (id: string) => inList.has(id) || isAway(ticks.changed.get(id), false, leavesLate);
-  if ([...ticks.issues.keys()].every(isLeft)) return ticks;
+  // Without one of its ends, nobody can tell what belongs to it.
+  const hasRange = ticks.range && inList.has(ticks.range.from) && inList.has(ticks.range.to);
+  const range = hasRange ? ticks.range : undefined;
+  if (range === ticks.range && [...ticks.issues.keys()].every(isLeft)) return ticks;
   const left = (issues: IssuesById) => new Map([...issues].filter(([id]) => isLeft(id)));
-  const { range } = ticks;
   return {
     issues: left(ticks.issues),
     changed: without(ticks.changed, (id) => !isLeft(id)),

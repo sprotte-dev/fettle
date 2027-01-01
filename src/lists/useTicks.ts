@@ -36,7 +36,7 @@ interface Options {
 export function useTicks({ all, visible, focused, shownBy, leavesLate }: Options) {
   const [ticks, setTicks] = useState(NO_TICKS);
   const [applied, setApplied] = useState(shownBy);
-  let current = forgetGone(settle(ticks, visible), all, leavesLate);
+  let current = forgetGone(settle(ticks, all, visible), all, leavesLate);
   if (shownBy.some((value, index) => value !== applied[index])) {
     setApplied(shownBy);
     current = forgetHidden(current, all, visible);
@@ -61,6 +61,10 @@ export function useTicks({ all, visible, focused, shownBy, leavesLate }: Options
   const latest = useRef(active);
   useLayoutEffect(() => {
     latest.current = active;
+    // After another list has taken over, a picker that is still open must not save anything.
+    return () => {
+      latest.current = [];
+    };
   }, [active]);
   function expectActive(ids: string[]) {
     const isActive = new Set(latest.current.map(({ id }) => id));

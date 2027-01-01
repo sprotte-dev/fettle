@@ -30,7 +30,7 @@ export function MoveIssues({ release, issues, others, expectActive, project, ...
   const loaded = useChoices(async () => {
     // What is not known yet does not stop anybody. Jira says so if it cannot change.
     const lockedIds = (await formsOf(issues.map(({ id }) => id))).flatMap(({ issueIds, fields }) =>
-      fields?.every(({ id }) => id !== FIX_VERSIONS) ? issueIds : [],
+      fields?.every(({ id, type }) => id !== FIX_VERSIONS || type !== "versions") ? issueIds : [],
     );
     setLocked(issues.filter(({ id }) => lockedIds.includes(id)));
     if (lockedIds.length === issues.length) {

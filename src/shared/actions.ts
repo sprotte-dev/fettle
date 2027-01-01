@@ -89,7 +89,7 @@ export interface Shell {
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.
    */
-  pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
+  pick: (field: Pickable, issue: Issue, anchor?: Anchor, isTicked?: boolean) => void;
   /** Like `pick`, for all selected issues. */
   pickForAll: (field: SeveralField, ticked: Ticked, anchor?: Anchor) => void;
   /** Lets the user watch the issue, or stop doing so. */
@@ -259,6 +259,8 @@ export interface Context extends Parts {
   issue?: Issue;
   /** The one that a change is for, if it is only one. A selected issue comes before the others. */
   target?: Issue;
+  /** Whether `target` is the only selected issue. */
+  isTicked: boolean;
   /** Set when a change is for all of them. There are at least two. */
   several?: Ticked;
   /** Whether everything that a change would be for is hidden. Then `target` is missing. */
@@ -366,9 +368,9 @@ const pick = (name: string, field: Field, key: string): Action => ({
   name,
   keys: [key],
   isInMenu: true,
-  prepare({ shell, target, anchor }) {
+  prepare({ shell, target, anchor, isTicked }) {
     if (!target || !isLoaded(target, field)) return;
-    return () => shell.pick(field, target, anchor);
+    return () => shell.pick(field, target, anchor, isTicked);
   },
 });
 
@@ -490,9 +492,9 @@ const ALL = {
     keys: ["shift+f"],
     isInMenu: true,
     scope: "all",
-    prepare({ shell, target, several, anchor }) {
+    prepare({ shell, target, several, anchor, isTicked }) {
       if (several) return () => shell.pickForAll("any", several, anchor);
-      return target && (() => shell.pick("any", target));
+      return target && (() => shell.pick("any", target, undefined, isTicked));
     },
   },
   moveIssues: {
@@ -817,8 +819,8 @@ export function usePickField() {
     if (id in ACTIONS) return actions.prepare(id as ActionId, context)?.();
     const field = chosen.find((field) => field.id === id);
     if (!field) return;
-    const { shell, several } = context;
-    if (!several) shell.pick(field, issue, anchor);
+    const { shell, several, isTicked } = context;
+    if (!several) shell.pick(field, issue, anchor, isTicked);
     else if (isForSeveral(field.type)) shell.pickForAll(field, several, anchor);
     else shell.tell(Promise.reject(onlyForOne(`Change ${field.name}`)));
   };
@@ -859,6 +861,7 @@ export class Actions {
       ...this.parts,
       issue: chosen,
       target: isForTicked ? ticked.issues[0] : chosen,
+      isTicked: isForTicked === true && ticked.issues.length === 1,
       several: isForTicked && ticked.issues.length > 1 ? ticked : undefined,
       isHidden: isForTicked === true && ticked.issues.length === 0,
       isClicked: issue !== undefined,

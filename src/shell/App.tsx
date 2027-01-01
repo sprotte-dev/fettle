@@ -563,11 +563,11 @@ function Window({ savers, session, isNew }: Props) {
         alwaysCovers: () => narrow().matches || otherHalf(shownTabs.current, id) !== undefined,
         isActive: () => shownTabs.current.activeId === id,
         closeIssue: () => change((history) => go(history, withoutIssue(history.route))),
-        pick(field, issue, anchor) {
+        pick(field, issue, anchor, isTicked) {
           if (typeof field === "object" && field.type === "longText") {
             return actions.parts.panel?.editField?.(field.id);
           }
-          setPicker({ field, issue, anchor: anchor ?? findField(issue, field) });
+          setPicker({ field, issue, anchor: anchor ?? findField(issue, field), isTicked });
         },
       });
       return actions;
