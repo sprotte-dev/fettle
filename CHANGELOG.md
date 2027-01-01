@@ -11,7 +11,7 @@ What is new in each version, in words for users. Fettle shows these texts before
 - Flag an issue as an impediment, or remove the flag, with X.
 - Watch an issue, or stop watching it, with Shift+S or the eye at its top. Your inbox follows your choice.
 - Delete attachments with a right-click, if Jira allows it. This also removes the copy that Fettle keeps on your computer.
-- Copy a name for a Git branch, such as `TEA-12-order-more-tea`, with Shift+B.
+- Copy a name for a Git branch, such as TEA-12-order-more-tea, with Shift+B.
 - Trying a refused change again, or editing it, no longer replaces a newer text that is still waiting to be sent.
 
 On the Mac, the system asks for your password after the update, because Fettle has no certificate from Apple yet. Choose "Always Allow".
