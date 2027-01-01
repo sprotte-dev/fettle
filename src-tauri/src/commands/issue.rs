@@ -244,6 +244,11 @@ pub fn retry_change(
 }
 
 #[tauri::command(async)]
+pub fn expect_editable(store: State<LocalStore>, id: i64) -> Result<(), String> {
+    store.with(|store| store.expect_editable(id))
+}
+
+#[tauri::command(async)]
 pub fn discard_change(store: State<LocalStore>, id: i64) -> Result<(), String> {
     store.with(|store| store.discard_change(id))
 }

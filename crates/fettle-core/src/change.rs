@@ -419,16 +419,18 @@ impl Edit {
         }
     }
 
-    /// Whether both change the same text, or one of them empties or deletes it. It can also be
-    /// filled in for a status.
+    /// Whether one of them would replace a text of the other with something else, or empty or delete
+    /// it. Both can also be filled in for a status.
     pub(crate) fn is_about_the_same_text(&self, other: &Self) -> bool {
-        match self {
-            Self::Status(new) => {
+        match (self, other) {
+            (Self::Status(new), _) => {
                 let mut fields = new.fields.iter().map(Self::from);
                 fields.any(|field| field.is_about_the_same_text(other))
             }
+            (_, Self::Status(_)) => other.is_about_the_same_text(self),
             _ => {
                 self.is_same_field(other)
+                    && !self.is_same_value(Some(other))
                     && (self.would_get_lost(other, None) || other.would_get_lost(self, None))
             }
         }

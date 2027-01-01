@@ -72,15 +72,7 @@ impl Store {
     /// replaces what the user knows about. Another change to the same text has to be sent first.
     pub fn retry_change(&mut self, id: i64) -> Result<(), StoreError> {
         let transaction = self.write()?;
-        let change = transaction
-            .query_row(
-                "SELECT changes.* FROM changes JOIN sync USING (account)
-                 WHERE changes.id = ?1 AND rejection IS NOT NULL",
-                [id],
-                read_change,
-            )
-            .optional()?;
-        match change {
+        match rejected_change(&transaction, id)? {
             // It keeps its mark, in case Jira has it after all.
             Some(change) if matches!(change.edit, Edit::Comment(_)) => {
                 transaction.execute(
@@ -92,12 +84,7 @@ impl Store {
             }
             Some(mut change) => {
                 // `add` lets the latest edit win, but this one is not the latest.
-                if unsent(&transaction, &change.account)?.iter().any(|other| {
-                    other.issue_id == change.issue_id
-                        && other.edit.is_about_the_same_text(&change.edit)
-                }) {
-                    return Err(StoreError::TextWaiting);
-                }
+                expect_no_waiting_text(&transaction, &change)?;
                 let in_jira: Option<Edit> = transaction.query_row(
                     "SELECT rejection -> '$.inJira' AS in_jira FROM changes WHERE id = ?1",
                     [id],
@@ -121,6 +108,15 @@ impl Store {
             None => {}
         }
         Ok(transaction.commit()?)
+    }
+
+    /// Fails while the user cannot edit a rejected change, because that would replace another
+    /// change to the same text that still waits.
+    pub fn expect_editable(&self, id: i64) -> Result<(), StoreError> {
+        match rejected_change(&self.db, id)? {
+            Some(change) => expect_no_waiting_text(&self.db, &change),
+            None => Ok(()),
+        }
     }
 
     /// Forgets a rejected change.
@@ -418,6 +414,26 @@ pub(super) fn unsent(db: &Connection, account: &str) -> Result<Vec<Change>, Stor
         .query_map([account], read_change)?
         .collect::<Result<_, _>>()?;
     Ok(changes)
+}
+
+fn expect_no_waiting_text(db: &Connection, change: &Change) -> Result<(), StoreError> {
+    let is_waiting = unsent(db, &change.account)?.iter().any(|other| {
+        other.issue_id == change.issue_id && other.edit.is_about_the_same_text(&change.edit)
+    });
+    if is_waiting {
+        return Err(StoreError::TextWaiting);
+    }
+    Ok(())
+}
+
+fn rejected_change(db: &Connection, id: i64) -> rusqlite::Result<Option<Change>> {
+    db.query_row(
+        "SELECT changes.* FROM changes JOIN sync USING (account)
+         WHERE changes.id = ?1 AND rejection IS NOT NULL",
+        [id],
+        read_change,
+    )
+    .optional()
 }
 
 fn rejected(db: &Connection, account: &str, issue_id: &str) -> Result<Vec<Change>, StoreError> {
