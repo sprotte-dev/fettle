@@ -17,6 +17,7 @@ use crate::fields::{FieldChoice, SiteField, kind_in_every_list};
 const CHOSEN: &str = "listFields";
 const ALL: &str = "fields";
 const FLAGS: &str = "flags";
+const WATCHING: &str = "watching";
 
 impl Store {
     /// All fields of the site that lists can show, by name.
@@ -56,6 +57,28 @@ impl Store {
         }
         transaction.commit()?;
         changed.projects = self.list_fields()? != before;
+        Ok(changed)
+    }
+
+    /// Whether people can watch the issues of the site. Without that, no issue shows anything of it.
+    pub fn save_has_watching(&mut self, is_on: bool) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        let mut changed = Changed::default();
+        if has_watching(&transaction)? != is_on {
+            save_choices(&transaction, WATCHING, &is_on)?;
+            if is_on {
+                // Jira did not say anything about these while it was turned off, so the sync has
+                // to load them once more.
+                transaction.execute(
+                    "UPDATE issues SET fields = json_remove(fields, '$.watching')
+                     WHERE json_type(fields, '$.watching') = 'null'",
+                    [],
+                )?;
+            }
+            changed.issues = read_ids(&transaction, "SELECT id FROM issues", [])?;
+            changed.lists = all_lists(&transaction)?;
+        }
+        transaction.commit()?;
         Ok(changed)
     }
 
@@ -143,6 +166,11 @@ pub(super) fn fields_to_load(db: &Connection) -> Result<Vec<String>, StoreError>
 /// The IDs of the fields that flag an issue. Empty until the sync has asked for all fields.
 pub(super) fn flags(db: &Connection) -> Result<Vec<String>, StoreError> {
     Ok(choice(db, FLAGS)?.unwrap_or_default())
+}
+
+/// `false` until the sync has asked.
+pub(super) fn has_watching(db: &Connection) -> Result<bool, StoreError> {
+    Ok(choice(db, WATCHING)?.unwrap_or_default())
 }
 
 /// Gives the lists a field of all issues whose page is loaded.

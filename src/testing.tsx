@@ -95,6 +95,7 @@ export function issue(id: number | string, summary: string, category: Status["ca
     project: null,
     isComplete: true,
     hasCustomers: false,
+    watching: { isWatching: false, count: 2 },
     others: {},
   };
 }
@@ -515,6 +516,10 @@ async function save(id: string, edit: Edit) {
       const before = issue.others[fieldId] ?? undefined;
       const value = edit.field === "field" ? edit.value.value : withEntries(before, edit.value);
       return { ...issue, others: { ...issue.others, [fieldId]: value } };
+    }
+    if (edit.field === "watching") {
+      const count = issue.watching!.count + (edit.value ? 1 : -1);
+      return { ...issue, watching: { isWatching: edit.value, count } };
     }
     if (edit.field === "labels") {
       const { added, removed } = edit.value;

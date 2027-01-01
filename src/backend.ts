@@ -64,6 +64,13 @@ export interface Resolution {
   name: string;
 }
 
+export interface Watching {
+  /** Whether the user watches the issue. */
+  isWatching: boolean;
+  /** How many people do, including the user. */
+  count: number;
+}
+
 export interface Issue {
   id: string;
   key: string;
@@ -92,6 +99,8 @@ export interface Issue {
   isComplete: boolean;
   /** Whether customers can read comments, see `Audience`. `null` when Fettle does not know. */
   hasCustomers: boolean | null;
+  /** `null` when Fettle does not know, or when nobody can watch issues on this site. */
+  watching: Watching | null;
   /**
    * What the fields contain that the user has chosen for lists, by ID. `null` when a field is empty,
    * and missing while it is not loaded. See `valueIn`.
@@ -383,6 +392,7 @@ export type Edit =
   | { field: "labels"; value: { added: string[]; removed: string[] } }
   | { field: "due"; value: string | null }
   | { field: "parent"; value: Parent | null }
+  | { field: "watching"; value: boolean }
   /** A field that Fettle only knows by its type, or the reporter. `null` empties it. */
   | { field: "field"; value: Field & { value: FieldValue | null } }
   /** The same for a field with several values. Only what the user has changed, like for labels. */

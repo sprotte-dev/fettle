@@ -29,6 +29,7 @@ const BASE: Issue = {
   project: null,
   isComplete: true,
   hasCustomers: false,
+  watching: null,
   isFlagged: false,
   others: {},
 };

@@ -57,6 +57,7 @@ import { Summary } from "./Summary";
 import { isOwn, threadIdOf } from "./threads";
 import { TabSwitch } from "./TabSwitch";
 import { UploadsContext } from "./uploads";
+import { WatchButton } from "./WatchButton";
 import { useActivityView } from "./useActivityView";
 import { useFiles } from "./useFiles";
 import { saveSpot, useSpot } from "./useSpot";
@@ -373,6 +374,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
           </button>
         )}
         <span className="space" />
+        {issue?.watching && <WatchButton watching={issue.watching} />}
         {issue && ACTIONS.createSubtask.prepare?.(actions.context(issue)) && (
           <ActionButton action="createSubtask">
             <SubtaskIcon />

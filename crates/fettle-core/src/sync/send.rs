@@ -127,7 +127,7 @@ impl Syncer {
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
                 Edit::CommentText(text) => self.send_comment_text(&change, text).await,
-                _ => self.send_field(&change).await,
+                _ => self.send_field(&change, user_id).await,
             };
             let outcome = match result {
                 Ok(Some(outcome)) => outcome,
@@ -417,7 +417,11 @@ impl Syncer {
     }
 
     /// Returns `None` when the user has replaced the change in the meantime.
-    async fn send_field(&mut self, change: &Change) -> Result<Option<Outcome>, Failure> {
+    async fn send_field(
+        &mut self,
+        change: &Change,
+        user_id: &str,
+    ) -> Result<Option<Outcome>, Failure> {
         let id = &change.issue_id;
         let current = self.jira.issue(id).await?;
         if change.edit.is_in(&current) {
@@ -436,7 +440,10 @@ impl Syncer {
             return Ok(None);
         }
         let Edit::Status(new) = &change.edit else {
-            let sent = self.jira.edit(id, &change.edit).await;
+            let sent = match &change.edit {
+                Edit::Watching(is_watching) => self.jira.watch(id, user_id, *is_watching).await,
+                edit => self.jira.edit(id, edit).await,
+            };
             confirm(&self.jira, id, &change.edit, sent).await?;
             return Ok(Some(Outcome::Applied(None)));
         };
@@ -637,7 +644,9 @@ fn conflict(current: &Edit) -> String {
                 None => format!("changed {}", field.name),
             },
         },
-        Edit::Comment(_) | Edit::Labels(_) | Edit::Entries(_) => "changed it".to_owned(),
+        Edit::Comment(_) | Edit::Labels(_) | Edit::Entries(_) | Edit::Watching(_) => {
+            "changed it".to_owned()
+        }
     };
     format!("Someone else {what}.")
 }

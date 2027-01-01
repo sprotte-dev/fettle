@@ -204,6 +204,7 @@ test("changes the clicked issue from its right-click menu, not the selected one"
     "Change due date D",
     "Change parent ⇧P",
     "Change another field ⇧F",
+    "Watch or stop watching ⇧S",
     "Copy key Y",
     "Copy link ⇧Y",
     "Copy branch name ⇧B",

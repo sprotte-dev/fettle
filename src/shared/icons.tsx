@@ -35,6 +35,13 @@ export const ColumnsIcon = () => (
   </svg>
 );
 
+export const WatchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z" />
+    <circle cx="8" cy="8" r="1.8" />
+  </svg>
+);
+
 export const HideIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4ZM3 13 13 3" />

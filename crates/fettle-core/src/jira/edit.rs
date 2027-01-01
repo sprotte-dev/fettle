@@ -91,7 +91,27 @@ impl JiraClient {
             .await
     }
 
-    /// Changes one of the fields. The status and comments have requests of their own.
+    /// Lets the user watch the issue or stop doing so. Repeating it changes nothing.
+    pub(crate) async fn watch(
+        &self,
+        issue_id: &str,
+        user_id: &str,
+        is_watching: bool,
+    ) -> Result<(), JiraError> {
+        if is_watching {
+            return self
+                .change_without_answer(Method::POST, issue_id, "/watchers", &json!(user_id))
+                .await;
+        }
+        self.note_change(issue_id);
+        let path = format!("/rest/api/3/issue/{issue_id}/watchers");
+        let request = self
+            .request(Method::DELETE, &path)
+            .query(&[("accountId", user_id)]);
+        confirmed(&self.respond(request).await?)
+    }
+
+    /// Changes one of the fields. The status, comments and watching have requests of their own.
     pub(crate) async fn edit(&self, issue_id: &str, edit: &Edit) -> Result<(), JiraError> {
         let body = match edit {
             Edit::Assignee(assignee) => return self.assign(issue_id, assignee.as_ref()).await,
@@ -119,7 +139,7 @@ impl JiraClient {
                 let changes = additions(added, removed, entry);
                 json!({ "update": { (field.id.as_str()): changes } })
             }
-            Edit::Status(_) | Edit::Comment(_) | Edit::CommentText(_) => {
+            Edit::Status(_) | Edit::Comment(_) | Edit::CommentText(_) | Edit::Watching(_) => {
                 unreachable!("these have requests of their own")
             }
         };

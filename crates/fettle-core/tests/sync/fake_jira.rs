@@ -299,6 +299,7 @@ impl FakeJira {
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
+            "configuration" => ok(json!({ "watchingEnabled": !self.has_no_watching })),
             "mypermissions" => {
                 let rights = param(request, "permissions").unwrap();
                 let rights = rights.split(',').map(|name| {

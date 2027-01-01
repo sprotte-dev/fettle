@@ -13,7 +13,7 @@ use super::{
     Changed, Store, StoreError, SyncState,
     fields::{share_form, share_status_options, shared_form, shared_tabs},
     json,
-    list_fields::{fields_to_load, flags, path_of},
+    list_fields::{fields_to_load, flags, has_watching, path_of},
     lists::{account, keep},
     pictures::save_pictures,
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
@@ -27,6 +27,10 @@ use crate::{
     },
     list::ListId,
 };
+
+/// Missing in the fields of issues that were saved by version 0.7.0 or older, which makes the next
+/// sync load them once more. `null` when Jira did not say anything about it.
+const WATCHING: &str = "$.watching";
 
 impl Store {
     /// All saved issues with the user's changes, most recently updated first.
@@ -172,9 +176,9 @@ impl Store {
             .filter(|state| state.account == account)
             .ok_or(StoreError::NoAccount)?;
         let unsent = queue::unsent(&snapshot, account)?;
-        let flags = flags(&snapshot)?;
+        let site = Site::read(&snapshot)?;
         for issue in &mut found {
-            show_changes(issue, &unsent, &state.user, &flags);
+            show_changes(issue, &unsent, &state.user, &site);
         }
         Ok(found)
     }
@@ -196,7 +200,8 @@ impl Store {
         fields: &[String],
         with_transitions: bool,
     ) -> Result<HashSet<String>, StoreError> {
-        let paths: Vec<String> = fields.iter().map(|id| path_of(id)).collect();
+        let mut paths: Vec<String> = fields.iter().map(|id| path_of(id)).collect();
+        paths.push(WATCHING.to_owned());
         read_ids(
             &self.db,
             "SELECT id FROM issues
@@ -216,9 +221,14 @@ impl Store {
             &self.db,
             r#"SELECT id FROM issues JOIN issue_details ON issue_id = id
              WHERE details_ms >= updated_ms AND instr(content, '"fields":[') > 0
+               AND json_type(fields, ?3) IS NOT NULL
                AND id IN (SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
                           WHERE name IN (?1, ?2))"#,
-            [json(&ListId::Mine), json(&ListId::Sprint)],
+            [
+                json(&ListId::Mine),
+                json(&ListId::Sprint),
+                WATCHING.to_owned(),
+            ],
         )
     }
 
@@ -232,8 +242,8 @@ impl Store {
         };
         let status_in_jira = details.issue.status.clone();
         let unsent = queue::unsent(&snapshot, &state.account)?;
-        let flags = flags(&snapshot)?;
-        show_changes(&mut details.issue, &unsent, &state.user, &flags);
+        let site = Site::read(&snapshot)?;
+        show_changes(&mut details.issue, &unsent, &state.user, &site);
 
         // Until the new status is sent, the user can always go back.
         if details.issue.status.id != status_in_jira.id
@@ -773,12 +783,12 @@ pub(super) fn read_issues(
     rest: &str,
     params: impl Params,
 ) -> Result<Vec<Issue>, StoreError> {
-    let flags = flags(db)?;
+    let site = Site::read(db)?;
     let mut query = db.prepare(&format!("SELECT {LIST_COLUMNS}, {IN_SPRINT} {rest}"))?;
     let issues = query
         .query_map(params, |row| {
             let mut issue = read_issue(row)?;
-            show_changes(&mut issue, unsent, user, &flags);
+            show_changes(&mut issue, unsent, user, &site);
             Ok(issue)
         })?
         .collect::<Result<_, _>>()?;
@@ -804,7 +814,22 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
     })
 }
 
-fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, flags: &[String]) {
+/// What the site says about all of its issues.
+struct Site {
+    flags: Vec<String>,
+    has_watching: bool,
+}
+
+impl Site {
+    fn read(db: &Connection) -> Result<Self, StoreError> {
+        Ok(Self {
+            flags: flags(db)?,
+            has_watching: has_watching(db)?,
+        })
+    }
+}
+
+fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, site: &Site) {
     for change in unsent {
         if change.issue_id == issue.id {
             change.edit.apply_to(issue);
@@ -812,7 +837,11 @@ fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, flags: &[St
     }
     issue.is_mine = issue.assignee.as_ref().is_some_and(|a| a.id == user.id);
     let others = &issue.fields.others;
-    issue.is_flagged = flags
+    issue.is_flagged = site
+        .flags
         .iter()
         .any(|id| matches!(others.get(id), Some(Some(_))));
+    if !site.has_watching {
+        issue.fields.watching = None;
+    }
 }

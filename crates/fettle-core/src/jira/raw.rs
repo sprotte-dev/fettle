@@ -13,7 +13,7 @@ use crate::{
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
         LinkedIssue, OwnComments, Parent, Person, Priority, Project, Resolution, Status,
-        StatusCategory, Transition,
+        StatusCategory, Transition, Watching,
     },
 };
 
@@ -44,6 +44,7 @@ struct RawFields {
     creator: Option<RawUser>,
     created: Option<Timestamp>,
     project: Option<RawProject>,
+    watches: Option<Watching>,
     description: Option<Value>,
     comment: Option<RawComments>,
     #[serde(default)]
@@ -452,6 +453,7 @@ impl From<RawIssue> for IssueDetails {
                     created: fields.created,
                     has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
                     project: fields.project.map(|raw| raw.project),
+                    watching: fields.watches,
                     others: ListValues::new(),
                 },
                 is_complete: true,

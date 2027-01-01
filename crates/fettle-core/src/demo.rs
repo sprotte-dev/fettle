@@ -22,7 +22,7 @@ use crate::{
     files::Cache,
     issue::{
         Comment, Content, Fields, Issue, IssueDetails, Kind, OwnComments, Parent, Person, Priority,
-        Project, Resolution, Status, StatusCategory, Transition,
+        Project, Resolution, Status, StatusCategory, Transition, Watching,
     },
     jira::{JiraError, filter::Filter},
     list::{Board, BoardKind, Column, ListId, ListState, Sprint, Swimlane, Swimlanes},
@@ -310,6 +310,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         }
     }
     store.save_site_fields(&fields::of_site(), &[fields::FLAG.into()])?;
+    store.save_has_watching(true)?;
     load_values(store, fields::FLAG)?;
     for id in fields::CHOSEN {
         choose_field(store, id, true)?;
@@ -407,6 +408,10 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 created: Some(updated - SignedDuration::from_hours(48)),
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
+                watching: Some(Watching {
+                    is_watching: number.is_multiple_of(2),
+                    count: (number % 4 + 1) as u32,
+                }),
                 project: Some(project),
                 others: ListValues::new(),
             },
@@ -466,6 +471,10 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 creator: Some(me()),
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
+                watching: Some(Watching {
+                    is_watching: true,
+                    count: 1,
+                }),
                 project: Some(new.project),
                 others: ListValues::new(),
             },

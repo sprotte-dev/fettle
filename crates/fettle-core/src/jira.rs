@@ -44,7 +44,7 @@ mod tests;
 /// Jira answers this many requests at once without slowing down.
 pub(crate) const REQUESTS_AT_ONCE: usize = 4;
 
-const LIST_FIELDS: [&str; 13] = [
+const LIST_FIELDS: [&str; 14] = [
     "summary",
     "status",
     "priority",
@@ -58,6 +58,7 @@ const LIST_FIELDS: [&str; 13] = [
     "creator",
     "created",
     "project",
+    "watches",
 ];
 /// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
 const COMMENT_OVERLAP: usize = 10;

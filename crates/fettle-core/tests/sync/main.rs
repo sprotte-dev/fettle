@@ -14,6 +14,7 @@ mod own_comments;
 mod releases;
 mod setup;
 mod status;
+mod watching;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
 use fettle_core::{

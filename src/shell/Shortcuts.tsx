@@ -66,6 +66,7 @@ export const GROUPS: [string, ActionId[]][] = [
       "due",
       "parent",
       "otherField",
+      "watch",
       "createSubtask",
       "copyKey",
       "copyLink",
