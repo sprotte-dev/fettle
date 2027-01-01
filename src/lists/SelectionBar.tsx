@@ -31,7 +31,9 @@ export function SelectionBar({ ticks, canMove, onShown, onClear }: Props) {
   const actions = useActions();
   const [anchor, setAnchor] = useState<Element>();
   const handleShown = useEffectEvent(onShown);
-  useLayoutEffect(() => handleShown(), []);
+  useLayoutEffect(() => {
+    handleShown();
+  }, []);
   return (
     <div className="selection" role="group" aria-label="Selected issues">
       <strong role="status">{active.length} selected</strong>
