@@ -527,6 +527,29 @@ test("what only one Jira site knows stays there, but not the text", () => {
   expect(content()).toEqual(all);
 });
 
+test("another Jira site gets the text of a table, and the formatting that it knows", () => {
+  const cell = (words: string) => node("tableCell", p(words));
+  const table = node("table", node("tableRow", cell("green"), cell("black")));
+  const red = { type: "textColor", attrs: { color: "#ff0000" } };
+  const sub = { type: "subsup", attrs: { type: "sub" } };
+  const note = { type: "annotation", attrs: { id: "only-here", annotationType: "inlineComment" } };
+  const marked = (...marks: AdfNode["marks"] & object) => p("H", { ...text("2"), marks }, "O");
+  account = "here";
+  start(table, marked(red, sub, note));
+  const all = content();
+  const html = view.serializeForClipboard(view.state.doc.slice(0)).dom.innerHTML;
+  view.destroy();
+  start();
+  view.pasteHTML(html, PASTE);
+  expect(content()).toEqual(all);
+  view.destroy();
+
+  account = "there";
+  start();
+  view.pasteHTML(html, PASTE);
+  expect(content()).toEqual([p("green"), p("black"), marked(red, sub)]);
+});
+
 test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes", (words) => {
   const attrs = { localId: "only-here" };
   const task = node("taskItem", text("Boil water"));

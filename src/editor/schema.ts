@@ -96,10 +96,17 @@ export function restoreAround({ content, openStart, openEnd }: Slice) {
   return new Slice(changeAround(content, restore, openStart), openStart, openEnd);
 }
 
-/** What is pasted for this account, without the names of what was copied in another one. */
+/** Kept marks that mean the same on every site. */
+const EVERYWHERE = ["subsup", "textColor", "backgroundColor"];
+
+/** What is pasted for this account, without the names of what only another one knows. */
 export function withoutOthers(html: string, account: string) {
   const others = Object.values(copies).filter((copy) => copy.account !== account);
-  const isOther = (name: string) => others.some(({ values }) => values.has(name));
+  const isOther = (name: string) =>
+    others.some(({ values }) => {
+      const value = values.get(name);
+      return value && !EVERYWHERE.includes((value as AdfNode).type);
+    });
   return html.replace(/[\da-f-]{36}/g, (name) => (isOther(name) ? "" : name));
 }
 
@@ -137,12 +144,14 @@ function withExtra({ toDOM, parseDOM, ...spec }: NodeSpec): NodeSpec {
 const kept = (group: string, isInline: boolean): NodeSpec => ({
   inline: isInline,
   attrs: { node: {} },
-  toDOM: (node) => [
-    isInline ? "span" : "div",
-    { [`data-${group}`]: nameOf(node.attrs.node as AdfNode) },
-    // Other programs show this when it is pasted there.
-    isInline ? toText(node.attrs.node as AdfNode) : group,
-  ],
+  toDOM({ attrs }) {
+    const name = { [`data-${group}`]: nameOf(attrs.node as AdfNode) };
+    // Other programs and accounts show this when it is pasted there.
+    const text = group === "picture" ? group : toText(attrs.node as AdfNode);
+    if (isInline) return ["span", name, text];
+    const lines = text.split("\n").filter(Boolean);
+    return ["div", name, ...lines.map((line) => ["p", line])];
+  },
   parseDOM: [{ tag: `[data-${group}]`, getAttrs: readCopied(`data-${group}`, "node") }],
 });
 
