@@ -129,10 +129,15 @@ fn bus_name(id: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(not(feature = "measure")) {
-        // Before the web view creates them. If it fails, `open_store` says why.
+        // Before the web view creates them. If it fails, `open_store` says why, and another user
+        // could read the log.
         #[cfg(target_os = "linux")]
-        let _ = fettle_core::app::protect_folders();
-        report::start_log();
+        let is_private = fettle_core::app::protect_folders().is_ok();
+        #[cfg(not(target_os = "linux"))]
+        let is_private = true;
+        if is_private {
+            report::start_log();
+        }
     }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
