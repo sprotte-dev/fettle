@@ -570,6 +570,7 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
             _ => Vec::new(),
         },
         needs_reporter: false,
+        has_customers: Some(project.key == "TEA"),
     }
 }
 

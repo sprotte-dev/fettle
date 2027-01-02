@@ -70,6 +70,7 @@ impl Store {
             mark: format!("new-{}", started.as_millisecond()),
             project_id: project_id.to_owned(),
             started,
+            issue_id: None,
         };
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
@@ -90,6 +91,16 @@ impl Store {
     /// The new issue that was sent last, unless Fettle knows what became of it.
     pub fn attempt(&self, account: &str) -> Result<Option<Attempt>, StoreError> {
         setting(&self.db, account, ATTEMPT)
+    }
+
+    /// Notes which issue Jira has created, so that Fettle never has to search for it.
+    pub(crate) fn note_created(&self, account: &str, issue_id: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE settings SET value = json_set(value, '$.issueId', ?3)
+             WHERE account = ?1 AND name = ?2",
+            [account, ATTEMPT, issue_id],
+        )?;
+        Ok(())
     }
 
     /// Allows another attempt, because Jira does not have the issue or the user says so.

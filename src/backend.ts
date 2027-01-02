@@ -752,6 +752,8 @@ export interface CreateForm {
   unsupported: string[];
   /** Has to be sent along with the issue. */
   needsReporter: boolean;
+  /** Whether customers can see the issues of the project. `null` when Jira does not tell. */
+  hasCustomers: boolean | null;
 }
 
 /** Leave out what is not on the form. */

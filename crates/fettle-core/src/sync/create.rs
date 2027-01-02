@@ -12,6 +12,8 @@ use crate::{
 pub struct Answer {
     account: String,
     creation: Creation,
+    /// The issue that Jira has confirmed, also when it could not be loaded.
+    issue_id: Option<String>,
     issue: Option<IssueDetails>,
 }
 
@@ -78,8 +80,12 @@ impl Login {
 
     /// Looks for an issue after a lost response. `None` when Jira does not show it (yet).
     pub async fn find_created(&self, attempt: &Attempt) -> Result<Option<Answer>, JiraError> {
-        let Some(id) = self.jira.find_created(attempt).await? else {
-            return Ok(None);
+        let id = match &attempt.issue_id {
+            Some(id) => id.clone(),
+            None => match self.jira.find_created(attempt).await? {
+                Some(id) => id,
+                None => return Ok(None),
+            },
         };
         let issue = self.jira.issue(&id).await?;
         let key = issue.issue.key.clone();
@@ -92,10 +98,11 @@ impl Login {
     async fn created(&self, id: &str, key: String) -> Answer {
         // Jira has the issue, even if it cannot show it right now.
         let issue = self.jira.issue(id).await.ok();
-        let id = issue.as_ref().map(|_| id.to_owned());
+        let loaded = issue.as_ref().map(|_| id.to_owned());
         Answer {
+            issue_id: Some(id.to_owned()),
             issue,
-            ..self.answer(Creation::Created { key, id })
+            ..self.answer(Creation::Created { key, id: loaded })
         }
     }
 
@@ -103,12 +110,24 @@ impl Login {
         Answer {
             account: self.account.clone(),
             creation,
+            issue_id: None,
             issue: None,
         }
     }
 }
 
 impl Answer {
+    /// For an issue that still gets its pictures, which needs the issue itself. Until it is loaded,
+    /// it counts as lost, so that the attempt and the draft stay and the user can look for it.
+    pub fn expect_issue(mut self) -> Self {
+        if let Creation::Created { key, id: None } = &self.creation {
+            self.creation = Creation::Unknown {
+                reason: format!("It may be {key}, which Fettle could not load yet."),
+            };
+        }
+        self
+    }
+
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
         match self.creation {
             Creation::Created { .. } => store.save_created(&self.account, self.issue.as_ref()),
@@ -116,7 +135,12 @@ impl Answer {
                 store.forget_attempt(&self.account)?;
                 Ok(Changed::default())
             }
-            Creation::Unknown { .. } => Ok(Changed::default()),
+            Creation::Unknown { .. } => {
+                if let Some(id) = &self.issue_id {
+                    store.note_created(&self.account, id)?;
+                }
+                Ok(Changed::default())
+            }
         }
     }
 

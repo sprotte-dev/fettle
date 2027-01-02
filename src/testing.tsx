@@ -247,6 +247,8 @@ const freshBackend = () => ({
     | Error,
   /** What happens to a new issue, which waits for a promise. */
   onCreate: (): Creation | Promise<Creation> => ({ result: "created", key: "DEMO-9", id: "9" }),
+  /** Whether customers can see a new issue. */
+  isCreatedPublic: false,
   /** What looking for a lost issue finds. */
   onFindCreated: (): Creation | null | Promise<Creation | null> => null,
   /** What every edit was based on, in the order of the edits. */
@@ -705,7 +707,14 @@ async function create(
   const assignee = input?.assignee ?? null;
   const isMine = assignee !== null && assignee.id === backend.session.user?.id;
   const project = input?.project ?? null;
-  const created = { ...issue(id, input?.summary ?? key, "toDo"), key, assignee, isMine, project };
+  const created = {
+    ...issue(id, input?.summary ?? key, "toDo"),
+    key,
+    assignee,
+    isMine,
+    project,
+    hasCustomers: backend.isCreatedPublic,
+  };
   backend.issues = [created, ...(backend.issues as Issue[]).filter((other) => other.id !== id)];
   const lists: ListId[] = [{ kind: "recent" }];
   const recent = backend.lists.recent ?? [];

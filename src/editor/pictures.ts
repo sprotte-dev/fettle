@@ -37,6 +37,15 @@ export function waitingPictures(node: AdfNode | null): string[] {
   return (node.content ?? []).flatMap(waitingPictures);
 }
 
+/** The same text with something else for every picture that it still waits for. */
+export function replaceWaiting(node: AdfNode, replace: (name: string) => AdfNode): AdfNode {
+  if (node.type === PLACEHOLDER) return replace(pictureName(node));
+  const { content } = node;
+  return content
+    ? { ...node, content: content.map((child) => replaceWaiting(child, replace)) }
+    : node;
+}
+
 /** What the editor needs to know to put pictures into a text. */
 export interface Pictures {
   /** Whether this text can have new ones at all. */

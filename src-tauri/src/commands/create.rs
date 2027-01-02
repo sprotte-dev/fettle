@@ -1,6 +1,7 @@
 #[cfg(debug_assertions)]
 use fettle_core::demo;
 use fettle_core::{
+    change::has_unfinished_picture,
     create::{CreateForm, CreateType, Creation, NewIssue, Unfinished},
     fields::{Field, FieldOption, Options},
     issue::{Issue, Person, Project},
@@ -207,7 +208,10 @@ pub async fn create_issue(
         }
         answer
     };
-    let answer = answer.map_err(|error| error.to_string())?;
+    let mut answer = answer.map_err(|error| error.to_string())?;
+    if has_unfinished_picture(&draft) {
+        answer = answer.expect_issue();
+    }
     Ok(finish(&app, &store, &background, answer))
 }
 

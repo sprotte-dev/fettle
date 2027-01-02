@@ -141,6 +141,23 @@ async fn finds_out_what_jira_asks_for() {
 }
 
 #[tokio::test]
+async fn knows_whether_customers_can_see_a_new_issue() {
+    for (project_type, expected) in [
+        (None, None),
+        (Some("software"), Some(false)),
+        (Some("service_desk"), Some(true)),
+    ] {
+        let jira = FakeJira {
+            project_type,
+            ..FakeJira::default()
+        };
+        let (_setup, _, login) = connected(jira).await;
+        let form = login.create_form("10", "1").await.unwrap();
+        assert_eq!(form.has_customers, expected);
+    }
+}
+
+#[tokio::test]
 async fn sends_other_fields_in_the_format_of_their_type() {
     let (setup, _, login) = connected(FakeJira::default()).await;
     let filled = |id: &str, kind, value| FilledField {
@@ -595,6 +612,37 @@ async fn an_issue_that_cannot_be_loaded_still_counts_as_created() {
 
     let key = "DEMO-1".into();
     assert_eq!(creation, Creation::Created { key, id: None });
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
+async fn an_issue_that_still_gets_pictures_is_lost_until_it_can_be_loaded() {
+    let (setup, _, login) = connected(FakeJira {
+        breaks_after_change: true,
+        ..Default::default()
+    })
+    .await;
+    let new = new_issue();
+    let begun = begin(&setup, &login, &new);
+
+    let answer = login.create(&new, &begun).await.unwrap().expect_issue();
+    let Creation::Unknown { reason } = save(&setup, answer) else {
+        panic!("expected a lost issue");
+    };
+    assert!(reason.contains("DEMO-1"), "{reason}");
+    let open = attempt(&setup).unwrap();
+    assert_eq!(open.mark, begun.mark);
+    assert!(login.create_again(&new, &open).await.is_err());
+
+    // Jira has confirmed the issue, so it is not sent again while the search does not know it.
+    setup.change(|jira| {
+        jira.breaks_after_change = false;
+        jira.breaks_at = None;
+        jira.outdated = Some(Vec::new());
+    });
+    let found = login.create_again(&new, &open).await.unwrap();
+    assert_eq!(save(&setup, found.expect_issue()), created("1"));
+    assert_eq!(setup.jira().created.len(), 1);
     assert_eq!(attempt(&setup), None);
 }
 

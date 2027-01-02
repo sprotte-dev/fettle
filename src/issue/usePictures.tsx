@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ReactNode,
 } from "react";
 import { findAttachedPicture, imageUrl, type IssueDetails } from "../backend";
 import {
@@ -20,9 +21,9 @@ import {
 import { FileIcon } from "../shared/icons";
 import { RichText, type AdfNode } from "../shared/RichText";
 import { useAccount } from "../shared/saved";
-import { UploadsContext, useUploads, type Upload } from "./uploads";
+import { UploadsContext, useUploads, type Upload, type Uploads } from "./uploads";
 
-const NO_PLACE =
+export const NO_PLACE =
   "Customers may be able to see this project, so Fettle puts no new pictures into its texts.";
 const NOT_THERE = "Jira does not have the file. Remove the picture and add it again.";
 const NO_ID =
@@ -33,6 +34,27 @@ const NO_SIZE = "The file is attached to the issue, but Fettle cannot read it as
 interface Result {
   node?: AdfNode;
   error?: string;
+}
+
+/** Finds out how a text can show an attached picture. `file` saves loading it again. */
+export async function findPicture(
+  uploads: Uploads,
+  account: string,
+  issueId: string,
+  name: string,
+  file: File | undefined,
+): Promise<Result> {
+  try {
+    const found = await findAttachedPicture(account, issueId, name);
+    // Nobody has to look for the file any more.
+    uploads.forgetLost(issueId, name);
+    if (!found) return { error: NOT_THERE };
+    if (found.mediaId === null) return { error: NO_ID };
+    const size = await sizeOf(file ?? imageUrl(account, issueId, { attachment: found.id }));
+    return size ? { node: toMedia(name, found.mediaId, size) } : { error: NO_SIZE };
+  } catch (error) {
+    return { error: String(error) };
+  }
 }
 
 /**
@@ -57,22 +79,6 @@ export function usePictures(issue: IssueDetails, text: AdfNode | null) {
       others.delete(name);
       return result ? others.set(name, result) : others;
     });
-  }
-
-  async function look(name: string): Promise<Result> {
-    try {
-      const found = await findAttachedPicture(account, issueId, name);
-      // Nobody has to look for the file any more.
-      uploads.forgetLost(issueId, name);
-      if (!found) return { error: NOT_THERE };
-      if (found.mediaId === null) return { error: NO_ID };
-      const size = await sizeOf(
-        files.get(name) ?? imageUrl(account, issueId, { attachment: found.id }),
-      );
-      return size ? { node: toMedia(name, found.mediaId, size) } : { error: NO_SIZE };
-    } catch (error) {
-      return { error: String(error) };
-    }
   }
 
   const names = useMemo(() => [...new Set(waitingPictures(text))], [text]);
@@ -103,7 +109,7 @@ export function usePictures(issue: IssueDetails, text: AdfNode | null) {
     for (const name of sought.split("\n")) {
       if (!name || searching.current.has(name)) continue;
       searching.current.add(name);
-      void look(name).then((result) => {
+      void findPicture(uploads, account, issueId, name, files.get(name)).then((result) => {
         searching.current.delete(name);
         keep(name, result);
       });
@@ -143,31 +149,24 @@ export function usePictures(issue: IssueDetails, text: AdfNode | null) {
     report: ({ remove, focus }) => (
       <>
         {failed.map(({ name, error, retry, forget }) => (
-          <p key={name} role="alert">
-            {name} is not in the text yet: {error}{" "}
-            {retry && (
-              <button
-                type="button"
-                onClick={() => {
-                  // The button goes away.
-                  focus();
-                  retry();
-                }}
-              >
-                Try again
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                remove(name);
-                forget?.();
+          <PictureProblem
+            key={name}
+            name={name}
+            error={error}
+            onRetry={
+              retry &&
+              (() => {
+                // The button goes away.
                 focus();
-              }}
-            >
-              Remove picture
-            </button>
-          </p>
+                retry();
+              })
+            }
+            onRemove={() => {
+              remove(name);
+              forget?.();
+              focus();
+            }}
+          />
         ))}
         {count > 0 && (
           <p className="muted" role="status">
@@ -199,11 +198,55 @@ async function sizeOf(source: File | string) {
   }
 }
 
+interface ProblemProps {
+  name: string;
+  error: string | undefined;
+  onRetry?: () => void;
+  onRemove: () => void;
+}
+
+export function PictureProblem({ name, error, onRetry, onRemove }: ProblemProps) {
+  return (
+    <p role="alert">
+      {name} is not in the text yet: {error}{" "}
+      {onRetry && (
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      )}
+      <button type="button" onClick={onRemove}>
+        Remove picture
+      </button>
+    </p>
+  );
+}
+
 function AddedPicture(props: { issueId: string; node: AdfNode; file: File | undefined }) {
   const { issueId, node, file } = props;
   const name = pictureName(node);
   const isWaiting = node.type === PLACEHOLDER;
   const upload = useUploads(issueId).shown.find((upload) => upload.name === name);
+
+  if (!file && !isWaiting) return <RichText node={node} />;
+  return (
+    <LocalPicture name={name} file={file} isBusy={isWaiting}>
+      {isWaiting && upload && upload.error === undefined && (
+        <progress aria-label={`Attaching ${name}`} value={upload.share} />
+      )}
+    </LocalPicture>
+  );
+}
+
+interface LocalProps {
+  name: string;
+  /** Without it, only the name is there. */
+  file: File | undefined;
+  isBusy?: boolean;
+  children?: ReactNode;
+}
+
+/** A picture that is still in this window. */
+export function LocalPicture({ name, file, isBusy, children }: LocalProps) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!file) return;
@@ -212,9 +255,8 @@ function AddedPicture(props: { issueId: string; node: AdfNode; file: File | unde
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  if (!file && !isWaiting) return <RichText node={node} />;
   return (
-    <figure className="added-picture" aria-busy={isWaiting}>
+    <figure className="added-picture" aria-busy={isBusy}>
       {url ? (
         <img src={url} alt={name} draggable={false} />
       ) : (
@@ -222,9 +264,7 @@ function AddedPicture(props: { issueId: string; node: AdfNode; file: File | unde
           <FileIcon /> {name}
         </span>
       )}
-      {isWaiting && upload && upload.error === undefined && (
-        <progress aria-label={`Attaching ${name}`} value={upload.share} />
-      )}
+      {children}
     </figure>
   );
 }
