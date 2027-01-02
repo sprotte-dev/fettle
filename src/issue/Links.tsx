@@ -155,13 +155,14 @@ interface RemoveProps {
 /** Asks before it removes a link. */
 export function RemoveLink(props: RemoveProps) {
   const { children, anchor, issueIds, onRemove, onClose, onRemoved } = props;
+  const account = useAccount();
   const { error, isBusy, run } = useChoosing(onClose);
 
   async function remove(isOpen: () => boolean) {
     await onRemove();
     // The row disappears with this, and it cannot take the focus back.
     const wasOpen = isOpen();
-    await announce({ issues: issueIds, lists: [], projects: false });
+    await announce(account, { issues: issueIds, lists: [], projects: false });
     if (wasOpen) onRemoved();
   }
 

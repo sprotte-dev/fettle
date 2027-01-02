@@ -29,7 +29,7 @@ export function FilterDialog({ task, filters, onSaved, onDeleted, onClose }: Pro
         onConfirm={async () => {
           await deleteFilter(account, filter.id);
           onDeleted(filter);
-          await announceLocal("savedFilters");
+          await announceLocal(account, "savedFilters");
         }}
         onClose={onClose}
       />
@@ -62,7 +62,7 @@ export function FilterDialog({ task, filters, onSaved, onDeleted, onClose }: Pro
         // With another name, the known filter stays as it is and a new one is added.
         const replaces = isRenaming || isKnownName(name);
         const id = await saveFilter(account, replaces ? known!.id : null, name, view);
-        await announceLocal("savedFilters");
+        await announceLocal(account, "savedFilters");
         if (!isRenaming) onSaved({ id, name, view });
       }}
       onClose={onClose}

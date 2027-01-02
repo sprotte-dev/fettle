@@ -1,14 +1,7 @@
 import { useEffect, useState } from "react";
 import { listChanges, onSync, syncStatus, type SyncStatus } from "../backend";
 import { retryPictures } from "../shared/Avatar";
-import { announce, useAccount, useSaved } from "../shared/saved";
-
-/**
- * Whether something is about another account than the one on the screen. Before that is known,
- * everything is about it.
- */
-const isOther = (about: string | null, account: string) =>
-  about !== null && account !== "" && about !== account;
+import { announce, isOther, useAccount, useSaved } from "../shared/saved";
 
 /** Tells everything on the screen when the database changes. */
 export function useSync() {
@@ -30,9 +23,9 @@ export function useSync() {
     let latest = 0;
     const listening = onSync(async ({ account: about, status, changed }) => {
       if (!active || isOther(about, account)) return;
-      if (isOther(status.account, account)) return void announce(changed ?? "all");
+      if (isOther(status.account, account)) return void announce(account, changed ?? "all");
       const event = ++latest;
-      await announce(changed ?? "all");
+      await announce(account, changed ?? "all");
       if (!active || event !== latest) return;
       setSync(status);
       if (!status.error) retryPictures();
@@ -41,7 +34,7 @@ export function useSync() {
       () => {
         if (!active) return;
         // What was read before may have changed unnoticed.
-        void announce("all");
+        void announce(account, "all");
         setListening(true);
         syncStatus().then(
           (status) => {
@@ -58,7 +51,7 @@ export function useSync() {
       },
     );
     // The CLI can change the issues as well, without an event.
-    const onFocus = () => announce("all");
+    const onFocus = () => announce(account, "all");
     window.addEventListener("focus", onFocus);
     return () => {
       active = false;

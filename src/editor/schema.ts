@@ -27,12 +27,14 @@ export const newId = () =>
     (+digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+digit / 4)))).toString(16),
   );
 
+/** `account` is where it was copied. Other accounts do not know its attachments, for example. */
+const newCopy = (account: string) => ({ account, values: new Map<string, unknown>() });
+
 /**
  * What was copied in this window, by a name that no website can know. A pasted page could smuggle
  * in anything otherwise.
  */
-const copied = new Map<string, unknown>();
-const dragged = new Map<string, unknown>();
+const copies = { clipboard: newCopy(""), drag: newCopy("") };
 const names = new WeakMap<object, string>();
 
 function nameOf(value: object) {
@@ -42,11 +44,11 @@ function nameOf(value: object) {
 }
 
 /** Rendering also calls nameOf. Retain only the latest clipboard slice and the active drag. */
-export function rememberCopy(slice: Slice, source: "clipboard" | "drag") {
-  const values = source === "drag" ? dragged : copied;
-  values.clear();
+export function rememberCopy(slice: Slice, source: keyof typeof copies, account: string) {
+  const copy = newCopy(account);
+  copies[source] = copy;
   function remember(value: object | undefined) {
-    if (value) values.set(nameOf(value), value);
+    if (value) copy.values.set(nameOf(value), value);
   }
   slice.content.descendants(({ attrs, marks }) => {
     remember(attrs.extra);
@@ -56,9 +58,16 @@ export function rememberCopy(slice: Slice, source: "clipboard" | "drag") {
   return slice;
 }
 
+/** What is pasted for this account, without the names of what was copied in another one. */
+export function withoutOthers(html: string, account: string) {
+  const others = Object.values(copies).filter((copy) => copy.account !== account);
+  const isOther = (name: string) => others.some(({ values }) => values.has(name));
+  return html.replace(/[\da-f-]{36}/g, (name) => (isOther(name) ? "" : name));
+}
+
 const readCopied = (attribute: string, key: string) => (element: HTMLElement) => {
   const name = element.getAttribute(attribute) ?? "";
-  const value = copied.get(name) ?? dragged.get(name);
+  const value = copies.clipboard.values.get(name) ?? copies.drag.values.get(name);
   return value ? { [key]: value } : false;
 };
 

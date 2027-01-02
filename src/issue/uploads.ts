@@ -155,7 +155,8 @@ export class Uploads {
           }
         }
         // The file is in the list before its progress disappears.
-        await announce({ issues: [issueId], lists: [], projects: false });
+        const changed = { issues: [issueId], lists: [], projects: false };
+        await announce(this.account, changed);
         this.dismiss(id);
       } catch (error) {
         this.change(id, { error: String(error), unconfirmed });

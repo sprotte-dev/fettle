@@ -91,11 +91,14 @@ function RejectedGroup({ changes, count, onSplit }: GroupProps) {
   const ids = changes.map(({ id }) => id);
   const retry = () =>
     saveAndShow(
+      account,
       changes.map(({ issueId }) => issueId),
       () => retryChanges(account, ids),
     );
   const dismiss = () =>
-    Promise.all(ids.map((id) => discardChange(account, id))).finally(() => announce("all"));
+    Promise.all(ids.map((id) => discardChange(account, id))).finally(() =>
+      announce(account, "all"),
+    );
 
   return (
     <div className="rejected" role="alert">
@@ -150,11 +153,11 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
       (error) => setError(String(error)),
     );
 
-  const retry = () => saveAndShow([issueId], () => retryChange(account, id));
+  const retry = () => saveAndShow(account, [issueId], () => retryChange(account, id));
 
   async function dismiss() {
     await discardChange(account, id);
-    await announce("all");
+    await announce(account, "all");
   }
 
   async function fillIn(status: NewStatus, anchor: Element) {

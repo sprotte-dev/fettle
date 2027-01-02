@@ -16,6 +16,7 @@ import type {
 import type { AdfNode } from "../shared/RichText";
 import {
   backend,
+  changeSession,
   finishSync,
   issue,
   ISSUES,
@@ -24,6 +25,7 @@ import {
   renderApp,
   SAM,
   selected,
+  SESSION,
   transfer,
   useBackend,
 } from "../testing";
@@ -206,6 +208,27 @@ test("begins with the project on the screen, then with the last one used", async
   await screen.findByRole("heading", { name: "Kitchen" });
   await user.click(screen.getByRole("button", { name: "Create issue" }));
   await waitFor(() => button("Kitchen"));
+});
+
+test("remembers the last project for each account", async () => {
+  // Saved by a version that did not know accounts. The first one gets it.
+  localStorage.setItem("create", JSON.stringify({ projectId: "2", type: "Bug" }));
+  const user = await openDialog();
+  button("Tea");
+  escape(dialog());
+
+  await changeSession({ account: "sam other.atlassian.net" });
+  await user.click(await screen.findByRole("button", { name: "Create issue" }));
+  await waitFor(() => button("Kitchen"));
+  button("Task");
+  await user.keyboard("Buy tea");
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+
+  await changeSession(SESSION);
+  await user.click(await screen.findByRole("button", { name: "Create issue" }));
+  await waitFor(() => button("Tea"));
+  button("Bug");
 });
 
 test("creates a subtask of the selected issue", async () => {

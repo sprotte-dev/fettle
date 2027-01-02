@@ -11,7 +11,11 @@ import { newState } from "./state";
 import { doc, text } from "./testing";
 
 let view: EditorView;
-afterEach(() => view.destroy());
+let account = "";
+afterEach(() => {
+  view.destroy();
+  account = "";
+});
 
 const p = (...content: (AdfNode | string)[]): AdfNode => ({
   type: "paragraph",
@@ -27,7 +31,7 @@ const ID = expect.any(String);
 
 function start(...content: AdfNode[]) {
   view = new EditorView(document.body.appendChild(document.createElement("div")), {
-    state: newState(open(content.length > 0 ? doc(...content) : null)!),
+    state: newState(open(content.length > 0 ? doc(...content) : null)!, account),
   });
 }
 
@@ -490,6 +494,36 @@ test("rendering a link does not register its private attributes for paste", () =
   start();
   view.pasteHTML(html, PASTE);
   expect(content()).toEqual([p({ ...text("tea"), marks: [{ type: "link", attrs: { href } }] })]);
+});
+
+test("what only one Jira site knows stays there, but not the text", () => {
+  const href = "https://a.example/";
+  const simple = { type: "link", attrs: { href } };
+  const link = { type: "link", attrs: { href, title: "Private" } };
+  const picture = placeholder("tea.png");
+  const centered = { marks: [{ type: "alignment", attrs: { align: "center" } }] };
+  const linked = (link: AdfNode) => p({ ...text("tea"), marks: [link] });
+  account = "here";
+  start({ ...linked(link), ...centered }, picture, p());
+  const all = content();
+  const html = view.serializeForClipboard(view.state.doc.slice(0)).dom.innerHTML;
+  select("tea");
+  const dragged = startDrag();
+  view.destroy();
+
+  account = "there";
+  for (const pasted of [html, dragged]) {
+    start();
+    view.pasteHTML(pasted, PASTE);
+    expect(content()![0]).toEqual(linked(simple));
+    expect(JSON.stringify(content())).not.toMatch(/fettlePicture|tea\.png/);
+    view.destroy();
+  }
+
+  account = "here";
+  start();
+  view.pasteHTML(html, PASTE);
+  expect(content()).toEqual(all);
 });
 
 test("only the latest copy carries private Jira attributes between views", () => {

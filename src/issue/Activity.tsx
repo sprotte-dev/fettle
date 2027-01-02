@@ -186,7 +186,7 @@ export function Activity(props: Props) {
     );
     onDeleted(id);
     await drafts.forget(details.id, editOf(id));
-    await announce("all");
+    await announce(account, "all");
   }
 
   const choices = comments.filter((comment) =>

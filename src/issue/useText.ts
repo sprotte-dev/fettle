@@ -66,11 +66,11 @@ export function useText(
           await send();
           setSaveError(undefined);
           // The field is free for the next one at once.
-          void announce("all");
+          void announce(account, "all");
           return settle(edit);
         }
         // Before the page shows the new text, the old one would flash up.
-        await saveAndShow([issueId], send);
+        await saveAndShow(account, [issueId], send);
         setSaveError(undefined);
         void drafts.follow(issueId, edit);
         return settle(edit);

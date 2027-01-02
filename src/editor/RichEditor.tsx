@@ -19,6 +19,7 @@ import { ActionsContext, isActionKey } from "../shared/actions";
 import { useLinks } from "../shared/issueLinks";
 import { isComposing, matchesKey } from "../shared/keys";
 import { RichText, type AdfNode } from "../shared/RichText";
+import { useAccount } from "../shared/saved";
 import { open, write } from "./adf";
 import { linkAddress, linkAt, setLink } from "./commands";
 import { isSame } from "./document";
@@ -40,6 +41,7 @@ const EMPTY = schema.nodes.paragraph.create();
 export function RichEditor(props: EditorProps) {
   const { ref, label, placeholder, value, people, isReadOnly, fallback, children } = props;
   const { takesFocus, clicked, pictures } = props;
+  const account = useAccount();
   const place = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const mounted = useRef<EditorView>(null);
@@ -174,7 +176,7 @@ export function RichEditor(props: EditorProps) {
     // Someone else has changed the text, or a part of it is sent.
     if (current) {
       const { doc: old, selection } = current.state;
-      const state = newState(doc, old.content.size - selection.to);
+      const state = newState(doc, account, old.content.size - selection.to);
       current.updateState(state);
       setEditor({ view: current, state });
       return;
@@ -182,7 +184,7 @@ export function RichEditor(props: EditorProps) {
     const view: EditorView = new EditorView(
       { mount: place.current! },
       {
-        state: newState(doc),
+        state: newState(doc, account),
         nodeViews: views(showKept, showPicture),
         scrollThreshold: SCROLL_SPACE,
         scrollMargin: SCROLL_SPACE,
@@ -236,7 +238,7 @@ export function RichEditor(props: EditorProps) {
     );
     mounted.current = view;
     setEditor({ view, state: view.state });
-  }, [value]);
+  }, [value, account]);
 
   const finish = pictures?.finish;
   useLayoutEffect(() => {
