@@ -1,5 +1,6 @@
 import type { Edit, IssueDetails } from "../backend";
-import { replaceWaiting, waitingPictures } from "../editor/pictures";
+import { isSame } from "../editor/document";
+import { placeholder, replaceWaiting, waitingPictures } from "../editor/pictures";
 import type { Uploads } from "../issue/uploads";
 import { findPicture } from "../issue/usePictures";
 import { withText } from "../issue/useText";
@@ -28,11 +29,10 @@ export async function addPictures(
   const { id } = issue;
   const names = [...new Set(waitingPictures(text))];
   const before: Edit = { field: "description", value: issue.description };
-  const draft = { ...withText(text), before };
   const current = () => drafts.state(id, "description").draft;
 
   await drafts.read(id, "description");
-  drafts.change(id, "description", draft);
+  drafts.change(id, "description", { ...withText(text), before });
   await drafts.flush();
   for (const name of names) {
     const file = files.get(name);
@@ -49,21 +49,30 @@ export async function addPictures(
       }),
     );
     if (found.size < names.length) return false;
-    // The user has discarded the text or goes on with it, and then saves it as well.
-    if (current() !== draft) return current() !== undefined;
-    const edit: Edit = {
-      field: "description",
-      value: replaceWaiting(text, (name) => found.get(name)!),
+    const finished = (text: AdfNode) =>
+      replaceWaiting(text, (name) => found.get(name) ?? placeholder(name));
+    const value = finished(text);
+    /** An open editor can have put in the pictures itself. */
+    const isUnchanged = () => {
+      const document = current()?.document;
+      return Boolean(document && isSame(finished(document), value));
     };
-    return drafts.send(id, "description", async () => {
+    // The user has discarded the text or goes on with it, and then saves it as well.
+    if (!isUnchanged()) return current() !== undefined;
+    const edit: Edit = { field: "description", value };
+    let hasFailed = false;
+    // Does nothing when the user is saving the same text at this moment.
+    await drafts.send(id, "description", async () => {
       try {
         await saveEdit(account, id, edit, before);
       } catch {
+        hasFailed = true;
         return false;
       }
-      const left = current();
-      drafts.change(id, "description", left && left !== draft ? { ...left, before: edit } : null);
+      const left = isUnchanged() ? null : current();
+      drafts.change(id, "description", left ? { ...left, before: edit } : null);
       return true;
     });
+    return !hasFailed;
   };
 }

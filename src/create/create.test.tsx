@@ -1066,6 +1066,60 @@ test("keeps the picture of a new issue as an unfinished description when the upl
   expect(JSON.stringify(descriptions())).toContain("media new 0");
 });
 
+test("also finishes the description while it is open", async () => {
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await screen.findByText("You can send this text when its picture is attached");
+  await resume();
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+  within(description()).getByRole("button", { name: /^Show image-/ });
+  await user.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  expect(descriptions()).toHaveLength(1);
+});
+
+test("leaves the description to the user who has gone on with it", async () => {
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("textbox", { name: "Description" }));
+  await user.keyboard("More");
+  await resume();
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toContain("media new 0"));
+  expect(descriptions()).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(JSON.stringify(descriptions())).toContain("More"));
+});
+
+test("tries again to load the issue before its pictures get lost", async () => {
+  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: null });
+  backend.jira = [{ ...issue("9", "Kettle leaks", "toDo"), hasCustomers: false }] as Issue[];
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+});
+
+test("attaches no picture when the new issue turns out to have customers", async () => {
+  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: null });
+  backend.jira = [{ ...issue("9", "Kettle leaks", "toDo"), hasCustomers: true }] as Issue[];
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByText(/Created DEMO-9, but without its pictures\./);
+  expect(backend.attached).toEqual([]);
+});
+
 test("does not send the description with its pictures when the user has discarded it", async () => {
   const { promise, resume } = pause();
   backend.onSend = () => promise;

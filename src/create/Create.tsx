@@ -1,6 +1,13 @@
 import { use, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { readIssue, type Creation, type Issue, type ProjectChoice, type Release } from "../backend";
+import {
+  openIssue,
+  readIssue,
+  type Creation,
+  type Issue,
+  type ProjectChoice,
+  type Release,
+} from "../backend";
 import { waitingPictures } from "../editor/pictures";
 import { UploadsContext } from "../issue/uploads";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
@@ -58,12 +65,15 @@ export function Create({ start, projects, current, release, onClose }: Props) {
       }
       return;
     }
-    const { key, id } = creation;
+    const { key } = creation;
     const hasPictures = waitingPictures(description).length > 0;
+    // The pictures are only here, so it is worth another try.
+    const id = creation.id ?? (hasPictures ? await openIssue(key).catch(() => null) : null);
     const isNeeded = isOpen.current || hasPictures;
     const issue = id && isNeeded ? await readIssue(id).catch(() => null) : null;
     const finish =
-      issue && hasPictures
+      // The project can have customers after all when the form was not there to say so.
+      issue?.hasCustomers === false && hasPictures
         ? await addPictures(
             { account, drafts, uploads },
             issue,
@@ -80,7 +90,7 @@ export function Create({ start, projects, current, release, onClose }: Props) {
     });
     if (wasOpen && issue) shell.open(issue, true);
     if (hasPictures && !finish) {
-      fail(`Created ${key}. Fettle could not load it yet, so its pictures are missing.`);
+      fail(`Created ${key}, but without its pictures. Add them on its page.`);
       return;
     }
     tell(id ? `Created ${key}` : `Created ${key}. Fettle could not load it yet.`);
