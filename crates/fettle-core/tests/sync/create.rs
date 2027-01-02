@@ -616,6 +616,32 @@ async fn an_issue_that_cannot_be_loaded_still_counts_as_created() {
 }
 
 #[tokio::test]
+async fn an_issue_that_still_gets_pictures_is_lost_until_it_can_be_loaded() {
+    let (setup, _, login) = connected(FakeJira {
+        breaks_after_change: true,
+        ..Default::default()
+    })
+    .await;
+    let new = new_issue();
+    let begun = begin(&setup, &login, &new);
+
+    let answer = login.create(&new, &begun).await.unwrap().expect_issue();
+    let Creation::Unknown { reason } = save(&setup, answer) else {
+        panic!("expected a lost issue");
+    };
+    assert!(reason.contains("DEMO-1"), "{reason}");
+    assert_eq!(attempt(&setup), Some(begun.clone()));
+
+    setup.change(|jira| {
+        jira.breaks_after_change = false;
+        jira.breaks_at = None;
+    });
+    let found = login.find_created(&begun).await.unwrap().unwrap();
+    assert_eq!(save(&setup, found.expect_issue()), created("1"));
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
 async fn offers_parents_of_the_project_with_those_that_fit_first() {
     let of_type = |id: u64, kind: &str, is_subtask: bool| {
         let mut issue = mine(id);

@@ -1,13 +1,6 @@
 import { use, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import {
-  openIssue,
-  readIssue,
-  type Creation,
-  type Issue,
-  type ProjectChoice,
-  type Release,
-} from "../backend";
+import { readIssue, type Creation, type Issue, type ProjectChoice, type Release } from "../backend";
 import { waitingPictures } from "../editor/pictures";
 import { UploadsContext } from "../issue/uploads";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
@@ -65,10 +58,8 @@ export function Create({ start, projects, current, release, onClose }: Props) {
       }
       return;
     }
-    const { key } = creation;
+    const { key, id } = creation;
     const hasPictures = waitingPictures(description).length > 0;
-    // The pictures are only here, so it is worth another try.
-    const id = creation.id ?? (hasPictures ? await openIssue(key).catch(() => null) : null);
     const isNeeded = isOpen.current || hasPictures;
     const issue = id && isNeeded ? await readIssue(id).catch(() => null) : null;
     const finish =

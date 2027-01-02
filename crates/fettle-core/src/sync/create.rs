@@ -109,6 +109,17 @@ impl Login {
 }
 
 impl Answer {
+    /// For an issue that still gets its pictures, which needs the issue itself. Until it is loaded,
+    /// it counts as lost, so that the attempt and the draft stay and the user can look for it.
+    pub fn expect_issue(mut self) -> Self {
+        if let Creation::Created { key, id: None } = &self.creation {
+            self.creation = Creation::Unknown {
+                reason: format!("It may be {key}, which Fettle could not load yet."),
+            };
+        }
+        self
+    }
+
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
         match self.creation {
             Creation::Created { .. } => store.save_created(&self.account, self.issue.as_ref()),

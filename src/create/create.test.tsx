@@ -1101,18 +1101,19 @@ test("leaves the description to the user who has gone on with it", async () => {
   await waitFor(() => expect(JSON.stringify(descriptions())).toContain("More"));
 });
 
-test("tries again to load the issue before its pictures get lost", async () => {
-  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: null });
-  backend.jira = [{ ...issue("9", "Kettle leaks", "toDo"), hasCustomers: false }] as Issue[];
+test("keeps the pictures while the new issue is lost", async () => {
+  backend.onCreate = () => LOST;
   const user = await openDialog();
   await writeWithPicture(user);
   await press(user);
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
   await waitFor(() => expect(descriptions()).toHaveLength(1));
+  expect(backend.attached).toHaveLength(1);
 });
 
 test("attaches no picture when the new issue turns out to have customers", async () => {
-  backend.onCreate = () => ({ result: "created", key: "DEMO-9", id: null });
-  backend.jira = [{ ...issue("9", "Kettle leaks", "toDo"), hasCustomers: true }] as Issue[];
+  backend.isCreatedPublic = true;
   const user = await openDialog();
   await writeWithPicture(user);
   await press(user);
