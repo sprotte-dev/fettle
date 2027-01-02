@@ -253,8 +253,8 @@ export function useDraftSaving(drafts: Unfinished) {
     const flush = () => {
       void drafts.flush();
     };
-    // Cmd+Q ends the app without a word, on Linux Ctrl+Q, but Cmd or Ctrl comes first.
-    const onKeyDown = ({ key }: KeyboardEvent) => (key === "Meta" || key === "Control") && flush();
+    // Cmd+Q ends the app without a word, but Cmd comes first.
+    const onKeyDown = ({ key }: KeyboardEvent) => key === "Meta" && flush();
     window.addEventListener("blur", flush);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {

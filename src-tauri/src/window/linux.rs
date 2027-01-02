@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gtk::{
     gdk::{ModifierType, keys::constants as keys},
     gio::{self, BusType, DBusCallFlags},
@@ -9,6 +11,7 @@ use tauri::{AppHandle, Manager, Window};
 
 /// For an answer from another program, in milliseconds.
 const PATIENCE: i32 = 1000;
+const TIME_TO_SAVE: Duration = Duration::from_millis(500);
 /// In front of the token that a second start passes on.
 #[cfg(not(feature = "measure"))]
 const TOKEN: &str = "--activation-token=";
@@ -23,9 +26,19 @@ pub fn close(window: &Window) {
         if has_icon && has_tray().await {
             let _ = window.hide();
         } else {
-            window.app_handle().exit(0);
+            quit(window.app_handle());
         }
     });
+}
+
+/// The page saves unfinished texts when its window disappears, and gets a moment for that. Fettle does
+/// not wait for an answer, because a page that hangs must not keep it from quitting.
+fn quit(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let app = app.clone();
+    glib::timeout_add_local_once(TIME_TO_SAVE, move || app.exit(0));
 }
 
 /// GNOME has none without an extension, which can also come and go while Fettle is running.
@@ -133,7 +146,7 @@ fn quit_with_keys(app: AppHandle) -> tauri::Result<()> {
         .connect_key_press_event(move |_, event| {
             let modifiers = event.state() & gtk::accelerator_get_default_mod_mask();
             if modifiers == ModifierType::CONTROL_MASK && event.keyval().to_lower() == keys::q {
-                app.exit(0);
+                quit(&app);
                 return Propagation::Stop;
             }
             Propagation::Proceed

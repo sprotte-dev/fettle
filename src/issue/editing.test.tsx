@@ -117,14 +117,11 @@ test("saves an unfinished text when the window loses the focus, also by closing 
   expect(backend.drafts["comment 2"].text).toBe("Half a sen");
 });
 
-test.each(["Meta", "Control"])(
-  "saves an unfinished text as soon as %s is pressed, because with Q it ends the app at once",
-  async (key) => {
-    const user = await openIssue();
-    await user.keyboard(`cHalf a sen{${key}>}`);
-    expect(backend.drafts["comment 2"].text).toBe("Half a sen");
-  },
-);
+test("saves an unfinished text as soon as Cmd is pressed, because Cmd+Q ends the app at once", async () => {
+  const user = await openIssue();
+  await user.keyboard("cHalf a sen{Meta>}");
+  expect(backend.drafts["comment 2"].text).toBe("Half a sen");
+});
 
 function delaySaves() {
   let finish!: () => void;
