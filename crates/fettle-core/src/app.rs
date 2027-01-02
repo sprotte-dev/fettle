@@ -16,7 +16,13 @@ pub const ID: &str = match option_env!("FETTLE_APP_ID") {
 };
 
 /// In texts for the user.
-pub const COMPUTER: &str = if cfg!(windows) { "this PC" } else { "this Mac" };
+pub const COMPUTER: &str = if cfg!(windows) {
+    "this PC"
+} else if cfg!(target_os = "macos") {
+    "this Mac"
+} else {
+    "this computer"
+};
 
 #[cfg(target_os = "macos")]
 fn library() -> PathBuf {
@@ -34,6 +40,29 @@ fn data_folder() -> PathBuf {
 #[cfg(target_os = "macos")]
 fn cache_folder() -> PathBuf {
     library().join("Caches").join(ID)
+}
+
+/// Where the XDG Base Directory Specification puts something, unless the user has another place for it.
+#[cfg(target_os = "linux")]
+fn xdg_folder(variable: &str, default: &str) -> PathBuf {
+    env::var_os(variable)
+        .map(PathBuf::from)
+        // The specification says to ignore all others.
+        .filter(|folder| folder.is_absolute())
+        .unwrap_or_else(|| {
+            let home = env::home_dir().expect("every Linux user has a home folder");
+            home.join(default)
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn data_folder() -> PathBuf {
+    xdg_folder("XDG_DATA_HOME", ".local/share").join(ID)
+}
+
+#[cfg(target_os = "linux")]
+fn cache_folder() -> PathBuf {
+    xdg_folder("XDG_CACHE_HOME", ".cache").join(ID)
 }
 
 /// Not the roaming folder, which Windows can copy to other computers while the database is open.
@@ -89,10 +118,11 @@ mod tests {
     #[test]
     fn a_version_in_development_stays_away_from_the_installed_app() {
         assert!(ID.starts_with("dev.sprotte.fettle.dev"));
-        let folder = if cfg!(windows) {
-            ""
-        } else {
+        // On Linux, whoever runs the tests can have another folder.
+        let folder = if cfg!(target_os = "macos") {
             "Library/Application Support/"
+        } else {
+            ""
         };
         assert!(database().ends_with(format!("{folder}{ID}/fettle.db")));
     }
@@ -101,8 +131,23 @@ mod tests {
     fn clearing_the_demo_cache_cannot_reach_normal_files() {
         let normal = files_for(false);
         let demo = files_for(true);
-        let folder = if cfg!(windows) { "" } else { "Library/Caches/" };
+        let folder = if cfg!(target_os = "macos") {
+            "Library/Caches/"
+        } else {
+            ""
+        };
         assert!(normal.ends_with(format!("{folder}{ID}/files")));
         assert!(!normal.starts_with(&demo) && !demo.starts_with(&normal));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_full_path_replaces_the_usual_folder() {
+        let home = env::home_dir().unwrap();
+        // Cargo sets both. Only the second one is a full path.
+        assert_eq!(xdg_folder("CARGO_PKG_NAME", ".cache"), home.join(".cache"));
+        let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(xdg_folder("CARGO_MANIFEST_DIR", ".cache"), here);
+        assert_eq!(xdg_folder("FETTLE_NOT_SET", ".cache"), home.join(".cache"));
     }
 }

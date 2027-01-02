@@ -1,5 +1,5 @@
 import { showTheme } from "../backend";
-import { IS_WINDOWS } from "../shared/system";
+import { IS_MAC } from "../shared/system";
 
 /** Belongs to this computer, not to an account. */
 const KEY = "appearance";
@@ -12,8 +12,8 @@ export const appearance = () => (localStorage.getItem(KEY) ?? "system") as Appea
 export function applyAppearance() {
   const chosen = appearance();
   document.documentElement.style.colorScheme = chosen === "system" ? "" : chosen;
-  // The title bar belongs to Windows. A Mac shows none.
-  if (IS_WINDOWS) void showTheme(chosen === "system" ? null : chosen);
+  // The title bar belongs to the system. A Mac shows none.
+  if (!IS_MAC) void showTheme(chosen === "system" ? null : chosen);
 }
 
 export function chooseAppearance(chosen: Appearance) {

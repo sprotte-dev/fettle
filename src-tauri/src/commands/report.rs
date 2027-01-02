@@ -164,6 +164,25 @@ pub fn system() -> System {
     }
 }
 
+/// The version of the kernel. The name of the distribution is a text that is not ours.
+#[cfg(target_os = "linux")]
+pub fn system() -> System {
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    System {
+        name: "Linux",
+        version: kernel_version(&release),
+    }
+}
+
+/// Of a release such as `6.8.0-45-generic`.
+#[cfg(target_os = "linux")]
+fn kernel_version(release: &str) -> [u32; 3] {
+    let mut numbers = release
+        .split(|letter: char| !letter.is_ascii_digit())
+        .map(|number| number.parse().unwrap_or_default());
+    [(); 3].map(|()| numbers.next().unwrap_or_default())
+}
+
 /// Windows 11 still calls itself 10. Only the build tells them apart.
 #[cfg(windows)]
 pub fn system() -> System {
@@ -199,8 +218,16 @@ mod tests {
     #[test]
     fn knows_the_version_of_the_system() {
         let [major, minor, _] = system().version;
-        assert!(major >= 10);
-        assert!(cfg!(target_os = "macos") || minor > 10_000);
+        assert!(major >= if cfg!(target_os = "linux") { 4 } else { 10 });
+        assert!(!cfg!(windows) || minor > 10_000);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_the_version_of_the_kernel() {
+        assert_eq!(kernel_version("6.8.0-45-generic\n"), [6, 8, 0]);
+        assert_eq!(kernel_version("7.1-rc2"), [7, 1, 0]);
+        assert_eq!(kernel_version(""), [0, 0, 0]);
     }
 
     #[test]

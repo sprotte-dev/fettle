@@ -57,6 +57,8 @@ fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .args(arguments)
         .env(HOME, home.path())
+        // On Linux, it comes before the home folder.
+        .env_remove("XDG_DATA_HOME")
         .env("FETTLE_SITE", jira)
         .env("FETTLE_EMAIL", "demo@example.com")
         .env("FETTLE_TOKEN", "demo-token")
@@ -129,6 +131,8 @@ fn refuses_an_incomplete_login_from_the_environment() {
     let fetch = Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .arg("fetch")
         .env(HOME, home.path())
+        // On Linux, it comes before the home folder.
+        .env_remove("XDG_DATA_HOME")
         .env("FETTLE_SITE", "example.atlassian.net")
         .env_remove("FETTLE_EMAIL")
         .env_remove("FETTLE_TOKEN")

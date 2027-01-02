@@ -10,6 +10,7 @@ use crate::{LocalStore, window};
 
 #[cfg_attr(target_os = "macos", path = "notifications/mac.rs")]
 #[cfg_attr(windows, path = "notifications/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "notifications/linux.rs")]
 mod system;
 
 pub use system::{listen, remove, remove_all};
@@ -105,6 +106,7 @@ pub fn show(app: &AppHandle, account: &str, alerts: &[Alert]) {
     }
 }
 
+#[cfg_attr(target_os = "linux", expect(dead_code, reason = "not there yet"))]
 fn open(app: &AppHandle, click: Click) {
     let clicks = app.state::<Clicks>();
     *clicks.0.lock().expect("nothing panics with it") = Some(click);

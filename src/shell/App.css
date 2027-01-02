@@ -142,8 +142,8 @@ body:has(.split-edge:active) {
   min-width: 0;
 }
 
-/* Leaves room for the window buttons, which have a bar of their own on Windows. */
-:root:not([data-system="windows"]) {
+/* Leaves room for the window buttons of a Mac. Other systems have a bar of their own for them. */
+:root:not([data-system]) {
   .app:not(.with-sidebar, [data-tabs]) .page .toolbar,
   .app:not(.with-sidebar, [data-tabs]) .half[data-covered] .issue-panel .toolbar,
   .app:not(.with-sidebar) > .tab-bar {

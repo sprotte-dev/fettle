@@ -20,6 +20,10 @@ tokio = { workspace = true, features = ["fs", "io-util", "time"] }
 rustix = { version = "1", features = ["process"] }
 security-framework = "3"
 
+# `vendored` builds libdbus, so that neither building nor running it needs the one of the system.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["crypto-rust", "sync-secret-service", "vendored"] }
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", default-features = false, features = ["windows-native"] }
 windows-sys = { version = "0.61", features = [

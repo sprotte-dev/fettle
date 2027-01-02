@@ -1,9 +1,9 @@
 // Runs inside the real app with `bun run measure`. It presses keys and waits until the result is
 // on screen. The Rust side is in `src-tauri/src/measure.rs`.
 import { invoke } from "@tauri-apps/api/core";
-import { IS_WINDOWS } from "./shared/system";
+import { IS_MAC } from "./shared/system";
 
-const MOD = IS_WINDOWS ? { ctrlKey: true } : { metaKey: true };
+const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };
 const RUNS = 30;
 /** As many issues change together. */
 const SEVERAL = 100;

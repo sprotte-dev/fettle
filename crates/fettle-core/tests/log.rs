@@ -141,7 +141,13 @@ async fn nothing_that_people_wrote_gets_into_the_log() {
 
     let report = log::report(&log);
     assert!(!report.to_lowercase().contains(&SECRET.to_lowercase()));
-    let refused = if cfg!(windows) { 10061 } else { 61 };
+    let refused = if cfg!(windows) {
+        10061
+    } else if cfg!(target_os = "macos") {
+        61
+    } else {
+        111
+    };
     let mut events = events(&report);
     // The system decides how it calls this.
     let no_folder = events.remove(12);

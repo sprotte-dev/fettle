@@ -16,6 +16,7 @@ use std::{
 
 #[cfg_attr(target_os = "macos", path = "files/mac.rs")]
 #[cfg_attr(windows, path = "files/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "files/linux.rs")]
 mod system;
 
 use encoding_rs::{Encoding, WINDOWS_1252};
