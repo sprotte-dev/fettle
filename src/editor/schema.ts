@@ -149,7 +149,9 @@ const kept = (group: string, isInline: boolean): NodeSpec => ({
     // Other programs and accounts show this when it is pasted there.
     const text = group === "picture" ? group : toText(attrs.node as AdfNode);
     if (isInline) return ["span", name, text];
-    const lines = text.split("\n").filter(Boolean);
+    const lines = text.split("\n").filter((line) => line.trim());
+    // Pasting nothing would only remove what is selected there.
+    if (lines.length === 0) lines.push("Content from Jira");
     return ["div", name, ...lines.map((line) => ["p", line])];
   },
   parseDOM: [{ tag: `[data-${group}]`, getAttrs: readCopied(`data-${group}`, "node") }],

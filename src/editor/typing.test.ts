@@ -535,7 +535,8 @@ test("another Jira site gets the text of a table, and the formatting that it kno
   const note = { type: "annotation", attrs: { id: "only-here", annotationType: "inlineComment" } };
   const marked = (...marks: AdfNode["marks"] & object) => p("H", { ...text("2"), marks }, "O");
   account = "here";
-  start(table, marked(red, sub, note));
+  const file = node("mediaGroup", { type: "media", attrs: { type: "file", id: "only-here" } });
+  start(table, file, marked(red, sub, note));
   const all = content();
   const html = view.serializeForClipboard(view.state.doc.slice(0)).dom.innerHTML;
   view.destroy();
@@ -547,7 +548,8 @@ test("another Jira site gets the text of a table, and the formatting that it kno
   account = "there";
   start();
   view.pasteHTML(html, PASTE);
-  expect(content()).toEqual([p("green"), p("black"), marked(red, sub)]);
+  const words = ["green", "black", "Content from Jira"];
+  expect(content()).toEqual([...words.map((word) => p(word)), marked(red, sub)]);
 });
 
 test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes", (words) => {
