@@ -4,9 +4,10 @@ use std::path::PathBuf;
 use fettle_core::accounts::Accounts;
 #[cfg(debug_assertions)]
 use fettle_core::demo;
-#[cfg(not(feature = "measure"))]
-use fettle_core::store::Store;
-use fettle_core::{log, store::StoreError};
+use fettle_core::{
+    log,
+    store::{Store, StoreError},
+};
 use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 mod autostart;
@@ -52,19 +53,27 @@ fn database() -> PathBuf {
 }
 
 fn shown_database() -> Result<PathBuf, StoreError> {
+    find_database("")
+}
+
+/// The place of the database of this account. Without a name, it is the one that is in use.
+fn find_database(account: &str) -> Result<PathBuf, StoreError> {
     // Another user could read everything in a folder that is theirs.
     #[cfg(all(target_os = "linux", not(feature = "measure")))]
     fettle_core::app::protect_folders()?;
-    accounts().shown_database()
+    if account.is_empty() {
+        accounts().shown_database()
+    } else {
+        accounts().database(account)
+    }
 }
 
-#[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
     Store::open(&shown_database()?)
 }
 
 #[cfg(feature = "measure")]
-use measure::{accounts, open_store};
+use measure::accounts;
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
 /// otherwise replace the app with that page. macOS also asks for the frame that shows a PDF file.
@@ -138,7 +147,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(stay_in_app())
-        .manage(LocalStore::default())
+        .manage(LocalStore::new(find_database))
         .manage(setup::LoginCheck::default())
         .manage(updates::Updates::default())
         .manage(sync::Background::default())

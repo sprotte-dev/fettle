@@ -36,6 +36,7 @@ pub fn run(app: tauri::App) {
     FOLDER
         .set(folder.path().to_owned())
         .expect("one run per process");
+    prepare().expect("could not make up the issues");
     // The usual app.run exits the process before the temporary folder can be removed.
     let code = app.run_return(|_, _| {});
     drop(folder);
@@ -52,10 +53,9 @@ pub fn measure_mode() -> bool {
     true
 }
 
-pub fn open_store() -> Result<Store, StoreError> {
-    let mut store = Store::open(&accounts().shown_database()?)?;
-    seed(&mut store, &issues(0))?;
-    Ok(store)
+fn prepare() -> Result<(), StoreError> {
+    let mut store = Store::open(&accounts().first_database())?;
+    seed(&mut store, &issues(0))
 }
 
 fn seed(store: &mut Store, issues: &[IssueDetails]) -> Result<(), StoreError> {
