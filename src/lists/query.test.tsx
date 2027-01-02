@@ -141,4 +141,12 @@ test("a pasted link to a search in Jira opens it, from the search and from its p
   await user.keyboard("{Enter}");
   await waitFor(() => expect(rows()).toHaveLength(2));
   expect(field().value).toBe("type = Bug");
+
+  // The same one again starts afresh.
+  await user.keyboard("q{End} AND{Meta>}k{/Meta}");
+  await user.click(screen.getByRole("combobox"));
+  await user.paste(link("type = Bug"));
+  await screen.findByRole("option", { name: "Search with JQL: type = Bug", selected: true });
+  await user.keyboard("{Enter}");
+  expect(field().value).toBe("type = Bug");
 });

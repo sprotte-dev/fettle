@@ -8,7 +8,7 @@ export interface Route {
   place?: Place;
   /** The saved filter through which the user looks at it. */
   filterId?: number;
-  /** Another number for every visit to a saved filter, which then starts as it was saved. */
+  /** Another number for every visit to a saved filter or a query, which then starts afresh. */
   visit?: number;
   issue?: OpenIssue;
 }

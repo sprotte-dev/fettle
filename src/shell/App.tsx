@@ -439,7 +439,7 @@ function Window({ savers, session, isNew }: Props) {
   const [actionsOf] = useState(() => {
     const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
     const toggle = (dialog: Dialog) => setDialog((open) => (open === dialog ? undefined : dialog));
-    /** Every visit to a saved filter gets another number. */
+    /** Every visit to a saved filter or a query gets another number. */
     let visits = 0;
     /** The same for all tabs. */
     const common = {
@@ -525,7 +525,11 @@ function Window({ savers, session, isNew }: Props) {
       const keep = ({ id }: Issue) => void common.tell(keepOpened(memory, id));
       const actions: Actions = new Actions({
         ...common,
-        showList: (list, inTab) => visitPlace({ place: list }, inTab),
+        showList(list, inTab) {
+          // Its text field then starts again as well.
+          const visit = list.kind === "query" ? ++visits : undefined;
+          visitPlace({ place: list, visit }, inTab);
+        },
         showFilter({ id, view }, inTab) {
           const route: Route = { place: view.list, filterId: id, visit: ++visits };
           // A tab that shows it already keeps what the user has changed there.
