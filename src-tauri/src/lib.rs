@@ -76,6 +76,9 @@ fn database() -> PathBuf {
 
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
+    // Another user could read everything in a folder that is theirs.
+    #[cfg(target_os = "linux")]
+    fettle_core::app::protect_folders()?;
     Store::open(&database())
 }
 
@@ -126,7 +129,7 @@ fn bus_name(id: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(not(feature = "measure")) {
-        // If it fails, opening the database says what is wrong with the folder.
+        // Before the web view creates them. If it fails, `open_store` says why.
         #[cfg(target_os = "linux")]
         let _ = fettle_core::app::protect_folders();
         report::start_log();
