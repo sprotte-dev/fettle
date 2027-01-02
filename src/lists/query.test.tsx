@@ -90,6 +90,29 @@ test("only counts the last answer, also when the user has undone a change", asyn
   screen.getByText(/Type a query above/);
 });
 
+test("a slow answer does not get in the way of what the user does next", async () => {
+  backend.lists[`query:${DONE}`] = ["1", "2"];
+  backend.savedFilters = [savedQuery()];
+  const user = await renderApp();
+  const list = pause();
+  backend.onReadList = () => list.promise;
+  await user.click(await screen.findByRole("button", { name: "Finished" }));
+  await user.clear(field());
+  await user.type(field(), "type = Bug");
+  await list.resume();
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(document.activeElement).toBe(field());
+
+  const answer = pause();
+  backend.onCheckQuery = () => answer.promise;
+  await user.keyboard("{Enter}");
+  await user.click(screen.getAllByRole("option")[0]);
+  await screen.findByRole("article", { name: "DEMO-1" });
+  await answer.resume();
+  screen.getByRole("article", { name: "DEMO-1" });
+  expect(rows()).toHaveLength(2);
+});
+
 test("saves a query under a name and updates it with another one", async () => {
   backend.lists[`query:${DONE}`] = ["1"];
   backend.lists["query:type = Bug"] = ["2", "3"];

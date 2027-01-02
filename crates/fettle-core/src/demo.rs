@@ -267,7 +267,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
-    let view = store.save_view(
+    let (view, _) = store.save_view(
         None,
         "Kettles in progress",
         &json!({
@@ -890,7 +890,15 @@ mod tests {
         assert!(releases[..4].iter().all(|release| release.issues.done > 0));
         assert_eq!(releases[4].issues, Default::default());
         assert_eq!(store.views().unwrap().len(), 2);
-        assert!(store.dashboards().unwrap().is_some());
+        let dashboards = store.dashboards().unwrap().unwrap();
+        let kettles = &dashboards[0]["columns"][0][1]["source"]["id"];
+        assert!(
+            store
+                .views()
+                .unwrap()
+                .iter()
+                .any(|view| *kettles == view.id)
+        );
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

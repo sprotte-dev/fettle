@@ -297,7 +297,14 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
         ..Default::default()
     };
     let expire = |list| setup.store().save_list_state(list, &long_ago).unwrap();
-    // Someone looks at it again. It stays all the time.
+    // Someone looks at it again. It stays all the time, also when Jira does not answer.
+    expire(&other);
+    setup.change(|jira| jira.unsearchable = Some("filter"));
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&other)).await;
+    clean_up();
+    assert_eq!(ids(&setup, &other), ["3", "2"]);
+    setup.change(|jira| jira.unsearchable = None);
     expire(&other);
     sync(&mut syncer).await;
     while syncer.load_next(slice::from_ref(&other)).await.unwrap() {
@@ -327,16 +334,13 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
     assert!(tried[1..].iter().all(|list| ids(&setup, list) == ["2"]));
     assert_eq!(ids(&setup, &saved), ["3", "2"]);
 
-    // One that only stayed up to date leaves before those that the user has opened.
-    let yesterday = ListState {
-        touched: Some(Timestamp::now() - SignedDuration::from_hours(24)),
-        ..state(&setup, &saved)
-    };
-    setup.store().save_list_state(&saved, &yesterday).unwrap();
+    // One that Fettle only loaded in the background leaves before those that the user has opened.
+    let never = ListState::default();
+    setup.store().save_list_state(&saved, &never).unwrap();
     let mut syncer = setup.syncer();
     sync(&mut syncer).await;
     load_all(&mut syncer, None).await;
-    assert!(state(&setup, &saved).synced > yesterday.synced);
+    assert!(state(&setup, &saved).synced.is_some());
     let changed = setup.store().delete_view(view).unwrap();
     assert_eq!(changed.lists, [saved].into());
 }

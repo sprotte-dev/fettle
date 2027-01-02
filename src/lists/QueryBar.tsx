@@ -17,6 +17,8 @@ import "./QueryBar.css";
 interface Props {
   /** The query whose issues are on the screen. Empty before the first one. */
   jql: string;
+  /** The issue that is open next to the list. */
+  openId: string | undefined;
   /** What the user is writing. */
   text: string;
   onChange: (text: string) => void;
@@ -32,7 +34,16 @@ interface Props {
 }
 
 /** Asks Jira before another query replaces the list, so that the last issues stay after an error. */
-export function QueryBar({ jql, text, onChange, syncError, onSave, textField, ...props }: Props) {
+export function QueryBar({
+  jql,
+  openId,
+  text,
+  onChange,
+  syncError,
+  onSave,
+  textField,
+  ...props
+}: Props) {
   const errorId = useId();
   const { shell } = useActions();
   const [refusal, setRefusal] = useState<string>();
@@ -51,6 +62,12 @@ export function QueryBar({ jql, text, onChange, syncError, onSave, textField, ..
     },
     [],
   );
+  // Another list would close what the user has just opened.
+  useEffect(() => {
+    if (openId === undefined) return;
+    awaited.current = undefined;
+    setChecking(false);
+  }, [openId]);
   useLayoutEffect(() => {
     if (!jql && shell.isActive()) textField.current?.focus();
   }, [jql, shell, textField]);

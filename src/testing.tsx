@@ -149,6 +149,8 @@ const freshBackend = () => ({
   /** The issues of every list except "My issues", by `listKey`. */
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
+  /** Runs before a list is read, which waits for a promise. */
+  onReadList: (): unknown => undefined,
   inbox: [] as InboxItem[],
   /** Runs before the inbox is read, which waits for a promise. */
   onReadInbox: (): unknown => undefined,
@@ -779,6 +781,7 @@ async function answer(command: string, payload: Payload) {
   }
   switch (command) {
     case "read_list":
+      await backend.onReadList();
       return readList(list, issues);
     case "list_states": {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);

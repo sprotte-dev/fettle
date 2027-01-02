@@ -755,21 +755,22 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
 }
 
 /// Removes the queries that the user has neither saved nor looked at for a while, and all but the
-/// latest ones. Their issues stay until `remove_unused_issues`.
+/// latest ones. One that Fettle has only loaded in the background has no `touched`. Their issues stay
+/// until `remove_unused_issues`.
 pub(super) fn remove_unused_queries(
     db: &Connection,
     account: &str,
 ) -> Result<BTreeSet<ListId>, StoreError> {
     let mut query = db.prepare(&format!(
         "WITH unsaved AS (
-            SELECT name, state ->> 'touched' AS time
+            SELECT name, state ->> 'touched' AS touched, state ->> 'synced' AS synced
             FROM lists
             WHERE name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
          )
          DELETE FROM lists
-         WHERE name IN (SELECT name FROM unsaved WHERE time < ?2)
+         WHERE name IN (SELECT name FROM unsaved WHERE coalesce(touched, synced) < ?2)
             OR name IN (
-                SELECT name FROM unsaved ORDER BY time DESC LIMIT -1 OFFSET {MOST_QUERIES}
+                SELECT name FROM unsaved ORDER BY touched DESC LIMIT -1 OFFSET {MOST_QUERIES}
             )
          RETURNING name",
     ))?;

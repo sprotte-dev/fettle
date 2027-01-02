@@ -258,7 +258,9 @@ impl Syncer {
 
     /// Returns `false` when the list is up to date.
     async fn load_part(&mut self, list: &ListId, is_visible: bool) -> Result<bool, SyncError> {
-        let state = self.store.list_state(list)?;
+        let mut state = self.store.list_state(list)?;
+        // A query leaves when nobody has looked at it for a while.
+        let is_query = matches!(list, ListId::Query(_));
         self.lists
             .loading
             .retain(|loading| loading.list != *list || loading.previous == state);
@@ -271,14 +273,20 @@ impl Syncer {
             // The window shows this before the first answer arrives.
             let state = ListState {
                 is_loading: true,
-                touched: Some(Timestamp::now()),
+                touched: (is_visible || !is_query).then(Timestamp::now),
                 ..state
             };
             self.changed
                 .extend(self.store.save_list_state(list, &state)?);
             return Ok(true);
         } else {
-            self.begin_list(list, &state, is_visible).await
+            // Before anything can fail, so that the last issues stay.
+            if is_visible && is_query {
+                state.touched = Some(Timestamp::now());
+                self.changed
+                    .extend(self.store.save_list_state(list, &state)?);
+            }
+            self.begin_list(list, &state).await
         };
         self.lists.tried.insert(list.clone(), Instant::now());
 
@@ -303,12 +311,7 @@ impl Syncer {
     }
 
     /// Finds out which issues belong to the list and which of them have to be loaded.
-    async fn begin_list(
-        &mut self,
-        list: &ListId,
-        previous: &ListState,
-        is_visible: bool,
-    ) -> Result<(), SyncError> {
+    async fn begin_list(&mut self, list: &ListId, previous: &ListState) -> Result<(), SyncError> {
         let checked = Instant::now();
         let started = Timestamp::now();
         let since = match (previous.synced, previous.fully_synced) {
@@ -413,21 +416,13 @@ impl Syncer {
             .filter(|id| !listed.contains(*id) || previous.outdated.contains(*id))
             .cloned()
             .collect();
-        let state = ListState {
-            outdated,
-            touched: match list {
-                // It leaves when nobody has looked at it for a while.
-                ListId::Query(_) if is_visible => Some(started),
-                _ => previous.touched,
-            },
-            ..previous.clone()
-        };
-        if state != *previous {
+        let mut previous = previous.clone();
+        if previous.outdated != outdated {
+            previous.outdated = outdated;
             // Once the list is saved, nothing else tells which ones are new, also after a restart.
             self.changed
-                .extend(self.store.save_list_state(list, &state)?);
+                .extend(self.store.save_list_state(list, &previous)?);
         }
-        let previous = state;
         if *list != ListId::Recent {
             self.changed
                 .extend(self.store.save_list(list, &contents.ids)?);

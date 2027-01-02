@@ -147,8 +147,11 @@ export function ListPage(props: Props) {
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
     if (!actions.shell.isActive()) return;
+    const field = queryField.current;
+    // The user is already writing another query.
+    if (field && field === document.activeElement && field.value.trim() !== jql) return;
     if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [actions.shell, isOpen, isLoaded]);
+  }, [actions.shell, jql, isOpen, isLoaded]);
 
   const hasNoMatch = isLoaded && matching.length === 0;
   useEffect(() => {
@@ -278,6 +281,7 @@ export function ListPage(props: Props) {
       {jql !== undefined && (
         <QueryBar
           jql={jql}
+          openId={openId}
           text={query}
           onChange={setQuery}
           // Without issues, the page says it in their place.

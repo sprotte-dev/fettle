@@ -248,13 +248,14 @@ const VALUES: Record<string, (issue: Issue) => string | undefined> = {
   priority: ({ priority }) => priority?.name,
 };
 
-/** Only knows conditions like `project = KTL AND type = Bug`. */
+/** Only knows conditions like `project = KTL AND type = Bug`, and no order. */
 function findByQuery(jql: string) {
-  const [found] = jql.split(/\s+ORDER\s+BY\s/i);
+  const [found, order] = jql.split(/\s+ORDER\s+BY\s/i);
   const conditions = found.split(/\s+AND\s+/i).map((condition) => {
     const [, field = "", value = ""] = /^\s*(\w+)\s*=\s*"?([^"]+?)"?\s*$/.exec(condition) ?? [];
     const valueOf = VALUES[field.toLowerCase()];
-    if (!valueOf) throw 'This demo only understands queries like "project = KTL AND type = Bug".';
+    if (!valueOf || order)
+      throw 'This demo only understands queries like "project = KTL AND type = Bug".';
     return (issue: Issue) => valueOf(issue)?.toLowerCase() === value.toLowerCase();
   });
   return issues.filter((issue) => conditions.every((matches) => matches(issue)));
