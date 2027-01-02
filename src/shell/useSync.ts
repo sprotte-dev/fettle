@@ -30,10 +30,10 @@ export function useSync() {
     let latest = 0;
     const listening = onSync(async ({ account: about, status, changed }) => {
       if (!active || isOther(about, account)) return;
+      if (isOther(status.account, account)) return void announce(changed ?? "all");
       const event = ++latest;
       await announce(changed ?? "all");
       if (!active || event !== latest) return;
-      if (isOther(status.account, account)) return;
       setSync(status);
       if (!status.error) retryPictures();
     });

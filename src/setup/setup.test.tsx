@@ -462,6 +462,8 @@ test("follows a switch by another process while the user is writing", async () =
   await user.keyboard("{Enter}");
   const comment = await screen.findByRole("textbox", { name: "Add a comment" });
   await user.type(comment, "Only for the old one");
+  // This comes a moment after opening it, and would fail after the switch.
+  await waitFor(() => expect(backend.kept).toEqual(["2"]));
 
   backend.issues = [issue(9, "Water the plants", "toDo"), ...ISSUES];
   await changeSession(OTHER);

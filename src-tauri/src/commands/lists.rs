@@ -67,11 +67,12 @@ pub fn show_lists(
     account: String,
     lists: Vec<ListId>,
 ) {
-    // A call from before a switch can come after the first one from the new window.
-    let saved = store.state().ok().flatten();
-    if account.is_empty() || saved.is_none_or(|state| state.account == account) {
-        background.lists_shown(account, lists);
-    }
+    // A call from before a switch can come after the first one from the new window. It must not
+    // change anything, and the window has no use for the reason.
+    let _ = store.read(&account, |_| {
+        background.lists_shown(account.clone(), lists);
+        Ok(())
+    });
 }
 
 #[tauri::command(async)]
