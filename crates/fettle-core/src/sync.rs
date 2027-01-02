@@ -2,6 +2,7 @@ use std::{
     collections::HashMap,
     fs::File,
     io, mem,
+    path::Path,
     time::{self, Duration},
 };
 
@@ -10,6 +11,7 @@ use tokio::{task::spawn_blocking, time::Instant};
 
 use self::{lists::Lists, lookup::Login};
 use crate::{
+    accounts::Accounts,
     credentials::{Credentials, CredentialsError},
     inbox::Alert,
     jira::{JiraClient, JiraError},
@@ -67,9 +69,17 @@ pub struct Syncer {
 
 impl Syncer {
     /// Read the login and the saved account together, even if another process is logging in.
-    /// The Keychain and the sync lock can both block.
-    pub fn from_saved(store: Store) -> Result<(Credentials, Self), SyncError> {
+    /// The Keychain and the sync lock can both block. `database` is the one that is shown.
+    pub fn from_saved(
+        database: &Path,
+        accounts: &Accounts,
+    ) -> Result<(Credentials, Self), SyncError> {
+        let store = Store::open(database)?;
         let _lock = store.lock_sync()().map_err(StoreError::from)?;
+        // Until now, an older Fettle could still put an account into it that has another database.
+        if accounts.shown_database()? != database {
+            return Err(SyncError::LoginChanged);
+        }
         let credentials = Credentials::load()?;
         let syncer = Self::new(&credentials, store)?;
         Ok((credentials, syncer))

@@ -1,5 +1,6 @@
 //! Jira client, storage and sync for Fettle. Knows nothing about Tauri.
 
+pub mod accounts;
 pub mod app;
 pub mod change;
 pub mod create;

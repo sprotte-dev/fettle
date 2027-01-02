@@ -484,12 +484,18 @@ pub fn forget_account(app: &AppHandle, account: &str) {
     }
 }
 
-/// Removes what is left of earlier accounts. Without the database, nobody knows which ones those are.
+/// Removes what is left of earlier accounts. Without the database and the list, nobody knows which
+/// ones those are.
 pub fn forget_unknown_accounts(app: &AppHandle) {
     let Ok(state) = app.state::<LocalStore>().state() else {
         return;
     };
-    let known: Vec<_> = state.into_iter().map(|state| state.account).collect();
+    let Ok(list) = crate::accounts().read() else {
+        return;
+    };
+    let logged_in = list.accounts.into_iter().filter(|known| known.is_logged_in);
+    let mut known: Vec<_> = logged_in.map(|account| account.name).collect();
+    known.extend(state.map(|state| state.account));
     if !app.state::<Files>().cache.forget_unknown(&known) {
         finish_deletions(app);
     }

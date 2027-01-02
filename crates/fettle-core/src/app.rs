@@ -15,6 +15,8 @@ use windows_sys::Win32::{
     Storage::Packaging::Appx::{GetCurrentPackageFamilyName, PACKAGE_FAMILY_NAME_MAX_LENGTH},
 };
 
+use crate::accounts::Accounts;
+
 /// Names the database folder and the saved login. Only `bun run install-app` sets the ID of the
 /// installed app. Every other build is a version in development and must not touch its data.
 pub const ID: &str = match option_env!("FETTLE_APP_ID") {
@@ -120,8 +122,14 @@ pub fn package_family() -> Option<String> {
 #[cfg(windows)]
 use data_folder as cache_folder;
 
+/// The databases of all accounts, and the list that says whose they are.
+pub fn accounts() -> Accounts {
+    Accounts::new(&data_folder(), "fettle", "accounts")
+}
+
+/// The first database. Only `accounts` knows which one an account has.
 pub fn database() -> PathBuf {
-    data_folder().join("fettle.db")
+    accounts().first_database()
 }
 
 /// Files that can be downloaded again.

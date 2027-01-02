@@ -3,6 +3,7 @@
 use std::{path::PathBuf, sync::OnceLock, thread, time::Duration};
 
 use fettle_core::{
+    accounts::Accounts,
     issue::{
         Comment, Content, Fields, Issue, IssueDetails, Person, Priority, Project, Status,
         StatusCategory, Transition,
@@ -26,12 +27,12 @@ const STATUSES: [(&str, StatusCategory); 3] = [
     ("Done", StatusCategory::Done),
 ];
 
-static DATABASE: OnceLock<PathBuf> = OnceLock::new();
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn run(app: tauri::App) {
     let folder = tempfile::tempdir().expect("could not create the measurement folder");
-    DATABASE
-        .set(folder.path().join("fettle.db"))
+    FOLDER
+        .set(folder.path().to_owned())
         .expect("one run per process");
     // The usual app.run exits the process before the temporary folder can be removed.
     let code = app.run_return(|_, _| {});
@@ -39,8 +40,9 @@ pub fn run(app: tauri::App) {
     std::process::exit(code);
 }
 
-pub fn database() -> PathBuf {
-    DATABASE.get().expect("the measurement has started").clone()
+pub fn accounts() -> Accounts {
+    let folder = FOLDER.get().expect("the measurement has started");
+    Accounts::new(folder, "fettle", "accounts")
 }
 
 #[tauri::command]
@@ -49,7 +51,7 @@ pub fn measure_mode() -> bool {
 }
 
 pub fn open_store() -> Result<Store, StoreError> {
-    let mut store = Store::open(&database())?;
+    let mut store = Store::open(&accounts().shown_database()?)?;
     seed(&mut store, &issues(0))?;
     Ok(store)
 }
@@ -132,7 +134,7 @@ fn update(issues: Vec<IssueDetails>) -> Update {
 #[tauri::command]
 pub async fn change_issues(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut store = Store::open(&database())?;
+        let mut store = Store::open(&accounts().shown_database()?)?;
         for round in 1..=10 {
             let changed = store.apply(&update(issues(round)))?;
             publish(&app, None, changed, None);

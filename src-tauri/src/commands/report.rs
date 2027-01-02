@@ -147,7 +147,8 @@ fn log_file(database: &Path) -> PathBuf {
 
 /// Everything after this appears in the log. Fettle also runs without one.
 pub fn start_log() {
-    log::start(log_file(&database()));
+    // All databases are in the same folder.
+    log::start(log_file(&app::database()));
 }
 
 #[cfg(target_os = "macos")]

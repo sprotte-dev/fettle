@@ -1,6 +1,10 @@
 //! Runs the real program against a simulated Jira server and a temporary home folder.
 
-use std::process::{Command, Output};
+use std::{
+    fs,
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -54,7 +58,14 @@ fn two_issues() -> Value {
 }
 
 fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
+    command(home, jira, arguments)
+        .output()
+        .expect("the program starts")
+}
+
+fn command(home: &TempDir, jira: &str, arguments: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fettle-cli"));
+    command
         .args(arguments)
         .env(HOME, home.path())
         // On Linux, they come before the home folder.
@@ -62,9 +73,8 @@ fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
         .env_remove("XDG_CACHE_HOME")
         .env("FETTLE_SITE", jira)
         .env("FETTLE_EMAIL", "demo@example.com")
-        .env("FETTLE_TOKEN", "demo-token")
-        .output()
-        .expect("the program starts")
+        .env("FETTLE_TOKEN", "demo-token");
+    command
 }
 
 fn text(bytes: Vec<u8>) -> String {
@@ -89,6 +99,52 @@ async fn lists_and_searches_fetched_issues_after_jira_is_gone() {
     );
     let search = fettle(&home, &site, &["search", "tea", "more"]);
     assert_eq!(text(search.stdout), "DEMO-12  To Do  Order more tea\n");
+}
+
+#[tokio::test]
+async fn programs_that_start_at_the_same_time_make_one_list_of_accounts() {
+    let home = TempDir::new().unwrap();
+    let jira = simulated_jira(200, two_issues()).await;
+    fettle(&home, &jira.uri(), &["fetch"]);
+    let folder = data_folder(&home);
+    let list = folder.join("accounts.json");
+    let expected = fs::read_to_string(&list).unwrap();
+    let account: Value = serde_json::from_str(&expected).unwrap();
+    assert_eq!(account["accounts"][0]["database"], "fettle.db");
+    assert_eq!(account["accounts"][0]["isLoggedIn"], true);
+    assert!(!expected.contains("demo@example.com") && !expected.contains("demo-token"));
+
+    for _ in 0..5 {
+        fs::remove_file(&list).unwrap();
+        let programs: Vec<_> = (0..6)
+            .map(|_| {
+                let mut list = command(&home, "unused", &["list"]);
+                list.stdout(Stdio::piped()).spawn().unwrap()
+            })
+            .collect();
+        for program in programs {
+            let output = program.wait_with_output().unwrap();
+            assert!(output.status.success());
+            assert_eq!(text(output.stdout).lines().count(), 2);
+        }
+        assert_eq!(fs::read_to_string(&list).unwrap(), expected);
+    }
+    let databases = folder.read_dir().unwrap().filter(|file| {
+        let path = file.as_ref().unwrap().path();
+        path.extension().is_some_and(|ending| ending == "db")
+    });
+    assert_eq!(databases.count(), 1);
+}
+
+fn data_folder(home: &TempDir) -> PathBuf {
+    let parent = if cfg!(windows) {
+        ""
+    } else if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".local/share"
+    };
+    home.path().join(parent).join(fettle_core::app::ID)
 }
 
 #[cfg(target_os = "linux")]

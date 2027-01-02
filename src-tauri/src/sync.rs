@@ -393,10 +393,11 @@ async fn connect(
     previous: &Option<(Credentials, LoginEnd)>,
 ) -> Result<Option<(Credentials, Syncer)>, SyncError> {
     // The Keychain may ask the user for permission, which can take any amount of time.
-    let (credentials, syncer) =
-        tauri::async_runtime::spawn_blocking(|| Syncer::from_saved(crate::open_store()?))
-            .await
-            .expect("reading the login does not panic")?;
+    let (credentials, syncer) = tauri::async_runtime::spawn_blocking(|| {
+        Syncer::from_saved(&crate::shown_database()?, &crate::accounts())
+    })
+    .await
+    .expect("reading the login does not panic")?;
     if !can_connect(&credentials, previous.as_ref())? {
         return Ok(None);
     }
@@ -532,6 +533,10 @@ async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
                 .session
                 .send_modify(|session| session.is_rejected = false);
             emit_session(app);
+            // After logging in or out, `open_store` already does this.
+            if let Err(error) = crate::accounts().read() {
+                log::failed("Reading the list of accounts", &error);
+            }
         }
     }
     publish(

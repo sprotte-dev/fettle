@@ -77,6 +77,8 @@ async fn login() -> Result<(), Box<dyn Error>> {
         .map_err(|problem| problem.message)?;
     let mut store = open_store()?;
     remove_files(login.log_in(&mut store, &Keychain)?);
+    // The login is saved. If this fails, the next start makes up for it.
+    let _ = app::accounts().read();
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
     Ok(())
 }
@@ -89,11 +91,13 @@ fn remove_files(left_account: Option<String>) {
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
-    let (_, mut syncer) = Syncer::from_saved(open_store()?).inspect_err(|error| {
-        if matches!(error, SyncError::Credentials(CredentialsError::NotLoggedIn)) {
-            eprintln!("Log in with Fettle or with `fettle-cli login` first.");
-        }
-    })?;
+    let accounts = app::accounts();
+    let (_, mut syncer) =
+        Syncer::from_saved(&accounts.shown_database()?, &accounts).inspect_err(|error| {
+            if matches!(error, SyncError::Credentials(CredentialsError::NotLoggedIn)) {
+                eprintln!("Log in with Fettle or with `fettle-cli login` first.");
+            }
+        })?;
     let result = syncer.sync().await;
     remove_files(syncer.take_left_account());
     result?;
@@ -115,7 +119,7 @@ fn saved_issues(store: &Store) -> Result<Vec<Issue>, Box<dyn Error>> {
 }
 
 fn open_store() -> Result<Store, Box<dyn Error>> {
-    Ok(Store::open(&app::database())?)
+    Ok(Store::open(&app::accounts().shown_database()?)?)
 }
 
 fn ask(label: &str, read: impl FnOnce() -> io::Result<String>) -> io::Result<String> {
