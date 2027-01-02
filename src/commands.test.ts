@@ -13,6 +13,13 @@ const callers = import.meta.glob<string>(["./backend.ts", "./measure.ts"], {
   import: "default",
   eager: true,
 });
+const demo = Object.values(
+  import.meta.glob<string>("../site/demo/backend.ts", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+).join("\n");
 const rust = Object.values(rustFiles).join("\n");
 
 /** Tauri fills in arguments of these types itself. */
@@ -37,7 +44,7 @@ function offered() {
 }
 
 /** All calls of this function that name what they call, with their second argument. */
-function callsOf(callee: string) {
+function callsOf(callee: string, files = Object.values(callers)) {
   const calls: [string, ts.Expression | undefined][] = [];
   const visit = (node: ts.Node) => {
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
@@ -46,14 +53,21 @@ function callsOf(callee: string) {
     }
     ts.forEachChild(node, visit);
   };
-  for (const code of Object.values(callers))
-    visit(ts.createSourceFile("", code, ts.ScriptTarget.Latest));
+  for (const code of files) visit(ts.createSourceFile("", code, ts.ScriptTarget.Latest));
   return calls;
 }
 
 test("calls exactly the commands that Rust offers", () => {
   const called = new Set(callsOf("invoke").map(([name]) => name));
   expect([...called].sort()).toEqual([...offered().keys()].sort());
+});
+
+test("the demo on the website answers every command", () => {
+  const answered = [...demo.matchAll(/case "(\w+)":/g)].map(([, name]) => name);
+  // Nobody measures the demo.
+  const called = callsOf("invoke", [callers["./backend.ts"]]).map(([name]) => name);
+  expect(called.length).toBeGreaterThan(0);
+  expect(answered).toEqual(expect.arrayContaining(called));
 });
 
 test("sends every command the arguments that Rust expects", () => {

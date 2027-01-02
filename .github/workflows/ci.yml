@@ -71,11 +71,11 @@ jobs:
                 frontend=true
                 rust=true
                 ;;
-              # Not part of the published page.
+              # The checks of the interface include the demo. The others are not published.
               site/demo/*|site/drawing/*|site/serve.ts)
                 frontend=true
                 ;;
-              site/*)
+              site/*|railpack.json|Staticfile)
                 frontend=true
                 site=true
                 ;;
@@ -153,6 +153,8 @@ jobs:
             # Verify the production frontend bundle here too so TS-only PRs still test Vite
             # bundling without spinning up a macOS runner.
             start "Frontend build" bunx vite build
+            # A merge publishes it. Not into the folder of the page, whose build would delete it.
+            start "Website demo check and build" bash -c "bunx tsc -p site/demo && bunx vite build --config site/demo/vite.config.ts --outDir '$log_dir/demo'"
           fi
           if [[ "$RUN_SITE" == "true" ]]; then
             # One after the other, because both write the types of Astro.

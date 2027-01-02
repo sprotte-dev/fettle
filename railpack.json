@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "provider": "node",
+  "steps": {
+    "build": {
+      "commands": [
+        "bun install --frozen-lockfile --cwd site",
+        "bun run build:site",
+        "rm -rf dist && cp -r site/dist dist"
+      ]
+    }
+  }
+}
