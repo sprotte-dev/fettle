@@ -8,7 +8,6 @@ const RUNS = 30;
 /** As many issues change together. */
 const SEVERAL = 100;
 const LONGEST_WAIT = 5000;
-/** The first read also creates and fills the database. */
 const STARTUP_TIMEOUT = 30_000;
 /** All ten writes and the last paint, even on a slow disk. */
 const SYNC_TIMEOUT = 120_000;

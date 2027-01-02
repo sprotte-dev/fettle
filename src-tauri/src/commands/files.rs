@@ -323,16 +323,11 @@ fn unless_left(
     account: &str,
     keep: impl FnOnce() -> Result<PathBuf, String>,
 ) -> Result<PathBuf, String> {
-    // Not `read`, because a database that fails says nothing about the account.
-    let is_current = || {
-        let state = store.state()?;
-        Ok::<_, String>(state.is_some_and(|state| state.account == account))
-    };
     // Before, because a late file must not push out those of another account. After, because the
     // user can leave while it is kept.
-    if is_current()? {
+    if store.is_in_use(account)? {
         let path = keep();
-        if is_current()? {
+        if store.is_in_use(account)? {
             return path;
         }
     }
