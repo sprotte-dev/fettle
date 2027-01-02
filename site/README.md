@@ -29,7 +29,7 @@ The privacy policy in `src/pages/privacy.astro` describes hosting on Railway, wi
 
 ## The demo
 
-- It keeps everything in memory. Nothing is saved in the browser or sent, and a policy in `index.html` blocks every request to another server. The privacy policy relies on that.
+- It keeps everything in memory. Nothing is saved in the browser or sent, and a policy in `index.html` blocks every request to another server. The privacy policy relies on that. The only way out is the button "Open GitHub" for reporting a problem, which opens a new tab.
 - It has no login, and nobody must be able to enter a real one there. The commands for it fail in `backend.ts`.
 - Every command of the app needs an answer in `backend.ts`. A test in `src/commands.test.ts` says which one is missing. What a browser cannot do says so in one sentence.
 - Visitors see the keys of their own system. Browsers keep a few keys for themselves, see `keys.ts`.
