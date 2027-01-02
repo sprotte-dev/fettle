@@ -262,7 +262,9 @@ export function ParentChoices(props: ParentChoicesProps) {
   const { label, anchor, search, current, error, isBusy, onChoose, onClose } = props;
   const [query, setQuery] = useState("");
   const { elsewhere } = findTarget(query, [], use(SiteContext));
-  const { shown, error: searchError } = useIssueChoices(query, () => search(query));
+  const { shown, error: searchError } = useIssueChoices(query, async () =>
+    elsewhere ? [] : search(query),
+  );
 
   const parents = shown?.issues
     .filter(({ id }) => id !== current?.id)

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
-import * as commands from "../backend";
+import { beforeEach, expect, test } from "vitest";
 import type { Choice, CreateForm, FieldType, Issue, NewIssue, Release } from "../backend";
 import { toDay } from "../shared/dates";
 import {
@@ -452,7 +451,6 @@ test("adds several issues with the keyboard, but none twice", async () => {
 test("a release gets no issue from a link to another site", async () => {
   backend.projects = backend.projects.map((project) => ({ ...project, key: "DEMO" }));
   backend.issues = ISSUES.map((issue) => inProject("1", issue));
-  const askJira = vi.spyOn(commands, "findInJira");
   const user = await openRelease("Winter");
   await user.click(main().getByRole("button", { name: "Add issues" }));
   const dialog = await sheet("Add issues to Winter");
@@ -474,8 +472,6 @@ test("a release gets no issue from a link to another site", async () => {
     await paste(text);
     await dialog.findByRole("option", { name: "DEMO-4 Label the tea tins" });
   }
-  await waitFor(() => expect(askJira).toHaveBeenCalled());
-  expect(askJira.mock.calls.every(([query]) => query === "DEMO-4")).toBe(true);
   expect(backend.requests).toEqual([]);
 });
 

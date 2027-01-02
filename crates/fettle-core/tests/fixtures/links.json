@@ -111,12 +111,24 @@
     "key": "TEA-12"
   },
   {
-    "text": "TEA-12 https://team-2.atlassian.net",
+    "text": "TEA-12 https://tea.atlassian.net",
     "key": "TEA-12"
   },
   {
-    "text": "https://team-2.atlassian.net\nTEA-12",
+    "text": "https://tea.atlassian.net\nTEA-12",
     "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12 https://team-2.example.com",
+    "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12 https://pot.atlassian.net",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?filter=10001\nTEA-12",
+    "elsewhere": "pot.atlassian.net"
   },
   {
     "text": "https://tea.atlassian.net https://pot-3.example.com"

@@ -72,6 +72,10 @@ test("finds the query that a link leads to", () => {
   // Another filter than there.
   expect(findQuery("https://pot.atlassian.net/issues/?filter=10001", SITE)).toBeUndefined();
   expect(findQuery(`https://pot.atlassian.net/issues/?${query}`, SITE)).toBeUndefined();
+  // The first link does not get the query of the next one.
+  const other = `https://pot.atlassian.net/issues/?${query}`;
+  expect(findQuery(`${SITE}/browse/TEA-12 ${other}`, SITE)).toBeUndefined();
+  expect(findQuery(`${SITE}/issues/?jql=${jql}\n${other}`, SITE)).toBe(jql);
   // Not the address of a site, so nobody can tell whose query it is.
   expect(findQuery(`https://tea.atlassian.net.example.com/?${query}`, SITE)).toBe(jql);
 });
@@ -109,8 +113,10 @@ test("opens the whole link to another site, without the text around it", () => {
   const url = (text: string) => findTarget(text, [], SITE).elsewhere?.url;
   expect(url(search)).toBe(search);
   expect(url(`The kettle: ${issue}?focusedCommentId=5.`)).toBe(`${issue}?focusedCommentId=5`);
-  for (const text of [`(${issue}).`, `[TEA-12](${issue})`, `<${issue}|TEA-12>`]) {
-    expect(url(text)).toBe(issue);
+  for (const link of [issue, search]) {
+    for (const text of [`(${link}).`, `(see ${link}),`, `[TEA-12](${link})`, `<${link}|TEA-12>`]) {
+      expect(url(text)).toBe(link);
+    }
   }
 });
 
@@ -119,4 +125,5 @@ test("a query can contain a link to another site", () => {
   expect(asOtherSite(` ${link}`, SITE)).toEqual({ name: "pot.atlassian.net", url: link });
   expect(asOtherSite(`text ~ "${link}"`, SITE)).toBeUndefined();
   expect(asOtherSite(`${SITE}/browse/TEA-12`, SITE)).toBeUndefined();
+  expect(asOtherSite(`${SITE}/browse/TEA-12 ${link}`, SITE)?.url).toBe(link);
 });

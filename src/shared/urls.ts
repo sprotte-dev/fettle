@@ -62,13 +62,18 @@ export function issueLink(url: string, site: string): IssueLink | undefined {
   return { key: key.toUpperCase(), commentId };
 }
 
-const typedLink = (text: string) => (/^\s*https?:/i.test(text) ? URL.parse(text) : null);
+/** The links in a text that starts with one. Any other text can be a query that contains links. */
+const typedLinks = (text: string) =>
+  /^\s*https?:/i.test(text)
+    ? text.split(/\s+(?=https?:\/\/)/i).flatMap((link) => URL.parse(link) ?? [])
+    : [];
 
-/** Set when the text is a link to another site. A query can contain one. */
+/** The first link to another site, unless the text is something else than links. */
 export function asOtherSite(text: string, site: string | null): OtherSite | undefined {
-  const url = typedLink(text)?.href;
-  const name = url && otherSite(url, site);
-  return name ? { name, url } : undefined;
+  for (const { href: url } of typedLinks(text)) {
+    const name = otherSite(url, site);
+    if (name) return { name, url };
+  }
 }
 
 /**
@@ -76,7 +81,7 @@ export function asOtherSite(text: string, site: string | null): OtherSite | unde
  * issues, and other filters with the same IDs.
  */
 export function findQuery(text: string, site: string | null) {
-  const link = typedLink(text);
+  const [link] = typedLinks(text);
   if (!link || otherSite(link.href, site)) return;
   const jql = link.searchParams.get("jql")?.trim();
   if (jql) return jql;
@@ -84,17 +89,15 @@ export function findQuery(text: string, site: string | null) {
   return link.origin === site && filter && /^\d+$/.test(filter) ? `filter = ${filter}` : undefined;
 }
 
-/** What a text leads to. */
+/** What a text leads to, if anything: an issue of this site or another site. */
 interface Target {
-  /** An issue of this site. */
   key?: string;
-  /** Only set without a key. */
   elsewhere?: OtherSite;
 }
 
 /**
  * The issue that the user has typed or pasted, also as a link. A link to another site leads to none
- * here, even if there is one with the same key. Rust reads it in the same way when it opens the
+ * here, even if there is one with the same key. A key next to it is probably one of that site. Rust reads it in the same way when it opens the
  * issue, see `find_key`. A word like "utf-8" only counts when there is such a project.
  */
 export function findTarget(query: string, projects: ProjectChoice[], site: string | null): Target {
@@ -112,7 +115,7 @@ export function findTarget(query: string, projects: ProjectChoice[], site: strin
     let before = plain;
     for (const link of links) {
       const name = /https$/i.test(before) ? otherSite(`https://${link}`, site) : undefined;
-      const other = name ? { name, url: `https://${withoutEnd(link, plain)}` } : undefined;
+      const other = name ? { name, url: `https://${withoutEnd(link)}` } : undefined;
       // A query can contain keys, but leads to none of them.
       const linked = keyIn(link.replace(/^[^/?#]*/, "").replace(JQL, "$1"));
       if (linked) return other ? { elsewhere: other } : { key: linked };
@@ -120,9 +123,10 @@ export function findTarget(query: string, projects: ProjectChoice[], site: strin
       before = link;
     }
   }
+  if (elsewhere) return { elsewhere };
   const isKnown =
     projects.length === 0 || projects.some((project) => key?.startsWith(`${project.key}-`));
-  return key && isKnown ? { key } : { elsewhere };
+  return key && isKnown ? { key } : {};
 }
 
 const JQL = /([?&])jql=[^&#]*/g;
@@ -130,6 +134,11 @@ const JQL = /([?&])jql=[^&#]*/g;
 /** The links in a query are no links of their own. This means the same in an address. */
 const hideLinks = (jql: string) => jql.replaceAll("://", "%3A//");
 
-/** What follows a link in a text is not a part of it. A query can end with a bracket, though. */
-const withoutEnd = (link: string, before: string) =>
-  link.replace(/[<>"|].*$/, "").replace(/^https$/i.test(before) ? /[.,;]+$/ : /[^\w/]+$/, "");
+/** Leaves out what follows a link in a text. A query can end with a bracket that it has opened. */
+function withoutEnd(link: string) {
+  const count = (text: string, bracket: string) => text.split(bracket).length;
+  const trim = (text: string) => text.replace(/[.,;\]]+$/, "");
+  let url = trim(link.replace(/[<>"|].*$/, ""));
+  while (url.endsWith(")") && count(url, ")") > count(url, "(")) url = trim(url.slice(0, -1));
+  return url;
+}

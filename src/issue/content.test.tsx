@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import * as commands from "../backend";
 import type {
   Comment,
@@ -839,6 +839,8 @@ test("links another issue in both directions", async () => {
 });
 
 test("links only issues of this site", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
   const askJira = vi.spyOn(commands, "findInJira");
   const user = await open();
   await user.keyboard("{Shift>}L{/Shift}");
@@ -851,6 +853,8 @@ test("links only issues of this site", async () => {
 
   await paste("https://pot.atlassian.net/browse/DEMO-4");
   await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(askJira).not.toHaveBeenCalled();
   await user.keyboard("{Enter}");
   expect(dialog.queryByRole("option")).toBeNull();
 
@@ -859,7 +863,6 @@ test("links only issues of this site", async () => {
     await dialog.findByRole("option", { name: /DEMO-9/ });
     await waitFor(() => expect(askJira).toHaveBeenLastCalledWith("DEMO-9", undefined));
   }
-  expect(askJira.mock.calls.every(([query]) => query === "DEMO-9")).toBe(true);
   expect(backend.requests).toEqual([]);
 });
 

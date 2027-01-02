@@ -12,7 +12,7 @@ import { checkQuery } from "../backend";
 import { ACTIONS, isActionKey, useActions } from "../shared/actions";
 import { isComposing } from "../shared/keys";
 import { tip } from "../shared/Tooltip";
-import { asOtherSite, findQuery, leadsTo, type OtherSite } from "../shared/urls";
+import { asOtherSite, findQuery, leadsTo } from "../shared/urls";
 import "./QueryBar.css";
 
 interface Props {
@@ -48,8 +48,8 @@ export function QueryBar({
   const errorId = useId();
   const { shell } = useActions();
   const [refusal, setRefusal] = useState<string>();
-  /** What the user wanted to run instead of a query. */
-  const [elsewhere, setElsewhere] = useState<OtherSite>();
+  /** The text that the user wanted to run last. */
+  const [tried, setTried] = useState<string>();
   const [isChecking, setChecking] = useState(false);
   /** What Jira has not answered yet. An answer to anything else comes too late. */
   const awaited = useRef<{ query: string }>(undefined);
@@ -57,6 +57,9 @@ export function QueryBar({
     awaited.current = request;
     setChecking(request !== undefined);
   }
+  const pasted = findQuery(text, props.site);
+  const other = pasted ? undefined : asOtherSite(text, props.site);
+  const elsewhere = tried === text ? other : undefined;
   const error = elsewhere ? leadsTo(elsewhere) : (refusal ?? syncError);
 
   useEffect(
@@ -76,10 +79,9 @@ export function QueryBar({
   }, [jql, shell, textField]);
 
   async function run() {
-    const other = asOtherSite(text, props.site);
-    setElsewhere(other);
+    setTried(text);
     if (other) return;
-    const query = findQuery(text, props.site) ?? text.trim();
+    const query = pasted ?? text.trim();
     if (!query || awaited.current?.query === query) return;
     onChange(query);
     const request = { query };

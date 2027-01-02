@@ -485,7 +485,8 @@ impl Search {
 pub struct OtherSite(pub String);
 
 /// Finds the key of an issue in a text, such as a link to its page. A link to another site than
-/// `site` leads to no issue here, even if there is one with the same key.
+/// `site` leads to no issue here, even if there is one with the same key. A key next to it is
+/// probably one of that site.
 pub fn find_key(text: &str, site: &str) -> Result<Option<String>, OtherSite> {
     // Prefer a linked issue, skipping site names that can look like keys.
     let mut key = None;
@@ -508,10 +509,7 @@ pub fn find_key(text: &str, site: &str) -> Result<Option<String>, OtherSite> {
             before = link;
         }
     }
-    match (key, elsewhere) {
-        (None, Some(other)) => Err(OtherSite(other)),
-        (key, _) => Ok(key),
-    }
+    elsewhere.map_or(Ok(key), |other| Err(OtherSite(other)))
 }
 
 /// A JQL query in a link can contain keys and other links, but leads to none of them.

@@ -225,6 +225,8 @@ test("runs no query from a link to another site", async () => {
     await user.click(screen.getByRole("button", { name: "Open link in browser" }));
     expect(backend.opened).toEqual([`https://pot.atlassian.net/${link}`]);
   }
+  await user.type(field(), "3");
+  expect(screen.queryByRole("button", { name: "Open link in browser" })).toBeNull();
   expect(asked).toEqual([]);
 
   const mention = 'text ~ "https://pot.atlassian.net/browse/DEMO-2"';
