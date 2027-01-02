@@ -126,7 +126,9 @@ pub async fn open_issue(
     background: State<'_, sync::Background>,
     key_or_link: String,
 ) -> Result<String, String> {
-    let key = lookup::key_of(&key_or_link).map_err(|error| error.to_string())?;
+    let site = store.with(|store| store.sync_state())?;
+    let site = site.map(|state| state.site).unwrap_or_default();
+    let key = lookup::key_of(&key_or_link, &site).map_err(|error| error.to_string())?;
     if let Some(id) = store.with(|store| store.id_of_key(&key))? {
         return Ok(id);
     }

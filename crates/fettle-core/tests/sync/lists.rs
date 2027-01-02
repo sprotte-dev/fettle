@@ -914,7 +914,7 @@ async fn finds_and_opens_issues_that_are_not_saved() {
     assert_eq!(found_in("demo-2", Some("10")).await, ["2", "1", "3"]);
 
     let link = "https://example.atlassian.net/browse/DEMO-3?focusedCommentId=1";
-    let key = lookup::key_of(link).unwrap();
+    let key = lookup::key_of(link, "https://example.atlassian.net").unwrap();
     let loaded = login.issue(&key).await.unwrap();
     let (id, changed) = loaded.save_as_opened(&mut setup.store()).unwrap();
     assert_eq!(id, "3");
@@ -927,6 +927,17 @@ async fn finds_and_opens_issues_that_are_not_saved() {
         missing.to_string(),
         "DEMO-99 does not exist, or you are not allowed to see it."
     );
+
+    // The same key in another site is another issue.
+    let link = "https://pot.atlassian.net/browse/DEMO-3";
+    let refused = lookup::key_of(link, "https://example.atlassian.net").unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "This link leads to another Jira site, pot.atlassian.net."
+    );
+    let requests = setup.requests().await;
+    assert!(found(link).await.is_empty());
+    assert_eq!(setup.requests().await, requests);
 }
 
 #[tokio::test]

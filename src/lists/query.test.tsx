@@ -204,3 +204,40 @@ test("a pasted link to a search in Jira opens it, from the search and from its p
   await user.keyboard("{Enter}");
   await waitFor(() => expect(field().value).toBe("type = Bug"));
 });
+
+test("runs no query from a link to another site", async () => {
+  const asked: string[] = [];
+  backend.onCheckQuery = (jql) => void asked.push(jql);
+  const user = await renderApp();
+  await user.keyboard("q");
+  await screen.findByText(/Type a query above/);
+  const run = async (text: string) => {
+    await user.clear(field());
+    await user.paste(text);
+    await user.keyboard("{Enter}");
+  };
+  const path = `issues/?jql=${encodeURIComponent(DONE)}`;
+
+  for (const link of [path, "issues/?filter=10001", "browse/DEMO-2"]) {
+    backend.opened = [];
+    await run(`https://pot.atlassian.net/${link}`);
+    await screen.findByText("This link leads to another Jira site, pot.atlassian.net.");
+    await user.click(screen.getByRole("button", { name: "Open link in browser" }));
+    expect(backend.opened).toEqual([`https://pot.atlassian.net/${link}`]);
+  }
+  await run(
+    "https://example.atlassian.net/issues/?filter=10001 https://pot.atlassian.net/browse/DEMO-2",
+  );
+  await screen.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await user.type(field(), "3");
+  expect(screen.queryByRole("button", { name: "Open link in browser" })).toBeNull();
+  expect(asked).toEqual([]);
+
+  const mention = 'text ~ "https://pot.atlassian.net/browse/DEMO-2"';
+  await run(mention);
+  await run(`https://example.atlassian.net/${path}`);
+  await run("https://example.atlassian.net/issues/?filter=10001");
+  await run(`https://example.atlassian.net.example.com/${path}`);
+  await waitFor(() => expect(asked).toEqual([mention, DONE, "filter = 10001", DONE]));
+  expect(screen.queryByText(/another Jira site/)).toBeNull();
+});

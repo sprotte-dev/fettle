@@ -8,7 +8,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
+import * as commands from "../backend";
 import type {
   Comment,
   Content,
@@ -835,6 +836,34 @@ test("links another issue in both directions", async () => {
       ["add_link", "1", "4", "2"],
     ]),
   );
+});
+
+test("links only issues of this site", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  const askJira = vi.spyOn(commands, "findInJira");
+  const user = await open();
+  await user.keyboard("{Shift>}L{/Shift}");
+  await user.click(await screen.findByText("relates to"));
+  const dialog = within(screen.getByRole("dialog"));
+  const paste = async (text: string) => {
+    await user.clear(dialog.getByRole("combobox"));
+    await user.paste(text);
+  };
+
+  await paste("https://pot.atlassian.net/browse/DEMO-4");
+  await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(askJira).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
+  expect(dialog.queryByRole("option")).toBeNull();
+
+  for (const site of ["example.atlassian.net.example.com", "example.atlassian.net"]) {
+    await paste(`https://${site}/browse/DEMO-9`);
+    await dialog.findByRole("option", { name: /DEMO-9/ });
+    await waitFor(() => expect(askJira).toHaveBeenLastCalledWith("DEMO-9", undefined));
+  }
+  expect(backend.requests).toEqual([]);
 });
 
 test("links an issue that only Jira has by its key", async () => {

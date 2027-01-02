@@ -1,17 +1,21 @@
+import { use } from "react";
 import { findInJira, searchIssues, type Issue, type ProjectChoice } from "../backend";
 import { useIssueChoices } from "../shared/pickers";
+import { findTarget, leadsTo, SiteContext } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
-import { findKey } from "../shell/jira";
 
 /**
  * Finds saved issues first and then those that only Jira has, like the search does. With a project,
  * only its issues.
  */
 export function useIssueSearch(query: string, inProject?: ProjectChoice) {
-  const key = findKey(query, inProject ? [inProject] : []);
+  const site = use(SiteContext);
+  const { key, elsewhere } = findTarget(query, inProject ? [inProject] : [], site);
   // Nothing contains a whole link.
-  const text = key && query.includes("://") ? key : query.trim();
-  const { shown, error } = useIssueChoices(query, () => searchIssues(text));
+  const text = elsewhere ? "" : key && query.includes("://") ? key : query.trim();
+  const { shown, error } = useIssueChoices(query, async () =>
+    elsewhere ? [] : searchIssues(text),
+  );
   const jira = useJira(text, (text) => findInJira(text, inProject?.id));
 
   const isInProject = ({ project }: Issue) => !inProject || project?.id === inProject.id;
@@ -26,7 +30,7 @@ export function useIssueSearch(query: string, inProject?: ProjectChoice) {
     isCurrent: shown?.query === query,
     isLoading: !shown,
     isAskingJira: text.length >= SHORTEST_QUERY && !jira,
-    error,
+    error: elsewhere ? leadsTo(elsewhere) : error,
     jiraError: jira?.error,
   };
 }

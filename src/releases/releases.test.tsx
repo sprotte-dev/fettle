@@ -448,6 +448,33 @@ test("adds several issues with the keyboard, but none twice", async () => {
   await waitFor(() => expect(backend.lists["release:Winter"]).toEqual(["1", "2", "3", "4", "9"]));
 });
 
+test("a release gets no issue from a link to another site", async () => {
+  backend.projects = backend.projects.map((project) => ({ ...project, key: "DEMO" }));
+  backend.issues = ISSUES.map((issue) => inProject("1", issue));
+  const user = await openRelease("Winter");
+  await user.click(main().getByRole("button", { name: "Add issues" }));
+  const dialog = await sheet("Add issues to Winter");
+  const paste = async (text: string) => {
+    await user.clear(dialog.getByRole("combobox"));
+    await user.paste(text);
+  };
+
+  await paste("https://pot.atlassian.net/browse/DEMO-4");
+  await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await user.keyboard("{Enter}");
+  expect(dialog.queryByRole("option")).toBeNull();
+
+  for (const text of [
+    "https://example.atlassian.net.example.com/browse/DEMO-4",
+    "https://example.atlassian.net/browse/DEMO-4",
+    "DEMO-4",
+  ]) {
+    await paste(text);
+    await dialog.findByRole("option", { name: "DEMO-4 Label the tea tins" });
+  }
+  expect(backend.requests).toEqual([]);
+});
+
 test("waits for the issue whose key was typed, and offers a refused one again", async () => {
   const [longer, exact] = ["41", "4"].map((id) => inProject("1", issue(id, `Issue ${id}`, "toDo")));
   const encoding = inProject("1", issue(5, "Fix utf-8 encoding", "toDo"));

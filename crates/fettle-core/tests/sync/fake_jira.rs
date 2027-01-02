@@ -464,6 +464,11 @@ pub struct Setup {
 }
 
 impl Setup {
+    /// How many requests Jira has got.
+    pub async fn requests(&self) -> usize {
+        self.server.received_requests().await.unwrap().len()
+    }
+
     pub async fn new(jira: FakeJira) -> Self {
         let jira = Arc::new(Mutex::new(jira));
         let server = MockServer::start().await;

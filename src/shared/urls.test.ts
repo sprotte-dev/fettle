@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
-import { attachmentLink, findQuery, issueLink, typedUrl } from "./urls";
+import type { ProjectChoice } from "../backend";
+import examples from "../../crates/fettle-core/tests/fixtures/links.json";
+import { asOtherSite, attachmentLink, findQuery, findTarget, issueLink, typedUrl } from "./urls";
 
 const SITE = "https://tea.atlassian.net";
 
@@ -69,4 +71,63 @@ test("finds the query that a link leads to", () => {
   expect(findQuery(jql, SITE)).toBeUndefined();
   // Another filter than there.
   expect(findQuery("https://pot.atlassian.net/issues/?filter=10001", SITE)).toBeUndefined();
+  expect(findQuery(`https://pot.atlassian.net/issues/?${query}`, SITE)).toBeUndefined();
+  const quoted = 'text ~ "see https://pot.atlassian.net/browse/TEA-12"';
+  expect(findQuery(`${SITE}/issues/?jql=${quoted}`, SITE)).toBe(quoted);
+  // The first link does not get the query of the next one.
+  const other = `https://pot.atlassian.net/issues/?${query}`;
+  expect(findQuery(`${SITE}/browse/TEA-12 ${other}`, SITE)).toBeUndefined();
+  expect(findQuery(`${SITE}/issues/?jql=${jql}\n${other}`, SITE)).toBe(jql);
+  // Not the address of a site, so nobody can tell whose query it is.
+  expect(findQuery(`https://tea.atlassian.net.example.com/?${query}`, SITE)).toBe(jql);
+});
+
+/** Rust reads the same examples in `issue.rs`. */
+test.each<{ text: string; key?: string; elsewhere?: string }>(examples)(
+  "finds what $text leads to",
+  ({ text, key, elsewhere }) => {
+    const target = findTarget(text, [], SITE);
+    expect([target.key, target.elsewhere?.name]).toEqual([key, elsewhere]);
+  },
+);
+
+test("a word like a key only counts when there is such a project", () => {
+  const tea: ProjectChoice = {
+    id: "1",
+    key: "TEA",
+    name: "Tea shop",
+    isChosen: false,
+    boards: [],
+    releases: [],
+  };
+  const find = (text: string) => findTarget(text, [tea], SITE);
+  expect(find("utf-8")).toEqual({});
+  expect(find(`utf-8 ${SITE}`)).toEqual({});
+  expect(find("tea-12")).toEqual({ key: "TEA-12" });
+  // A link can lead to an issue of a project that Fettle does not know.
+  expect(find(`${SITE}/browse/POT-7`)).toEqual({ key: "POT-7" });
+  expect(find("utf-8 https://pot.atlassian.net").elsewhere?.name).toBe("pot.atlassian.net");
+});
+
+test("opens the whole link to another site, without the text around it", () => {
+  const search = "https://pot.atlassian.net/issues/?jql=key%20in%20(TEA-12)";
+  const issue = "https://pot.atlassian.net/browse/TEA-12";
+  const url = (text: string) => findTarget(text, [], SITE).elsewhere?.url;
+  expect(url(search)).toBe(search);
+  expect(url(`The kettle: ${issue}?focusedCommentId=5.`)).toBe(`${issue}?focusedCommentId=5`);
+  const withReturn = `${search}&returnUrl=${SITE}/browse/TEA-5`;
+  for (const link of [issue, search, withReturn]) {
+    for (const text of [`(${link}).`, `(see ${link}),`, `[TEA-12](${link})`, `<${link}|TEA-12>`]) {
+      expect(url(text)).toBe(link);
+    }
+  }
+});
+
+test("a query can contain a link to another site", () => {
+  const link = "https://pot.atlassian.net/browse/TEA-12";
+  expect(asOtherSite(` ${link}`, SITE)).toEqual({ name: "pot.atlassian.net", url: link });
+  expect(asOtherSite(`text ~ "${link}"`, SITE)).toBeUndefined();
+  expect(asOtherSite(`${SITE}/issues/?jql=text ~ "see ${link}"`, SITE)).toBeUndefined();
+  expect(asOtherSite(`${SITE}/browse/TEA-12`, SITE)).toBeUndefined();
+  expect(asOtherSite(`${SITE}/browse/TEA-12 ${link}`, SITE)?.url).toBe(link);
 });

@@ -5,7 +5,7 @@ use std::slice;
 use super::lists::load_blocks;
 use crate::{
     fields::{Field, FieldOption, FieldTab, FieldValue},
-    issue::{Issue, IssueDetails, Person, Search, find_key},
+    issue::{Issue, IssueDetails, OtherSite, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
 };
@@ -18,6 +18,8 @@ pub enum LookupError {
     Store(#[from] StoreError),
     #[error("This is not the key or link of an issue.")]
     NoKey,
+    #[error(transparent)]
+    OtherSite(#[from] OtherSite),
     #[error("{0} does not exist, or you are not allowed to see it.")]
     NotFound(String),
 }
@@ -132,14 +134,18 @@ impl Login {
     }
 
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words
-    /// in their summary. `project_id` limits the words to one project, but not the key.
+    /// in their summary. `project_id` limits the words to one project, but not the key. A link to
+    /// another site finds nothing.
     pub async fn find(
         &self,
         query: &str,
         project_id: Option<&str>,
     ) -> Result<Vec<Issue>, JiraError> {
+        let Ok(key) = find_key(query, &self.jira.site()) else {
+            return Ok(Vec::new());
+        };
         let with_key = async {
-            match find_key(query) {
+            match key {
                 Some(key) => self.jira.find_issue(&key).await,
                 None => Ok(None),
             }
@@ -181,7 +187,7 @@ impl Loaded {
     }
 }
 
-/// The key in what the user has typed or pasted.
-pub fn key_of(key_or_link: &str) -> Result<String, LookupError> {
-    find_key(key_or_link).ok_or(LookupError::NoKey)
+/// The key in what the user has typed or pasted. `site` is the address of the login's site.
+pub fn key_of(key_or_link: &str, site: &str) -> Result<String, LookupError> {
+    find_key(key_or_link, site)?.ok_or(LookupError::NoKey)
 }

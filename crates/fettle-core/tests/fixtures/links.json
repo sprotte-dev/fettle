@@ -1,0 +1,164 @@
+[
+  {
+    "text": "tea-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "order tea"
+  },
+  {
+    "text": "well-known 12-3"
+  },
+  {
+    "text": "https://tea.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "HTTPS://Tea.Atlassian.Net/browse/tea-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://tea.atlassian.net:443/browse/A_1B-7#top",
+    "key": "A_1B-7"
+  },
+  {
+    "text": "https://tea.atlassian.net/jira/software/projects/TEA/boards/3?selectedIssue=TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://tea.atlassian.net?selectedIssue=TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://tea.atlassian.net/issues/?jql=key%20in%20(TEA-12)"
+  },
+  {
+    "text": "https://tea.atlassian.net/browse/TEA-7?jql=key%20in%20(TEA-12)",
+    "key": "TEA-7"
+  },
+  {
+    "text": "https://tea.atlassian.net/issues/?jql=text~\"https://pot.atlassian.net/browse/TEA-12\"&filter=1"
+  },
+  {
+    "text": "https://tea.atlassian.net/issues/?filter=10001"
+  },
+  {
+    "text": "https://pot.atlassian.net/browse/TEA-12",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "HTTPS://Pot.Atlassian.Net/browse/tea-12",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://me@pot.atlassian.net/browse/TEA-12",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://team-2.atlassian.net?selectedIssue=TEA-12",
+    "elsewhere": "team-2.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?jql=key%20in%20(TEA-12)",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?filter=10001",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://team-2.atlassian.net",
+    "elsewhere": "team-2.atlassian.net"
+  },
+  {
+    "text": "the kettle (https://pot.atlassian.net).",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://tea.atlassian.net.example.com/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://pot.atlassian.net@example.com/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://example.com\\@pot.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://pot-atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://example.com/pot.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "http://pot.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "pot.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12 https://tea.atlassian.net",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://tea.atlassian.net\nTEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12 https://team-2.example.com",
+    "key": "TEA-12"
+  },
+  {
+    "text": "TEA-12 https://pot.atlassian.net",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?filter=10001\nTEA-12",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://tea.atlassian.net https://pot-3.example.com"
+  },
+  {
+    "text": "TEA-12 https://tea.atlassian.net/browse/POT-7",
+    "key": "POT-7"
+  },
+  {
+    "text": "TEA-12 https://pot.atlassian.net/browse/POT-7",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://tea.atlassian.net/browse/TEA-12 https://pot.atlassian.net/browse/POT-7",
+    "key": "TEA-12"
+  },
+  {
+    "text": "https://pot.atlassian.net/browse/POT-7 https://tea.atlassian.net/browse/TEA-12",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/jira/your-work https://tea.atlassian.net/browse/TEA-12",
+    "key": "TEA-12"
+  },
+  {
+    "text": "[TEA-7](https://pot.atlassian.net/browse/TEA-12)",
+    "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?filter=10001&returnUrl=https://tea.atlassian.net/browse/TEA-12",
+    "elsewhere": "pot.atlassian.net"
+  }
+]

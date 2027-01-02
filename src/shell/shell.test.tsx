@@ -1019,11 +1019,54 @@ test("opens a pasted link that only Jira knows", async () => {
   backend.jira = [issue(70, "Return the kettle", "toDo")];
   const user = await renderApp();
 
-  await search(user, "https://team-2.atlassian.net/browse/DEMO-70");
+  await search(user, "https://example.atlassian.net/browse/DEMO-70");
   await user.keyboard("{Enter}");
 
   await screen.findByRole("article", { name: "DEMO-70" });
 });
+
+test.each([
+  ["demo-2", "Open DEMO-2"],
+  ["https://example.atlassian.net/browse/DEMO-2", "Open DEMO-2"],
+  ["https://example.atlassian.net.example.com/browse/DEMO-2", "Open DEMO-2"],
+  ["https://example.atlassian.net/issues/?filter=10001", "Search with JQL: filter = 10001"],
+  [
+    'https://example.atlassian.net/issues/?jql=text ~ "see https://pot.atlassian.net/browse/DEMO-2"',
+    'Search with JQL: text ~ "see https://pot.atlassian.net/browse/DEMO-2"',
+  ],
+])("the search still opens %s here", async (text, name) => {
+  const user = await renderApp();
+  const dialog = await search(user, text);
+  await dialog.findByRole("option", { name });
+  expect(dialog.queryByText(/another Jira site/)).toBeNull();
+});
+
+test.each(["browse/DEMO-2", "issues/?jql=key%20=%20DEMO-2", "issues/?filter=10001"])(
+  "the search opens %s of another site in the browser",
+  async (path) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const asked = ["findInJira", "checkQuery", "openIssue"] as const;
+    const requests = asked.map((name) => vi.spyOn(commands, name));
+    const user = await renderApp();
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.click(screen.getByRole("combobox"));
+    await user.paste(`https://pot.atlassian.net/${path}`);
+    const dialog = within(screen.getByRole("dialog"));
+    await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(dialog.getAllByRole("option").map(({ textContent }) => textContent)).toEqual([
+      "Open link in browser",
+    ]);
+
+    await user.keyboard("{Enter}");
+    expect(backend.opened).toEqual([`https://pot.atlassian.net/${path}`]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("article")).toBeNull();
+    for (const request of requests) expect(request).not.toHaveBeenCalled();
+  },
+);
 
 test("says why a key cannot be opened", async () => {
   const user = await renderApp();
