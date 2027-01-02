@@ -6,7 +6,6 @@ use std::{
     env,
     error::Error,
     fs,
-    path::PathBuf,
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -15,6 +14,7 @@ use serde_json::{Value, json};
 
 use self::content::SHOWCASE;
 use crate::{
+    accounts::Accounts,
     app,
     change::{Edit, Rejection, document},
     create::{CreateField, CreateForm, CreateType, Creation, NewIssue},
@@ -68,13 +68,16 @@ pub fn is_active() -> bool {
     env::var_os("FETTLE_DEMO").is_some()
 }
 
-pub fn database() -> PathBuf {
-    app::database().with_file_name("demo.db")
+/// They have a list of their own, so that the demo never gets into the real one.
+pub fn accounts() -> Accounts {
+    let database = app::database();
+    let folder = database.parent().expect("it is in a folder");
+    Accounts::new(folder, "demo", "demo-accounts")
 }
 
 /// Starts with fresh data.
 pub fn prepare(files: &Cache) -> Result<(), Box<dyn Error>> {
-    let database = database();
+    let database = accounts().first_database();
     for ending in ["db", "db-wal", "db-shm"] {
         // The first start has nothing to remove.
         let _ = fs::remove_file(database.with_extension(ending));

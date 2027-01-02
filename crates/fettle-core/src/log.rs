@@ -436,7 +436,9 @@ impl From<&JiraError> for Cause {
 impl From<&StoreError> for Cause {
     fn from(error: &StoreError) -> Self {
         match error {
-            StoreError::Folder(error) | StoreError::Copy(error) => error.into(),
+            StoreError::Folder(error) | StoreError::Copy(error) | StoreError::List(error) => {
+                error.into()
+            }
             StoreError::Database(error) => match error.sqlite_error() {
                 Some(error) => Self::with_code("database", error.extended_code.get()),
                 None => Self::new("unexpected value in the database"),
@@ -452,6 +454,8 @@ impl From<&StoreError> for Cause {
             StoreError::NoFlag => Self::new("no option for a flag"),
             StoreError::NoAccount => Self::new(NOT_LOGGED_IN),
             StoreError::OtherAccount => Self::new(OTHER_ACCOUNT),
+            StoreError::UnknownAccount => Self::new("account not in the list"),
+            StoreError::TakenDatabase => Self::new("database of another account"),
         }
     }
 }

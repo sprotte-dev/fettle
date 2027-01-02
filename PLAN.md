@@ -22,6 +22,7 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
 - **The Jira login** (site, email and API token) lives in one item of the macOS Keychain, the Windows Credential Manager or the keyring of a Linux desktop (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
 - **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`, on Windows `%LOCALAPPDATA%\dev.sprotte.fettle\fettle.db` and on Linux `~/.local/share/dev.sprotte.fettle/fettle.db`.
+- **The list of accounts** is `accounts.json` next to it (`accounts.rs`). It says which account has which database, whether it is logged in, and which one was shown last, without an email address or a token. The first account has `fettle.db`, every other one gets a numbered file (`fettle-2.db`) that keeps the name of its owner in `settings`, also after logging out. Nobody can have a second account yet, see [#186](https://github.com/sprotte-dev/fettle/issues/186).
 
 Planned layout (a Cargo workspace):
 
@@ -615,3 +616,5 @@ The same three steps as for Windows. The second and the third one start after th
 | 2027-01-02 | The description of a new issue gets its pictures right after Jira has the issue. Until then, it is an unfinished description of that issue. | A picture can only belong to an issue that exists. If something fails, everything that helps with unfinished texts is already there. |
 | 2027-01-02 | Until the issue is created, its pictures are only in the window and do not survive a restart | Every other place for them has to be cleaned up, also after logging out. Fettle says so and refuses an update or another login until then. |
 | 2027-01-02 | A link to another Jira site leads to no issue and no query here, also when it contains the whole query | Two sites can use the same keys, and a wrong issue is worse than one more step in the browser |
+| 2027-01-02 | One database for each account, and a list of them in a file of its own | Two sites can use the same issue IDs, and a query that forgets the account cannot mix them. `fettle.db` keeps its format, so an older version can still open it. |
+| 2027-01-02 | The databases decide, and the list follows them at every start | An older version, a crash or a deleted file can make the list wrong at any time, and it can then be made again |

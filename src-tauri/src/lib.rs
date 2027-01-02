@@ -1,11 +1,12 @@
-#[cfg(not(feature = "measure"))]
 use std::path::PathBuf;
 
+#[cfg(not(feature = "measure"))]
+use fettle_core::accounts::Accounts;
 #[cfg(debug_assertions)]
 use fettle_core::demo;
-use fettle_core::log;
 #[cfg(not(feature = "measure"))]
-use fettle_core::store::{Store, StoreError};
+use fettle_core::store::Store;
+use fettle_core::{log, store::StoreError};
 use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 mod autostart;
@@ -36,24 +37,34 @@ fn is_demo() -> bool {
 }
 
 #[cfg(not(feature = "measure"))]
-fn database() -> PathBuf {
+fn accounts() -> Accounts {
     #[cfg(debug_assertions)]
     if demo::is_active() {
-        return demo::database();
+        return demo::accounts();
     }
-    fettle_core::app::database()
+    fettle_core::app::accounts()
+}
+
+/// The place of the database that is in use, for the user to read. `open_store` says why there is
+/// none.
+fn database() -> PathBuf {
+    shown_database().unwrap_or_else(|_| accounts().first_database())
+}
+
+fn shown_database() -> Result<PathBuf, StoreError> {
+    // Another user could read everything in a folder that is theirs.
+    #[cfg(all(target_os = "linux", not(feature = "measure")))]
+    fettle_core::app::protect_folders()?;
+    accounts().shown_database()
 }
 
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
-    // Another user could read everything in a folder that is theirs.
-    #[cfg(target_os = "linux")]
-    fettle_core::app::protect_folders()?;
-    Store::open(&database())
+    Store::open(&shown_database()?)
 }
 
 #[cfg(feature = "measure")]
-use measure::{database, open_store};
+use measure::{accounts, open_store};
 
 /// Keeps websites out of the Fettle window. The context menu of a link in a description could
 /// otherwise replace the app with that page. macOS also asks for the frame that shows a PDF file.

@@ -29,11 +29,15 @@ pub(crate) mod inbox;
 mod issues;
 mod list_fields;
 mod lists;
+mod owner;
 mod pictures;
 pub(crate) mod queue;
 mod releases;
 pub mod several;
 mod statuses;
+
+pub use self::owner::Owner;
+pub(crate) use self::owner::{Claims, read_claims};
 
 /// Each entry upgrades the database by one version. Never edit an entry that has been released,
 /// add a new one instead.
@@ -273,6 +277,15 @@ pub enum StoreError {
     NoFlag,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
+    #[error("The list of accounts could not be used: {0}")]
+    List(io::Error),
+    #[error("Fettle does not know this Jira account. Log in to it first.")]
+    UnknownAccount,
+    #[error(
+        "An older version of Fettle has used the local database of this Jira account for another \
+         one. To be safe, Fettle sends nothing from it."
+    )]
+    TakenDatabase,
     #[error("This belongs to another Jira account.")]
     OtherAccount,
 }
