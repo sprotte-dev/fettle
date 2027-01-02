@@ -17,7 +17,7 @@ const initials: Plugin = {
   enforce: "pre",
   transform(code, id) {
     if (!id.endsWith("/src/backend.ts")) return;
-    const picture = "fileUrl({ person: personId })";
+    const picture = "fileUrl({ account, person: personId })";
     if (!code.includes(picture))
       this.error("The app asks for the pictures of people in another way now.");
     return code.replace(picture, "`data:,${personId}`");

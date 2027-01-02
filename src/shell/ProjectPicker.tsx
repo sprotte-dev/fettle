@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { chooseProject, type ProjectChoice, type SyncStatus } from "../backend";
 import { Picker } from "../shared/Picker";
+import { useAccount } from "../shared/saved";
 import { useInitiallyChosen } from "./jira";
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 
 /** Decides which projects Fettle shows. Stays open, so that several can be chosen. */
 export function ProjectPicker({ projects, sync, mine, label, ...others }: Props) {
+  const account = useAccount();
   const [error, setError] = useState<string>();
   const first = useInitiallyChosen(projects);
   const choices = useMemo(() => {
@@ -45,7 +47,7 @@ export function ProjectPicker({ projects, sync, mine, label, ...others }: Props)
       error={error}
       empty={sync?.error ?? "The projects of your site are still loading"}
       onChoose={({ id, isChosen }) =>
-        chooseProject(id, !isChosen).catch((error) => setError(String(error)))
+        chooseProject(account, id, !isChosen).catch((error) => setError(String(error)))
       }
     />
   );

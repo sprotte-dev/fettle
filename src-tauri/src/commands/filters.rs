@@ -6,8 +6,8 @@ use crate::{LocalStore, is_demo, sync};
 
 /// The favourites from Jira and the chosen filters.
 #[tauri::command(async)]
-pub fn list_filters(store: State<LocalStore>) -> Result<Vec<FilterChoice>, String> {
-    store.with(|store| store.filters())
+pub fn list_filters(store: State<LocalStore>, account: &str) -> Result<Vec<FilterChoice>, String> {
+    store.read(account, |store| store.filters())
 }
 
 /// Searches all filters in Jira that the user can see.
@@ -15,6 +15,7 @@ pub fn list_filters(store: State<LocalStore>) -> Result<Vec<FilterChoice>, Strin
 pub async fn find_filters(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     query: String,
 ) -> Result<Vec<FilterChoice>, String> {
     if is_demo() {
@@ -22,7 +23,7 @@ pub async fn find_filters(
     }
     let found = background.login()?.find_filters(&query).await;
     let found = found.map_err(|error| error.to_string())?;
-    store.with(|store| store.show_found_filters(found))
+    store.read(&account, |store| store.show_found_filters(found))
 }
 
 #[tauri::command(async)]
@@ -30,11 +31,12 @@ pub fn choose_filter(
     app: AppHandle,
     store: State<LocalStore>,
     background: State<sync::Background>,
+    account: &str,
     id: &str,
     name: &str,
     is_chosen: bool,
 ) -> Result<(), String> {
-    let changed = store.with(|store| store.choose_filter(id, name, is_chosen))?;
+    let changed = store.write(account, |store| store.choose_filter(id, name, is_chosen))?;
     sync::notify(&app, changed);
     background.lists_chosen();
     Ok(())
@@ -45,11 +47,12 @@ pub fn choose_filter(
 pub async fn check_query(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     jql: String,
 ) -> Result<(), String> {
     let list = ListId::Query(jql.clone());
     if is_demo() {
-        let saved = store.with(|store| store.list(&list))?;
+        let saved = store.read(&account, |store| store.list(&list))?;
         let error = "The demo has no Jira that could answer another query.";
         return saved.state.synced.map(|_| ()).ok_or(error.to_owned());
     }
@@ -64,34 +67,40 @@ pub async fn check_query(
 
 /// The filters that are saved in Fettle.
 #[tauri::command(async)]
-pub fn list_views(store: State<LocalStore>) -> Result<Vec<View>, String> {
-    store.with(|store| store.views())
+pub fn list_views(store: State<LocalStore>, account: &str) -> Result<Vec<View>, String> {
+    store.read(account, |store| store.views())
 }
 
 #[tauri::command(async)]
 pub fn save_view(
     app: AppHandle,
     store: State<LocalStore>,
+    account: &str,
     id: Option<i64>,
     name: &str,
     view: Value,
 ) -> Result<i64, String> {
-    let (id, changed) = store.with(|store| store.save_view(id, name, &view))?;
+    let (id, changed) = store.write(account, |store| store.save_view(id, name, &view))?;
     sync::notify(&app, changed);
     Ok(id)
 }
 
 #[tauri::command(async)]
-pub fn delete_view(app: AppHandle, store: State<LocalStore>, id: i64) -> Result<(), String> {
-    let changed = store.with(|store| store.delete_view(id))?;
+pub fn delete_view(
+    app: AppHandle,
+    store: State<LocalStore>,
+    account: &str,
+    id: i64,
+) -> Result<(), String> {
+    let changed = store.write(account, |store| store.delete_view(id))?;
     sync::notify(&app, changed);
     Ok(())
 }
 
 /// `None` when the user has never had one.
 #[tauri::command(async)]
-pub fn read_dashboards(store: State<LocalStore>) -> Result<Option<Value>, String> {
-    store.with(|store| store.dashboards())
+pub fn read_dashboards(store: State<LocalStore>, account: &str) -> Result<Option<Value>, String> {
+    store.read(account, |store| store.dashboards())
 }
 
 #[tauri::command(async)]
@@ -100,5 +109,7 @@ pub fn save_dashboards(
     account: &str,
     dashboards: Value,
 ) -> Result<(), String> {
-    store.with(|store| store.save_dashboards(account, &dashboards))
+    store.own(account, |store, account| {
+        store.save_dashboards(account, &dashboards)
+    })
 }

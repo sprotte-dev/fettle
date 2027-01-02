@@ -9,6 +9,7 @@ import {
 import { OWN_FIELDS, PARENT, useMainFields } from "../shared/mainFields";
 import { Picker } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
+import { useAccount } from "../shared/saved";
 import { useInitiallyChosen } from "./jira";
 
 const TYPES: Partial<Record<FieldType, string>> = {
@@ -59,6 +60,7 @@ interface Props {
 
 /** Decides which fields lists and boards show. */
 export function ListFieldsPicker({ fields, loadError, ...props }: Props) {
+  const account = useAccount();
   const [error, setError] = useState<string>();
   const first = useInitiallyChosen(fields);
   const sorted = useMemo(
@@ -74,7 +76,7 @@ export function ListFieldsPicker({ fields, loadError, ...props }: Props) {
       error={error ?? loadError}
       onQuery={() => setError(undefined)}
       onToggle={({ id, isChosen }) =>
-        chooseField(id, !isChosen).catch((error) => setError(String(error)))
+        chooseField(account, id, !isChosen).catch((error) => setError(String(error)))
       }
     />
   );

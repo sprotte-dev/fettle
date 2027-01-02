@@ -2,10 +2,11 @@ import { useState, useSyncExternalStore, type CSSProperties } from "react";
 import { pictureUrl, type Person } from "../backend";
 import { createListeners } from "./listeners";
 import "./Avatar.css";
+import { useAccount } from "./saved";
 
-/** The people whose picture has been on the screen. It is there at once the next time. */
+/** The addresses of the pictures that have been on the screen. They are there at once the next time. */
 const seen = new Set<string>();
-/** The people whose picture could not be loaded. */
+/** Those that could not be loaded. */
 const missing = new Set<string>();
 const { subscribe, notify } = createListeners();
 
@@ -21,31 +22,33 @@ export function retryPictures() {
  * The name is always written next to it, so it means nothing to a screen reader.
  */
 export function Avatar({ person }: { person: Person | null }) {
-  const id = person?.id;
-  const isMissing = useSyncExternalStore(subscribe, () => !id || missing.has(id));
-  const [loaded, setLoaded] = useState(() => (id && seen.has(id) ? id : undefined));
+  const account = useAccount();
+  // Two accounts can know the same person with another picture.
+  const url = person?.id ? pictureUrl(account, person.id) : undefined;
+  const isMissing = useSyncExternalStore(subscribe, () => !url || missing.has(url));
+  const [loaded, setLoaded] = useState(() => (url && seen.has(url) ? url : undefined));
   if (!person) return <span className="avatar nobody" aria-hidden />;
   return (
     <span
-      className={isMissing || loaded !== id ? "avatar" : "avatar loaded"}
+      className={isMissing || loaded !== url ? "avatar" : "avatar loaded"}
       aria-hidden
       data-initials={initials(person.name)}
       style={{ "--hue": hue(person.id || person.name) } as CSSProperties}
     >
-      {!isMissing && (
+      {url && !isMissing && (
         <img
-          key={person.id}
-          src={pictureUrl(person.id)}
+          key={url}
+          src={url}
           alt=""
           draggable={false}
           onLoad={() => {
-            seen.add(person.id);
-            setLoaded(person.id);
+            seen.add(url);
+            setLoaded(url);
           }}
           onError={() => {
-            seen.delete(person.id);
+            seen.delete(url);
             setLoaded(undefined);
-            missing.add(person.id);
+            missing.add(url);
             notify();
           }}
         />

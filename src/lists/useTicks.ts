@@ -1,7 +1,7 @@
 import { use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { readIssueRows, saveSelectedIssues, type Issue } from "../backend";
 import { useActions, type Shell, type Ticked } from "../shared/actions";
-import { MemoryContext, useEditing, useSaved, type Memory } from "../shared/saved";
+import { MemoryContext, useAccount, useEditing, useSaved, type Memory } from "../shared/saved";
 import { keysText } from "../shared/text";
 import {
   extendTo,
@@ -104,6 +104,7 @@ const NONE: Issue[] = [];
 
 /** As they are now. The list does not have them any more. */
 function useAway({ changed, issues }: Ticks, all: Issue[]) {
+  const account = useAccount();
   const ids = useMemo(() => {
     if (changed.size === 0) return [];
     const inList = new Set(all.map(({ id }) => id));
@@ -111,7 +112,7 @@ function useAway({ changed, issues }: Ticks, all: Issue[]) {
   }, [changed, issues, all]);
   const { value = NONE } = useSaved({
     key: ids.join(),
-    read: async () => (ids.length > 0 ? readIssueRows(ids) : NONE),
+    read: async () => (ids.length > 0 ? readIssueRows(account, ids) : NONE),
     isAffected: (changed) => changed.issues.some((id) => ids.includes(id)),
   });
   return value;

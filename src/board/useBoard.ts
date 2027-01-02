@@ -8,12 +8,12 @@ import { listKey, MemoryContext, useSaved } from "../shared/saved";
  * its columns, and `rank` on that of a project.
  */
 export function useBoard(list: ListId, rank: Rank) {
-  const { places } = use(MemoryContext);
+  const { account, places } = use(MemoryContext);
   const id = listKey(list);
   const key = `columns:${id}`;
   const { value, error } = useSaved({
     key,
-    read: () => readBoard(list),
+    read: () => readBoard(account, list),
     isAffected: ({ lists, projects }) => projects || lists.some((list) => listKey(list) === id),
   });
   useEffect(() => {

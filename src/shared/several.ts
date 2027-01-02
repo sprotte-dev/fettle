@@ -31,9 +31,9 @@ export const notLoadedText = (issues: Issue[], namesOf = keysOf) =>
   issues.length > 0 && `Not loaded yet: ${namesOf(issues)}.`;
 
 /** What the list shows can be older, and then a change would look like one against someone else's. */
-export async function readRows({ issues }: Ticked, fieldId?: string) {
+export async function readRows(account: string, { issues }: Ticked, fieldId?: string) {
   const rows = new Map(
-    (await readIssueRows(idsOf(issues), fieldId)).map((issue) => [issue.id, issue]),
+    (await readIssueRows(account, idsOf(issues), fieldId)).map((issue) => [issue.id, issue]),
   );
   return {
     rows: issues.flatMap(({ id }) => rows.get(id) ?? []),
@@ -45,7 +45,11 @@ export async function readRows({ issues }: Ticked, fieldId?: string) {
  * Loads one issue of every group of which `unknownIn` says that something is missing, and then reads
  * again. `reason` says why Jira could not be asked.
  */
-export async function loadSamples<T>(read: () => Promise<T>, unknownIn: (found: T) => string[][]) {
+export async function loadSamples<T>(
+  account: string,
+  read: () => Promise<T>,
+  unknownIn: (found: T) => string[][],
+) {
   const asked = new Set<string>();
   let found = await read();
   let reason: string | undefined;
@@ -53,7 +57,7 @@ export async function loadSamples<T>(read: () => Promise<T>, unknownIn: (found: 
     const samples = unknownIn(found).flatMap((ids) => ids.find((id) => !asked.has(id)) ?? []);
     if (samples.length === 0) break;
     for (const id of samples) asked.add(id);
-    const loading = await Promise.allSettled(samples.map(loadIssue));
+    const loading = await Promise.allSettled(samples.map((id) => loadIssue(account, id)));
     const failed = loading.find((result) => result.status === "rejected");
     reason = failed && String(failed.reason);
     found = await read();

@@ -21,6 +21,7 @@ import { valueOf } from "./filled";
 import { valueIn } from "./listFields";
 import { Picker } from "./Picker";
 import { useChoices, useChoosing } from "./pickers";
+import { useAccount } from "./saved";
 import {
   allKeysOf,
   goneText,
@@ -87,9 +88,9 @@ interface Chosen extends Plan {
   questions: Question[];
 }
 
-async function readSaved(ticked: Ticked): Promise<Saved> {
-  const { rows, gone } = await readRows(ticked);
-  const changes = await transitionsOf(idsOf(rows));
+async function readSaved(account: string, ticked: Ticked): Promise<Saved> {
+  const { rows, gone } = await readRows(account, ticked);
+  const changes = await transitionsOf(account, idsOf(rows));
   const transitions = new Map(
     changes.flatMap(({ issueId, transitions }) =>
       transitions ? [[issueId, transitions] as const] : [],
@@ -102,16 +103,16 @@ async function readSaved(ticked: Ticked): Promise<Saved> {
  * Asks Jira for what is missing. Without an answer, the other issues can still change. They all stay
  * as they were before that. Otherwise the change would hide that someone else was faster.
  */
-async function loadSaved(ticked: Ticked) {
-  const saved = await readSaved(ticked);
+async function loadSaved(account: string, ticked: Ticked) {
+  const saved = await readSaved(account, ticked);
   const unknown = saved.rows.filter(({ id }) => !saved.transitions.has(id));
   if (unknown.length === 0) return { saved };
   try {
-    await loadTransitions(idsOf(unknown));
+    await loadTransitions(account, idsOf(unknown));
   } catch (error) {
     return { saved, reason: String(error) };
   }
-  const { transitions } = await readSaved(ticked);
+  const { transitions } = await readSaved(account, ticked);
   return { saved: { ...saved, transitions } };
 }
 
@@ -194,9 +195,10 @@ function statusChoices(saved: Saved) {
  * Loads one issue for each form of the status that is not known yet. The issues stay as they were
  * when the picker opened, see `loadSaved`.
  */
-async function completePlan(ticked: Ticked, { id }: Status, { rows }: Saved) {
+async function completePlan(account: string, ticked: Ticked, { id }: Status, { rows }: Saved) {
   const { found, reason } = await loadSamples(
-    async () => ({ ...(await readSaved(ticked)), rows }),
+    account,
+    async () => ({ ...(await readSaved(account, ticked)), rows }),
     (saved) => {
       const groups = new Map<string, string[]>();
       for (const { issue, transition } of planFor(id, saved).unsure) {
@@ -212,12 +214,12 @@ async function completePlan(ticked: Ticked, { id }: Status, { rows }: Saved) {
 }
 
 /** What the issues have in the field, by ID. `undefined` for those of which nobody knows it. */
-async function valuesOf(issues: Issue[], fieldId: string) {
+async function valuesOf(account: string, issues: Issue[], fieldId: string) {
   const isKnown = (issue: Issue) => valueIn(issue, fieldId) !== undefined;
-  const rows = await readIssueRows(idsOf(issues), fieldId);
+  const rows = await readIssueRows(account, idsOf(issues), fieldId);
   const unknown = rows.filter((issue) => !isKnown(issue));
   const found =
-    unknown.length > 0 ? await findIssueRows(idsOf(unknown), fieldId).catch(() => []) : [];
+    unknown.length > 0 ? await findIssueRows(account, idsOf(unknown), fieldId).catch(() => []) : [];
   return new Map([...rows, ...found].map((issue) => [issue.id, valueIn(issue, fieldId)]));
 }
 
@@ -226,8 +228,8 @@ async function valuesOf(issues: Issue[], fieldId: string) {
  * fills it in for these as well. If one of them does have a value, the change is refused instead of
  * replacing it.
  */
-async function withoutValue(issues: Issue[], fieldId: string) {
-  const values = await valuesOf(issues, fieldId);
+async function withoutValue(account: string, issues: Issue[], fieldId: string) {
+  const values = await valuesOf(account, issues, fieldId);
   return issues.filter(({ id }) => !values.get(id));
 }
 
@@ -237,8 +239,8 @@ const asksForResolution = ({ transition, kept }: Way) => !kept && transition.res
  * An issue that has a resolution already keeps it, because the user does not see it here. Nothing
  * else would stop the new one from replacing it.
  */
-async function keepResolutions(ways: Way[]) {
-  const values = await valuesOf(issuesOf(ways.filter(asksForResolution)), "resolution");
+async function keepResolutions(account: string, ways: Way[]) {
+  const values = await valuesOf(account, issuesOf(ways.filter(asksForResolution)), "resolution");
   const able: Way[] = [];
   const resolved: Issue[] = [];
   const unknown: Issue[] = [];
@@ -264,7 +266,7 @@ function commonResolutions(able: Way[], to: Status) {
 }
 
 /** What the issues lack, also in fields that Fettle cannot fill in. */
-async function missingFields(ways: Way[]): Promise<Question[]> {
+async function missingFields(account: string, ways: Way[]): Promise<Question[]> {
   const asked = new Map<string, Question>();
   for (const { issue, transition } of ways) {
     for (const field of transition.fields) {
@@ -276,7 +278,7 @@ async function missingFields(ways: Way[]): Promise<Question[]> {
   return Promise.all(
     [...asked.values()].map(async ({ field, issues }) => ({
       field,
-      issues: await withoutValue(issues, field.id),
+      issues: await withoutValue(account, issues, field.id),
     })),
   );
 }
@@ -285,9 +287,14 @@ async function missingFields(ways: Way[]): Promise<Question[]> {
  * With what the user has to fill in. Only now is it certain which issues Fettle cannot change,
  * because one without its details can have a value in the field that Jira asks for.
  */
-async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Chosen> {
+async function withQuestions(
+  account: string,
+  plan: Plan,
+  to: Status,
+  drafts: Drafts,
+): Promise<Chosen> {
   const ways = [...plan.able, ...plan.onlyInJira];
-  const missing = await missingFields(ways);
+  const missing = await missingFields(account, ways);
   const beyond = new Set(
     missing.flatMap(({ field, issues }) => (field.type === "other" ? issues : [])),
   );
@@ -297,7 +304,7 @@ async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Ch
   // One that cannot be read counts as well.
   const isUnfinished = ({ issue }: Way) => drafts.state(issue.id, field).draft !== null;
   const finished = possible.filter((way) => !isUnfinished(way));
-  const { able, resolved, unknown } = await keepResolutions(finished);
+  const { able, resolved, unknown } = await keepResolutions(account, finished);
   const left = new Set(issuesOf(able));
   const questions = missing.map(({ field, issues }) => ({
     field,
@@ -317,6 +324,7 @@ async function withQuestions(plan: Plan, to: Status, drafts: Drafts): Promise<Ch
 }
 
 export function SeveralStatusPicker(props: SeveralProps) {
+  const account = useAccount();
   const { ticked, anchor, onClose } = props;
   const [chosen, setChosen] = useState<Chosen>();
   const [opened, setOpened] = useState<Saved>();
@@ -325,7 +333,7 @@ export function SeveralStatusPicker(props: SeveralProps) {
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const save = useSaveStatus(ticked);
   const loaded = useChoices(async () => {
-    const { saved, reason } = await loadSaved(ticked);
+    const { saved, reason } = await loadSaved(account, ticked);
     const { rows, gone, transitions } = saved;
     if (transitions.size === 0) {
       throw reason ?? "The possible statuses of these issues are not loaded yet.";
@@ -337,8 +345,8 @@ export function SeveralStatusPicker(props: SeveralProps) {
   });
 
   async function choose(to: Status, opened: Saved, isOpen: () => boolean) {
-    const { plan, reason } = await completePlan(ticked, to, opened);
-    const next = await withQuestions(plan, to, drafts);
+    const { plan, reason } = await completePlan(account, ticked, to, opened);
+    const next = await withQuestions(account, plan, to, drafts);
     if (next.able.length === 0) throw sentences(unableText(next), reason) ?? "Nothing to change.";
     if (!isOpen()) return;
     // The picker can have said that some cannot, and now they can.
@@ -396,6 +404,7 @@ function useSaveStatus(ticked: Ticked) {
 
 /** Asks for everything once, and says which issues stay as they are. */
 function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { chosen: Chosen }) {
+  const account = useAccount();
   const { able, to, resolutions, questions } = chosen;
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const save = useSaveStatus(ticked);
@@ -425,8 +434,16 @@ function StatusQuestions({ ticked, anchor, onClose, chosen }: SeveralProps & { c
       optional={[]}
       filled={filled}
       onChange={setFilled}
-      people={peopleOfAll(questions.flatMap(({ issues }) => issues))}
-      optionsOf={({ id }) => optionsOfAll(questions.find(({ field }) => field.id === id)!)}
+      people={peopleOfAll(
+        account,
+        questions.flatMap(({ issues }) => issues),
+      )}
+      optionsOf={({ id }) =>
+        optionsOfAll(
+          account,
+          questions.find(({ field }) => field.id === id)!,
+        )
+      }
       error={error}
       isBusy={isBusy}
       onSave={(answers) => void run(() => save(chosen, answers))}
@@ -449,8 +466,8 @@ function labelled({ field, issues }: Question, all: Question[]): FormField {
 }
 
 /** Only what fits for each of the issues. */
-function optionsOfAll({ issues, field }: Question): OptionSource {
-  const sources = onePerType(issues).map(({ id }) => optionsOf(id, field));
+function optionsOfAll(account: string, { issues, field }: Question): OptionSource {
+  const sources = onePerType(issues).map(({ id }) => optionsOf(account, id, field));
   return {
     known: async () => {
       const lists = await Promise.all(sources.map(({ known }) => known()));
@@ -460,9 +477,9 @@ function optionsOfAll({ issues, field }: Question): OptionSource {
   };
 }
 
-function peopleOfAll(issues: Issue[]): People {
+function peopleOfAll(account: string, issues: Issue[]): People {
   const samples = onePerProject(issues);
-  const sources = samples.map(({ id }) => peopleOf(id));
+  const sources = samples.map(({ id }) => peopleOf(account, id));
   return {
     scope: idsOf(samples).join(" "),
     saved: async () => inAll(await Promise.all(sources.map(({ saved }) => saved()))),

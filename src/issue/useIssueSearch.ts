@@ -1,6 +1,7 @@
 import { use } from "react";
 import { findInJira, searchIssues, type Issue, type ProjectChoice } from "../backend";
 import { useIssueChoices } from "../shared/pickers";
+import { useAccount } from "../shared/saved";
 import { findTarget, leadsTo, SiteContext } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
 
@@ -9,14 +10,15 @@ import { SHORTEST_QUERY, useJira } from "../shared/useJira";
  * only its issues.
  */
 export function useIssueSearch(query: string, inProject?: ProjectChoice) {
+  const account = useAccount();
   const site = use(SiteContext);
   const { key, elsewhere } = findTarget(query, inProject ? [inProject] : [], site);
   // Nothing contains a whole link.
   const text = elsewhere ? "" : key && query.includes("://") ? key : query.trim();
   const { shown, error } = useIssueChoices(query, async () =>
-    elsewhere ? [] : searchIssues(text),
+    elsewhere ? [] : searchIssues(account, text),
   );
-  const jira = useJira(text, (text) => findInJira(text, inProject?.id));
+  const jira = useJira(text, (text) => findInJira(account, text, inProject?.id));
 
   const isInProject = ({ project }: Issue) => !inProject || project?.id === inProject.id;
   const saved = (shown?.issues ?? []).filter(isInProject);

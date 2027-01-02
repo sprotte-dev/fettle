@@ -826,14 +826,19 @@ mod tests {
             .unwrap()
             .set_len(MOST_BYTES + 1)
             .unwrap();
-        let attach = |store: &mut Store| content::attach(store, &cache, "6", "menu.txt", &path);
+        // The commands of the app do it in one transaction.
+        let attach = |store: &mut Store| {
+            store.write_for("demo", |store| {
+                content::attach(store, &cache, "6", "menu.txt", &path)
+            })
+        };
         assert!(matches!(
             attach(&mut store),
             Err(StoreError::DemoFileTooLarge)
         ));
         fs::write(&path, "tea").unwrap();
         attach(&mut store).unwrap();
-        let (_, attachments) = store.attachments("6").unwrap();
+        let attachments = store.attachments("6").unwrap();
         assert_eq!(attachments.len(), 1);
         let kept = cache.find("demo", &attachments[0].id, Size::Full).unwrap();
         assert_eq!(fs::read(kept).unwrap(), b"tea");

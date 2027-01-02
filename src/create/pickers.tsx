@@ -11,6 +11,7 @@ import {
 import { Picker } from "../shared/Picker";
 import type { Anchor } from "../shared/Popover";
 import { personChoice, useChoices } from "../shared/pickers";
+import { useAccount } from "../shared/saved";
 
 interface Props<T> {
   anchor: Anchor;
@@ -57,8 +58,9 @@ interface AssigneeProps extends Props<Person | null> {
 }
 
 export function AssigneePicker({ project, current, ...props }: AssigneeProps) {
+  const account = useAccount();
   const { choices, error } = useChoices(async () => {
-    const people = await peopleInProject(project);
+    const people = await peopleInProject(account, project);
     const others = people.map((person, index) => ({
       ...personChoice(person),
       hint: index === 0 ? "You" : undefined,
@@ -83,8 +85,9 @@ interface PriorityProps extends Props<Priority | null> {
 }
 
 export function PriorityPicker({ priorities, current, ...props }: PriorityProps) {
+  const account = useAccount();
   const { choices, error } = useChoices(async () => {
-    const offered = priorities.length > 0 ? priorities : await listPriorities();
+    const offered = priorities.length > 0 ? priorities : await listPriorities(account);
     const others = offered.map((priority) => ({
       id: priority.id,
       label: priority.name,

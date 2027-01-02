@@ -44,7 +44,7 @@ export function PersonPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () => {
-    const [user, ...others] = await assignablePeople(issue.id);
+    const [user, ...others] = await assignablePeople(account, issue.id);
     if (!user) return [];
     return [
       { ...personChoice(user), hint: "You" },
@@ -81,7 +81,7 @@ export function PriorityPicker({ issue, anchor, onClose }: PickerProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () =>
-    (await listPriorities())
+    (await listPriorities(account))
       .filter(({ id }) => id !== issue.priority?.id)
       .map((priority) => ({ id: priority.id, label: priority.name, value: priority })),
   );
@@ -158,11 +158,12 @@ export function withNewLabel<T>(
 
 /** Stays open, so that several labels can be chosen. */
 export function LabelChoices(props: LabelChoicesProps) {
+  const account = useAccount();
   const { label, anchor, chosen, error, onToggle, onClose } = props;
   const [first] = useState(chosen);
   const toChoice = (label: string) => ({ id: label, label, value: label });
   const loaded = useChoices(async () =>
-    [...new Set([...first, ...(await listLabels())])].map(toChoice),
+    [...new Set([...first, ...(await listLabels(account))])].map(toChoice),
   );
   const isNew = (label: string) => !loaded.choices?.some(({ id }) => id === label);
   const choices =
@@ -222,7 +223,7 @@ export function ParentPicker({ issue, anchor, onClose }: PickerProps) {
     <ParentChoices
       label={`Change parent of ${issue.key}`}
       anchor={anchor}
-      search={(query) => possibleParents(issue.id, query)}
+      search={(query) => possibleParents(account, issue.id, query)}
       current={issue.parent}
       // A subtask cannot be without one.
       canRemove={!issue.kind?.isSubtask}

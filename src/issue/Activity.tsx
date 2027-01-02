@@ -350,6 +350,7 @@ function countOlder(items: Item[]) {
 }
 
 function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
+  const account = useAccount();
   const { id, comments, detailsFrom, updated } = details;
   const { edits } = details.ownComments;
   const section = useRef<HTMLElement>(null);
@@ -415,7 +416,7 @@ function useOlder(details: IssueDetails, spot: Spot, onLeave: () => void) {
     const request = ++latestRequest.current;
     const isLatest = () => request === latestRequest.current;
     try {
-      const all = await allComments(id);
+      const all = await allComments(account, id);
       if (!isLatest()) return {};
       keepPlace();
       setLoaded(all);

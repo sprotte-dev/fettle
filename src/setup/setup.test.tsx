@@ -13,6 +13,7 @@ import {
   issue,
   ISSUES,
   ME,
+  OTHER_ACCOUNT,
   renderApp,
   SAM,
   SESSION,
@@ -409,6 +410,22 @@ test("takes nothing along to another account", async () => {
   // The old account finds its order again.
   await changeSession(SESSION);
   await screen.findByText(ME.name, { selector: ".group *, .group" });
+});
+
+test("shows nothing of another account that another process has just switched to", async () => {
+  const user = await renderApp();
+  backend.session = OTHER;
+  backend.issues = ISSUES.map((issue) => ({ ...issue, summary: "Water the plants" }));
+  // The window does not know about the switch yet.
+  await finishSync({ changed: { lists: [{ kind: "mine" }] } });
+  expect(screen.queryByText("Water the plants")).toBeNull();
+  await user.keyboard("{Enter}");
+  await screen.findAllByText(OTHER_ACCOUNT);
+  expect(screen.queryByText("Water the plants")).toBeNull();
+
+  await changeSession({});
+  await screen.findAllByText("Water the plants");
+  expect(screen.queryByText(OTHER_ACCOUNT)).toBeNull();
 });
 
 test("asks before unsent changes stay behind", async () => {

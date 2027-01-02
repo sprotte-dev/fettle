@@ -38,7 +38,7 @@ impl Store {
     /// All saved issues with the user's changes, most recently updated first.
     pub fn issues(&self) -> Result<Vec<Issue>, StoreError> {
         // Otherwise a change that is sent right now could be missing in both tables.
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };
@@ -54,7 +54,7 @@ impl Store {
 
     /// The issue without its details, which is much less to read.
     pub fn issue_row(&self, id: &str) -> Result<Option<Issue>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(None);
         };
@@ -96,7 +96,7 @@ impl Store {
         query: &str,
         most: usize,
     ) -> Result<Vec<Issue>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };
@@ -174,10 +174,8 @@ impl Store {
         mut found: Vec<Issue>,
     ) -> Result<Vec<Issue>, StoreError> {
         self.save_pictures(account, found.iter().flat_map(Issue::people))?;
-        let snapshot = self.db.unchecked_transaction()?;
-        let state = sync_state(&snapshot)?
-            .filter(|state| state.account == account)
-            .ok_or(StoreError::NoAccount)?;
+        let snapshot = self.snapshot()?;
+        let state = expect_account(&snapshot, account)?;
         let unsent = queue::unsent(&snapshot, account)?;
         let site = Site::read(&snapshot)?;
         for issue in &mut found {
@@ -237,7 +235,7 @@ impl Store {
 
     /// One saved issue with everything its page shows. `None` when it is no longer saved.
     pub fn issue(&self, id: &str) -> Result<Option<IssueDetails>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let (Some(state), Some(mut details)) =
             (sync_state(&snapshot)?, issue_in_jira(&snapshot, id)?)
         else {
@@ -259,12 +257,8 @@ impl Store {
         Ok(Some(details))
     }
 
-    /// The account that is saved, and the files of one of its issues.
-    pub fn attachments(&self, issue_id: &str) -> Result<(String, Vec<Attachment>), StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
-        let state = sync_state(&snapshot)?.ok_or(StoreError::NoAccount)?;
-        let content = content(&snapshot, issue_id)?.unwrap_or_default();
-        Ok((state.account, content.attachments))
+    pub fn attachments(&self, issue_id: &str) -> Result<Vec<Attachment>, StoreError> {
+        Ok(content(&self.db, issue_id)?.unwrap_or_default().attachments)
     }
 
     /// Remembers how texts refer to attachments, by the ID of the attachment.
@@ -373,7 +367,7 @@ impl Store {
 
     /// Like `assignable_people`, for a new issue. `None` until they were loaded once.
     pub fn people_in_project(&self, project_key: &str) -> Result<Option<Vec<Person>>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(SyncState { user, .. }) = sync_state(&snapshot)? else {
             return Ok(None);
         };
@@ -415,9 +409,7 @@ impl Store {
         people: Vec<Person>,
     ) -> Result<Vec<Person>, StoreError> {
         let transaction = self.write()?;
-        let state = sync_state(&transaction)?
-            .filter(|state| state.account == account)
-            .ok_or(StoreError::NoAccount)?;
+        let state = expect_account(&transaction, account)?;
         save_people(&transaction, project, &people)?;
         transaction.commit()?;
         Ok(user_first(state.user, people))
@@ -446,10 +438,12 @@ pub(super) const MOST_PARENTS: usize = 100;
 /// The project key at the start of an issue key.
 const PROJECT: &str = "substr(issues.key, 1, instr(issues.key, '-') - 1)";
 
-pub(super) fn expect_account(db: &Connection, account: &str) -> Result<(), StoreError> {
+/// Fails when this is not the account whose data is saved.
+pub(super) fn expect_account(db: &Connection, account: &str) -> Result<SyncState, StoreError> {
     match sync_state(db)? {
-        Some(state) if state.account == account => Ok(()),
-        _ => Err(StoreError::NoAccount),
+        Some(state) if state.account == account => Ok(state),
+        Some(_) => Err(StoreError::OtherAccount),
+        None => Err(StoreError::NoAccount),
     }
 }
 

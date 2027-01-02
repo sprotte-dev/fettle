@@ -233,7 +233,7 @@ test("keeps a comment in its original window when another process switches accou
   await user.keyboard("For the tea team");
   backend.session = { ...backend.session, account: "me other.atlassian.net" };
   await send(user);
-  await screen.findByText(/Another Jira account/);
+  await screen.findByText(/belongs to another Jira account/);
   expect(backend.requests).toEqual([]);
   expect(comment().textContent).toBe("For the tea team");
 });

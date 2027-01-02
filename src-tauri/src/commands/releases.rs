@@ -21,14 +21,16 @@ pub async fn create_release(
 ) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let changed = store.with(|store| demo::releases::create(store, &project_id, release))?;
+        let changed = store.write(&account, |store| {
+            demo::releases::create(store, &project_id, release)
+        })?;
         sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
     let created = login.create_release(&project_id, &release).await;
     let created = created.map_err(|error| error.to_string())?;
-    show(&app, &store, &background, &created)
+    show(&app, &store, &background, &account, &created)
 }
 
 #[tauri::command]
@@ -42,14 +44,14 @@ pub async fn change_release(
 ) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let changed = store.with(|store| demo::releases::change(store, &id, change))?;
+        let changed = store.write(&account, |store| demo::releases::change(store, &id, change))?;
         sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
     let changed = login.change_release(&id, &change).await;
     let changed = changed.map_err(|error| error.to_string())?;
-    show(&app, &store, &background, &changed)
+    show(&app, &store, &background, &account, &changed)
 }
 
 /// Without `move_to`, its issues are in no release afterwards.
@@ -64,14 +66,16 @@ pub async fn delete_release(
 ) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let changed = store.with(|store| demo::releases::delete(store, &id, move_to.as_deref()))?;
+        let changed = store.write(&account, |store| {
+            demo::releases::delete(store, &id, move_to.as_deref())
+        })?;
         sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
     let deleted = login.delete_release(&id, move_to.as_deref()).await;
     let deleted = deleted.map_err(|error| error.to_string())?;
-    show(&app, &store, &background, &deleted)
+    show(&app, &store, &background, &account, &deleted)
 }
 
 /// How many issues would move to another release when this one is finished.
@@ -84,7 +88,9 @@ pub async fn count_unresolved(
 ) -> Result<u64, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        return store.with(|store| demo::releases::count_unresolved(store, &id));
+        return store.read(&account, |store| {
+            demo::releases::count_unresolved(store, &id)
+        });
     }
     let login = background.login_for_account(&store, &account)?;
     let count = login.count_unresolved(&id).await;
@@ -96,9 +102,10 @@ fn show(
     app: &AppHandle,
     store: &LocalStore,
     background: &Background,
+    account: &str,
     outcome: &ReleaseOutcome,
 ) -> Result<(), String> {
-    let changed = store.with(|store| outcome.save(store))?;
+    let changed = store.write(account, |store| outcome.save(store))?;
     sync::notify(app, changed);
     background.compare_lists();
     Ok(())

@@ -1,7 +1,14 @@
 import { use, useMemo, useState } from "react";
 import { listPriorities, type ListId, type SavedFilter } from "../backend";
 import { parseSaved } from "../shared/parseSaved";
-import { listKey, MemoryContext, useSaved, useUnchanged, type Memory } from "../shared/saved";
+import {
+  listKey,
+  MemoryContext,
+  useAccount,
+  useSaved,
+  useUnchanged,
+  type Memory,
+} from "../shared/saved";
 import { pageKey } from "../shared/useFilter";
 import { defaultArrangement, isArrangement, type Arrangement, type Rank } from "./arrange";
 import { rankStatuses, type StatusOrder } from "./statusOrder";
@@ -41,9 +48,10 @@ export function useArrangement(list: ListId, savedFilter: SavedFilter | undefine
 
 /** Missing while anything is read. A list sorted without it would move right after. */
 export function useRank(statusOrder: StatusOrder | undefined): Rank | undefined {
+  const account = useAccount();
   const { value: priorities, error } = useSaved({
     key: "priorities",
-    read: listPriorities,
+    read: () => listPriorities(account),
     // They are loaded together with the projects.
     isAffected: (changed) => changed.projects,
   });

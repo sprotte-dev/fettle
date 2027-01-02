@@ -151,9 +151,9 @@ test("keeps only issues that stay open", async () => {
   await waitFor(() => expect(backend.kept).toEqual(["4"]));
 });
 
-test("shows an empty assignee picker without a synced account", async () => {
+test("shows an empty assignee picker when nobody can be assigned", async () => {
   const user = await renderApp();
-  backend.session = { ...backend.session, account: null, user: null };
+  backend.session = { ...backend.session, user: null };
   await user.keyboard("a");
   await screen.findByText("Nobody else can be assigned");
 });

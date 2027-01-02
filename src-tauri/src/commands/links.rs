@@ -25,12 +25,19 @@ pub async fn load_web_links(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, Background>,
+    account: String,
     id: String,
 ) -> Result<(), String> {
     if is_demo() {
         return Ok(());
     }
-    reload_web_links(&app, &store, &background.login_for(&store)?, &id).await
+    reload_web_links(
+        &app,
+        &store,
+        &background.login_for_account(&store, &account)?,
+        &id,
+    )
+    .await
 }
 
 async fn reload_web_links(
@@ -53,7 +60,9 @@ async fn reload_web_links(
     if latest[id] != request {
         return Ok(());
     }
-    let changed = store.with(|store| store.save_web_links(login.account(), id, links))?;
+    let changed = store.write(login.account(), |store| {
+        store.save_web_links(login.account(), id, links)
+    })?;
     sync::notify(app, changed);
     Ok(())
 }
@@ -70,7 +79,7 @@ pub async fn add_web_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let add = |store: &mut _| demo::content::add_web_link(store, &issue_id, link);
-        sync::notify(&app, store.with(add)?);
+        sync::notify(&app, store.write(&account, add)?);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -90,7 +99,7 @@ pub async fn remove_web_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let remove = |store: &mut _| demo::content::remove_web_link(store, &issue_id, &link.id);
-        sync::notify(&app, store.with(remove)?);
+        sync::notify(&app, store.write(&account, remove)?);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -118,12 +127,16 @@ async fn show_web_links(
 pub async fn link_types(
     store: State<'_, LocalStore>,
     background: State<'_, Background>,
+    account: String,
 ) -> Result<Vec<LinkType>, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
         return Ok(demo::content::link_types());
     }
-    let types = background.login_for(&store)?.link_types().await;
+    let types = background
+        .login_for_account(&store, &account)?
+        .link_types()
+        .await;
     types.map_err(|error| error.to_string())
 }
 
@@ -140,7 +153,9 @@ pub async fn add_link(
 ) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let changed = store.with(|store| demo::content::add_link(store, &type_id, &from, &to))?;
+        let changed = store.write(&account, |store| {
+            demo::content::add_link(store, &type_id, &from, &to)
+        })?;
         sync::notify(&app, changed);
         return Ok(());
     }
@@ -163,7 +178,7 @@ pub async fn remove_link(
 ) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        let changed = store.with(|store| {
+        let changed = store.write(&account, |store| {
             let mut changed = demo::content::remove_link(store, &issue_id, &link_id)?;
             changed.extend(demo::content::remove_link(store, &other_id, &link_id)?);
             Ok(changed)
@@ -183,7 +198,10 @@ pub async fn remove_link(
 async fn load_both(app: &AppHandle, store: &LocalStore, login: &Login, ids: [&str; 2]) {
     for id in ids {
         // An issue that is not saved has no page yet.
-        if matches!(store.with(|store| store.issue(id)), Ok(Some(_))) {
+        if matches!(
+            store.read(login.account(), |store| store.issue(id)),
+            Ok(Some(_))
+        ) {
             let _ = load(app, store, login, id).await;
         }
     }

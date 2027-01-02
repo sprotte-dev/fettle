@@ -72,7 +72,9 @@ fn save(setup: &Setup, answer: Answer) -> Creation {
 }
 
 fn attempt(setup: &Setup) -> Option<Attempt> {
-    setup.store().unfinished_issue().unwrap().attempt
+    let store = setup.store();
+    let account = store.sync_state().unwrap().unwrap().account;
+    store.unfinished_issue(&account).unwrap().attempt
 }
 
 fn ids(setup: &Setup, list: &ListId) -> Vec<String> {
@@ -258,7 +260,7 @@ async fn remembers_types_and_forms_until_the_account_changes() {
     assert_eq!(store.create_types("10").unwrap(), None);
     assert_eq!(store.create_form("10", "1").unwrap(), None);
     let late = store.save_create_types(login.account(), "10", &[]);
-    assert!(matches!(late, Err(StoreError::NoAccount)));
+    assert!(matches!(late, Err(StoreError::OtherAccount)));
 }
 
 #[tokio::test]
@@ -273,7 +275,14 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
         .store()
         .save_new_issue(login.account(), Some(&draft))
         .unwrap();
-    assert_eq!(setup.store().unfinished_issue().unwrap().draft, Some(draft));
+    assert_eq!(
+        setup
+            .store()
+            .unfinished_issue(login.account())
+            .unwrap()
+            .draft,
+        Some(draft)
+    );
 
     let body = json!({ "type": "doc", "version": 1, "content": [] });
     let new = NewIssue {
@@ -296,7 +305,7 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
         assert_eq!(ids(&setup, &list), ["1", "2"]);
     }
     assert_eq!(ids(&setup, &ListId::Recent), ["2"]);
-    let unfinished = setup.store().unfinished_issue().unwrap();
+    let unfinished = setup.store().unfinished_issue(login.account()).unwrap();
     assert_eq!((unfinished.draft, unfinished.attempt), (None, None));
     {
         let jira = setup.jira();
@@ -454,7 +463,14 @@ async fn after_a_lost_response_nothing_is_sent_until_the_user_decides() {
         .store()
         .begin_creation_with_draft(login.account(), "10", Some(&old));
     assert!(matches!(again, Err(StoreError::AlreadyCreating)));
-    assert_eq!(setup.store().unfinished_issue().unwrap().draft, Some(sent));
+    assert_eq!(
+        setup
+            .store()
+            .unfinished_issue(login.account())
+            .unwrap()
+            .draft,
+        Some(sent)
+    );
 
     // The search needs a moment to know the issue.
     let attempt = attempt(&setup).unwrap();
@@ -580,12 +596,15 @@ async fn an_unfinished_issue_stays_with_its_account() {
         .save_new_issue(login.account(), Some(&latest))
         .unwrap();
 
-    let unfinished = store.unfinished_issue().unwrap();
-    assert_ne!(unfinished.account, login.account());
-    assert_eq!(unfinished.draft, None);
+    let other = store.sync_state().unwrap().unwrap().account;
+    assert_ne!(other, login.account());
+    assert_eq!(store.unfinished_issue(&other).unwrap().draft, None);
     setup.change(|jira| jira.user = None);
     crate::sync(&mut setup.syncer()).await;
-    assert_eq!(store.unfinished_issue().unwrap().draft, Some(latest));
+    assert_eq!(
+        store.unfinished_issue(login.account()).unwrap().draft,
+        Some(latest)
+    );
 }
 
 #[tokio::test]

@@ -2,6 +2,7 @@ import { use, useState, useSyncExternalStore } from "react";
 import { readIssue } from "../backend";
 import { UploadsContext, type Upload } from "../issue/uploads";
 import { useActions } from "../shared/actions";
+import { useAccount } from "../shared/saved";
 
 /** Says which files an earlier start of Fettle has not attached for certain, one at a time. */
 export function LostUploads() {
@@ -12,13 +13,14 @@ export function LostUploads() {
 }
 
 function Lost({ upload, count }: { upload: Upload; count: number }) {
+  const account = useAccount();
   const { id, issueId, issueKey, name, error } = upload;
   const uploads = use(UploadsContext);
   const { shell } = useActions();
   const [problem, setProblem] = useState<string>();
 
   async function open() {
-    const issue = await readIssue(issueId);
+    const issue = await readIssue(account, issueId);
     if (issue) shell.open(issue, true);
     else setProblem("The issue is not saved any more.");
   }

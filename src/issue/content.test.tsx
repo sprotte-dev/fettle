@@ -861,7 +861,9 @@ test("links only issues of this site", async () => {
   for (const site of ["example.atlassian.net.example.com", "example.atlassian.net"]) {
     await paste(`https://${site}/browse/DEMO-9`);
     await dialog.findByRole("option", { name: /DEMO-9/ });
-    await waitFor(() => expect(askJira).toHaveBeenLastCalledWith("DEMO-9", undefined));
+    await waitFor(() =>
+      expect(askJira).toHaveBeenLastCalledWith(SESSION.account, "DEMO-9", undefined),
+    );
   }
   expect(backend.requests).toEqual([]);
 });

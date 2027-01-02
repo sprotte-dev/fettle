@@ -8,7 +8,7 @@ use super::{
     Changed, Store, StoreError, choice,
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
-    lists::{account, add_to_list, find_list, keep},
+    lists::{add_to_list, find_list, keep},
     read_json,
     releases::releases_with,
     save_choices, save_setting, setting, sync_state,
@@ -24,13 +24,11 @@ const DRAFT: &str = "newIssue";
 const ATTEMPT: &str = "newIssueAttempt";
 
 impl Store {
-    pub fn unfinished_issue(&self) -> Result<Unfinished, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
-        let account = account(&snapshot)?;
+    pub fn unfinished_issue(&self, account: &str) -> Result<Unfinished, StoreError> {
+        let snapshot = self.snapshot()?;
         Ok(Unfinished {
-            draft: setting(&snapshot, &account, DRAFT)?,
-            attempt: setting(&snapshot, &account, ATTEMPT)?,
-            account,
+            draft: setting(&snapshot, account, DRAFT)?,
+            attempt: setting(&snapshot, account, ATTEMPT)?,
         })
     }
 

@@ -39,8 +39,8 @@ export function AddIssues({ release, project, anchor, onFail, onClose }: Props) 
     setPending((ids) => [...ids, issue.id]);
     try {
       // One that only Jira has must be saved before it can change.
-      const issueId = await openIssue(issue.key);
-      await saveEdit(account, issueId, await fixVersionsEdit([release], []));
+      const issueId = await openIssue(account, issue.key);
+      await saveEdit(account, issueId, await fixVersionsEdit(account, [release], []));
     } catch (error) {
       setError(String(error));
       onFail(String(error));

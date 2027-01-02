@@ -2,17 +2,13 @@
 
 use rusqlite::{Connection, OptionalExtension};
 
-use super::{Store, StoreError, issues::expect_account, lists::account};
+use super::{Store, StoreError, issues::expect_account};
 use crate::issue::Person;
 
 impl Store {
-    /// The account that is saved, and the address of the picture that it knows for a person.
-    pub fn picture(&self, person_id: &str) -> Result<Option<(String, String)>, StoreError> {
-        // Another process can switch the account in between.
-        let snapshot = self.db.unchecked_transaction()?;
-        let account = account(&snapshot)?;
-        let address = find(&snapshot, person_id)?;
-        Ok(address.map(|address| (account, address)))
+    /// The address of the picture of a person.
+    pub fn picture(&self, person_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(find(&self.db, person_id)?)
     }
 
     /// For people from `account` that are in nothing else that is saved.

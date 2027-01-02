@@ -8,8 +8,12 @@ interface Version {
 }
 
 /** Leaves the other releases of the issue as they are. */
-export async function fixVersionsEdit(added: Version[], removed: Version[]): Promise<Edit> {
-  const field = (await listFields()).find((field) => field.id === FIX_VERSIONS);
+export async function fixVersionsEdit(
+  account: string,
+  added: Version[],
+  removed: Version[],
+): Promise<Edit> {
+  const field = (await listFields(account)).find((field) => field.id === FIX_VERSIONS);
   const pick = ({ id, name }: Version) => ({ id, name });
   return {
     field: "entries",

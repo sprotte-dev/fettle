@@ -143,7 +143,7 @@ export class Drafts {
       const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
       if (forms.length === 0) return;
       await Promise.all(forms.map((field) => this.read(issueId, field)));
-      const issue = await readIssue(issueId);
+      const issue = await readIssue(this.account, issueId);
       for (const field of forms) {
         const entry = this.entries.get(keyOf(issueId, field));
         const draft = entry?.state.draft;

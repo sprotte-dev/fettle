@@ -67,13 +67,18 @@ export async function saveAndShow(issueIds: string[], save: () => Promise<unknow
   for (const end of ends) end(true);
 }
 
-const editListeners = new Set<(issueId: string, edit: Edit) => void>();
+const editListeners = new Set<(account: string, issueId: string, edit: Edit) => void>();
 
-/** Runs after the user has edited an issue anywhere in the window. */
-export function useEdited(handle: (issueId: string, edit: Edit) => void) {
-  const listener = useEffectEvent(handle);
+/**
+ * Runs after the user has edited an issue of the account anywhere in the window. An edit can end
+ * after the window has switched to another account, whose issues can have the same IDs.
+ */
+export function useEdited(account: string, handle: (issueId: string, edit: Edit) => void) {
+  const listener = useEffectEvent((edited: string, issueId: string, edit: Edit) => {
+    if (edited === account) handle(issueId, edit);
+  });
   useEffect(() => {
-    const listen = (issueId: string, edit: Edit) => listener(issueId, edit);
+    const listen = (edited: string, issueId: string, edit: Edit) => listener(edited, issueId, edit);
     editListeners.add(listen);
     return () => {
       editListeners.delete(listen);
@@ -87,7 +92,7 @@ export function useEdited(handle: (issueId: string, edit: Edit) => void) {
  */
 export async function saveEdit(account: string, issueId: string, edit: Edit, before?: Edit) {
   await saveAndShow([issueId], () => changeIssue(account, issueId, edit, before));
-  for (const listener of editListeners) listener(issueId, edit);
+  for (const listener of editListeners) listener(account, issueId, edit);
 }
 
 /** Like `saveEdit` for several issues. Either all of them change or none. */
@@ -96,7 +101,7 @@ export async function saveEdits(account: string, edits: IssueEdit[]) {
   const ids = edits.map(({ id }) => id);
   await saveAndShow(ids, () => changeSeveralIssues(account, edits));
   for (const { id, edit } of edits) {
-    for (const listener of editListeners) listener(id, edit);
+    for (const listener of editListeners) listener(account, id, edit);
   }
 }
 
@@ -185,7 +190,7 @@ export class Memory {
 
 /** Adds the issue to those that the user has opened, which stay on this Mac. */
 export async function keepOpened(memory: Memory, issueId: string) {
-  await keepIssue(issueId);
+  await keepIssue(memory.account, issueId);
   memory.outdate({ issues: [], lists: [{ kind: "recent" }], projects: false });
 }
 
@@ -275,9 +280,12 @@ export function useUnchanged<T>(value: T) {
 }
 
 /** What the lists show of an issue. `null` when it is gone. */
-export const useIssueRow = (id: string) =>
-  useSaved({
+export function useIssueRow(id: string) {
+  const account = useAccount();
+  const { value } = useSaved({
     key: id,
-    read: () => readIssueRow(id),
+    read: () => readIssueRow(account, id),
     isAffected: ({ issues }) => issues.includes(id),
-  }).value;
+  });
+  return value;
+}

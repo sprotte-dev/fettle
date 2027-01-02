@@ -48,6 +48,7 @@ import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
 import type { AdfNode } from "../shared/RichText";
+import { useAccount } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
 import { check, defaultsOf, emptiedIn, hasField, withDefaults } from "./check";
@@ -90,6 +91,7 @@ interface Props {
 }
 
 export function CreateDialog({ start, projects, current, release, onSent, onClose }: Props) {
+  const account = useAccount();
   const newIssue = use(NewIssueContext);
   const { shell } = useActions();
   const state = useSyncExternalStore(newIssue.subscribe, newIssue.read);
@@ -137,16 +139,16 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
   const project = draft?.project ?? undefined;
   const types = useOffer(
     project?.id,
-    () => createTypes(project!.id),
-    () => loadCreateTypes(project!.id),
+    () => createTypes(account, project!.id),
+    () => loadCreateTypes(account, project!.id),
   );
   const parentKind = draft?.parent ? draft.parent.kind : undefined;
   const type =
     types.value && draft ? pickType(types.value, parentKind, draft.kind, last.type) : undefined;
   const form = useOffer(
     project && type && `${project.id} ${type.id}`,
-    () => createForm(project!.id, type!.id),
-    () => loadCreateForm(project!.id, type!.id),
+    () => createForm(account, project!.id, type!.id),
+    () => loadCreateForm(account, project!.id, type!.id),
   );
   /** Until Jira has said what it asks for, only the texts are there, so that typing can begin. */
   const has = (field: CreateField) =>
@@ -203,8 +205,8 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
 
   const people: People | undefined = project && {
     scope: project.id,
-    saved: () => peopleInProject(project),
-    find: (query) => findPeopleInProject(project, query),
+    saved: () => peopleInProject(account, project),
+    find: (query) => findPeopleInProject(account, project, query),
   };
 
   /** What Jira gets, or nothing when something is missing. */
@@ -285,8 +287,8 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
         isPerson(field.type)
           ? { known: people!.saved, find: people!.find }
           : {
-              known: () => optionsForNew(project.id, type.id, field.id),
-              find: (query) => findOptionsForNew(project.id, type.id, field, query),
+              known: () => optionsForNew(account, project.id, type.id, field.id),
+              find: (query) => findOptionsForNew(account, project.id, type.id, field, query),
             },
       onChange: (field: FormField, update: (value?: FieldValue) => FieldValue | null) =>
         newIssue.changeField(field, update, defaults[field.id]),
@@ -440,7 +442,10 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
                   {type.name} also needs {unsupported.join(" and ")}, which Fettle cannot fill in.
                   Create it in Jira or choose another type.
                 </span>
-                <button type="button" onClick={() => shell.tell(openProjectInJira(project.id))}>
+                <button
+                  type="button"
+                  onClick={() => shell.tell(openProjectInJira(account, project.id))}
+                >
                   Open {project.name} in Jira
                 </button>
               </p>
@@ -609,7 +614,7 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
           label="Parent"
           search={(query) => {
             const preferred = parentTypes(types.value!, type).map(({ id }) => id);
-            return parentsInProject(project.id, preferred, query);
+            return parentsInProject(account, project.id, preferred, query);
           }}
           current={draft.parent}
           canRemove

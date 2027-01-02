@@ -733,31 +733,25 @@ async function create(
   return creation;
 }
 
+export const OTHER_ACCOUNT = "This belongs to another Jira account.";
+
+/** What the user has made with an account stays saved for it, also after a switch to another. */
+const OWN_DATA = [
+  "unfinished_fields",
+  "read_draft",
+  "save_draft",
+  "unfinished_issue",
+  "save_new_issue",
+  "forget_attempt",
+  "save_dashboards",
+  "save_status_order",
+  "save_issues_in_tabs",
+  "save_selected_issues",
+];
+
 async function answer(command: string, payload: Payload) {
-  if (
-    [
-      "change_issue",
-      "change_several_issues",
-      "save_selected_issues",
-      "add_link",
-      "remove_link",
-      "add_web_link",
-      "remove_web_link",
-      "mark_events",
-      "open_attachment",
-      "save_attachment",
-      "delete_attachment",
-      "begin_upload",
-      "find_attached_picture",
-      "create_release",
-      "change_release",
-      "delete_release",
-      "count_unresolved",
-    ].includes(command) &&
-    payload.account !== backend.session.account
-  ) {
-    throw "Another Jira account.";
-  }
+  const isOther = "account" in payload && payload.account !== (backend.session.account ?? "");
+  if (isOther && !OWN_DATA.includes(command)) throw OTHER_ACCOUNT;
   if (command === "sync_status") return backend.status;
   if (command === "show_lists") {
     backend.visible = payload.lists.map(listKey);
@@ -881,7 +875,7 @@ async function answer(command: string, payload: Payload) {
     case "save_dashboards":
       await backend.onSave();
       // The database only keeps text.
-      backend.dashboards = JSON.parse(JSON.stringify(payload.dashboards));
+      if (!isOther) backend.dashboards = JSON.parse(JSON.stringify(payload.dashboards));
       return;
     case "list_statuses":
       if (backend.statusesError !== undefined) throw backend.statusesError;
@@ -890,7 +884,7 @@ async function answer(command: string, payload: Payload) {
       return backend.statusOrder;
     case "save_status_order":
       await backend.onSave();
-      backend.statusOrder = JSON.parse(JSON.stringify(payload.order));
+      if (!isOther) backend.statusOrder = JSON.parse(JSON.stringify(payload.order));
       return;
     case "check_site": {
       const problem = await backend.onCheckSite();
@@ -1012,7 +1006,7 @@ async function answer(command: string, payload: Payload) {
       backend.kept.push(id);
       return;
     case "save_issues_in_tabs":
-      backend.inTabs = payload.ids;
+      if (!isOther) backend.inTabs = payload.ids;
       return;
     case "list_changes":
       return backend.changes;
@@ -1028,7 +1022,7 @@ async function answer(command: string, payload: Payload) {
       }
       return;
     case "save_selected_issues":
-      backend.selected = payload.ids;
+      if (!isOther) backend.selected = payload.ids;
       return;
     case "expect_editable":
       if (backend.textWaiting) throw backend.textWaiting;
@@ -1091,12 +1085,10 @@ async function answer(command: string, payload: Payload) {
       return;
     case "unfinished_issue":
       if (backend.draftError) throw backend.draftError;
-      return { account: backend.session.account, ...backend.unfinished };
+      return isOther ? { draft: null, attempt: null } : backend.unfinished;
     case "save_new_issue":
       if (backend.draftError) throw backend.draftError;
-      if (payload.account === backend.session.account) {
-        backend.unfinished.draft = payload.draft;
-      }
+      if (!isOther) backend.unfinished.draft = payload.draft;
       return;
     case "create_types":
       return backend.remembered.types;
@@ -1129,7 +1121,7 @@ async function answer(command: string, payload: Payload) {
       return create(backend.unfinished.draft as NewDraft | null, backend.onFindCreated);
     case "forget_attempt":
       if (backend.draftError) throw backend.draftError;
-      backend.unfinished.attempt = null;
+      if (!isOther) backend.unfinished.attempt = null;
       return;
     case "project_url": {
       const project = backend.projects.find((project) => project.id === id);

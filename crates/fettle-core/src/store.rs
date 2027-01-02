@@ -2,18 +2,19 @@ use std::{
     collections::BTreeSet,
     fs::{self, File},
     io,
+    ops::Deref,
     path::{Path, PathBuf},
 };
 
 use jiff::Timestamp;
 use rusqlite::{
-    Connection, OptionalExtension, Params, Row, Transaction, TransactionBehavior, params,
-    types::Type,
+    Connection, OptionalExtension, Params, Row, Savepoint, Transaction, TransactionBehavior,
+    params, types::Type,
 };
 use serde::{Serialize, de::DeserializeOwned};
 
 use self::{
-    issues::save_all,
+    issues::{expect_account, save_all},
     lists::{remove_unused_issues, set_list, set_list_state},
 };
 use crate::{
@@ -272,6 +273,8 @@ pub enum StoreError {
     NoFlag,
     #[error("Nothing has been loaded from Jira yet.")]
     NoAccount,
+    #[error("This belongs to another Jira account.")]
+    OtherAccount,
 }
 
 /// What a sync found in Jira.
@@ -364,6 +367,13 @@ pub struct SyncState {
     pub fully_synced: Timestamp,
 }
 
+impl SyncState {
+    /// The time of the last successful sync, also from an earlier start of the app.
+    pub fn last_sync(&self) -> Option<Timestamp> {
+        Some(self.synced).filter(|synced| *synced != NEVER)
+    }
+}
+
 /// Stands for a sync that has not happened yet.
 const NEVER: Timestamp = Timestamp::UNIX_EPOCH;
 
@@ -385,11 +395,59 @@ impl Store {
         Ok(Self { db })
     }
 
+    /// Runs queries that only read, unless another account is saved than this one. Another process can
+    /// switch it at any time, so all of them share one transaction. Before the first login, the
+    /// account is empty and nothing is saved.
+    pub fn read_for<T>(
+        &self,
+        account: &str,
+        queries: impl FnOnce(&Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        let transaction = self.db.unchecked_transaction()?;
+        let state = expect_account(&transaction, account);
+        if !(account.is_empty() && matches!(state, Err(StoreError::NoAccount))) {
+            state?;
+        }
+        let result = queries(self)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+
+    /// Like `read_for`, for queries that change something. If one of them fails, nothing changes.
+    pub fn write_for<T>(
+        &mut self,
+        account: &str,
+        queries: impl FnOnce(&mut Self) -> Result<T, StoreError>,
+    ) -> Result<T, StoreError> {
+        // The queries need all of the store, which a `Transaction` would borrow.
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let OpenWrite(store) = &mut OpenWrite(self);
+        expect_account(&store.db, account)?;
+        let result = queries(store)?;
+        store.db.execute_batch("COMMIT")?;
+        Ok(result)
+    }
+
     /// Takes the write lock first, so that nothing changes between reading and writing. Without it,
     /// SQLite also gives up at once when the sync and the window write at the same time.
-    fn write(&mut self) -> rusqlite::Result<Transaction<'_>> {
-        self.db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+    fn write(&mut self) -> rusqlite::Result<Write<'_>> {
+        Ok(if self.db.is_autocommit() {
+            let behavior = TransactionBehavior::Immediate;
+            Write::Alone(self.db.transaction_with_behavior(behavior)?)
+        } else {
+            Write::Within(self.db.savepoint()?)
+        })
+    }
+
+    /// For several queries that have to agree, whatever another process writes meanwhile.
+    fn snapshot(&self) -> rusqlite::Result<Snapshot<'_>> {
+        let is_alone = self.db.is_autocommit();
+        Ok(Snapshot {
+            _transaction: is_alone
+                .then(|| self.db.unchecked_transaction())
+                .transpose()?,
+            db: &self.db,
+        })
     }
 
     /// Applies what a sync found.
@@ -441,10 +499,7 @@ impl Store {
 
     /// The time of the last successful sync, also from an earlier start of the app.
     pub fn last_sync(&self) -> Result<Option<Timestamp>, StoreError> {
-        let state = self.sync_state()?;
-        Ok(state
-            .map(|state| state.synced)
-            .filter(|synced| *synced != NEVER))
+        Ok(self.sync_state()?.and_then(|state| state.last_sync()))
     }
 
     /// Makes this the account that Fettle works with. What the user has made with it is there at
@@ -494,6 +549,59 @@ impl Store {
             file.lock()?;
             Ok(file)
         }
+    }
+}
+
+/// A transaction of `write_for`, which ends with it even if a query fails or panics.
+struct OpenWrite<'a>(&'a mut Store);
+
+impl Drop for OpenWrite<'_> {
+    fn drop(&mut self) {
+        let Self(Store { db }) = self;
+        if !db.is_autocommit() {
+            // If this fails, SQLite has already done it.
+            let _ = db.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+/// What a query writes, alone or as a part of `write_for`. Without `commit`, nothing of it stays.
+enum Write<'a> {
+    Alone(Transaction<'a>),
+    Within(Savepoint<'a>),
+}
+
+impl Write<'_> {
+    fn commit(self) -> rusqlite::Result<()> {
+        match self {
+            Self::Alone(transaction) => transaction.commit(),
+            Self::Within(savepoint) => savepoint.commit(),
+        }
+    }
+}
+
+impl Deref for Write<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        match self {
+            Self::Alone(transaction) => transaction,
+            Self::Within(savepoint) => savepoint,
+        }
+    }
+}
+
+struct Snapshot<'a> {
+    /// Missing within `read_for` and `write_for`, which have one already.
+    _transaction: Option<Transaction<'a>>,
+    db: &'a Connection,
+}
+
+impl Deref for Snapshot<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.db
     }
 }
 

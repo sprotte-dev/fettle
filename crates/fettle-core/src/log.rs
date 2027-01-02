@@ -332,15 +332,19 @@ impl Cause {
         }
     }
 
-    /// Without a connection or a login, nothing is wrong with Fettle, and it would hide the rest.
+    /// Without a connection or a login, or right after a switch, nothing is wrong with Fettle, and it would hide the rest.
     fn is_problem(self) -> bool {
-        !matches!(self.kind, NO_CONNECTION | TIMEOUT | NOT_LOGGED_IN)
+        !matches!(
+            self.kind,
+            NO_CONNECTION | TIMEOUT | NOT_LOGGED_IN | OTHER_ACCOUNT
+        )
     }
 }
 
 const NO_CONNECTION: &str = "no connection";
 const TIMEOUT: &str = "timeout";
 const NOT_LOGGED_IN: &str = "not logged in";
+const OTHER_ACCOUNT: &str = "another account";
 
 impl Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -447,6 +451,7 @@ impl From<&StoreError> for Cause {
             StoreError::TextWaiting => Self::new("another text is waiting"),
             StoreError::NoFlag => Self::new("no option for a flag"),
             StoreError::NoAccount => Self::new(NOT_LOGGED_IN),
+            StoreError::OtherAccount => Self::new(OTHER_ACCOUNT),
         }
     }
 }

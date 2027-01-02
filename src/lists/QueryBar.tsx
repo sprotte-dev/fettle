@@ -12,6 +12,7 @@ import { checkQuery } from "../backend";
 import { ACTIONS, isActionKey, useActions } from "../shared/actions";
 import { GrowingTextarea } from "../shared/GrowingTextarea";
 import { isComposing } from "../shared/keys";
+import { useAccount } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import { asOtherSite, findQuery, leadsTo } from "../shared/urls";
 import "./QueryBar.css";
@@ -46,6 +47,7 @@ export function QueryBar({
   textField,
   ...props
 }: Props) {
+  const account = useAccount();
   const errorId = useId();
   const { shell } = useActions();
   const [refusal, setRefusal] = useState<string>();
@@ -86,7 +88,7 @@ export function QueryBar({
     onChange(query);
     const request = { query };
     wait(request);
-    const refusal = await checkQuery(query).then(() => undefined, String);
+    const refusal = await checkQuery(account, query).then(() => undefined, String);
     if (awaited.current !== request) return;
     wait(undefined);
     setRefusal(refusal);

@@ -2,6 +2,7 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
+    panic::{AssertUnwindSafe, catch_unwind},
     sync::Barrier,
     thread,
 };
@@ -209,12 +210,12 @@ fn late_search_results_cannot_use_another_accounts_pictures_or_edits() {
 
     assert!(matches!(
         store.show_found_for("demo", vec![found]),
-        Err(StoreError::NoAccount)
+        Err(StoreError::OtherAccount)
     ));
     assert_eq!(store.picture("me").unwrap(), None);
     assert!(matches!(
         store.show_found_for("demo", vec![kettle().issue]),
-        Err(StoreError::NoAccount)
+        Err(StoreError::OtherAccount)
     ));
     let shown = store.show_found_for("work", vec![kettle().issue]).unwrap();
     assert_eq!(shown[0].summary, "Work");
@@ -249,11 +250,11 @@ fn pictures_follow_the_issue_version_including_equal_updates() {
     let old = pictured("2026-12-01T10:00:00Z", "old");
     assert!(store.save_issues(&[old]).unwrap().is_empty());
     for id in ["me", "sam"] {
-        assert_eq!(store.picture(id).unwrap().unwrap().1, "new");
+        assert_eq!(store.picture(id).unwrap().unwrap(), "new");
     }
     store.save_issues(&[pictured(latest, "updated")]).unwrap();
     for id in ["me", "sam"] {
-        assert_eq!(store.picture(id).unwrap().unwrap().1, "updated");
+        assert_eq!(store.picture(id).unwrap().unwrap(), "updated");
     }
 }
 
@@ -509,6 +510,191 @@ fn stale_window_cannot_queue_a_comment_on_the_other_sites_issue() {
     assert_eq!(window.changes().unwrap().waiting, 0);
     window.change_for("work", "1", comment, None).unwrap();
     assert_eq!(window.changes().unwrap().waiting, 1);
+}
+
+/// What a sync finds after another process has switched to the account "work".
+fn other_account() -> Update {
+    let mut other = update(&[issue("1", "WORK-1", "Secret", "2026-12-03T10:00:00Z")]);
+    other.state.account = "work".into();
+    other
+}
+
+/// Everything in the database.
+fn all_rows(folder: &TempDir) -> Vec<String> {
+    let db = Connection::open(folder.path().join("new folder/fettle.db")).unwrap();
+    let tables: Vec<String> = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let mut all = Vec::new();
+    for table in tables {
+        let mut query = db.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let count = query.column_count();
+        let mut rows = query.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let values: Vec<_> = (0..count).map(|i| row.get_ref(i).unwrap()).collect();
+            all.push(format!("{table}: {values:?}"));
+        }
+    }
+    all
+}
+
+#[test]
+fn whoever_names_another_account_changes_nothing() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    choose_demo_project(&mut store);
+    store.change("1", Edit::Summary("Leaks".into())).unwrap();
+    let (view, _) = store.save_view(None, "Mine", &json!({})).unwrap();
+    let db = Connection::open(folder.path().join("new folder/fettle.db")).unwrap();
+    let reject = || {
+        let rejection = json!({ "reason": "No", "isConflict": false }).to_string();
+        db.execute("UPDATE changes SET rejection = ?1", [rejection])
+            .unwrap();
+    };
+    reject();
+    // Sending a change again gives it a new number.
+    let rejected = |store: &Store| Ok::<_, StoreError>(store.changes()?.rejected[0].id);
+
+    type Write = Box<dyn Fn(&mut Store) -> Result<(), StoreError>>;
+    let writes: [(&str, Write); 8] = [
+        (
+            "change",
+            Box::new(|store| store.change("1", Edit::Comment("Hot".into()))),
+        ),
+        (
+            "retry",
+            Box::new(move |store| store.retry_change(rejected(store)?)),
+        ),
+        (
+            "retry several",
+            Box::new(move |store| store.retry_changes(&[rejected(store)?])),
+        ),
+        (
+            "discard",
+            Box::new(move |store| store.discard_change(rejected(store)?)),
+        ),
+        (
+            "save a new filter",
+            Box::new(|store| store.save_view(None, "New", &json!({})).map(drop)),
+        ),
+        (
+            "save a filter",
+            Box::new(move |store| store.save_view(Some(view), "Other", &json!({})).map(drop)),
+        ),
+        (
+            "delete a filter",
+            Box::new(move |store| store.delete_view(view).map(drop)),
+        ),
+        (
+            "choose a project",
+            Box::new(|store| store.choose_project("1", false).map(drop)),
+        ),
+    ];
+    let before = all_rows(&folder);
+    for (name, write) in &writes {
+        let result = store.write_for("work", |store| write(store));
+        assert!(matches!(result, Err(StoreError::OtherAccount)), "{name}");
+        assert_eq!(all_rows(&folder), before, "{name}");
+    }
+    for (name, write) in &writes {
+        // Otherwise, the first ones would leave nothing for the others.
+        reject();
+        let before = all_rows(&folder);
+        store.write_for("demo", |store| write(store)).unwrap();
+        assert_ne!(all_rows(&folder), before, "{name}");
+    }
+}
+
+#[test]
+fn nobody_reads_another_account_after_a_switch_by_another_process() {
+    let folder = TempDir::new().unwrap();
+    let mut window = open(&folder);
+    window.apply(&update(&[kettle()])).unwrap();
+    let summary = |store: &Store| Ok(store.issue_row("1")?.unwrap().summary);
+
+    // In the middle of a command, everything is still from before the switch.
+    let read = window.read_for("demo", |store| {
+        open(&folder).apply(&other_account()).unwrap();
+        summary(store)
+    });
+    assert_eq!(read.unwrap(), kettle().issue.summary);
+
+    let late = window.read_for("demo", summary);
+    assert!(matches!(late, Err(StoreError::OtherAccount)));
+    let late = window.write_for("demo", |store| summary(store));
+    assert!(matches!(late, Err(StoreError::OtherAccount)));
+    assert_eq!(window.read_for("work", summary).unwrap(), "Secret");
+}
+
+#[test]
+fn before_the_first_login_there_is_an_account_without_a_name() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    assert!(
+        store
+            .read_for("", |store| store.projects())
+            .unwrap()
+            .is_empty()
+    );
+    let named = store.read_for("demo", |store| store.projects());
+    assert!(matches!(named, Err(StoreError::NoAccount)));
+    store.apply(&update(&[kettle()])).unwrap();
+    let unnamed = store.read_for("", |store| store.projects());
+    assert!(matches!(unnamed, Err(StoreError::OtherAccount)));
+}
+
+#[test]
+fn a_query_that_fails_halfway_leaves_nothing_behind() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    let comment = |store: &mut Store| store.change("1", Edit::Comment("Hot".into()));
+
+    let failed = store.write_for("demo", |store| {
+        comment(store)?;
+        store.change("unknown", Edit::Comment("Hot".into()))
+    });
+    assert!(failed.is_err());
+    let panicked = catch_unwind(AssertUnwindSafe(|| {
+        store.write_for("demo", |store| -> Result<(), _> {
+            comment(store)?;
+            panic!("a query fails")
+        })
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(store.changes().unwrap().waiting, 0);
+
+    store.write_for("demo", comment).unwrap();
+    assert_eq!(open(&folder).changes().unwrap().waiting, 1);
+}
+
+#[test]
+fn a_draft_saved_after_a_switch_is_there_when_its_account_returns() {
+    let folder = TempDir::new().unwrap();
+    let mut store = open(&folder);
+    store.apply(&update(&[kettle()])).unwrap();
+    open(&folder).apply(&other_account()).unwrap();
+
+    let draft = Draft {
+        text: "Typed in the last second".into(),
+        document: None,
+        audience: None,
+        status: None,
+        base: None,
+        before: None,
+    };
+    let field = DraftField::Comment;
+    store
+        .save_draft_of("demo", "1", &field, Some(&draft))
+        .unwrap();
+    assert_eq!(store.draft_of("work", "1", &field).unwrap(), None);
+    store.apply(&update(&[kettle()])).unwrap();
+    assert_eq!(store.draft_of("demo", "1", &field).unwrap(), Some(draft));
 }
 
 #[test]
@@ -877,7 +1063,7 @@ fn keeps_how_texts_refer_to_attachments() {
     // Jira never sends them.
     assert!(store.save_issues(&[kettle]).unwrap().is_empty());
 
-    let (_, attachments) = store.attachments("1").unwrap();
+    let attachments = store.attachments("1").unwrap();
     let known: Vec<_> = attachments.iter().map(|a| a.media_id.as_deref()).collect();
     assert_eq!(known, [Some("media-7"), None]);
     assert!(store.save_media_ids("other", "1", &media_ids).is_err());
@@ -885,7 +1071,7 @@ fn keeps_how_texts_refer_to_attachments() {
     assert!(store.remove_attachment("other", "1", "7").is_err());
     let changed = store.remove_attachment("demo", "1", "7").unwrap();
     assert!(changed.issues.contains("1"));
-    let (_, attachments) = store.attachments("1").unwrap();
+    let attachments = store.attachments("1").unwrap();
     assert_eq!(attachments, [attachment("8")]);
 }
 

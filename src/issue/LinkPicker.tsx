@@ -24,10 +24,11 @@ interface Relation {
 
 /** Asks how the issue is related and then to which other one. */
 export function LinkPicker(props: Props) {
+  const account = useAccount();
   const { issue, anchor, onClose } = props;
   const [relation, setRelation] = useState<Relation>();
   const { choices, error } = useChoices(async () =>
-    (await linkTypes()).flatMap(({ id, outward, inward }) => {
+    (await linkTypes(account)).flatMap(({ id, outward, inward }) => {
       const choice = (name: string, isInward: boolean): Choice<Relation> => ({
         id: `${id} ${name}`,
         label: name,
@@ -78,7 +79,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
 
   async function link(other: { key: string; id?: string }, isOpen: () => boolean) {
     const { typeId, isInward } = relation;
-    const otherId = other.id ?? (await openIssue(other.key));
+    const otherId = other.id ?? (await openIssue(account, other.key));
     if (!isOpen()) return;
     if (otherId === issue.id) throw "An issue cannot be linked to itself.";
     const [from, to] = isInward ? [otherId, issue.id] : [issue.id, otherId];
