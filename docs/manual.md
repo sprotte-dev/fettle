@@ -41,7 +41,7 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | Shift+Cmd+P | Choose filters from Jira, which become lists in the sidebar |
 | Cmd+B | Show or hide the sidebar |
 | ? | Show all keys |
-| Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
+| Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue, and a link to another Jira site opens in the browser. |
 | Q | Search with JQL, or change the query on the screen |
 | F | Filter the list by text, status, assignee, priority, type, label or one of your fields |
 | Cmd+S | Save the filter of a list or board under a name |
@@ -148,7 +148,7 @@ If a board in Jira has swimlanes, Fettle shows the same ones as rows across the 
 
 A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed since. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
 
-To search with JQL, press Q or click the plus next to "Saved filters" in the sidebar. Type a query and press Enter, or Shift+Enter for a new line. A pasted link to a search in Jira works as well, also in Cmd+K. The result is a list like every other, with up to 5,000 issues in the order of the query, or the last updated first. If Jira does not accept a query, its answer appears below it and the last issues stay. Cmd+S saves the query under a name together with its filter, order and groups. It then appears below "Saved filters", stays up to date and can be on a dashboard. To change it, press Q, run the new query and press Cmd+S again. A query that you do not save only loads while it is on the screen, and its issues leave your computer a week or ten other queries later. A new query needs a connection.
+To search with JQL, press Q or click the plus next to "Saved filters" in the sidebar. Type a query and press Enter, or Shift+Enter for a new line. A pasted link to a search in Jira works as well, also in Cmd+K. If it leads to another Jira site, Fettle says so and offers the browser instead, because that site has other issues. The result is a list like every other, with up to 5,000 issues in the order of the query, or the last updated first. If Jira does not accept a query, its answer appears below it and the last issues stay. Cmd+S saves the query under a name together with its filter, order and groups. It then appears below "Saved filters", stays up to date and can be on a dashboard. To change it, press Q, run the new query and press Cmd+S again. A query that you do not save only loads while it is on the screen, and its issues leave your computer a week or ten other queries later. A new query needs a connection.
 
 ## Several issues at once
 

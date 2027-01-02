@@ -1,3 +1,29 @@
+import { createContext } from "react";
+import type { ProjectChoice } from "../backend";
+
+/** The address of the Jira site that Fettle shows. Missing while the login is unknown. */
+export const SiteContext = createContext<string | null>(null);
+
+/** A link to a Jira site that is not the one in Fettle. */
+export interface OtherSite {
+  /** Its name, such as "my-team.atlassian.net". */
+  name: string;
+  /** Where the link leads. */
+  url: string;
+}
+
+/** The name of the Jira site that a link leads to, unless it is `site`. */
+function otherSite(url: string, site: string | null) {
+  // Without punctuation that follows the address in a text.
+  const address = /^https:\/\/[^/?#\s]*[a-z\d]/i.exec(url)?.[0];
+  const target = address ? URL.parse(address) : null;
+  return target?.hostname.endsWith(".atlassian.net") && target.origin !== site
+    ? target.host
+    : undefined;
+}
+
+export const leadsTo = ({ name }: OtherSite) => `This link leads to another Jira site, ${name}.`;
+
 /** The only kinds of links that work in Fettle. The scheme is in lowercase afterwards. */
 export function safeUrl(url: string) {
   const target = URL.parse(url);
@@ -36,15 +62,74 @@ export function issueLink(url: string, site: string): IssueLink | undefined {
   return { key: key.toUpperCase(), commentId };
 }
 
+const typedLink = (text: string) => (/^\s*https?:/i.test(text) ? URL.parse(text) : null);
+
+/** Set when the text is a link to another site. A query can contain one. */
+export function asOtherSite(text: string, site: string | null): OtherSite | undefined {
+  const url = typedLink(text)?.href;
+  const name = url && otherSite(url, site);
+  return name ? { name, url } : undefined;
+}
+
 /**
  * The query of a pasted link to a search in Jira, or to a filter on this site. Another site has other
- * filters with the same IDs.
+ * issues, and other filters with the same IDs.
  */
 export function findQuery(text: string, site: string | null) {
-  const link = /^\s*https?:/i.test(text) ? URL.parse(text) : null;
-  if (!link) return;
+  const link = typedLink(text);
+  if (!link || otherSite(link.href, site)) return;
   const jql = link.searchParams.get("jql")?.trim();
   if (jql) return jql;
   const filter = link.searchParams.get("filter");
   return link.origin === site && filter && /^\d+$/.test(filter) ? `filter = ${filter}` : undefined;
 }
+
+/** What a text leads to. */
+interface Target {
+  /** An issue of this site. */
+  key?: string;
+  /** Only set without a key. */
+  elsewhere?: OtherSite;
+}
+
+/**
+ * The issue that the user has typed or pasted, also as a link. A link to another site leads to none
+ * here, even if there is one with the same key. Rust reads it in the same way when it opens the
+ * issue, see `find_key`. A word like "utf-8" only counts when there is such a project.
+ */
+export function findTarget(query: string, projects: ProjectChoice[], site: string | null): Target {
+  const keyIn = (text: string) =>
+    text
+      .split(/[^\w-]+/)
+      .find((word) => /^[a-z]\w+-\d+$/i.test(word))
+      ?.toUpperCase();
+  // Prefer a linked issue, skipping site names that can look like keys.
+  let key: string | undefined;
+  let elsewhere: OtherSite | undefined;
+  for (const token of query.split(/\s+/)) {
+    const [plain, ...links] = token.replace(JQL, hideLinks).split("://");
+    key ??= keyIn(plain);
+    let before = plain;
+    for (const link of links) {
+      const name = /https$/i.test(before) ? otherSite(`https://${link}`, site) : undefined;
+      const other = name ? { name, url: `https://${withoutEnd(link, plain)}` } : undefined;
+      // A query can contain keys, but leads to none of them.
+      const linked = keyIn(link.replace(/^[^/?#]*/, "").replace(JQL, "$1"));
+      if (linked) return other ? { elsewhere: other } : { key: linked };
+      elsewhere ??= other;
+      before = link;
+    }
+  }
+  const isKnown =
+    projects.length === 0 || projects.some((project) => key?.startsWith(`${project.key}-`));
+  return key && isKnown ? { key } : { elsewhere };
+}
+
+const JQL = /([?&])jql=[^&#]*/g;
+
+/** The links in a query are no links of their own. This means the same in an address. */
+const hideLinks = (jql: string) => jql.replaceAll("://", "%3A//");
+
+/** What follows a link in a text is not a part of it. A query can end with a bracket, though. */
+const withoutEnd = (link: string, before: string) =>
+  link.replace(/[<>"|].*$/, "").replace(/^https$/i.test(before) ? /[.,;]+$/ : /[^\w/]+$/, "");

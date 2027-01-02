@@ -114,6 +114,7 @@ import {
 import { Saver } from "../shared/saver";
 import { COMPUTER } from "../shared/system";
 import { Tooltip } from "../shared/Tooltip";
+import { SiteContext } from "../shared/urls";
 import { pageKey } from "../shared/useFilter";
 import { FilterDialog, type FilterTask } from "./FilterDialogs";
 import { FirstProjects } from "./FirstProjects";
@@ -1013,7 +1014,7 @@ function Window({ savers, session, isNew }: Props) {
   const isSidebarShown = isNarrow ? sidebar.isShownNarrow : sidebar.isShown;
   const FieldsPicker = fieldDialog?.isMain ? MainFieldsPicker : ListFieldsPicker;
   return (
-    <Contexts actions={actions} fields={fields} projects={projects}>
+    <Contexts actions={actions} fields={fields} projects={projects} site={session.site}>
       <div
         className={isSidebarShown && !isNarrow ? "app with-sidebar" : "app"}
         data-tabs={hasTabs || undefined}
@@ -1240,10 +1241,11 @@ interface ContextProps {
   fields: ListField[];
   /** The chosen ones. */
   projects: ProjectChoice[];
+  site: string | null;
   children: ReactNode;
 }
 
-function Contexts({ actions, fields, projects, children }: ContextProps) {
+function Contexts({ actions, fields, projects, site, children }: ContextProps) {
   const releases = useMemo(
     () => new Set(projects.flatMap(({ releases }) => releases.map(({ id }) => id))),
     [projects],
@@ -1251,7 +1253,9 @@ function Contexts({ actions, fields, projects, children }: ContextProps) {
   return (
     <ActionsContext value={actions}>
       <ListFieldsContext value={fields}>
-        <ReleasesContext value={releases}>{children}</ReleasesContext>
+        <ReleasesContext value={releases}>
+          <SiteContext value={site}>{children}</SiteContext>
+        </ReleasesContext>
       </ListFieldsContext>
     </ActionsContext>
   );

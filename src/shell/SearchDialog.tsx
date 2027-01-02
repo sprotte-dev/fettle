@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -14,9 +15,8 @@ import { actionKey, useActions, type Action } from "../shared/actions";
 import { isForTab } from "../shared/keys";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
-import { findQuery } from "../shared/urls";
+import { findQuery, findTarget, leadsTo } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
-import { findKey } from "./jira";
 
 /** More would push the issues out of sight. */
 const MOST_ACTIONS = 5;
@@ -46,14 +46,14 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
   const { opening, openWhenReady, cancelOpening } = useOpening(run);
 
-  const key = findKey(query, projects);
-  const jql = findQuery(query, site);
+  const { key, elsewhere } = findTarget(query, projects, site);
+  const jql = elsewhere ? undefined : findQuery(query, site);
   // Nothing contains a whole link.
-  const isOnlyQuery = jql !== undefined && !key;
-  const text = key && query.includes("://") ? key : isOnlyQuery ? "" : query.trim();
+  const isOnlyLink = elsewhere !== undefined || (jql !== undefined && !key);
+  const text = key && query.includes("://") ? key : isOnlyLink ? "" : query.trim();
   const { value: found, error } = useSaved({
     key: query,
-    read: async () => ({ query, issues: isOnlyQuery ? [] : await searchIssues(text) }),
+    read: async () => ({ query, issues: isOnlyLink ? [] : await searchIssues(text) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
   const jira = useJira(text, findInJira);
@@ -79,6 +79,14 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, context, query]);
   const choices: typeof matches = [];
+  if (elsewhere) {
+    choices.push({
+      id: "elsewhere",
+      name: "Open link in browser",
+      key: undefined,
+      choose: () => run(() => window.shell.tell(openUrl(elsewhere.url))),
+    });
+  }
   if (jql) {
     choices.push({
       id: "query",
@@ -220,6 +228,10 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
         {opening ? (
           <p className="jira-state" role={opening.error ? "alert" : "status"}>
             {opening.error ?? `Opening ${opening.name}`}
+          </p>
+        ) : elsewhere ? (
+          <p className="jira-state muted" role="status">
+            {leadsTo(elsewhere)}
           </p>
         ) : (
           text.length >= SHORTEST_QUERY && (

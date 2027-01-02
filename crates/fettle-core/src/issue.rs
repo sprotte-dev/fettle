@@ -479,26 +479,61 @@ impl Search {
     }
 }
 
-/// Finds the key of an issue in a text, such as a link to its page.
-pub fn find_key(text: &str) -> Option<String> {
+/// A link leads to this Jira site, which is not the one of the login.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("This link leads to another Jira site, {0}.")]
+pub struct OtherSite(pub String);
+
+/// Finds the key of an issue in a text, such as a link to its page. A link to another site than
+/// `site` leads to no issue here, even if there is one with the same key.
+pub fn find_key(text: &str, site: &str) -> Result<Option<String>, OtherSite> {
     // Prefer a linked issue, skipping site names that can look like keys.
     let mut key = None;
+    let mut elsewhere = None;
     for token in text.split_whitespace() {
+        let token = without_query(token);
         let mut parts = token.split("://");
-        let plain = parts.next().unwrap();
-        key = key.or_else(|| key_in(plain));
+        let mut before = parts.next().unwrap();
+        key = key.or_else(|| key_in(before));
         for link in parts {
-            let path = link.trim_start_matches(|c| !matches!(c, '/' | '?' | '#'));
-            // A query can contain keys, but leads to none of them.
-            let mut parts = path.split(['?', '&', '#']);
-            if let Some(linked) =
-                parts.find_map(|part| key_in(part).filter(|_| !part.starts_with("jql=")))
-            {
-                return Some(linked);
+            let end = link.find(['/', '?', '#']).unwrap_or(link.len());
+            let (address, path) = link.split_at(end);
+            let is_https = before.to_ascii_lowercase().ends_with("https");
+            let other = other_site(address, site).filter(|_| is_https);
+            match (key_in(path), other) {
+                (Some(_), Some(other)) => return Err(OtherSite(other)),
+                (Some(linked), None) => return Ok(Some(linked)),
+                (None, other) => elsewhere = elsewhere.or(other),
             }
+            before = link;
         }
     }
-    key
+    match (key, elsewhere) {
+        (None, Some(other)) => Err(OtherSite(other)),
+        (key, _) => Ok(key),
+    }
+}
+
+/// A JQL query in a link can contain keys and other links, but leads to none of them.
+fn without_query(token: &str) -> String {
+    let parts = token.split(['&', '#']).map(|part| {
+        if part.starts_with("jql=") {
+            ""
+        } else {
+            part.split_once("?jql=").map_or(part, |(before, _)| before)
+        }
+    });
+    parts.collect::<Vec<_>>().join("#")
+}
+
+/// The name of the Jira site at this address, unless it is `site`.
+fn other_site(address: &str, site: &str) -> Option<String> {
+    // Without punctuation that follows the address in a text.
+    let address = address.trim_end_matches(|letter: char| !letter.is_ascii_alphanumeric());
+    let url = Url::parse(&format!("https://{address}")).ok()?;
+    let origin = url.origin().ascii_serialization();
+    let is_other = url.host_str()?.ends_with(".atlassian.net") && origin != site;
+    is_other.then(|| origin.replace("https://", ""))
 }
 
 fn key_in(text: &str) -> Option<String> {
@@ -543,57 +578,24 @@ mod tests {
         assert!(found("kettle tea").is_empty());
     }
 
+    /// The window reads the same examples in `src/shared/urls.test.ts`.
     #[test]
-    fn finds_the_key_in_a_link() {
-        let link = "https://my-site.atlassian.net/jira/software/projects/TEA/boards/3?selectedIssue=TEA-12";
-
-        assert_eq!(find_key("tea-12"), Some("TEA-12".into()));
-        assert_eq!(
-            find_key("https://a.atlassian.net/browse/A_1B-7#top"),
-            Some("A_1B-7".into())
-        );
-        assert_eq!(find_key(link), Some("TEA-12".into()));
-        assert_eq!(
-            find_key("https://team-2.atlassian.net/browse/TEA-12"),
-            Some("TEA-12".into())
-        );
-        assert_eq!(find_key("https://team-2.atlassian.net"), None);
-        assert_eq!(
-            find_key("https://team-2.atlassian.net?selectedIssue=TEA-12"),
-            Some("TEA-12".into())
-        );
-        let site = "https://a.atlassian.net";
-        assert_eq!(
-            find_key(&format!("{site}/issues/?jql=key%20in%20(TEA-12)")),
-            None
-        );
-        assert_eq!(
-            find_key(&format!("{site}/browse/TEA-7?jql=key%20in%20(TEA-12)")),
-            Some("TEA-7".into())
-        );
-        assert_eq!(find_key("order tea"), None);
-        assert_eq!(find_key("well-known 12-3"), None);
-    }
-
-    #[test]
-    fn keeps_keys_around_bare_links_and_prefers_keys_in_the_link_itself() {
-        let site = "https://team-2.atlassian.net";
-        assert_eq!(
-            find_key(&format!("TEA-12 {site}")).as_deref(),
-            Some("TEA-12")
-        );
-        assert_eq!(
-            find_key(&format!("{site}\nTEA-12")).as_deref(),
-            Some("TEA-12")
-        );
-        assert_eq!(
-            find_key(&format!("{site} https://team-3.atlassian.net")),
-            None
-        );
-        assert_eq!(
-            find_key(&format!("TEA-12 {site}/browse/POT-7")).as_deref(),
-            Some("POT-7")
-        );
+    fn finds_the_issue_or_the_other_site_that_a_text_leads_to() {
+        #[derive(Deserialize)]
+        struct Example {
+            text: String,
+            key: Option<String>,
+            elsewhere: Option<String>,
+        }
+        let examples = include_str!("../tests/fixtures/links.json");
+        for example in serde_json::from_str::<Vec<Example>>(examples).unwrap() {
+            let expected = match example.elsewhere {
+                Some(site) => Err(OtherSite(site)),
+                None => Ok(example.key),
+            };
+            let found = find_key(&example.text, "https://tea.atlassian.net");
+            assert_eq!(found, expected, "{}", example.text);
+        }
     }
 
     #[test]

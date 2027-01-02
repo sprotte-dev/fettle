@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import * as commands from "../backend";
 import type { Choice, CreateForm, FieldType, Issue, NewIssue, Release } from "../backend";
 import { toDay } from "../shared/dates";
 import {
@@ -446,6 +447,36 @@ test("adds several issues with the keyboard, but none twice", async () => {
     expect(backend.requests).toEqual([adding("4", "Winter"), adding("9", "Winter")]),
   );
   await waitFor(() => expect(backend.lists["release:Winter"]).toEqual(["1", "2", "3", "4", "9"]));
+});
+
+test("a release gets no issue from a link to another site", async () => {
+  backend.projects = backend.projects.map((project) => ({ ...project, key: "DEMO" }));
+  backend.issues = ISSUES.map((issue) => inProject("1", issue));
+  const askJira = vi.spyOn(commands, "findInJira");
+  const user = await openRelease("Winter");
+  await user.click(main().getByRole("button", { name: "Add issues" }));
+  const dialog = await sheet("Add issues to Winter");
+  const paste = async (text: string) => {
+    await user.clear(dialog.getByRole("combobox"));
+    await user.paste(text);
+  };
+
+  await paste("https://pot.atlassian.net/browse/DEMO-4");
+  await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await user.keyboard("{Enter}");
+  expect(dialog.queryByRole("option")).toBeNull();
+
+  for (const text of [
+    "https://example.atlassian.net.example.com/browse/DEMO-4",
+    "https://example.atlassian.net/browse/DEMO-4",
+    "DEMO-4",
+  ]) {
+    await paste(text);
+    await dialog.findByRole("option", { name: "DEMO-4 Label the tea tins" });
+  }
+  await waitFor(() => expect(askJira).toHaveBeenCalled());
+  expect(askJira.mock.calls.every(([query]) => query === "DEMO-4")).toBe(true);
+  expect(backend.requests).toEqual([]);
 });
 
 test("waits for the issue whose key was typed, and offers a refused one again", async () => {

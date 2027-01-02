@@ -675,6 +675,24 @@ test("keeps the calendar and its selection within four-digit years", async () =>
   );
 });
 
+test("a link to another site is no parent, and the picker says why", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Shift>}p{/Shift}");
+  const dialog = within(await screen.findByRole("dialog", { name: "Change parent of DEMO-2" }));
+  await user.paste("https://pot.atlassian.net/browse/DEMO-4");
+  await dialog.findByText("This link leads to another Jira site, pot.atlassian.net.");
+  await user.keyboard("{Enter}");
+  expect(dialog.queryByRole("option")).toBeNull();
+
+  // A lookalike and the own site find nothing either, as before, but not for this reason.
+  for (const site of ["example.atlassian.net.example.com", "example.atlassian.net"]) {
+    await user.clear(dialog.getByRole("combobox"));
+    await user.paste(`https://${site}/browse/DEMO-4`);
+    await dialog.findByText("No saved issue of this project fits");
+  }
+  expect(backend.requests).toEqual([]);
+});
+
 test("finds a parent and removes it again", async () => {
   const user = await renderApp();
 

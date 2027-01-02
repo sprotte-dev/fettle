@@ -1,3 +1,4 @@
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   useEffect,
   useId,
@@ -11,7 +12,7 @@ import { checkQuery } from "../backend";
 import { ACTIONS, isActionKey, useActions } from "../shared/actions";
 import { isComposing } from "../shared/keys";
 import { tip } from "../shared/Tooltip";
-import { findQuery } from "../shared/urls";
+import { asOtherSite, findQuery, leadsTo, type OtherSite } from "../shared/urls";
 import "./QueryBar.css";
 
 interface Props {
@@ -47,6 +48,8 @@ export function QueryBar({
   const errorId = useId();
   const { shell } = useActions();
   const [refusal, setRefusal] = useState<string>();
+  /** What the user wanted to run instead of a query. */
+  const [elsewhere, setElsewhere] = useState<OtherSite>();
   const [isChecking, setChecking] = useState(false);
   /** What Jira has not answered yet. An answer to anything else comes too late. */
   const awaited = useRef<{ query: string }>(undefined);
@@ -54,7 +57,7 @@ export function QueryBar({
     awaited.current = request;
     setChecking(request !== undefined);
   }
-  const error = refusal ?? syncError;
+  const error = elsewhere ? leadsTo(elsewhere) : (refusal ?? syncError);
 
   useEffect(
     () => () => {
@@ -73,6 +76,9 @@ export function QueryBar({
   }, [jql, shell, textField]);
 
   async function run() {
+    const other = asOtherSite(text, props.site);
+    setElsewhere(other);
+    if (other) return;
     const query = findQuery(text, props.site) ?? text.trim();
     if (!query || awaited.current?.query === query) return;
     onChange(query);
@@ -135,6 +141,11 @@ export function QueryBar({
       {error !== undefined && (
         <p id={errorId} role="alert">
           {error}
+          {elsewhere && (
+            <button type="button" onClick={() => shell.tell(openUrl(elsewhere.url))}>
+              Open link in browser
+            </button>
+          )}
         </p>
       )}
     </div>

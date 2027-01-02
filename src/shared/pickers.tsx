@@ -1,5 +1,5 @@
 // What the user can choose for a field of an issue.
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   assignablePeople,
   listLabels,
@@ -15,6 +15,7 @@ import { DayPicker } from "./DayPicker";
 import { findChoices, Picker, type Choice } from "./Picker";
 import type { Anchor } from "./Popover";
 import { saveEdit, useAccount, useSaved } from "./saved";
+import { findTarget, leadsTo, SiteContext } from "./urls";
 
 export interface PickerProps {
   /**
@@ -260,6 +261,7 @@ interface ParentChoicesProps {
 export function ParentChoices(props: ParentChoicesProps) {
   const { label, anchor, search, current, error, isBusy, onChoose, onClose } = props;
   const [query, setQuery] = useState("");
+  const { elsewhere } = findTarget(query, [], use(SiteContext));
   const { shown, error: searchError } = useIssueChoices(query, () => search(query));
 
   const parents = shown?.issues
@@ -286,7 +288,7 @@ export function ParentChoices(props: ParentChoicesProps) {
         props.onQuery?.();
         setQuery(query);
       }}
-      error={searchError ?? error}
+      error={elsewhere ? leadsTo(elsewhere) : (searchError ?? error)}
       empty="No saved issue of this project fits"
       isBusy={isBusy}
       onChoose={(parent) => {
