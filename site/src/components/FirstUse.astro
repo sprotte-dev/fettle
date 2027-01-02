@@ -5,6 +5,8 @@ import StepDrawing from "./StepDrawing.astro";
 const BUILD = `git clone https://github.com/sprotte-dev/fettle
 cd fettle
 bun run install-app`;
+const BUILD_ON_WINDOWS = `bun install
+bunx tauri dev`;
 ---
 
 <section class="first" id="first-use" aria-labelledby="first-title">
@@ -22,26 +24,36 @@ bun run install-app`;
   <div class="build">
     <h3>Download it</h3>
     <p>
-      Download{" "}
+      On a Mac, download{" "}
       <a href="https://github.com/sprotte-dev/fettle/releases/latest/download/Fettle.dmg">
         Fettle.dmg
       </a>
-      , open it and drag Fettle into Applications. It needs macOS 26 or later, on a Mac with Apple
-      Silicon or Intel.
+      , open it and drag Fettle into Applications. It needs macOS 26 or later and runs on Apple
+      Silicon and Intel.
     </p>
     <p>
       Open Fettle. When macOS refuses, choose "Done". Then open System Settings, Privacy &amp;
       Security, scroll down and choose "Open Anyway" next to Fettle. This is only needed once.
     </p>
+    <p>
+      On Windows, get Fettle from the{" "}
+      <a href="https://apps.microsoft.com/detail/9PGSWXTK05VQ">Microsoft Store</a>, which also
+      installs the updates. It needs Windows 10 or later.
+    </p>
   </div>
   <div class="build">
     <h3>Build it yourself</h3>
     <p>
-      You need a Mac with <a href="https://rustup.rs">Rust</a>, <a href="https://bun.sh">Bun</a> and
+      On a Mac, you need <a href="https://rustup.rs">Rust</a>, <a href="https://bun.sh">Bun</a> and
       the Xcode Command Line Tools. The last line builds Fettle and puts it into your Applications
       folder.
     </p>
     <pre tabindex="0"><code>{BUILD}</code></pre>
+    <p>
+      On Windows, you need Rust with the Visual Studio C++ build tools, and Bun. Use these two lines
+      instead of the last one. They start Fettle without installing it.
+    </p>
+    <pre tabindex="0"><code>{BUILD_ON_WINDOWS}</code></pre>
   </div>
   <ol class="steps">
     <li>
@@ -49,7 +61,8 @@ bun run install-app`;
       <h3>1. Log in</h3>
       <p>
         Fettle asks for your Jira site, your email and an Atlassian API token (the kind without
-        scopes). It keeps the login in your Mac's Keychain.
+        scopes). It keeps the login in the Keychain of your Mac or in the Windows Credential
+        Manager.
       </p>
     </li>
     <li>
@@ -65,8 +78,8 @@ bun run install-app`;
       <StepDrawing art={filling()} label="The store of Fettle, connected to Jira Cloud" />
       <h3>3. Let it fill</h3>
       <p>
-        Fettle saves the issues on your Mac and keeps them up to date. From then on you can read,
-        search and change them with or without a connection.
+        Fettle saves the issues on your computer and keeps them up to date. From then on you can
+        read, search and change them with or without a connection.
       </p>
     </li>
   </ol>

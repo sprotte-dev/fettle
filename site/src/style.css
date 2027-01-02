@@ -275,6 +275,7 @@ svg {
   font-weight: 650;
   line-height: 1.12;
   letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 .lead {
   max-width: 27em;
@@ -578,6 +579,9 @@ main > .first {
     monospace;
   color: var(--paper);
   background: var(--ink);
+}
+.build pre + p {
+  margin-top: 18px;
 }
 .build code {
   overflow-wrap: normal;
