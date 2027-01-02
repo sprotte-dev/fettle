@@ -448,15 +448,16 @@ impl Store {
     }
 
     /// Makes this the account that Fettle works with. What the user has made with it is there at
-    /// once, the first sync loads the rest.
+    /// once, the first sync loads the rest. Returns the other account that this has left.
     pub(crate) fn enter_account(
         &mut self,
         account: &str,
         site: &str,
         user: &Person,
-    ) -> Result<(), StoreError> {
+    ) -> Result<Option<String>, StoreError> {
         let transaction = self.write()?;
-        if sync_state(&transaction)?.is_none_or(|state| state.account != account) {
+        let saved = sync_state(&transaction)?.map(|state| state.account);
+        if saved.as_deref() != Some(account) {
             forget_jira(&transaction)?;
             let state = SyncState {
                 account: account.to_owned(),
@@ -467,18 +468,21 @@ impl Store {
             };
             save_sync_state(&transaction, &state)?;
         }
-        Ok(transaction.commit()?)
+        transaction.commit()?;
+        Ok(saved.filter(|saved| saved != account))
     }
 
     /// Clears everything that was loaded from Jira. What the user has made stays for when they
-    /// log in to this account again.
-    pub(crate) fn leave_account(&mut self) -> Result<(), StoreError> {
+    /// log in to this account again. Returns which one it was.
+    pub(crate) fn leave_account(&mut self) -> Result<Option<String>, StoreError> {
         let transaction = self.write()?;
+        let saved = sync_state(&transaction)?.map(|state| state.account);
         forget_jira(&transaction)?;
         // They contain what others have written.
         inbox::forget_inbox(&transaction)?;
         transaction.execute("DELETE FROM sync", [])?;
-        Ok(transaction.commit()?)
+        transaction.commit()?;
+        Ok(saved)
     }
 
     /// Keeps other Fettle processes from sending the same changes until the file is closed. This

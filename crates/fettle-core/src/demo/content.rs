@@ -366,7 +366,8 @@ pub fn attach(
 
 /// Puts the files where downloads would be.
 pub(super) fn fill(files: &Cache) -> Result<(), FileError> {
-    files.forget_others(None);
+    // The next start tries again what Windows keeps.
+    files.forget(ACCOUNT);
     for (id, name) in FILES {
         for (size, picture) in [(Size::Full, PICTURE), (Size::Small, (96, 60))] {
             if size == Size::Small && !is_image("", name) {

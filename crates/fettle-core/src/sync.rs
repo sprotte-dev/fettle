@@ -48,6 +48,7 @@ pub struct Syncer {
     jira: JiraClient,
     /// Whose data was saved when we loaded the login or last applied a sync.
     saved_account: Option<String>,
+    left_account: Option<String>,
     store: Store,
     changed: Changed,
     /// Hears what is different while more changes still have to be sent.
@@ -78,6 +79,7 @@ impl Syncer {
         Ok(Self {
             jira: JiraClient::new(credentials)?,
             saved_account: store.sync_state()?.map(|state| state.account),
+            left_account: None,
             store,
             changed: Changed::default(),
             on_progress: None,
@@ -145,6 +147,12 @@ impl Syncer {
     /// What is different since the last call, even if something failed meanwhile.
     pub fn take_changed(&mut self) -> Changed {
         mem::take(&mut self.changed)
+    }
+
+    /// The account whose data a sync has replaced since the last call, because the login was for
+    /// another one. The caller has to remove its files, even if something failed meanwhile.
+    pub fn take_left_account(&mut self) -> Option<String> {
+        self.left_account.take()
     }
 
     /// Sending many changes takes minutes. With this, the window does not have to wait for the last

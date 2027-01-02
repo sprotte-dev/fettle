@@ -166,19 +166,25 @@ async fn loads_full_issues_beyond_the_first_search_page() {
 #[tokio::test]
 async fn starts_over_for_another_account() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
-    setup.syncer().sync().await.unwrap();
+    let mut syncer = setup.syncer();
+    syncer.sync().await.unwrap();
+    syncer.sync().await.unwrap();
+    assert_eq!(syncer.take_left_account(), None);
     let first = setup.store().sync_state().unwrap().unwrap();
 
     setup.change(|jira| {
         jira.user = Some(SAM);
         jira.issues = vec![mine(3), lists::someone_elses(2)];
     });
-    setup.syncer().sync().await.unwrap();
+    let mut syncer = setup.syncer();
+    syncer.sync().await.unwrap();
 
     assert_eq!(setup.jira().full_searches, ["assignee = currentUser()"]);
     let second = setup.store().sync_state().unwrap().unwrap();
     assert_eq!(second.user.id, SAM);
     assert_ne!(second.account, first.account);
+    assert_eq!(syncer.take_left_account(), Some(first.account));
+    assert_eq!(syncer.take_left_account(), None);
     assert_eq!(setup.saved_ids(), ["2"]);
     assert_eq!(lists::ids(&setup, &ListId::Mine), ["2"]);
 }

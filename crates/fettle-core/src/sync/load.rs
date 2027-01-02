@@ -119,6 +119,7 @@ impl Syncer {
         mine.retain(|id| known.contains(id));
         in_sprint.retain(|id| known.contains(id));
 
+        let left = self.saved_account.clone().filter(|saved| *saved != account);
         let applied = self.store.apply(&Update {
             issues,
             mine,
@@ -132,6 +133,7 @@ impl Syncer {
             },
         })?;
         self.changed.extend(applied);
+        self.left_account = left.or(self.left_account.take());
         self.restore_at = restore_at;
         Ok(())
     }

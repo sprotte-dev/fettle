@@ -227,12 +227,21 @@ impl Cache {
         deleted.filter(|place| !remove_place(place)).count() == 0
     }
 
-    /// Removes the files of every account except this one.
-    pub fn forget_others(&self, account: Option<&str>) {
-        let kept = account.map(folder_name).map(std::ffi::OsString::from);
+    /// Removes the files of an account that the user has left. Returns `false` when Windows keeps one,
+    /// which `remove_deleted` and `forget_unknown` try again.
+    pub fn forget(&self, account: &str) -> bool {
+        let name = folder_name(account);
         let accounts = self.accounts().chain(self.temporary_accounts());
-        // What is left goes the next time.
-        remove_accounts(accounts.filter(|folder| folder.file_name() != kept.as_deref()));
+        remove_accounts(accounts.filter(|folder| folder.ends_with(&name)))
+    }
+
+    /// Removes the files of all accounts but the known ones, in case `forget` could not finish or
+    /// never ran. Returns the same as `forget`.
+    pub fn forget_unknown(&self, known: &[String]) -> bool {
+        let known: Vec<_> = known.iter().map(|account| folder_name(account)).collect();
+        let accounts = self.accounts().chain(self.temporary_accounts());
+        let is_known = |folder: &PathBuf| known.iter().any(|name| folder.ends_with(name));
+        remove_accounts(accounts.filter(|folder| !is_known(folder)))
     }
 
     fn accounts(&self) -> impl Iterator<Item = PathBuf> {
@@ -710,12 +719,34 @@ mod tests {
             .unwrap();
         assert_eq!(cache.find("me b.net", "../1", Size::Full).unwrap(), other);
         let on_its_way = unfinished(&cache, "tea");
-        cache.forget_others(Some("me a.net"));
+        assert!(cache.forget("me b.net"));
         assert_eq!(cache.find("me a.net", "../1", Size::Full), Some(path));
         assert!(!other.exists());
         assert!(on_its_way.exists());
-        cache.forget_others(None);
+        assert!(cache.forget("me a.net"));
         assert_eq!(cache.find("me a.net", "../1", Size::Full), None);
+        assert!(on_its_way.exists());
+    }
+
+    #[test]
+    fn only_known_accounts_keep_their_files_at_the_start() {
+        let (_folder, cache) = cache();
+        let keep = |most_bytes, account| {
+            let file = unfinished(&cache, "12345");
+            let kept = cache.keep_within(most_bytes, &file, account, "1", Size::Full, "tea.pdf");
+            kept.unwrap()
+        };
+        let keep_both = |account| [keep(100, account), keep(4, account)];
+        let [first, second, left] = ["me a.net", "me b.net", "me c.net"].map(keep_both);
+        let on_its_way = unfinished(&cache, "tea");
+
+        let known = ["me a.net", "me b.net", "me d.net"].map(str::to_owned);
+        assert!(cache.forget_unknown(&known));
+        assert!(first.iter().chain(&second).all(|file| file.exists()));
+        assert!(left.iter().all(|file| !file.exists()));
+
+        assert!(cache.forget_unknown(&[]));
+        assert!(first.iter().chain(&second).all(|file| !file.exists()));
         assert!(on_its_way.exists());
     }
 
@@ -773,7 +804,8 @@ mod tests {
         let other = unfinished(&cache, "tea");
         let other = cache.keep_within(3, &other, "me", "2", Size::Full, "tea.txt");
         other.unwrap();
-        cache.forget_others(None);
+        assert!(!cache.forget("me"));
+        assert!(!cache.forget_unknown(&[]));
         assert_eq!(cache.find("me", "1", Size::Full), None);
         drop(open);
         // The next start knows nothing but the folder.
@@ -781,6 +813,8 @@ mod tests {
         assert_eq!(cache.find("me", "1", Size::Full), None);
         assert!(cache.remove_deleted());
         assert!(!path.parent().unwrap().exists());
+        assert!(cache.forget_unknown(&[]));
+        assert!(!cache.folder.join("me").exists());
     }
 
     #[test]
@@ -827,20 +861,21 @@ mod tests {
                 .keep_within(5, &file, account, id, Size::Full, "tea.pdf")
                 .unwrap()
         };
-        let small = keep("me", "1", "12345");
-        let large = keep("me", "2", "123456");
-        let other = keep("other", "2", "654321");
+        // The same user on two sites, which can use the same IDs.
+        let small = keep("me a.net", "1", "12345");
+        let large = keep("me a.net", "2", "123456");
+        let other = keep("me b.net", "2", "654321");
         cache.remove_unfinished();
-        assert_eq!(cache.find("me", "1", Size::Full), Some(small));
-        assert_eq!(cache.find("me", "2", Size::Full), None);
+        assert_eq!(cache.find("me a.net", "1", Size::Full), Some(small));
+        assert_eq!(cache.find("me a.net", "2", Size::Full), None);
         assert!(large.ends_with("tea.pdf"));
         assert!(fs::metadata(&large).unwrap().permissions().readonly());
         assert!(is_quarantined(&large));
         let copy = save_copy(&large, folder.path(), "tea.pdf").unwrap();
-        cache.forget_others(Some("me"));
+        assert!(cache.forget("me b.net"));
         assert!(!other.exists());
         assert_eq!(fs::read(&large).unwrap(), b"123456");
-        cache.forget_others(None);
+        assert!(cache.forget("me a.net"));
         assert!(!large.exists());
         assert_eq!(fs::read(folder.path().join(copy)).unwrap(), b"123456");
     }
@@ -848,22 +883,24 @@ mod tests {
     #[test]
     fn removes_the_files_that_were_not_needed_for_the_longest_time() {
         let (_folder, cache) = cache();
+        // The limit is one for all accounts together.
+        let account = |id: &str| if id == "2" { "me b.net" } else { "me a.net" };
         let keep = |id: &str| {
             let file = unfinished(&cache, "12345");
             cache
-                .keep_within(10, &file, "me", id, Size::Full, "a.txt")
+                .keep_within(10, &file, account(id), id, Size::Full, "a.txt")
                 .unwrap()
         };
         for (id, age) in [("1", 20), ("2", 30)] {
             let time = SystemTime::now() - Duration::from_secs(age);
             set_modified(&keep(id), time).unwrap();
         }
-        let is_there = |id: &str| cache.place("me", id, Size::Full).exists();
+        let is_there = |id: &str| cache.place(account(id), id, Size::Full).exists();
 
         keep("3");
         assert!(is_there("1") && !is_there("2") && is_there("3"));
 
-        cache.find("me", "1", Size::Full).unwrap();
+        cache.find(account("1"), "1", Size::Full).unwrap();
         keep("4");
         assert!(is_there("1") && !is_there("3") && is_there("4"));
     }

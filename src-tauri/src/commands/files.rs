@@ -291,29 +291,49 @@ async fn download(
             "picture",
         ),
     };
-    let path = downloaded
-        .and_then(|()| {
-            // A deleted file must not come back.
-            let kept = cache.unless_deleted(deletions, login.account(), id, || {
-                cache.keep(&unfinished, login.account(), id, size, name)
-            });
-            kept.transpose().map_err(TransferError::from)
-        })
-        .inspect_err(|error| log::failed("Loading a file", error))
-        .map_err(text)
-        .and_then(|kept| kept.ok_or(NOT_ATTACHED.into()));
+    let keep = || {
+        downloaded
+            .and_then(|()| {
+                // A deleted file must not come back.
+                let kept = cache.unless_deleted(deletions, login.account(), id, || {
+                    cache.keep(&unfinished, login.account(), id, size, name)
+                });
+                kept.transpose().map_err(TransferError::from)
+            })
+            .inspect_err(|error| log::failed("Loading a file", error))
+            .map_err(text)
+            .and_then(|kept| kept.ok_or(NOT_ATTACHED.into()))
+    };
+    let path = unless_left(&cache, &store, login.account(), keep);
     if path.is_err() {
         // There may be nothing.
-        let _ = fs::remove_file(unfinished);
-    }
-    // The user can have left the account meanwhile, and its files with it.
-    let state = store.with(|store| store.sync_state())?;
-    let account = state.map(|state| state.account);
-    if account.as_deref() != Some(login.account()) {
-        cache.forget_others(account.as_deref());
-        return Err(OTHER_ACCOUNT.to_owned());
+        let _ = fs::remove_file(&unfinished);
     }
     path
+}
+
+/// Keeps a download, unless the user has left the account meanwhile. Its other files are gone then, so
+/// a late one has to go as well.
+fn unless_left(
+    cache: &Cache,
+    store: &LocalStore,
+    account: &str,
+    keep: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<PathBuf, String> {
+    let is_current = || {
+        let state = store.with(|store| store.sync_state())?;
+        Ok::<_, String>(state.is_some_and(|state| state.account == account))
+    };
+    // Before, because a late file must not push out those of another account. After, because the
+    // user can leave while it is kept.
+    if is_current()? {
+        let path = keep();
+        if is_current()? {
+            return path;
+        }
+    }
+    cache.forget(account);
+    Err(OTHER_ACCOUNT.to_owned())
 }
 
 fn text(error: impl ToString) -> String {
@@ -449,6 +469,23 @@ pub fn finish_deletions(app: &AppHandle) {
             tokio::time::sleep(DELETION_PAUSE).await;
         }
     });
+}
+
+/// Removes the files of an account that the user has left.
+pub fn forget_account(app: &AppHandle, account: &str) {
+    if !app.state::<Files>().cache.forget(account) {
+        finish_deletions(app);
+    }
+}
+
+/// Removes what is left of earlier accounts. Without the database, nobody knows which ones those are.
+pub fn forget_unknown_accounts(app: &AppHandle) {
+    let state = app.state::<LocalStore>().with(|store| store.sync_state());
+    let Ok(state) = state else { return };
+    let known: Vec<_> = state.into_iter().map(|state| state.account).collect();
+    if !app.state::<Files>().cache.forget_unknown(&known) {
+        finish_deletions(app);
+    }
 }
 
 /// Prepares to receive a file from the window, which only knows its content and not where it is.
@@ -645,8 +682,64 @@ pub async fn find_attached_picture(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fettle_core::jira::JiraError;
+    use fettle_core::{
+        issue::Person,
+        jira::JiraError,
+        store::{Store, SyncState, Update},
+    };
     use serde_json::json;
+
+    #[test]
+    fn a_download_that_ends_after_its_account_was_left_removes_only_its_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let cache = Cache::new(folder.path().join("files"));
+        let store = Store::open(&folder.path().join("test.db")).unwrap();
+        let store = LocalStore(Mutex::new(Some(store)));
+        // The same user on two sites, which can use the same IDs.
+        let [left, current] = ["me a.net", "me b.net"];
+        let enter = |account: &str| {
+            let state = SyncState {
+                account: account.into(),
+                site: "https://demo.atlassian.net".into(),
+                user: Person {
+                    id: "me".into(),
+                    name: "Me".into(),
+                    picture: None,
+                },
+                synced: Default::default(),
+                fully_synced: Default::default(),
+            };
+            let update = Update {
+                issues: Vec::new(),
+                mine: Vec::new(),
+                in_sprint: Vec::new(),
+                state,
+            };
+            store.with(|store| store.apply(&update)).unwrap();
+        };
+        let keep = |account| {
+            let file = cache.unfinished().unwrap();
+            fs::write(&file, "tea").unwrap();
+            let kept = cache.keep(&file, account, "1", Size::Full, "tea.txt");
+            kept.unwrap()
+        };
+        let other = keep(current);
+
+        enter(left);
+        let kept = unless_left(&cache, &store, left, || Ok(keep(left))).unwrap();
+        assert!(kept.exists());
+
+        let leaving = unless_left(&cache, &store, left, || {
+            enter(current);
+            Ok(keep(left))
+        });
+        assert_eq!(leaving, Err(OTHER_ACCOUNT.into()));
+        assert!(!kept.exists());
+        // It does not even make space for itself.
+        let late = unless_left(&cache, &store, left, || panic!("nothing is kept"));
+        assert_eq!(late, Err(OTHER_ACCOUNT.into()));
+        assert_eq!(cache.find(current, "1", Size::Full), Some(other));
+    }
 
     #[test]
     fn keeps_an_unclear_upload_distinct_from_a_refusal_in_the_window() {
