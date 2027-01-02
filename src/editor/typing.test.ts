@@ -548,8 +548,16 @@ test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes"
   expect(paste()).toContain("only-here");
   view.destroy();
   account = "there";
-  expect(paste()).toMatch(new RegExp(`List".*${words}`));
-  expect(JSON.stringify(content())).not.toContain("only-here");
+  const other = paste();
+  expect(other).toMatch(new RegExp(`List".*${words}`));
+  expect(other).not.toContain("only-here");
+  view.destroy();
+  // After another copy, no name is known any more, and each new list gets its own ID.
+  start();
+  view.serializeForClipboard(view.state.doc.slice(0));
+  view.destroy();
+  const names: string[] = html.match(/[\da-f-]{36}/g)!;
+  expect(names.filter((name) => paste().includes(name))).toEqual([]);
 });
 
 test("parts of two items keep the hidden attributes of their list", () => {

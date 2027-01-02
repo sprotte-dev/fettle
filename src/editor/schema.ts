@@ -62,9 +62,9 @@ export function rememberCopy(slice: Slice, source: keyof typeof copies, account:
     const named = extra && { copied: nameOf(extra) };
     // ProseMirror can also render the block, which then asks for the name.
     if (named) names.set(named, named.copied);
-    const name = localId && newId();
-    if (name) copy.values.set(name, localId);
-    return { ...attrs, extra: named, localId: name };
+    const id = localId && { copied: newId() };
+    if (id) copy.values.set(id.copied, localId);
+    return { ...attrs, extra: named, localId: id };
   };
   const hidden = changeAround(content, hide, Math.min(openStart, openEnd) - 1);
   return new Slice(hidden, openStart, openEnd);
@@ -86,10 +86,12 @@ function changeAround(content: Fragment, change: (attrs: Attrs) => Attrs, depth:
 
 /** Gives the blocks around a pasted part their attributes back, if their names are known here. */
 export function restoreAround({ content, openStart, openEnd }: Slice) {
+  const known = (value: { copied?: string } | null | undefined, empty: unknown) =>
+    value?.copied === undefined ? value : (valueOf(value.copied) ?? empty);
   const restore = ({ extra, localId, ...attrs }: Attrs) => ({
     ...attrs,
-    extra: extra?.copied === undefined ? extra : (valueOf(extra.copied) ?? null),
-    localId: valueOf(localId) ?? localId,
+    extra: known(extra, null),
+    localId: known(localId, ""),
   });
   return new Slice(changeAround(content, restore, openStart), openStart, openEnd);
 }
