@@ -1,6 +1,13 @@
 //! Which Fettle this is. The installed app and versions in development keep separate data.
 
 use std::{env, path::PathBuf};
+#[cfg(target_os = "linux")]
+use std::{
+    fs::{self, DirBuilder, Permissions},
+    io,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::Path,
+};
 
 #[cfg(windows)]
 use windows_sys::Win32::{
@@ -63,6 +70,25 @@ fn data_folder() -> PathBuf {
 #[cfg(target_os = "linux")]
 fn cache_folder() -> PathBuf {
     xdg_folder("XDG_CACHE_HOME", ".cache").join(ID)
+}
+
+/// Keeps other users of the computer out of both folders. On a Mac and on Windows, the system already
+/// does. Has to run before anything else, such as the web view, creates them.
+#[cfg(target_os = "linux")]
+pub fn protect_folders() -> io::Result<()> {
+    make_private(&data_folder())?;
+    make_private(&cache_folder())
+}
+
+/// Folders above it that exist already belong to all apps and stay as they are.
+#[cfg(target_os = "linux")]
+fn make_private(folder: &Path) -> io::Result<()> {
+    const ONLY_USER: u32 = 0o700;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(ONLY_USER)
+        .create(folder)?;
+    fs::set_permissions(folder, Permissions::from_mode(ONLY_USER))
 }
 
 /// Not the roaming folder, which Windows can copy to other computers while the database is open.
@@ -138,6 +164,28 @@ mod tests {
         };
         assert!(normal.ends_with(format!("{folder}{ID}/files")));
         assert!(!normal.starts_with(&demo) && !demo.starts_with(&normal));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn other_users_cannot_look_into_the_folders() {
+        let mode = |folder: &Path| folder.metadata().unwrap().permissions().mode() & 0o777;
+        let home = tempfile::tempdir().unwrap();
+        let shared = home.path().join("share");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, Permissions::from_mode(0o755)).unwrap();
+
+        let new = shared.join("new");
+        make_private(&new).unwrap();
+        let old = shared.join("old");
+        fs::create_dir(&old).unwrap();
+        fs::set_permissions(&old, Permissions::from_mode(0o755)).unwrap();
+        make_private(&old).unwrap();
+
+        assert_eq!(
+            [&new, &old, &shared].map(|folder| mode(folder)),
+            [0o700, 0o700, 0o755]
+        );
     }
 
     #[cfg(target_os = "linux")]

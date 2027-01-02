@@ -126,6 +126,9 @@ fn bus_name(id: &str) -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(not(feature = "measure")) {
+        // If it fails, opening the database says what is wrong with the folder.
+        #[cfg(target_os = "linux")]
+        let _ = fettle_core::app::protect_folders();
         report::start_log();
     }
     let builder = tauri::Builder::default();

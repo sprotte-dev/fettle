@@ -45,13 +45,13 @@ Windows only installs a package with a signature. To try one without the Store, 
 
 ## Linux
 
-Nobody gets Fettle for Linux yet, but it builds and runs there, and CI keeps it that way. Besides Rust and Bun, it needs `build-essential`, `pkg-config` and `libwebkit2gtk-4.1-dev` (the names on Debian and Ubuntu). Then `bun run app` and `bun run demo` work as on the Mac. `fettle-core` and `fettle-cli` need none of these libraries:
+Nobody gets Fettle for Linux yet, but it builds and runs there, and CI keeps it that way. Besides Rust and Bun, it needs `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev` and `lsof` (the names on Debian and Ubuntu). Then `bun run app` and `bun run demo` work as on the Mac. `fettle-core` and `fettle-cli` need none of these libraries:
 
 ```sh
 cargo test -p fettle-core -p fettle-cli
 ```
 
-The data is in `~/.local/share` and `~/.cache`, or where `XDG_DATA_HOME` and `XDG_CACHE_HOME` say. The login needs a desktop with a keyring, such as GNOME Keyring or KWallet. Without one, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`. What is missing is in the [plan](../PLAN.md#linux).
+The data is in `~/.local/share` and `~/.cache`, or where `XDG_DATA_HOME` and `XDG_CACHE_HOME` say. Only the user can read it. The login needs a desktop with a keyring, such as GNOME Keyring or KWallet. Without one, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`. What is missing is in the [plan](../PLAN.md#linux).
 
 ## Updates
 

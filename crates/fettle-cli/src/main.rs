@@ -45,6 +45,8 @@ async fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<(), Box<dyn Error>> {
+    #[cfg(target_os = "linux")]
+    app::protect_folders()?;
     match command {
         Command::Login => login().await,
         Command::Fetch => fetch().await,
