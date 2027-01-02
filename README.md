@@ -3,6 +3,7 @@
   <h1>Fettle</h1>
   <p>A fast, keyboard-driven Mac app for Jira Cloud. Free and open source.</p>
   <p><a href="https://fettle.sprotte.dev">fettle.sprotte.dev</a></p>
+  <p><a href="https://fettle.sprotte.dev/demo/">Try it in your browser</a> with made-up data.</p>
 </div>
 
 <picture>
