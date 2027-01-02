@@ -56,8 +56,8 @@ export function emptiedIn({ emptied }: Draft, { defaults }: CreateForm) {
 }
 
 /** Pictures can only follow once there is an issue. Until then, an empty line is in their place. */
-const withoutPictures = (text: Draft["description"]) =>
-  text && replaceWaiting(text, () => ({ type: "paragraph" }));
+export const withoutPictures = (text: Draft["description"]) =>
+  trim(text && replaceWaiting(text, () => ({ type: "paragraph" })));
 
 /**
  * What Jira gets, and what has to be different before, by the ID of the field. The draft already
@@ -71,7 +71,7 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
     project,
     kind: { id: type.id, name: type.name, isSubtask: type.isSubtask },
     summary,
-    description: has("description") ? trim(withoutPictures(draft.description)) : null,
+    description: has("description") ? withoutPictures(draft.description) : null,
     assignee: has("assignee") ? assignee : null,
     priority: has("priority") ? priority : null,
     labels: has("labels") ? labels : [],

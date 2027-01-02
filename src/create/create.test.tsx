@@ -1110,6 +1110,21 @@ test("keeps the pictures while the new issue is lost", async () => {
   await user.click(await screen.findByRole("button", { name: "Look for it" }));
   await waitFor(() => expect(descriptions()).toHaveLength(1));
   expect(backend.attached).toHaveLength(1);
+  // Someone else can have changed the description in the meantime.
+  const { description: value } = backend.requests[0] as NewIssue;
+  expect(backend.before).toEqual([{ field: "description", value }]);
+});
+
+test("attaches no picture when its text cannot become an unfinished description", async () => {
+  backend.onCreate = () => {
+    backend.draftError = "The disk is full.";
+    return { result: "created", key: "DEMO-9", id: "9" };
+  };
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByText(/Created DEMO-9, but without its pictures\./);
+  expect(backend.attached).toEqual([]);
 });
 
 test("attaches no picture when the new issue turns out to have customers", async () => {

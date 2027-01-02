@@ -7,6 +7,7 @@ import { withText } from "../issue/useText";
 import type { Drafts } from "../shared/drafts";
 import type { AdfNode } from "../shared/RichText";
 import { saveEdit } from "../shared/saved";
+import { withoutPictures } from "./check";
 
 interface Places {
   account: string;
@@ -18,7 +19,7 @@ interface Places {
  * Brings the pictures of a new issue to Jira, which has its description without them. Until they
  * are there, `text` is an unfinished description like any other, so nothing gets lost when that
  * fails or the app is closed. Resolves once it is saved, to what does the rest and says whether it
- * worked.
+ * worked. To nothing when the text cannot become an unfinished description.
  */
 export async function addPictures(
   { account, drafts, uploads }: Places,
@@ -28,10 +29,12 @@ export async function addPictures(
 ) {
   const { id } = issue;
   const names = [...new Set(waitingPictures(text))];
-  const before: Edit = { field: "description", value: issue.description };
+  // What Jira got, so that a change of someone else since then is not overwritten.
+  const before: Edit = { field: "description", value: withoutPictures(text) };
   const current = () => drafts.state(id, "description").draft;
 
   await drafts.read(id, "description");
+  if (current() === undefined) return;
   drafts.change(id, "description", { ...withText(text), before });
   await drafts.flush();
   for (const name of names) {
