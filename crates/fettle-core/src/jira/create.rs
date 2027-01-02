@@ -9,7 +9,7 @@ use super::{
     ErrorBody, JiraClient, JiraError, execute,
     fields::{FieldMeta, sort_form, write},
     hint,
-    raw::RawKind,
+    raw::{RawKind, RawProject},
     search,
 };
 use crate::{
@@ -221,7 +221,14 @@ fn form(raw: Vec<RawField>) -> CreateForm {
             "labels" => CreateField::Labels,
             "parent" => CreateField::Parent,
             // These are always sent.
-            "project" | "issuetype" => continue,
+            "issuetype" => continue,
+            "project" => {
+                let project = meta.allowed_values.into_iter().next();
+                form.has_customers = project
+                    .and_then(|value| serde_json::from_value::<RawProject>(value).ok())
+                    .and_then(|project| project.has_customers());
+                continue;
+            }
             "reporter" => {
                 form.needs_reporter = is_required;
                 continue;

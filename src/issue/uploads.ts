@@ -77,8 +77,27 @@ export class Uploads {
   addPictures(issue: Issue, files: File[]) {
     return files.map((file) => {
       const name = uniqueName(file);
-      this.start(issue, { file, name, isPicture: true });
+      this.addPicture(issue, file, name);
       return name;
+    });
+  }
+
+  /** `name` is from `uniqueName`. */
+  addPicture(issue: Issue, file: File, name: string) {
+    this.start(issue, { file, name, isPicture: true });
+  }
+
+  /** Resolves once none of these files is on its way any more, to whether all have arrived. */
+  settled(issueId: string, names: string[]) {
+    return new Promise<boolean>((resolve) => {
+      const look = () => {
+        const left = names.flatMap((name) => this.named(issueId, name) ?? []);
+        if (left.some(({ error }) => error === undefined)) return;
+        stop();
+        resolve(left.length === 0);
+      };
+      const stop = this.subscribe(look);
+      look();
     });
   }
 
@@ -192,7 +211,7 @@ function nameOf({ name }: File, id: number) {
 const timeNow = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
 
 /** Jira's HTML shows the first file for all that have the same name. */
-function uniqueName({ name }: File) {
+export function uniqueName({ name }: File) {
   const [, stem, ending = ""] = /^(.*?)(\.\w+)?$/s.exec(name.normalize())!;
   // Jira replaces some other characters, and the name has to stay the same.
   const safe = stem.replace(/\s/g, " ").replace(/[^\p{L}\p{N} ._()-]/gu, "_");

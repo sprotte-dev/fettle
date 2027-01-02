@@ -376,6 +376,7 @@ const FORM: CreateForm = {
   defaults: {},
   unsupported: [],
   needsReporter: false,
+  hasCustomers: false,
 };
 const LEVELS: Record<string, number> = { Epic: 1, Subtask: -1 };
 const TYPES = KINDS.map((kind) => ({ ...kind, level: LEVELS[kind.name] ?? 0 }));

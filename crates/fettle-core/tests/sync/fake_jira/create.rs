@@ -19,7 +19,13 @@ impl FakeJira {
                 "fields",
                 vec![
                     field("summary", true, json!({})),
-                    field("project", true, json!({})),
+                    field(
+                        "project",
+                        true,
+                        json!({ "allowedValues": [{
+                            "id": "10", "key": "DEMO", "name": "Demo", "projectTypeKey": self.project_type,
+                        }] }),
+                    ),
                     field("issuetype", true, json!({})),
                     field("reporter", true, json!({})),
                     field("labels", true, json!({ "hasDefaultValue": true })),

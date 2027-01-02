@@ -231,6 +231,7 @@ const FORM: CreateForm = {
   defaults: {},
   unsupported: [],
   needsReporter: false,
+  hasCustomers: false,
 };
 
 /** Opens the dialog for a new issue on the page of a release. Only tasks have fix versions. */

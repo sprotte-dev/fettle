@@ -141,6 +141,23 @@ async fn finds_out_what_jira_asks_for() {
 }
 
 #[tokio::test]
+async fn knows_whether_customers_can_see_a_new_issue() {
+    for (project_type, expected) in [
+        (None, None),
+        (Some("software"), Some(false)),
+        (Some("service_desk"), Some(true)),
+    ] {
+        let jira = FakeJira {
+            project_type,
+            ..FakeJira::default()
+        };
+        let (_setup, _, login) = connected(jira).await;
+        let form = login.create_form("10", "1").await.unwrap();
+        assert_eq!(form.has_customers, expected);
+    }
+}
+
+#[tokio::test]
 async fn sends_other_fields_in_the_format_of_their_type() {
     let (setup, _, login) = connected(FakeJira::default()).await;
     let filled = |id: &str, kind, value| FilledField {

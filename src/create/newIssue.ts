@@ -20,6 +20,8 @@ import {
   type Project,
 } from "../backend";
 import { isBlank } from "../editor/document";
+import { waitingPictures } from "../editor/pictures";
+import { uniqueName } from "../issue/uploads";
 import { valueOf, withValue } from "../shared/filled";
 import { createListeners } from "../shared/listeners";
 import { toDocument } from "../shared/plainText";
@@ -132,6 +134,11 @@ export class NewIssueStore {
   private reading?: Promise<void>;
   private saving = Promise.resolve();
   private sending?: Promise<unknown>;
+  /**
+   * The pictures of the description by their name in it, until there is an issue that they can be
+   * attached to. They are only here, so they do not outlive the app.
+   */
+  readonly pictures = new Map<string, File>();
 
   readonly subscribe = this.listeners.subscribe;
 
@@ -205,6 +212,13 @@ export class NewIssueStore {
     this.change({ description, emptied: withEmptied(emptied, DESCRIPTION, isEmptied) });
   }
 
+  /** Keeps a picture and returns its name, by which the description finds it again. */
+  addPicture(file: File) {
+    const name = uniqueName(file);
+    this.pictures.set(name, file);
+    return name;
+  }
+
   /** What has to be different before the issue can be sent. */
   complain(problems: Record<string, string>) {
     this.show({ problem: undefined, problems });
@@ -268,10 +282,15 @@ export class NewIssueStore {
     if (!this.isSaved) {
       throw `The unfinished issue could not be saved: ${this.state.storageError}`;
     }
+    const names = waitingPictures(this.state.draft?.description ?? null);
+    if (names.some((name) => this.pictures.has(name))) {
+      throw "The pictures of your unfinished issue would get lost. Create or discard it first.";
+    }
   }
 
   private empty() {
     this.isSaved = false;
+    this.pictures.clear();
     this.show({
       draft: null,
       phase: "editing",

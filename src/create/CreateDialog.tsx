@@ -46,6 +46,7 @@ import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
+import type { AdfNode } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
 import { check, defaultsOf, emptiedIn, hasField, withDefaults } from "./check";
@@ -54,6 +55,7 @@ import { lastUsed, remember } from "./lastUsed";
 import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
 import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pickers";
 import { fittingTypes, parentTypes, pickType } from "./types";
+import { useNewPictures } from "./useNewPictures";
 import { useOffer } from "./useOffer";
 
 const NAMES: Record<Choosable, string> = {
@@ -78,8 +80,11 @@ interface Props {
   current: ProjectChoice | undefined;
   /** The release on the screen. */
   release: Release | undefined;
-  /** Follows what becomes of the issue, also after the dialog is closed. */
-  onSent: (work: Promise<Creation | undefined>) => void;
+  /**
+   * Follows what becomes of the issue, also after the dialog is closed. `description` still has the
+   * pictures, which Jira does not get with the issue.
+   */
+  onSent: (work: Promise<Creation | undefined>, description: AdfNode | null) => void;
   onClose: () => void;
 }
 
@@ -167,7 +172,14 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
   const unsupported = form.value?.unsupported ?? [];
   const isAsking =
     project && (!types.value || (type && !form.value)) && !types.error && !form.error;
-  const canCreate = Boolean(form.value) && unsupported.length === 0;
+  /** Nothing when the type has none, and then its pictures do not count either. */
+  const description = (has("description") && filled?.description) || null;
+  const { pictures, isMissing: lacksPictures } = useNewPictures(
+    description,
+    form.value?.hasCustomers,
+    isLocked,
+  );
+  const canCreate = Boolean(form.value) && unsupported.length === 0 && !lacksPictures;
   const leftOut =
     form.value && draft
       ? [
@@ -208,7 +220,7 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
     const issue = complete();
     if (!issue) return;
     remember(issue);
-    onSent(newIssue.create(issue, isAgain));
+    onSent(newIssue.create(issue, isAgain), description);
   }
 
   async function discard() {
@@ -325,11 +337,12 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
                 ref={descriptionField}
                 label="Description"
                 placeholder="Description"
-                value={filled?.description ?? null}
+                value={description}
                 onChange={(description) =>
                   newIssue.changeDescription(description, defaults.description)
                 }
                 people={people}
+                pictures={pictures}
                 onSend={() => send()}
                 onCancel={onClose}
                 isReadOnly={isLocked}
@@ -472,7 +485,11 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
                   : "Fettle does not know whether Jira has created this issue, because the answer got lost."}
                 {problem && <span className="muted"> {problem}</span>}
               </p>
-              <button type="button" className="main" onClick={() => onSent(newIssue.look())}>
+              <button
+                type="button"
+                className="main"
+                onClick={() => onSent(newIssue.look(), description)}
+              >
                 {phase === "looking" ? "Looking" : state.isMissing ? "Look again" : "Look for it"}
               </button>
               {state.isMissing && (

@@ -103,7 +103,7 @@ pub(super) struct RawKind {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawProject {
+pub(super) struct RawProject {
     #[serde(flatten)]
     project: Project,
     project_type_key: Option<String>,
@@ -240,7 +240,7 @@ pub(super) fn has_customers(project_type: &str) -> bool {
 }
 
 impl RawProject {
-    fn has_customers(&self) -> Option<bool> {
+    pub(super) fn has_customers(&self) -> Option<bool> {
         let kind = self.project_type_key.as_ref()?;
         Some(has_customers(kind))
     }

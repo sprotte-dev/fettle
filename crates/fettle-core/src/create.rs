@@ -56,6 +56,9 @@ pub struct CreateForm {
     pub unsupported: Vec<String>,
     /// Jira wants to be told that the user is the reporter.
     pub needs_reporter: bool,
+    /// Whether customers can see the issues of the project. `None` when Jira does not tell.
+    #[serde(default)]
+    pub has_customers: Option<bool>,
 }
 
 /// What the user has filled in. Fields that are not on the form are left out.
