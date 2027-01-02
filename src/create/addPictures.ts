@@ -34,8 +34,13 @@ export async function addPictures(
   const current = () => drafts.state(id, "description").draft;
 
   await drafts.read(id, "description");
-  if (current() === undefined) return;
-  drafts.change(id, "description", { ...withText(text), before });
+  const known = current();
+  if (known === undefined) return;
+  if (known) {
+    // The user has found a lost issue on their own and is writing its description already.
+    const content = [...(known.document?.content ?? []), ...names.map(placeholder)];
+    drafts.change(id, "description", { ...known, ...withText({ ...text, content }) });
+  } else drafts.change(id, "description", { ...withText(text), before });
   await drafts.flush();
   for (const name of names) {
     const file = files.get(name);

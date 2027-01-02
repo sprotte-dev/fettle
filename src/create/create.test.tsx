@@ -20,6 +20,7 @@ import {
   issue,
   ISSUES,
   pause,
+  plain,
   renderApp,
   SAM,
   selected,
@@ -1142,6 +1143,25 @@ test("keeps the pictures of a lost issue when its form has no description any mo
   await user.click(screen.getByRole("button", { name: "Look for it" }));
   await waitFor(() => expect(descriptions()).toHaveLength(1));
   expect(backend.attached).toHaveLength(1);
+});
+
+test("adds the pictures to the description that the user is writing for a lost issue", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByRole("button", { name: "Look for it" });
+  const draft = { text: "Newer", document: plain("Newer"), before: null };
+  backend.drafts["description 9"] = draft;
+
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(screen.getByRole("button", { name: "Look for it" }));
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toMatch(/Newer.*fettlePicture/));
+  await waitFor(() => expect(backend.attached).toHaveLength(1));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(JSON.stringify(descriptions())).toMatch(/Newer.*media new 0/));
+  expect(descriptions()).toHaveLength(1);
 });
 
 test("attaches no picture when the new issue turns out to have customers", async () => {

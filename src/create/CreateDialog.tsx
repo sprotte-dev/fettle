@@ -222,7 +222,7 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
     const issue = complete();
     if (!issue) return;
     remember(issue);
-    if (!isAgain) newIssue.sentText = description;
+    newIssue.sentText = (isAgain && newIssue.sentText) || description;
     onSent(newIssue.create(issue, isAgain), sentText());
   }
 
