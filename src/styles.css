@@ -41,6 +41,29 @@ body {
   user-select: none;
 }
 
+/*
+ * Without accelerated compositing, which some people turn off because of their graphics driver,
+ * WebKitGTK draws its own scroll bars on top of everything, even of dialogs. Scroll bars with a
+ * style stay where they belong.
+ */
+:root[data-system="linux"] {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--muted) 50%, transparent) padding-box;
+  }
+
+  /* With "thin", the style would not count. */
+  .cards {
+    scrollbar-width: auto;
+  }
+}
+
 .muted {
   color: var(--muted);
 }
