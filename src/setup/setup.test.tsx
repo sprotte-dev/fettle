@@ -451,10 +451,10 @@ test("shows no status of a sync that still works with another account", async ()
     const status = { account, lastSync: null, error };
     return act(() => emit("sync", { account: SESSION.account, status, changed: null }));
   };
-  await sync(OTHER.account!, "The old login failed.");
-  expect(screen.queryByText("The old login failed.")).toBeNull();
   await sync(SESSION.account!, "Jira is offline.");
   await screen.findByText("Jira is offline.");
+  await sync(OTHER.account!, "The old login failed.");
+  screen.getByText("Jira is offline.");
 });
 
 test("follows a switch by another process while the user is writing", async () => {

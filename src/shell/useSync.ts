@@ -33,6 +33,7 @@ export function useSync() {
       const event = ++latest;
       await announce(changed ?? "all");
       if (!active || event !== latest) return;
+      if (isOther(status.account, account)) return;
       setSync(status);
       if (!status.error) retryPictures();
     });
@@ -43,7 +44,9 @@ export function useSync() {
         void announce("all");
         setListening(true);
         syncStatus().then(
-          (status) => setSync((current) => current ?? status),
+          (status) => {
+            if (!isOther(status.account, account)) setSync((current) => current ?? status);
+          },
           (error) =>
             setSync(
               (current) => current ?? { account: null, lastSync: null, error: String(error) },
@@ -67,6 +70,5 @@ export function useSync() {
 
   const retry = () => setListenError(undefined);
 
-  const ownSync = sync && !isOther(sync.account, account) ? sync : undefined;
-  return { isListening, listenError, retry, sync: ownSync, changes };
+  return { isListening, listenError, retry, sync, changes };
 }

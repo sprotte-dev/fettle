@@ -61,8 +61,17 @@ pub fn save_status_order(
 
 /// Tells the sync which lists the user is looking at.
 #[tauri::command(async)]
-pub fn show_lists(background: State<sync::Background>, account: String, lists: Vec<ListId>) {
-    background.lists_shown(account, lists);
+pub fn show_lists(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    account: String,
+    lists: Vec<ListId>,
+) {
+    // A call from before a switch can come after the first one from the new window.
+    let saved = store.state().ok().flatten();
+    if account.is_empty() || saved.is_none_or(|state| state.account == account) {
+        background.lists_shown(account, lists);
+    }
 }
 
 #[tauri::command(async)]

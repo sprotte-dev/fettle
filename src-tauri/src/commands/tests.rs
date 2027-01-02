@@ -6,6 +6,7 @@ use fettle_core::{
     credentials::Credentials,
     fields::Field,
     issue::{Person, Project},
+    list::ListId,
     store::{Store, SyncState, Update},
     sync::Syncer,
 };
@@ -199,23 +200,35 @@ async fn nobody_with_one_login_hears_about_another_one() {
 
     // Before that sync, for a login from the environment and for one from the form, which has
     // already saved the account.
-    for (store, account) in [
-        (Store::open(&setup.folder.path().join("new.db")), ""),
-        (Store::open(&setup.database()), &*setup.account),
-    ] {
+    for (database, account) in [("new.db", ""), ("test.db", &*setup.account)] {
         let app = mock_app();
-        app.manage(LocalStore::from(store.unwrap()));
+        let store = Store::open(&setup.folder.path().join(database)).unwrap();
+        app.manage(LocalStore::from(store));
         app.manage(Background::default());
-        let setup = &Setup {
-            app,
-            jira: MockServer::start().await,
-            folder: tempfile::tempdir().unwrap(),
-            account: String::new(),
-        };
-        let (answers, requests) = setup.ask(account).await;
-        all_say(CONNECTING, &answers);
-        assert_eq!(requests, 0);
+        let (account, query) = (account.to_owned(), "tea".to_owned());
+        let found = filters::find_filters(app.state(), app.state(), account, query).await;
+        assert_eq!(found.unwrap_err(), CONNECTING);
     }
+}
+
+#[tokio::test]
+async fn a_late_call_from_before_a_switch_hides_no_list() {
+    let setup = Setup::after_first_sync().await;
+    let show = |account: &str| {
+        let (app, lists) = (&setup.app, vec![ListId::Mine]);
+        lists::show_lists(app.state(), app.state(), account.to_owned(), lists);
+    };
+    let is_visible = |account| {
+        let background = setup.app.state::<Background>();
+        background.is_visible(account, &ListId::Mine)
+    };
+    show(&setup.account);
+    assert!(is_visible(&setup.account));
+
+    switch_to(OTHER, &setup.database());
+    show(OTHER);
+    show(&setup.account);
+    assert!(is_visible(OTHER));
 }
 
 #[tokio::test]

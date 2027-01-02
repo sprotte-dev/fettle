@@ -185,9 +185,12 @@ impl Syncer {
         mem::take(&mut self.alerts)
     }
 
-    /// The time of the last successful sync, also from an earlier start of the app.
+    /// The time of the last successful sync of `saved_account`, also from an earlier start of the
+    /// app. Another process can have switched the account.
     pub fn last_sync(&self) -> Result<Option<Timestamp>, StoreError> {
-        self.store.last_sync()
+        let state = self.store.sync_state()?;
+        let own = state.filter(|state| Some(&state.account) == self.saved_account.as_ref());
+        Ok(own.and_then(|state| state.last_sync()))
     }
 }
 

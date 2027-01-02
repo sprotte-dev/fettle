@@ -317,6 +317,11 @@ async fn a_running_sync_cannot_restore_an_account_changed_by_another_process() {
     assert_eq!(store.sync_state().unwrap().unwrap().user.id, SAM);
     assert!(setup.jira().issues[0].comments.is_empty());
     assert!(setup.saved_ids().is_empty());
+
+    setup.change(|jira| jira.user = Some(SAM));
+    sync(&mut setup.syncer()).await;
+    assert!(store.last_sync().unwrap().is_some());
+    assert_eq!(desktop.last_sync().unwrap(), None);
 }
 
 #[tokio::test]
