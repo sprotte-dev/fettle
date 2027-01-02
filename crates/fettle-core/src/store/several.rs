@@ -48,7 +48,7 @@ impl Store {
         ids: &[String],
         field_id: Option<&str>,
     ) -> Result<Vec<Issue>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };
@@ -80,7 +80,7 @@ impl Store {
     /// What the user can change in these issues. All with the same project and type share a form, so
     /// this needs no request for each of them.
     pub fn forms_of(&self, ids: &[String]) -> Result<Vec<FormGroup>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let mut groups: BTreeMap<_, Vec<Issue>> = BTreeMap::new();
         for issue in self.rows_in_jira(ids)? {
             let form = (issue.fields.is_locked, form_of(&issue));
@@ -105,7 +105,7 @@ impl Store {
     /// Jira decides for each issue what is possible, but what it asks for only depends on the
     /// project and the type. So one of them is enough to know it for all.
     pub fn transitions_of(&self, ids: &[String]) -> Result<Vec<StatusChanges>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };

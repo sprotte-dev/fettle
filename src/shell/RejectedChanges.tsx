@@ -17,7 +17,7 @@ import { useActions } from "../shared/actions";
 import { DraftsContext, editedIn, editOf, repliedTo, replyTo, statusForm } from "../shared/drafts";
 import { valueText } from "../shared/fieldText";
 import { toText } from "../shared/plainText";
-import { announce, saveAndShow } from "../shared/saved";
+import { announce, saveAndShow, useAccount } from "../shared/saved";
 import { keysText } from "../shared/text";
 import { tip } from "../shared/Tooltip";
 import { findTransition, hasQuestions, TransitionQuestions } from "../shared/statusPickers";
@@ -72,6 +72,7 @@ interface GroupProps {
 }
 
 function RejectedGroup({ changes, count, onSplit }: GroupProps) {
+  const account = useAccount();
   const [{ isConflict, isIncomplete }] = changes;
   const [error, setError] = useState<string>();
   const [isBusy, setBusy] = useState(false);
@@ -91,9 +92,10 @@ function RejectedGroup({ changes, count, onSplit }: GroupProps) {
   const retry = () =>
     saveAndShow(
       changes.map(({ issueId }) => issueId),
-      () => retryChanges(ids),
+      () => retryChanges(account, ids),
     );
-  const dismiss = () => Promise.all(ids.map(discardChange)).finally(() => announce("all"));
+  const dismiss = () =>
+    Promise.all(ids.map((id) => discardChange(account, id))).finally(() => announce("all"));
 
   return (
     <div className="rejected" role="alert">
@@ -123,6 +125,7 @@ function RejectedGroup({ changes, count, onSplit }: GroupProps) {
 }
 
 function Rejected({ change, count }: { change: RejectedChange; count: number }) {
+  const account = useAccount();
   const { id, issueId, edit } = change;
   const { shell } = useActions();
   const drafts = use(DraftsContext);
@@ -147,15 +150,15 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
       (error) => setError(String(error)),
     );
 
-  const retry = () => saveAndShow([issueId], () => retryChange(id));
+  const retry = () => saveAndShow([issueId], () => retryChange(account, id));
 
   async function dismiss() {
-    await discardChange(id);
+    await discardChange(account, id);
     await announce("all");
   }
 
   async function fillIn(status: NewStatus, anchor: Element) {
-    const transition = await findTransition(issueId, status.id);
+    const transition = await findTransition(account, issueId, status.id);
     if (!transition) return setOpenInJiraReason("Jira does not allow this status any more.");
     if (transition.needsInput) {
       return setOpenInJiraReason("Jira requires something that only works there.");
@@ -167,9 +170,9 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   /** For what the user has filled in, even if the status does not need it any more. */
   async function editFields(status: NewStatus, anchor: Element) {
     const { resolution } = status;
-    const transition = await findTransition(issueId, status.id);
+    const transition = await findTransition(account, issueId, status.id);
     // Looking for the transition can have brought in a new version of the issue.
-    const issue = await readIssue(issueId);
+    const issue = await readIssue(account, issueId);
     const isUsable = transition && !transition.needsInput;
     const way = isUsable ? transition : { ...ASKS_FOR_NOTHING, to: status };
     // An issue that has the status already can still get another resolution, whatever the way asks.
@@ -179,8 +182,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
   }
 
   async function ask(transition: Transition, anchor: Element) {
-    await expectEditable(id);
-    const issue = await readIssue(issueId);
+    await expectEditable(account, id);
+    const issue = await readIssue(account, issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, statusForm(transition.to.id));
     setPicker({ issue, transition, anchor });
@@ -188,8 +191,8 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
 
   /** Makes the text a draft again, so that the user can change it. */
   async function editAgain({ field, name = field, ...written }: Written) {
-    await expectEditable(id);
-    const issue = await readIssue(issueId);
+    await expectEditable(account, id);
+    const issue = await readIssue(account, issueId);
     if (!issue) throw "The issue is not saved any more.";
     await drafts.read(issueId, field);
     if (drafts.state(issueId, field).draft) throw `Finish the other unsent ${name} first.`;
@@ -228,7 +231,7 @@ function Rejected({ change, count }: { change: RejectedChange; count: number }) 
             {!change.isConflict ? "Try again" : isDeletion ? "Delete anyway" : "Change anyway"}
           </button>
         ) : openInJiraReason ? (
-          <button onClick={() => run(openInJira(issueId))}>Open in Jira</button>
+          <button onClick={() => run(openInJira(account, issueId))}>Open in Jira</button>
         ) : (
           <button onClick={(event) => run(fillIn(status, event.currentTarget))}>Fill in</button>
         )}

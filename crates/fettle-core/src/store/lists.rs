@@ -36,7 +36,7 @@ impl Store {
     /// The issues of a list with the user's changes. Boards, filters and queries keep the order of
     /// Jira, and the others start with the issue that was opened or updated last.
     pub fn list(&self, id: &ListId) -> Result<IssueList, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(IssueList {
                 issues: Vec::new(),

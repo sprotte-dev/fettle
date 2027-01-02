@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import * as api from "../backend";
 import { blank, NewIssueStore } from "../create/newIssue";
-import { backend, ISSUES, STATUSES, useBackend } from "../testing";
+import { backend, ISSUES, SESSION, STATUSES, useBackend } from "../testing";
 import { Drafts } from "./drafts";
 
 useBackend();
@@ -66,7 +66,7 @@ test("a form only learns about the labels that the user has set elsewhere", asyn
 });
 
 test("a later saved issue supersedes an earlier failed write", async () => {
-  const store = new NewIssueStore();
+  const store = new NewIssueStore(SESSION.account!);
   await store.begin(blank(project));
   vi.spyOn(api, "saveNewIssue").mockRejectedValueOnce("Disk busy");
   store.change({ summary: "Old" });
@@ -78,7 +78,7 @@ test("a later saved issue supersedes an earlier failed write", async () => {
 });
 
 test("a lost reply restores the submitted draft even when its autosave failed", async () => {
-  const store = new NewIssueStore();
+  const store = new NewIssueStore(SESSION.account!);
   await store.begin(blank(project));
   store.change({ summary: "Old" });
   await store.flushAll();
@@ -89,14 +89,14 @@ test("a lost reply restores the submitted draft even when its autosave failed", 
   const kind = { id: "1", name: "Bug", isSubtask: false };
   await store.create({ ...draft, kind, needsReporter: false });
 
-  const restarted = new NewIssueStore();
+  const restarted = new NewIssueStore(SESSION.account!);
   await restarted.load();
   expect(restarted.read()).toMatchObject({ phase: "unknown", draft });
   expect(store.read().storageError).toBeUndefined();
 });
 
 async function issueWithFailingAutosave() {
-  const store = new NewIssueStore();
+  const store = new NewIssueStore(SESSION.account!);
   await store.begin(blank(project));
   const draft = { ...blank(project), project, summary: "Kettle leaks" };
   store.change(draft);
@@ -127,7 +127,7 @@ test.each(["created", "unknown"] as const)(
     await creation;
     await flushing;
     // The dialog is still loading the created issue and has not called finish().
-    const restarted = new NewIssueStore();
+    const restarted = new NewIssueStore(SESSION.account!);
     await restarted.load();
     if (result === "created") expect(restarted.read().draft).toBeNull();
     else expect(restarted.read()).toMatchObject({ phase: "unknown", draft });

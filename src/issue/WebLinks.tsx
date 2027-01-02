@@ -127,6 +127,7 @@ const about = ({ summary, relation, app }: WebLink) =>
 
 /** Loads them when the issue is opened and after every change. What is saved stays until then. */
 function useLoading(issueId: string, updated: string | undefined) {
+  const account = useAccount();
   const [error, setError] = useState<string>();
   const [tries, setTries] = useState(0);
 
@@ -135,7 +136,7 @@ function useLoading(issueId: string, updated: string | undefined) {
     let isCurrent = true;
     const timer = setTimeout(async () => {
       try {
-        await loadWebLinks(issueId);
+        await loadWebLinks(account, issueId);
         if (isCurrent) setError(undefined);
       } catch (error) {
         if (isCurrent) setError(String(error));
@@ -145,7 +146,7 @@ function useLoading(issueId: string, updated: string | undefined) {
       isCurrent = false;
       clearTimeout(timer);
     };
-  }, [issueId, updated, tries]);
+  }, [account, issueId, updated, tries]);
 
   return { error, retry: () => setTries((tries) => tries + 1) };
 }

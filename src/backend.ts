@@ -805,16 +805,18 @@ export interface SyncEvent {
  * Boards, Jira filters and queries keep Jira's order. Recent starts with the last issue opened.
  * Other lists start with the last issue updated.
  */
-export const readList = (list: ListId) => invoke<IssueList>("read_list", { list });
+export const readList = (account: string, list: ListId) =>
+  invoke<IssueList>("read_list", { account, list });
 
 /** The state of every list that Fettle knows, without its issues. */
-export const listStates = () => invoke<[ListId, ListState][]>("list_states");
+export const listStates = (account: string) =>
+  invoke<[ListId, ListState][]>("list_states", { account });
 
 /** Tells the sync which lists the user is looking at, so that they come first. */
 export const showLists = (lists: ListId[]) => invoke<void>("show_lists", { lists });
 
 /** What others have done, the latest first. */
-export const readInbox = () => invoke<InboxItem[]>("read_inbox");
+export const readInbox = (account: string) => invoke<InboxItem[]>("read_inbox", { account });
 
 /** Notes that the user has seen these events, or wants to see them again. */
 export const markEvents = (account: string, ids: string[], isRead: boolean) =>
@@ -834,10 +836,11 @@ export interface Click {
 export const onNotification = (handle: () => void) => listen("notification", handle);
 
 /** All projects of the site with their boards and releases, by name. */
-export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
+export const listProjects = (account: string) =>
+  invoke<ProjectChoice[]>("list_projects", { account });
 
-export const chooseProject = (id: string, isChosen: boolean) =>
-  invoke<void>("choose_project", { id, isChosen });
+export const chooseProject = (account: string, id: string, isChosen: boolean) =>
+  invoke<void>("choose_project", { account, id, isChosen });
 
 /** Like everything that changes releases, this needs a connection. */
 export const createRelease = (account: string, projectId: string, release: NewRelease) =>
@@ -855,38 +858,43 @@ export const countUnresolved = (account: string, id: string) =>
   invoke<number>("count_unresolved", { account, id });
 
 /** All fields of the site that lists can show, by name. */
-export const listFields = () => invoke<ListField[]>("list_fields");
+export const listFields = (account: string) => invoke<ListField[]>("list_fields", { account });
 
 /** Whether people can watch the issues of this site. */
-export const hasWatching = () => invoke<boolean>("has_watching");
+export const hasWatching = (account: string) => invoke<boolean>("has_watching", { account });
 
 /** Shows a field in lists and on boards, or removes it. */
-export const chooseField = (id: string, isChosen: boolean) =>
-  invoke<void>("choose_field", { id, isChosen });
+export const chooseField = (account: string, id: string, isChosen: boolean) =>
+  invoke<void>("choose_field", { account, id, isChosen });
 
 /** The favourites from Jira and the chosen filters, by name. */
-export const listFilters = () => invoke<FilterChoice[]>("list_filters");
+export const listFilters = (account: string) => invoke<FilterChoice[]>("list_filters", { account });
 
 /** Fails when Jira cannot answer the query, and says why. Needs a connection. */
-export const checkQuery = (jql: string) => invoke<void>("check_query", { jql });
+export const checkQuery = (account: string, jql: string) =>
+  invoke<void>("check_query", { account, jql });
 
 /** Searches the names of all filters in Jira that the user can see. Needs a connection. */
-export const findFilters = (query: string) => invoke<FilterChoice[]>("find_filters", { query });
+export const findFilters = (account: string, query: string) =>
+  invoke<FilterChoice[]>("find_filters", { account, query });
 
-export const chooseFilter = ({ id, name }: FilterChoice, isChosen: boolean) =>
-  invoke<void>("choose_filter", { id, name, isChosen });
+export const chooseFilter = (account: string, { id, name }: FilterChoice, isChosen: boolean) =>
+  invoke<void>("choose_filter", { account, id, name, isChosen });
 
 /** The filters that are saved in Fettle, by name. */
-export const listSavedFilters = () => invoke<SavedFilter[]>("list_views");
+export const listSavedFilters = (account: string) =>
+  invoke<SavedFilter[]>("list_views", { account });
 
 /** Without an ID, it is a new one. Returns its ID. */
-export const saveFilter = (id: number | null, name: string, view: FilterView) =>
-  invoke<number>("save_view", { id, name, view });
+export const saveFilter = (account: string, id: number | null, name: string, view: FilterView) =>
+  invoke<number>("save_view", { account, id, name, view });
 
-export const deleteFilter = (id: number) => invoke<void>("delete_view", { id });
+export const deleteFilter = (account: string, id: number) =>
+  invoke<void>("delete_view", { account, id });
 
 /** `null` when the user has never had one. */
-export const readDashboards = () => invoke<Dashboard[] | null>("read_dashboards");
+export const readDashboards = (account: string) =>
+  invoke<Dashboard[] | null>("read_dashboards", { account });
 
 /** Replaces all of them. */
 export const saveDashboards = (account: string, dashboards: Dashboard[]) =>
@@ -896,31 +904,35 @@ export const saveDashboards = (account: string, dashboards: Dashboard[]) =>
  * A board of Jira, or a project as a board with one column per status. `null` when it is not known
  * any more.
  */
-export const readBoard = (list: ListId) => invoke<Board | null>("read_board", { list });
+export const readBoard = (account: string, list: ListId) =>
+  invoke<Board | null>("read_board", { account, list });
 
 /** Searches all of Jira, or the texts of one project. Needs a connection. */
-export const findInJira = (query: string, projectId?: string) =>
-  invoke<Issue[]>("find_in_jira", { query, projectId });
+export const findInJira = (account: string, query: string, projectId?: string) =>
+  invoke<Issue[]>("find_in_jira", { account, query, projectId });
 
 /** Finds an issue by its key or a link to it, saves it and returns its ID. */
-export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { keyOrLink });
+export const openIssue = (account: string, keyOrLink: string) =>
+  invoke<string>("open_issue", { account, keyOrLink });
 
 /** `null` when the issue is no longer saved. */
-export const readIssue = (id: string) => invoke<IssueDetails | null>("read_issue", { id });
+export const readIssue = (account: string, id: string) =>
+  invoke<IssueDetails | null>("read_issue", { account, id });
 
 /** The issue as in a list, without its details. */
-export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
+export const readIssueRow = (account: string, id: string) =>
+  invoke<Issue | null>("read_issue_row", { account, id });
 
 /**
  * Several issues as lists show them, in no particular order. Those that are not saved any more are
  * missing. With a field, `others` has its value as well, unless only Jira knows it.
  */
-export const readIssueRows = (ids: string[], fieldId?: string) =>
-  invoke<Issue[]>("read_issue_rows", { ids, fieldId });
+export const readIssueRows = (account: string, ids: string[], fieldId?: string) =>
+  invoke<Issue[]>("read_issue_rows", { account, ids, fieldId });
 
 /** The same from Jira, which takes one request for up to 100 issues. */
-export const findIssueRows = (ids: string[], fieldId: string) =>
-  invoke<Issue[]>("find_issue_rows", { ids, fieldId });
+export const findIssueRows = (account: string, ids: string[], fieldId: string) =>
+  invoke<Issue[]>("find_issue_rows", { account, ids, fieldId });
 
 /** Issues in which the user can change the same fields. */
 export interface FormGroup {
@@ -929,7 +941,8 @@ export interface FormGroup {
   fields: FormField[] | null;
 }
 
-export const formsOf = (ids: string[]) => invoke<FormGroup[]>("forms_of", { ids });
+export const formsOf = (account: string, ids: string[]) =>
+  invoke<FormGroup[]>("forms_of", { account, ids });
 
 /** Without the optional fields. Issues of the same project and type share what an ID asks for. */
 export interface StatusWay extends Transition {
@@ -943,22 +956,27 @@ export interface StatusChanges {
 }
 
 /** Issues that are not saved any more are missing. */
-export const transitionsOf = (ids: string[]) => invoke<StatusChanges[]>("transitions_of", { ids });
+export const transitionsOf = (account: string, ids: string[]) =>
+  invoke<StatusChanges[]>("transitions_of", { account, ids });
 
 /** Loads them from Jira, which takes one request for up to 100 issues. */
-export const loadTransitions = (ids: string[]) => invoke<void>("load_transitions", { ids });
+export const loadTransitions = (account: string, ids: string[]) =>
+  invoke<void>("load_transitions", { account, ids });
 
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
-export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
+export const loadIssue = (account: string, id: string) =>
+  invoke<void>("load_issue", { account, id });
 
 /** Asks Jira once for every project and type which tabs its own page has for the fields. */
-export const loadTabs = (id: string) => invoke<void>("load_tabs", { id });
+export const loadTabs = (account: string, id: string) => invoke<void>("load_tabs", { account, id });
 
 /** All comments, oldest first. Needs a connection. */
-export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });
+export const allComments = (account: string, id: string) =>
+  invoke<Comment[]>("all_comments", { account, id });
 
 /** What was changed since someone has created the issue, oldest first. Needs a connection. */
-export const issueHistory = (id: string) => invoke<HistoryEntry[]>("issue_history", { id });
+export const issueHistory = (account: string, id: string) =>
+  invoke<HistoryEntry[]>("issue_history", { account, id });
 
 /** An image of the issue: an attachment, or a file in a text. */
 export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };
@@ -967,7 +985,8 @@ const fileUrl = (query: Record<string, string>) =>
   `${convertFileSrc("", "fettle-file")}?${new URLSearchParams(query)}`;
 
 /** The address of the picture of a person, for an `img`. It fails while there is none. */
-export const pictureUrl = (personId: string) => fileUrl({ person: personId });
+export const pictureUrl = (account: string, personId: string) =>
+  fileUrl({ account, person: personId });
 
 /**
  * The address of an image for an `img`, or of an attached PDF file for an `iframe`. It fails when the
@@ -1056,7 +1075,8 @@ const readPart = (part: Blob) =>
   });
 
 /** Loads the links to other websites. `readIssue` has them afterwards. Needs a connection. */
-export const loadWebLinks = (id: string) => invoke<void>("load_web_links", { id });
+export const loadWebLinks = (account: string, id: string) =>
+  invoke<void>("load_web_links", { account, id });
 
 /**
  * Adds a link to a website. `mark` has to be the same when the user tries again, so that the link is
@@ -1074,7 +1094,7 @@ export const removeWebLink = (account: string, issueId: string, link: WebLink) =
   invoke<void>("remove_web_link", { account, issueId, link });
 
 /** Every way to link two issues on this site. Needs a connection. */
-export const linkTypes = () => invoke<LinkType[]>("link_types");
+export const linkTypes = (account: string) => invoke<LinkType[]>("link_types", { account });
 
 /** `from` does to `to` what the type calls `outward`. Needs a connection. */
 export const addLink = (account: string, typeId: string, from: string, to: string) =>
@@ -1087,26 +1107,31 @@ export const removeLink = (account: string, issueId: string, { id, issue }: Link
  * Notes that the user has opened the issue. It stays saved then, even when it leaves every list,
  * until 50 others have been opened.
  */
-export const keepIssue = (id: string) => invoke<void>("keep_issue", { id });
+export const keepIssue = (account: string, id: string) =>
+  invoke<void>("keep_issue", { account, id });
 
 /** However many others the user opens, these stay on this Mac. */
 export const saveIssuesInTabs = (account: string, ids: string[]) =>
   invoke<void>("save_issues_in_tabs", { account, ids });
 
-export const searchIssues = (query: string) => invoke<Issue[]>("search_issues", { query });
+export const searchIssues = (account: string, query: string) =>
+  invoke<Issue[]>("search_issues", { account, query });
 
-/** The user first, then everyone else who can be assigned. Empty without a synced account. */
-export const assignablePeople = (id: string) => invoke<Person[]>("assignable_people", { id });
+/** The user first, then everyone else who can be assigned. */
+export const assignablePeople = (account: string, id: string) =>
+  invoke<Person[]>("assignable_people", { account, id });
 
 /** Asks Jira for people who can see the issue. Needs a connection. */
-export const findPeople = (id: string, query: string) =>
-  invoke<Person[]>("find_people", { id, query });
+export const findPeople = (account: string, id: string, query: string) =>
+  invoke<Person[]>("find_people", { account, id, query });
 
 /** Every status that an issue can have, from open to done. */
-export const listStatuses = () => invoke<KnownStatus[]>("list_statuses");
+export const listStatuses = (account: string) =>
+  invoke<KnownStatus[]>("list_statuses", { account });
 
 /** `null` when the user has never chosen one. */
-export const readStatusOrder = () => invoke<KnownStatus[] | null>("read_status_order");
+export const readStatusOrder = (account: string) =>
+  invoke<KnownStatus[] | null>("read_status_order", { account });
 
 /** An empty one stands for the default. */
 export const saveStatusOrder = (account: string, order: KnownStatus[]) =>
@@ -1116,32 +1141,45 @@ export const saveStatusOrder = (account: string, order: KnownStatus[]) =>
  * What the user can choose for a field of the issue, as Fettle remembers it. `null` until it was
  * loaded once.
  */
-export const fieldOptions = (id: string, fieldId: string) =>
-  invoke<FieldOption[] | null>("field_options", { id, fieldId });
+export const fieldOptions = (account: string, id: string, fieldId: string) =>
+  invoke<FieldOption[] | null>("field_options", { account, id, fieldId });
 
 /** Asks Jira for them. The query only matters for fields with too many of them to load. */
-export const findFieldOptions = (id: string, { id: fieldId, name, type }: Field, query: string) =>
-  invoke<FieldOption[]>("find_field_options", { id, field: { id: fieldId, name, type }, query });
+export const findFieldOptions = (
+  account: string,
+  id: string,
+  { id: fieldId, name, type }: Field,
+  query: string,
+) =>
+  invoke<FieldOption[]>("find_field_options", {
+    account,
+    id,
+    field: { id: fieldId, name, type },
+    query,
+  });
 
 /** Every priority of the site, the highest first. */
-export const listPriorities = () => invoke<Priority[]>("list_priorities");
+export const listPriorities = (account: string) =>
+  invoke<Priority[]>("list_priorities", { account });
 
 /** Every label of the site. */
-export const listLabels = () => invoke<string[]>("list_labels");
+export const listLabels = (account: string) => invoke<string[]>("list_labels", { account });
 
 /**
  * Saved issues that can be the parent of this one, the latest first and at most 100. Jira can still
  * refuse one, because every project has its own rules.
  */
-export const possibleParents = (id: string, query: string) =>
-  invoke<Issue[]>("possible_parents", { id, query });
+export const possibleParents = (account: string, id: string, query: string) =>
+  invoke<Issue[]>("possible_parents", { account, id, query });
 
 /** The page of the issue in the browser. */
-export const issueUrl = (id: string) => invoke<string>("issue_url", { id });
+export const issueUrl = (account: string, id: string) =>
+  invoke<string>("issue_url", { account, id });
 
-export const openInJira = async (id: string) => openUrl(await issueUrl(id));
+export const openInJira = async (account: string, id: string) =>
+  openUrl(await issueUrl(account, id));
 
-export const listChanges = () => invoke<Changes>("list_changes");
+export const listChanges = (account: string) => invoke<Changes>("list_changes", { account });
 
 /**
  * Saves the edit at once. It reaches Jira in the background. `before` is what the field contained
@@ -1165,8 +1203,8 @@ export const saveSelectedIssues = (account: string, ids: string[]) =>
   invoke<void>("save_selected_issues", { account, ids });
 
 /** The edit that flags an issue as an impediment, or takes the flag away. */
-export const flagEdit = (id: string, isFlagged: boolean) =>
-  invoke<Edit>("flag_edit", { id, isFlagged });
+export const flagEdit = (account: string, id: string, isFlagged: boolean) =>
+  invoke<Edit>("flag_edit", { account, id, isFlagged });
 
 /** The fields of the issue with an unfinished text, whether or not the issue still has them. */
 export const unfinishedFields = (account: string, id: string) =>
@@ -1180,63 +1218,73 @@ export const saveDraft = (account: string, id: string, field: DraftField, draft:
   invoke<void>("save_draft", { account, id, field, draft });
 
 /** Tries a rejected change again, on top of what Jira has now. */
-export const retryChange = (id: number) => invoke<void>("retry_change", { id });
+export const retryChange = (account: string, id: number) =>
+  invoke<void>("retry_change", { account, id });
 
 /** Like `retryChange` for several changes. Either all of them wait again or none. */
-export const retryChanges = (ids: number[]) => invoke<void>("retry_changes", { ids });
+export const retryChanges = (account: string, ids: number[]) =>
+  invoke<void>("retry_changes", { account, ids });
 
 /** Fails while another change to the same text waits, which editing this one would replace. */
-export const expectEditable = (id: number) => invoke<void>("expect_editable", { id });
+export const expectEditable = (account: string, id: number) =>
+  invoke<void>("expect_editable", { account, id });
 
 /** Forgets a rejected change. */
-export const discardChange = (id: number) => invoke<void>("discard_change", { id });
+export const discardChange = (account: string, id: number) =>
+  invoke<void>("discard_change", { account, id });
 
 /**
  * The new issue that the window has saved last, and whether one was sent without learning what
  * became of it.
  */
-export const unfinishedIssue = () =>
-  invoke<{ account: string; draft: unknown; attempt: unknown }>("unfinished_issue");
+export const unfinishedIssue = (account: string) =>
+  invoke<{ draft: unknown; attempt: unknown }>("unfinished_issue", { account });
 
 /** Keeps an unfinished new issue of this account, also after a restart. `null` removes it. */
 export const saveNewIssue = (account: string, draft: unknown) =>
   invoke<void>("save_new_issue", { account, draft });
 
 /** The types of a project as Fettle remembers them. `null` until they were loaded once. */
-export const createTypes = (projectId: string) =>
-  invoke<CreateType[] | null>("create_types", { projectId });
+export const createTypes = (account: string, projectId: string) =>
+  invoke<CreateType[] | null>("create_types", { account, projectId });
 
 /** Asks Jira for the types and remembers them. */
-export const loadCreateTypes = (projectId: string) =>
-  invoke<CreateType[]>("load_create_types", { projectId });
+export const loadCreateTypes = (account: string, projectId: string) =>
+  invoke<CreateType[]>("load_create_types", { account, projectId });
 
 /** Like `createTypes`, for what a type asks for. */
-export const createForm = (projectId: string, typeId: string) =>
-  invoke<CreateForm | null>("create_form", { projectId, typeId });
+export const createForm = (account: string, projectId: string, typeId: string) =>
+  invoke<CreateForm | null>("create_form", { account, projectId, typeId });
 
-export const loadCreateForm = (projectId: string, typeId: string) =>
-  invoke<CreateForm>("load_create_form", { projectId, typeId });
+export const loadCreateForm = (account: string, projectId: string, typeId: string) =>
+  invoke<CreateForm>("load_create_form", { account, projectId, typeId });
 
 /** Everyone who can work on the project, the user first. */
-export const peopleInProject = (project: Project) =>
-  invoke<Person[]>("people_in_project", { project });
+export const peopleInProject = (account: string, project: Project) =>
+  invoke<Person[]>("people_in_project", { account, project });
 
 /** Asks Jira for people who can see the issues of the project. */
-export const findPeopleInProject = (project: Project, query: string) =>
-  invoke<Person[]>("find_people_in_project", { project, query });
+export const findPeopleInProject = (account: string, project: Project, query: string) =>
+  invoke<Person[]>("find_people_in_project", { account, project, query });
 
 /** Like `fieldOptions`, for a new issue. */
-export const optionsForNew = (projectId: string, typeId: string, fieldId: string) =>
-  invoke<FieldOption[] | null>("options_for_new", { projectId, typeId, fieldId });
+export const optionsForNew = (
+  account: string,
+  projectId: string,
+  typeId: string,
+  fieldId: string,
+) => invoke<FieldOption[] | null>("options_for_new", { account, projectId, typeId, fieldId });
 
 /** Like `findFieldOptions`, for a new issue. */
 export const findOptionsForNew = (
+  account: string,
   projectId: string,
   typeId: string,
   { id, name, type }: Field,
   query: string,
 ) =>
   invoke<FieldOption[]>("find_options_for_new", {
+    account,
     projectId,
     typeId,
     field: { id, name, type },
@@ -1247,8 +1295,12 @@ export const findOptionsForNew = (
  * Saved issues of the project that a new one can belong to, at most 100. Those of the preferred
  * types come first.
  */
-export const parentsInProject = (projectId: string, preferred: string[], query: string) =>
-  invoke<Issue[]>("parents_in_project", { projectId, preferred, query });
+export const parentsInProject = (
+  account: string,
+  projectId: string,
+  preferred: string[],
+  query: string,
+) => invoke<Issue[]>("parents_in_project", { account, projectId, preferred, query });
 
 /**
  * Creates the issue in Jira. If this rejects, Jira does not have it. `isAgain` is for an issue that
@@ -1264,8 +1316,8 @@ export const findCreatedIssue = (account: string) =>
 /** Allows sending another issue, because the last one is created or given up. */
 export const forgetAttempt = (account: string) => invoke<void>("forget_attempt", { account });
 
-export const openProjectInJira = async (id: string) =>
-  openUrl(await invoke<string>("project_url", { id }));
+export const openProjectInJira = async (account: string, id: string) =>
+  openUrl(await invoke<string>("project_url", { account, id }));
 
 export const readSession = () => invoke<Session>("read_session");
 

@@ -111,7 +111,7 @@ impl Store {
 
     /// The account and both parts of its queue must agree even if sync rejects a change now.
     pub(crate) fn account_changes(&self) -> Result<(Option<String>, Changes), StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(SyncState { account, .. }) = sync_state(&snapshot)? else {
             return Ok((None, Changes::default()));
         };

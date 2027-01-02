@@ -233,9 +233,9 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
 
   const awaited = useRef<Promise<string>>(undefined);
   async function openOther({ key, commentId }: IssueLink, inTab?: boolean) {
-    const opening = openIssue(key);
+    const opening = openIssue(memory.account, key);
     if (!inTab) awaited.current = opening;
-    const other = await readIssue(await opening);
+    const other = await readIssue(memory.account, await opening);
     if (inTab) return other && shell.openInTab(other, commentId);
     // Asking Jira takes a while, and the user may have gone on.
     const isCurrent = awaited.current === opening && actions.parts.panel?.issue?.id === id;
@@ -313,7 +313,7 @@ export const IssuePanel = memo(function IssuePanel(props: Props) {
     webLink,
   });
 
-  const people = peopleOf(id);
+  const people = peopleOf(memory.account, id);
   const isBeside = !coversView;
 
   // After a restart, or when what had the focus is gone, the arrow keys should scroll the page.

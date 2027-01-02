@@ -97,7 +97,7 @@ export function ListPage(props: Props) {
   const { arrangement, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
-  const { places } = use(MemoryContext);
+  const { account, places } = use(MemoryContext);
   const fields = useListFields();
   const pickField = usePickField();
   const { value, error } = useList(list);
@@ -175,7 +175,7 @@ export function ListPage(props: Props) {
     select(end < ordered.length ? end : start - 1);
   }
 
-  useEdited((issueId, edit) => {
+  useEdited(account, (issueId, edit) => {
     if (edit.field !== "status" || arrangement.group !== "status") return;
     const issue = matching.find(({ id }) => id === issueId);
     if (!issue || !collapsed.includes(statusKey(edit.value))) return;

@@ -28,11 +28,12 @@ interface Props extends PickerProps {
 /** Asks for one of the fields that have no key of their own, and then for its value. */
 export function AnyFieldPicker(props: PickerProps) {
   const { issue, anchor, onClose } = props;
+  const account = useAccount();
   const actions = useActions();
   const [field, setField] = useState<OtherField>();
   const loaded = useChoices(async () => {
     const isOpen = actions.parts.panel?.issue?.id === issue.id;
-    const fields = await editableFields(issue.id);
+    const fields = await editableFields(account, issue.id);
     return fields
       .filter(({ type }) => type !== "longText" || isOpen)
       .map((field) => ({
@@ -64,14 +65,15 @@ export function AnyFieldPicker(props: PickerProps) {
 
 /** Changes a field that was clicked in a list, which does not know what Jira allows. */
 export function ListValuePicker({ field, ...props }: PickerProps & { field: ListField }) {
+  const account = useAccount();
   const { issue, anchor, onClose } = props;
   const [found, setFound] = useState<OtherField>();
   const { error } = useChoices(async () => {
-    const fields = await editableFields(issue.id);
+    const fields = await editableFields(account, issue.id);
     const found = fields.find(({ id }) => id === field.id);
     if (!found) throw `Jira does not let you change ${field.name} of ${issue.key} here.`;
     // The page of the issue can be older than its row, and the row older than what has just loaded.
-    const latest = (await readIssue(issue.id)) ?? issue;
+    const latest = (await readIssue(account, issue.id)) ?? issue;
     setFound({ ...found, value: valueIn(latest, field.id) ?? undefined });
     return [];
   });
@@ -90,11 +92,11 @@ export function ListValuePicker({ field, ...props }: PickerProps & { field: List
 }
 
 /** Throws texts like the backend does, because the picker shows them as they are. */
-async function editableFields(id: string): Promise<OtherField[]> {
-  let issue = await readIssue(id);
+async function editableFields(account: string, id: string): Promise<OtherField[]> {
+  let issue = await readIssue(account, id);
   if (!issue?.content?.form || !issue.content.fields) {
-    await loadIssue(id);
-    issue = await readIssue(id);
+    await loadIssue(account, id);
+    issue = await readIssue(account, id);
   }
   if (!issue?.content?.form || !issue.content.fields) {
     throw "The fields of this issue are not loaded yet.";
@@ -109,25 +111,28 @@ async function editableFields(id: string): Promise<OtherField[]> {
 }
 
 /** Everyone who can be mentioned or entered in an issue. */
-export const peopleOf = (issueId: string): People => ({
+export const peopleOf = (account: string, issueId: string): People => ({
   scope: issueId,
-  saved: () => assignablePeople(issueId),
-  find: (query) => findPeople(issueId, query),
+  saved: () => assignablePeople(account, issueId),
+  find: (query) => findPeople(account, issueId, query),
 });
 
-export function optionsOf(issueId: string, field: Field): OptionSource {
+export function optionsOf(account: string, issueId: string, field: Field): OptionSource {
   if (isPerson(field.type)) {
-    const { saved, find } = peopleOf(issueId);
+    const { saved, find } = peopleOf(account, issueId);
     const known = async () => {
-      const [people, inJira] = await Promise.all([saved(), fieldOptions(issueId, field.id)]);
+      const [people, inJira] = await Promise.all([
+        saved(),
+        fieldOptions(account, issueId, field.id),
+      ]);
       const others = inJira?.filter(({ id }) => !people.some((person) => person.id === id));
       return [...people, ...(others ?? [])];
     };
     return { known, find };
   }
   return {
-    known: () => fieldOptions(issueId, field.id),
-    find: (query) => findFieldOptions(issueId, field, query),
+    known: () => fieldOptions(account, issueId, field.id),
+    find: (query) => findFieldOptions(account, issueId, field, query),
   };
 }
 
@@ -143,7 +148,7 @@ export function ValuePicker({ issue, field, anchor, onClose }: Props) {
       field={field}
       label={`Change ${name} of ${issue.key}`}
       anchor={anchor}
-      options={optionsOf(issue.id, field)}
+      options={optionsOf(account, issue.id, field)}
       onSave={(value) => saveEdit(account, issue.id, toEdit(value), toEdit(before))}
       onToggle={(change) =>
         saveEdit(account, issue.id, { field: "entries", value: { id, name, type, ...change } })

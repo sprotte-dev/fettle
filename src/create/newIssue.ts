@@ -125,8 +125,6 @@ function restore(saved: unknown): Draft | null {
 export class NewIssueStore {
   private state: State = { phase: "editing", problems: {} };
   private readonly listeners = createListeners();
-  /** Whose issue it is. Everything is saved for this account, also after a switch to another. */
-  private account = "";
   private isSaved = true;
   /** The database may still have the last attempt, which must not get mixed up with the next issue. */
   private isAttemptOver = false;
@@ -147,13 +145,15 @@ export class NewIssueStore {
 
   readonly subscribe = this.listeners.subscribe;
 
+  /** Everything is saved for this account, also after a switch to another. */
+  constructor(private readonly account = "") {}
+
   read = () => this.state;
 
   /** Reads what is left from an earlier start of the app. Tries again if it failed the last time. */
   load() {
-    this.reading ??= unfinishedIssue().then(
-      ({ account, draft, attempt }) => {
-        this.account = account;
+    this.reading ??= unfinishedIssue(this.account).then(
+      ({ draft, attempt }) => {
         this.show({
           draft: restore(draft),
           phase: attempt ? "unknown" : "editing",
@@ -325,8 +325,8 @@ export class NewIssueStore {
       const isOpen =
         this.state.phase === "looking" ||
         (!this.isAttemptOver &&
-          (await unfinishedIssue().then(
-            ({ account, attempt }) => account === this.account && attempt !== null,
+          (await unfinishedIssue(this.account).then(
+            ({ attempt }) => attempt !== null,
             () => false,
           )));
       this.show({ phase: isOpen ? "unknown" : "editing", problem: String(error) });

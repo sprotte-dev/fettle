@@ -470,6 +470,9 @@ type Payload = Record<string, string> & {
 
 function answer(command: string, payload: Payload): unknown {
   const { id, query, list, field } = payload;
+  if ("account" in payload && payload.account !== SESSION.account) {
+    throw "This belongs to another Jira account.";
+  }
   switch (command) {
     case "read_session":
       return SESSION;
@@ -687,7 +690,7 @@ function answer(command: string, payload: Payload): unknown {
       else delete drafts[`${field} ${id}`];
       return;
     case "unfinished_issue":
-      return { account: SESSION.account, draft: unfinished, attempt: null };
+      return { draft: unfinished, attempt: null };
     case "save_new_issue":
       unfinished = payload.draft;
       return;

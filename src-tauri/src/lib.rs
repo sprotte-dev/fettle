@@ -1,20 +1,16 @@
 #[cfg(not(feature = "measure"))]
 use std::path::PathBuf;
-use std::{
-    panic::{AssertUnwindSafe, catch_unwind},
-    sync::Mutex,
-};
 
 #[cfg(debug_assertions)]
 use fettle_core::demo;
-use fettle_core::{
-    log,
-    store::{Store, StoreError},
-};
+use fettle_core::log;
+#[cfg(not(feature = "measure"))]
+use fettle_core::store::{Store, StoreError};
 use tauri::{Manager, Url, WindowEvent, Wry, plugin::TauriPlugin};
 
 mod autostart;
 mod commands;
+mod local_store;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 #[cfg(feature = "measure")]
@@ -26,36 +22,10 @@ mod window;
 use commands::{
     board, create, files, filters, inbox, issue, links, lists, releases, report, setup, updates,
 };
+use local_store::LocalStore;
 
 /// What the user sees when Fettle itself is wrong.
 const UNEXPECTED: &str = "Something in Fettle went wrong. Try again.";
-
-/// The database, opened on first use so that the window can show why opening it failed.
-#[derive(Default)]
-struct LocalStore(Mutex<Option<Store>>);
-
-impl LocalStore {
-    fn with<T>(
-        &self,
-        query: impl FnOnce(&mut Store) -> Result<T, StoreError>,
-    ) -> Result<T, String> {
-        let mut slot = self.0.lock().expect("a query cannot panic with it");
-        let work = || {
-            let store = match &mut *slot {
-                Some(store) => store,
-                empty => empty.insert(open_store()?),
-            };
-            query(store)
-        };
-        // Otherwise, the lock would refuse every later query. An open transaction is rolled back.
-        match catch_unwind(AssertUnwindSafe(work)) {
-            Ok(result) => result
-                .inspect_err(|error| log::failed("A query", error))
-                .map_err(|error| error.to_string()),
-            Err(_) => Err(UNEXPECTED.to_owned()),
-        }
-    }
-}
 
 /// Whether the app shows made-up data, without a connection to Jira.
 fn is_demo() -> bool {
@@ -343,17 +313,6 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_query_that_panics_does_not_stop_the_next_ones() {
-        let folder = tempfile::tempdir().unwrap();
-        let store = Store::open(&folder.path().join("test.db")).unwrap();
-        let store = LocalStore(Mutex::new(Some(store)));
-
-        let result = store.with(|_| -> Result<(), _> { panic!("a query fails") });
-        assert_eq!(result, Err(UNEXPECTED.to_owned()));
-        assert_eq!(store.with(|store| store.last_sync()), Ok(None));
-    }
 
     #[test]
     fn a_worktree_has_a_valid_name_on_the_bus() {

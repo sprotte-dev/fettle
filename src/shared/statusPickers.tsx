@@ -30,7 +30,7 @@ export function StatusPicker(props: StatusProps) {
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const loaded = useChoices(async () => {
-    const transitions = await allowedTransitions(issue.id);
+    const transitions = await allowedTransitions(account, issue.id);
     return transitions
       .filter(({ to }) => to.id !== issue.status.id && (statusIds?.includes(to.id) ?? true))
       .map((transition) => ({
@@ -44,7 +44,7 @@ export function StatusPicker(props: StatusProps) {
   });
 
   async function choose(transition: Transition, withMore: boolean, isOpen: () => boolean) {
-    const known = await completeTransition(issue.id, transition, withMore);
+    const known = await completeTransition(account, issue.id, transition, withMore);
     const mustAsk = await needsAnswers(drafts, issue.id, known);
     if (!isOpen()) return;
     if (known.needsInput || !(mustAsk || withMore)) return applyTransition(account, issue, known);
@@ -77,13 +77,14 @@ export function StatusPicker(props: StatusProps) {
  * fields only matter for `withMore`.
  */
 export async function completeTransition(
+  account: string,
   issueId: string,
   transition: Transition,
   withMore = false,
 ) {
   const isComplete = !withMore || transition.optional !== null;
   if (!transition.hasUnknownForm && isComplete) return transition;
-  const transitions = await loadTransitions(issueId);
+  const transitions = await loadTransitions(account, issueId);
   const known = transitions.find(({ to }) => to.id === transition.to.id);
   if (!known) throw "Jira does not allow this status any more.";
   return known;
@@ -120,7 +121,7 @@ function isUnfinished(drafts: Drafts, issueId: string, { to, optional }: Transit
 /** Changes the status, or opens Jira when it needs to know more. */
 export const applyTransition = (account: string, issue: Issue, { to, needsInput }: Transition) =>
   needsInput
-    ? openInJira(issue.id)
+    ? openInJira(account, issue.id)
     : saveEdit(account, issue.id, { field: "status", value: to }, statusOf(issue));
 
 const statusOf = ({ status }: Issue): Edit => ({ field: "status", value: status });
@@ -209,24 +210,25 @@ export const ResolutionPicker = ({ resolutions, ...props }: ResolutionProps) => 
 );
 
 /** The way to a status with everything it requires. Asks Jira when that is not known yet. */
-export async function findTransition(issueId: string, statusId: string) {
+export async function findTransition(account: string, issueId: string, statusId: string) {
   const find = (transitions: Transition[] | null) =>
     transitions?.find(({ to }) => to.id === statusId);
-  const known = find(await readTransitions(issueId));
-  return known && hasQuestions(known) ? known : find(await loadTransitions(issueId));
+  const known = find(await readTransitions(account, issueId));
+  return known && hasQuestions(known) ? known : find(await loadTransitions(account, issueId));
 }
 
 /** The status changes Jira allows. Loads them when they are missing. */
-export const allowedTransitions = async (id: string) =>
-  (await readTransitions(id)) ?? (await loadTransitions(id));
+export const allowedTransitions = async (account: string, id: string) =>
+  (await readTransitions(account, id)) ?? (await loadTransitions(account, id));
 
 /** `null` when Fettle has not loaded them. */
-const readTransitions = async (id: string) => (await readIssue(id))?.transitions ?? null;
+const readTransitions = async (account: string, id: string) =>
+  (await readIssue(account, id))?.transitions ?? null;
 
 /** Throws texts like the backend does, because the picker shows them as they are. */
-async function loadTransitions(id: string) {
-  await loadIssue(id);
-  const transitions = await readTransitions(id);
+async function loadTransitions(account: string, id: string) {
+  await loadIssue(account, id);
+  const transitions = await readTransitions(account, id);
   if (!transitions) throw "The possible statuses of this issue are not loaded yet.";
   return transitions;
 }

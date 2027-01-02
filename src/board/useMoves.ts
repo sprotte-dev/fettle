@@ -82,25 +82,26 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
     /** Without the board, nothing else notices that something newer has happened. */
     const isOutdated = async () => {
       if (!hasLeft.current) return false;
-      const [session, saved] = await Promise.all([readSession(), readIssue(issue.id)]);
-      // The user can have switched to another account, whose issues can have the same IDs.
-      return (session.account ?? "") !== account || saved?.status.id !== issue.status.id;
+      // The user can have switched to another account.
+      if (((await readSession()).account ?? "") !== account) return true;
+      const saved = await readIssue(account, issue.id);
+      return saved?.status.id !== issue.status.id;
     };
 
     try {
       if (earlier) {
         show({ isSaving: true });
         await earlier;
-        issue = (await readIssue(issue.id)) ?? issue;
+        issue = (await readIssue(account, issue.id)) ?? issue;
         if (!isWanted()) return;
         if (isHome()) return cancel(issue.id);
       }
       show();
-      const ways = waysInto(column, issue, await allowedTransitions(issue.id));
+      const ways = waysInto(column, issue, await allowedTransitions(account, issue.id));
       if (!isWanted()) return;
       if (ways.length === 0) throw `Jira does not allow ${issue.key} to move to "${column.name}".`;
       if (ways.length > 1) return ask("status");
-      const transition = await completeTransition(issue.id, ways[0]);
+      const transition = await completeTransition(account, issue.id, ways[0]);
       const mustAsk = await needsAnswers(drafts, issue.id, transition);
       if (!isWanted()) return;
       if (mustAsk) return ask(transition);

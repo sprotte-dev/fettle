@@ -5,10 +5,10 @@ import { listKey, MemoryContext, useSaved } from "../shared/saved";
 /** The issues of a list or board. One seen before is there at once. */
 export function useList(id: ListId) {
   const key = listKey(id);
-  const { lists } = use(MemoryContext);
+  const { account, lists } = use(MemoryContext);
   return useSaved({
     key,
-    read: () => readList(id),
+    read: () => readList(account, id),
     isAffected: (changed) => changed.lists.some((list) => listKey(list) === key),
     cache: lists,
   });

@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { listChanges, onSync, syncStatus, type SyncStatus } from "../backend";
 import { retryPictures } from "../shared/Avatar";
-import { announce, useSaved } from "../shared/saved";
+import { announce, useAccount, useSaved } from "../shared/saved";
 
 /** Tells everything on the screen when the database changes. */
 export function useSync() {
+  const account = useAccount();
   /** Missing until nothing can change unnoticed any more. */
   const [isListening, setListening] = useState(false);
   const [listenError, setListenError] = useState<string>();
   const [sync, setSync] = useState<SyncStatus>();
   const { value: changes } = useSaved({
     key: "changes",
-    read: listChanges,
+    read: () => listChanges(account),
     // A sync can also send a change without changing an issue.
     isAffected: () => true,
   });

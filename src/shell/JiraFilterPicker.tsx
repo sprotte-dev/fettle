@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { chooseFilter, findFilters, type FilterChoice, type SyncStatus } from "../backend";
 import { findChoices, Picker, type Choice } from "../shared/Picker";
+import { useAccount } from "../shared/saved";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
 import { useInitiallyChosen } from "./jira";
 
@@ -16,9 +17,10 @@ interface Props {
  * something is typed. Stays open, so that several can be chosen.
  */
 export function JiraFilterPicker({ filters, sync, onClose }: Props) {
+  const account = useAccount();
   const [error, setError] = useState<string>();
   const [query, setQuery] = useState("");
-  const jira = useJira(query.trim(), findFilters);
+  const jira = useJira(query.trim(), (query) => findFilters(account, query));
   /** The saved ones when the user typed last. Choosing changes them, which must not move any. */
   const [shown, setShown] = useState(filters);
   if (!shown && filters) setShown(filters);
@@ -59,7 +61,7 @@ export function JiraFilterPicker({ filters, sync, onClose }: Props) {
       note={noteFor(query.trim(), jira)}
       empty={sync?.error ?? "You have no favourite filters in Jira. Type a name to find others."}
       onChoose={(filter) =>
-        chooseFilter(filter, !filter.isChosen).catch((error) => setError(String(error)))
+        chooseFilter(account, filter, !filter.isChosen).catch((error) => setError(String(error)))
       }
       onClose={onClose}
     />

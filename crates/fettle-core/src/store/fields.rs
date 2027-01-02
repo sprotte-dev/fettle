@@ -51,7 +51,7 @@ impl Store {
         issue_id: &str,
         field_id: &str,
     ) -> Result<Option<Vec<FieldOption>>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let issue = issue_in_jira(&snapshot, issue_id)?.ok_or(StoreError::UnknownIssue)?;
         let (Some(form), Some(project)) = (form_of(&issue.issue), &issue.issue.fields.project)
         else {
@@ -77,7 +77,7 @@ impl Store {
     /// What flags an issue as an impediment or takes the flag away. All other options of the field
     /// stay as they are.
     pub fn flag_edit(&self, issue_id: &str, is_flagged: bool) -> Result<Edit, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let issue = issue_in_jira(&snapshot, issue_id)?.ok_or(StoreError::UnknownIssue)?;
         let mut known = impediments(&snapshot, &flags(&snapshot)?)?;
         let Impediment { field, option } = flag_form_of(&issue.issue)
@@ -102,7 +102,7 @@ impl Store {
         type_id: &str,
         field_id: &str,
     ) -> Result<Option<Vec<FieldOption>>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let form = create::form_of(project_id, type_id);
         options(&snapshot, &form, project_id, field_id)
     }

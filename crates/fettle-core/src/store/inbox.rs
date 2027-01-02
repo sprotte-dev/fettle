@@ -44,7 +44,7 @@ pub(crate) struct InboxUpdate {
 impl Store {
     /// The issues with news, the latest first.
     pub fn inbox(&self) -> Result<Vec<InboxItem>, StoreError> {
-        let snapshot = self.db.unchecked_transaction()?;
+        let snapshot = self.snapshot()?;
         let Some(state) = sync_state(&snapshot)? else {
             return Ok(Vec::new());
         };

@@ -221,7 +221,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
       flushSync(() =>
         setDrag({ issue, width: card.getBoundingClientRect().width, board, issues, moves }),
       );
-      allowedTransitions(issueId).then(
+      allowedTransitions(memory.account, issueId).then(
         (transitions) =>
           setDrag((drag) => (drag?.issue === issue ? { ...drag, transitions } : drag)),
         // Dropping the card tries again and then says why it failed.
@@ -295,7 +295,7 @@ export const BoardPage = memo(function BoardPage(props: Props) {
     }
   }
 
-  useEdited((issueId, edit) => {
+  useEdited(memory.account, (issueId, edit) => {
     if (edit.field !== "status") return;
     const issue = inSprint.find(({ id }) => id === issueId);
     const target = columns.find(({ column }) => column.statusIds.includes(edit.value.id));

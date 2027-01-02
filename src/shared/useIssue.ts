@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { loadIssue, loadTabs, readIssue } from "../backend";
-import { announce, useSaved } from "./saved";
+import { announce, useAccount, useSaved } from "./saved";
 
 /** Moving quickly through a list must not ask Jira for every issue on the way. */
 export const SETTLED = 250;
@@ -10,9 +10,10 @@ export const SETTLED = 250;
  * can change and the tabs of the fields are only loaded for `withForm`.
  */
 export function useIssue(id: string, { withForm = false } = {}) {
+  const account = useAccount();
   const { value: details, error } = useSaved({
     key: id,
-    read: () => readIssue(id),
+    read: () => readIssue(account, id),
     isAffected: ({ issues }) => issues.includes(id) || issues.some((other) => isShown(other)),
   });
   /** Whether the page of the issue also shows this one. */
@@ -35,7 +36,7 @@ export function useIssue(id: string, { withForm = false } = {}) {
   const load = useEffectEvent(async (missing: string, isCurrent: () => boolean) => {
     let error: string | undefined;
     try {
-      await loadIssue(id);
+      await loadIssue(account, id);
       await announce({ issues: [id], lists: [], projects: false });
     } catch (reason) {
       error = String(reason);
@@ -61,22 +62,22 @@ export function useIssue(id: string, { withForm = false } = {}) {
     if (!needsForm) return;
     const timer = setTimeout(async () => {
       try {
-        await loadIssue(id);
+        await loadIssue(account, id);
         await announce({ issues: [id], lists: [], projects: false });
       } catch {
         // It is asked for again when the issue is opened the next time.
       }
     }, SETTLED);
     return () => clearTimeout(timer);
-  }, [id, needsForm]);
+  }, [account, id, needsForm]);
 
   // Jira takes a while to tell, so nothing waits for it.
   const needsTabs = withForm && details && !isMissing;
   useEffect(() => {
     if (!needsTabs) return;
-    const timer = setTimeout(() => loadTabs(id).catch(() => {}), SETTLED);
+    const timer = setTimeout(() => loadTabs(account, id).catch(() => {}), SETTLED);
     return () => clearTimeout(timer);
-  }, [id, needsTabs]);
+  }, [account, id, needsTabs]);
 
   return {
     /** `null` when the issue is no longer saved. */

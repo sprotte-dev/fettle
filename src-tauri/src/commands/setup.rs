@@ -57,7 +57,7 @@ pub struct SessionInfo {
 #[tauri::command(async)]
 pub fn read_session(store: State<LocalStore>, background: State<sync::Background>) -> SessionInfo {
     // Why the database cannot be read shows up in the list.
-    let state = store.with(|store| store.sync_state()).ok().flatten();
+    let state = store.state().ok().flatten();
     let (account, user) = state.map(|state| (state.account, state.user)).unzip();
     SessionInfo {
         account,
@@ -105,8 +105,10 @@ pub async fn check_login(
         _ => return Err(problem("This version of Fettle has a fixed login.".into())),
     }
     let login = CheckedLogin::check(&site, &email, &token, token_expires).await?;
+    let current = store.state().map_err(problem)?;
+    let account = current.map(|state| state.account).unwrap_or_default();
     let left_behind = store
-        .with(|store| login.changes_left_behind(store))
+        .read(&account, |store| login.changes_left_behind(store))
         .map_err(problem)?;
     check.finish(number, login);
     Ok(left_behind)

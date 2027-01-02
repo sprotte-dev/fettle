@@ -61,7 +61,7 @@ export function Create({ start, projects, current, release, onClose }: Props) {
     const { key, id } = creation;
     const hasPictures = waitingPictures(description).length > 0;
     const isNeeded = isOpen.current || hasPictures;
-    const issue = id && isNeeded ? await readIssue(id).catch(() => null) : null;
+    const issue = id && isNeeded ? await readIssue(account, id).catch(() => null) : null;
     const finish =
       // The project can have customers after all when the form was not there to say so.
       issue?.hasCustomers === false && hasPictures

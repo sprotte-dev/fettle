@@ -125,9 +125,11 @@ pub fn update_badge_soon(app: &AppHandle) {
 /// Shows the number of issues with news on the Dock icon or the taskbar.
 pub fn update_badge(app: &AppHandle) {
     // Without the database, the window says what is wrong.
-    let count = app
-        .state::<LocalStore>()
-        .with(|store| store.unread_issues());
+    let store = app.state::<LocalStore>();
+    let count = store.state().and_then(|state| {
+        let account = state.map(|state| state.account).unwrap_or_default();
+        store.read(&account, |store| store.unread_issues())
+    });
     if let Ok(count) = count {
         system::set_badge(app, count);
     }

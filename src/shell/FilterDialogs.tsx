@@ -1,7 +1,7 @@
 import { deleteFilter, saveFilter, type FilterView, type SavedFilter } from "../backend";
 import { Confirm } from "../shared/Confirm";
 import { isSameName, NameDialog } from "../shared/NameDialog";
-import { announceLocal } from "../shared/saved";
+import { announceLocal, useAccount } from "../shared/saved";
 
 export type FilterTask =
   | { kind: "save"; view: FilterView; current?: SavedFilter }
@@ -18,6 +18,7 @@ interface Props {
 }
 
 export function FilterDialog({ task, filters, onSaved, onDeleted, onClose }: Props) {
+  const account = useAccount();
   if (task.kind === "delete") {
     const { filter } = task;
     return (
@@ -26,7 +27,7 @@ export function FilterDialog({ task, filters, onSaved, onDeleted, onClose }: Pro
         text="Only the filter is deleted. Its issues stay."
         action="Delete"
         onConfirm={async () => {
-          await deleteFilter(filter.id);
+          await deleteFilter(account, filter.id);
           onDeleted(filter);
           await announceLocal("savedFilters");
         }}
@@ -60,7 +61,7 @@ export function FilterDialog({ task, filters, onSaved, onDeleted, onClose }: Pro
       onSave={async (name) => {
         // With another name, the known filter stays as it is and a new one is added.
         const replaces = isRenaming || isKnownName(name);
-        const id = await saveFilter(replaces ? known!.id : null, name, view);
+        const id = await saveFilter(account, replaces ? known!.id : null, name, view);
         await announceLocal("savedFilters");
         if (!isRenaming) onSaved({ id, name, view });
       }}

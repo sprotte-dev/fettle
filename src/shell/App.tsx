@@ -294,7 +294,7 @@ interface AccountProps {
 function AccountWindow({ account, session, isNew }: AccountProps) {
   const [memory] = useState(() => new Memory(account));
   const [drafts] = useState(() => new Drafts(account));
-  const [newIssue] = useState(() => new NewIssueStore());
+  const [newIssue] = useState(() => new NewIssueStore(account));
   const [uploads] = useState(() => new Uploads(account));
   const [savers] = useState((): Savers => ({
     dashboards: new Saver("The dashboards", (dashboards) => saveDashboards(account, dashboards)),
@@ -308,7 +308,7 @@ function AccountWindow({ account, session, isNew }: AccountProps) {
     };
   });
   useDraftSaving(unfinished);
-  useEdited((issueId, edit) => {
+  useEdited(account, (issueId, edit) => {
     if (edit.field === "status") void drafts.forget(issueId, statusForm(edit.value.id));
     void drafts.follow(issueId, edit);
   });
@@ -452,6 +452,7 @@ function Window({ savers, session, isNew }: Props) {
     let visits = 0;
     /** The same for all tabs. */
     const common = {
+      account: memory.account,
       newTab: () =>
         changeTabs((tabs) => show(addTab(tabs, startOf(memory.stored(START))), tabs.nextId)),
       isNarrow: () => narrow().matches,
@@ -465,7 +466,9 @@ function Window({ savers, session, isNew }: Props) {
         void common.tell(saving, `${isWatching ? "Watching" : "No longer watching"} ${key}`);
       },
       flag({ id, key }, isFlagged) {
-        const saving = flagEdit(id, isFlagged).then((edit) => saveEdit(memory.account, id, edit));
+        const saving = flagEdit(memory.account, id, isFlagged).then((edit) =>
+          saveEdit(memory.account, id, edit),
+        );
         void common.tell(saving, isFlagged ? `Flagged ${key}` : `Removed the flag of ${key}`);
       },
       pickForAll: (field, ticked, anchor) =>
@@ -648,17 +651,17 @@ function Window({ savers, session, isNew }: Props) {
 
   const { value: allProjects, error: databaseError } = useSaved({
     key: "projects",
-    read: listProjects,
+    read: () => listProjects(memory.account),
     isAffected: (changed) => changed.projects,
   });
   const { value: allJiraFilters, error: jiraFiltersError } = useSaved({
     key: "filters",
-    read: listFilters,
+    read: () => listFilters(memory.account),
     isAffected: (changed) => changed.projects,
   });
   const siteFields = useSaved({
     key: "listFields",
-    read: listFields,
+    read: () => listFields(memory.account),
     isAffected: (changed) => changed.projects,
   });
   const { value: allFilters, error: filtersError } = useSaved({
@@ -668,12 +671,12 @@ function Window({ savers, session, isNew }: Props) {
   });
   const { value: states } = useSaved({
     key: "states",
-    read: listStates,
+    read: () => listStates(memory.account),
     isAffected: (changed) => changed.lists.length > 0,
   });
   const inbox = useSaved({
     key: "inbox",
-    read: readInbox,
+    read: () => readInbox(memory.account),
     isAffected: (changed) => changed.lists.some(({ kind }) => kind === "inbox"),
   });
   const {
@@ -808,7 +811,7 @@ function Window({ savers, session, isNew }: Props) {
 
   useEffect(() => {
     if (!isNew) return;
-    listProjects().then(
+    listProjects(memory.account).then(
       (projects) => {
         // Whoever returns to an account has chosen them before.
         if (projects.some(({ isChosen }) => isChosen)) return;
@@ -817,7 +820,7 @@ function Window({ savers, session, isNew }: Props) {
       // The list says why the database cannot be read.
       () => {},
     );
-  }, [isNew]);
+  }, [isNew, memory.account]);
 
   useEffect(() => {
     const timer = setTimeout(() => setNotice(undefined), NOTICE_TIME);
@@ -1295,7 +1298,7 @@ function useNotifications(shell: Shell, account: string) {
       const click = await takeClick();
       if (!active || click?.account !== account) return;
       if (click.issueId === null) return current().showList({ kind: "inbox" });
-      const issue = await readIssue(click.issueId);
+      const issue = await readIssue(account, click.issueId);
       if (active && issue) current().open(issue, true, click.commentId);
     }
     const check = () => {
@@ -1310,8 +1313,8 @@ function useNotifications(shell: Shell, account: string) {
   }, [account]);
 }
 
-async function readSavedFilters({ names }: Memory) {
-  const filters = await listSavedFilters();
+async function readSavedFilters({ account, names }: Memory) {
+  const filters = await listSavedFilters(account);
   for (const { view } of filters) {
     for (const [key, name] of Object.entries(view.names)) {
       if (!names.has(key)) names.set(key, name);

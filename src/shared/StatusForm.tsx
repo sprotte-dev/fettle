@@ -43,19 +43,21 @@ interface Opened extends DraftState {
  * it. What is filled in stays as a draft until then.
  */
 export function StatusForm(props: Props) {
+  const account = useAccount();
   const drafts = use(DraftsContext);
   const issueId = props.issue.id;
   const field = statusForm(props.transition.to.id);
   /** When the form opens. Later on, it only repeats what is in the form. */
   const [kept, setKept] = useState<Opened>();
   useEffect(() => {
-    void Promise.all([readIssue(issueId).catch(() => undefined), drafts.read(issueId, field)]).then(
-      ([saved]) => setKept({ ...drafts.state(issueId, field), saved }),
-    );
+    void Promise.all([
+      readIssue(account, issueId).catch(() => undefined),
+      drafts.read(issueId, field),
+    ]).then(([saved]) => setKept({ ...drafts.state(issueId, field), saved }));
     return () => {
       void drafts.flush();
     };
-  }, [drafts, issueId, field]);
+  }, [account, drafts, issueId, field]);
   return kept && <Form {...props} kept={kept} />;
 }
 
@@ -195,8 +197,8 @@ function Form(props: FormProps) {
       optional={optional}
       filled={filled}
       onChange={setFilled}
-      people={peopleOf(issue.id)}
-      optionsOf={(field) => optionsOf(issue.id, field)}
+      people={peopleOf(account, issue.id)}
+      optionsOf={(field) => optionsOf(account, issue.id, field)}
       error={error ?? notKept}
       isBusy={isBusy}
       onSave={save}

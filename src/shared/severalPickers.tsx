@@ -24,6 +24,7 @@ import { valueIn } from "./listFields";
 import { findChoices, Picker, type Choice } from "./Picker";
 import { personChoice, useChoices, useChoosing, withNewLabel } from "./pickers";
 import type { Anchor } from "./Popover";
+import { useAccount } from "./saved";
 import {
   goneText,
   idsOf,
@@ -66,8 +67,12 @@ export function SeveralPicker({ field, ...props }: SeveralPicked & SeveralProps)
 }
 
 /** Only those of which Fettle knows what the field contains. */
-async function readKnown(ticked: Ticked, field: "assignee" | "priority" | "labels") {
-  const { rows, gone } = await readRows(ticked);
+async function readKnown(
+  account: string,
+  ticked: Ticked,
+  field: "assignee" | "priority" | "labels",
+) {
+  const { rows, gone } = await readRows(account, ticked);
   const known = rows.filter((issue) => isLoaded(issue, field));
   if (known.length === 0) throw "These issues are not loaded yet.";
   const others = rows.filter((issue) => !known.includes(issue));
@@ -87,11 +92,12 @@ interface OneValueProps<T> extends SeveralProps {
 
 /** For a field with one value of which every list knows what it contains. */
 function OneValuePicker<T>({ ticked, anchor, onClose, ...props }: OneValueProps<T>) {
+  const account = useAccount();
   const { label, empty, toEdit, valueOf, idOf } = props;
   const [holders, setHolders] = useState<OneValueHolder[]>();
   const [note, setNote] = useState<string>();
   const { choices, error } = useChoices(async () => {
-    const { known, note: missing } = await readKnown(ticked, props.field);
+    const { known, note: missing } = await readKnown(account, ticked, props.field);
     const { choices, note } = await props.load(known);
     setHolders(
       known.map((issue) => {
@@ -162,6 +168,7 @@ function OneValueChoices<T>({ ticked, holders = [], ...props }: OneValueChoicesP
 }
 
 function PersonPicker(props: SeveralProps) {
+  const account = useAccount();
   return (
     <OneValuePicker
       {...props}
@@ -170,7 +177,7 @@ function PersonPicker(props: SeveralProps) {
       field="assignee"
       load={async (rows) => {
         const projects = onePerProject(rows);
-        const lists = await Promise.all(projects.map(({ id }) => assignablePeople(id)));
+        const lists = await Promise.all(projects.map(({ id }) => assignablePeople(account, id)));
         const [user, ...others] = inAll(lists);
         if (!user) return { choices: [] };
         const isShorter = lists.some((list) => list.length > others.length + 1);
@@ -193,6 +200,7 @@ function PersonPicker(props: SeveralProps) {
 }
 
 function PriorityPicker(props: SeveralProps) {
+  const account = useAccount();
   return (
     <OneValuePicker
       {...props}
@@ -200,7 +208,7 @@ function PriorityPicker(props: SeveralProps) {
       empty="There are no other priorities"
       field="priority"
       load={async () => ({
-        choices: (await listPriorities()).map((priority) => ({
+        choices: (await listPriorities(account)).map((priority) => ({
           id: priority.id,
           label: priority.name,
           value: priority as Issue["priority"],
@@ -377,13 +385,14 @@ const entryChoice = (entry: Entry): Choice<Entry> => ({
 });
 
 function LabelsPicker(props: SeveralProps) {
+  const account = useAccount();
   const [content, setContent] = useState<Content>();
   const [error, setError] = useState<string>();
   const toEntry = (label: string) => ({ id: label, name: label });
   const start = useEffectEvent(async () => {
     const [{ known, note }, labels] = await Promise.all([
-      readKnown(props.ticked, "labels"),
-      listLabels(),
+      readKnown(account, props.ticked, "labels"),
+      listLabels(account),
     ]);
     setContent({
       holders: known.map(({ id, key, labels }) => ({ id, key, entries: labels.map(toEntry) })),
@@ -412,9 +421,10 @@ function LabelsPicker(props: SeveralProps) {
 }
 
 /** What can change in the issues. One of them is enough for all others with the same form. */
-async function loadForms(issues: Issue[]) {
+async function loadForms(account: string, issues: Issue[]) {
   const { found: groups, reason } = await loadSamples(
-    () => formsOf(idsOf(issues)),
+    account,
+    () => formsOf(account, idsOf(issues)),
     (groups) => groups.flatMap(({ fields, issueIds }) => (fields === null ? [issueIds] : [])),
   );
   return { groups, reason };
@@ -427,10 +437,11 @@ const formsReason = (groups: FormGroup[], reason: string | undefined) =>
 
 /** Asks for one of the fields that have no key of their own, and then for its values. */
 function AnyPicker(props: SeveralProps) {
+  const account = useAccount();
   const { ticked, anchor, onClose } = props;
   const [field, setField] = useState<FormField>();
   const loaded = useChoices(async () => {
-    const { groups, reason } = await loadForms(ticked.issues);
+    const { groups, reason } = await loadForms(account, ticked.issues);
     const found = new Map<string, { field: FormField; count: number }>();
     for (const { issueIds, fields } of groups) {
       for (const field of fields ?? []) {
@@ -485,18 +496,19 @@ function FieldEntriesPicker(props: SeveralProps & { field: Field }) {
 
 /** What is in the field, and what all of the issues can get. */
 function useContent(ticked: Ticked, field: Field) {
+  const account = useAccount();
   const { id, name, type } = field;
   const [content, setContent] = useState<Content>();
   const [error, setError] = useState<string>();
 
   const start = useEffectEvent(async () => {
-    const { groups, reason } = await loadForms(ticked.issues);
+    const { groups, reason } = await loadForms(account, ticked.issues);
     const asked = new Map<string, FormField>();
     for (const { issueIds, fields } of groups) {
       const own = fields?.find((other) => other.id === id && other.type === type);
       if (own) for (const issueId of issueIds) asked.set(issueId, own);
     }
-    const { rows, gone } = await readRows(ticked, id);
+    const { rows, gone } = await readRows(account, ticked, id);
     const able = rows.filter((issue) => asked.has(issue.id));
     const unknown = new Set(groups.flatMap((group) => (group.fields ? [] : group.issueIds)));
     const unable = rows.filter((issue) => !asked.has(issue.id) && !unknown.has(issue.id));
@@ -539,13 +551,17 @@ function useContent(ticked: Ticked, field: Field) {
         hasOptions = true;
         show({ options: inSections(inAll(lists).map(optionChoice)) });
       };
-      const saved = await read((issue) => fieldOptions(issue.id, id));
+      const saved = await read((issue) => fieldOptions(account, issue.id, id));
       const isKnown = saved.every((list) => list !== null);
       if (isKnown) common(saved);
       // Someone can have added a version or a sprint meanwhile.
       if (isKnown && type === "components") return;
       try {
-        common((await read((issue) => findFieldOptions(issue.id, field, ""))).map((l) => l ?? []));
+        common(
+          (await read((issue) => findFieldOptions(account, issue.id, field, ""))).map(
+            (l) => l ?? [],
+          ),
+        );
       } catch (error) {
         if (isKnown) return;
         // What the issues have can still be removed.
@@ -560,6 +576,7 @@ function useContent(ticked: Ticked, field: Field) {
       let problem = "";
       try {
         const found = await findIssueRows(
+          account,
           unknown.map((holder) => holder.id),
           id,
         );

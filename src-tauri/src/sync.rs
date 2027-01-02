@@ -12,7 +12,7 @@ use fettle_core::{
     jira::{JiraClient, JiraError},
     list::ListId,
     log,
-    store::Changed,
+    store::{Changed, StoreError},
     sync::{
         LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer,
         account::{CheckedLogin, log_out},
@@ -174,24 +174,17 @@ impl Background {
         self.token.borrow().as_deref() == Some(token.trim())
     }
 
+    /// Like `login`, but only while it belongs to this account and to the saved issues. Another site
+    /// can use the same IDs.
     pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
-        let login = self.login_for(store)?;
+        let login = self.login()?;
+        if store.state()?.map(|state| state.account).as_deref() != Some(login.account()) {
+            return Err("Fettle is still switching to your other Jira account.".into());
+        }
         if login.account() != account {
-            return Err("This issue belongs to another Jira account.".into());
+            return Err(StoreError::OtherAccount.to_string());
         }
         Ok(login)
-    }
-
-    /// Like `login`, but only while it belongs to the saved issues. Another site can use the same
-    /// IDs.
-    pub fn login_for(&self, store: &LocalStore) -> Result<Login, String> {
-        let login = self.login()?;
-        let saved = store.with(|store| store.sync_state())?;
-        if saved.is_some_and(|state| state.account == login.account()) {
-            Ok(login)
-        } else {
-            Err("Fettle is still switching to your other Jira account.".to_owned())
-        }
     }
 }
 
@@ -216,10 +209,10 @@ pub fn start(app: AppHandle) {
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
-        if let Ok(last_sync) = app.state::<LocalStore>().with(|store| store.last_sync()) {
+        if let Ok(Some(state)) = app.state::<LocalStore>().state() {
             background
                 .status
-                .send_modify(|status| status.last_sync = last_sync);
+                .send_modify(|status| status.last_sync = state.last_sync());
         }
         forget_unknown_accounts(&app);
 

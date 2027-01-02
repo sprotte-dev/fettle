@@ -16,13 +16,21 @@ use tauri::{AppHandle, State};
 use crate::{LocalStore, is_demo, sync};
 
 #[tauri::command(async)]
-pub fn read_issue(store: State<LocalStore>, id: &str) -> Result<Option<IssueDetails>, String> {
-    store.with(|store| store.issue(id))
+pub fn read_issue(
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+) -> Result<Option<IssueDetails>, String> {
+    store.read(account, |store| store.issue(id))
 }
 
 #[tauri::command(async)]
-pub fn read_issue_row(store: State<LocalStore>, id: &str) -> Result<Option<Issue>, String> {
-    store.with(|store| store.issue_row(id))
+pub fn read_issue_row(
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+) -> Result<Option<Issue>, String> {
+    store.read(account, |store| store.issue_row(id))
 }
 
 /// Several issues as lists show them. With a field, `others` has its value unless Fettle would have to
@@ -30,10 +38,11 @@ pub fn read_issue_row(store: State<LocalStore>, id: &str) -> Result<Option<Issue
 #[tauri::command(async)]
 pub fn read_issue_rows(
     store: State<LocalStore>,
+    account: &str,
     ids: Vec<String>,
     field_id: Option<&str>,
 ) -> Result<Vec<Issue>, String> {
-    store.with(|store| store.issue_rows(&ids, field_id))
+    store.read(account, |store| store.issue_rows(&ids, field_id))
 }
 
 /// The same from Jira.
@@ -41,31 +50,39 @@ pub fn read_issue_rows(
 pub async fn find_issue_rows(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     ids: Vec<String>,
     field_id: String,
 ) -> Result<Vec<Issue>, String> {
     if is_demo() {
-        return store.with(|store| store.issue_rows(&ids, Some(&field_id)));
+        return store.read(&account, |store| store.issue_rows(&ids, Some(&field_id)));
     }
-    let login = background.login_for(&store)?;
+    let login = background.login_for_account(&store, &account)?;
     let found = login.issue_rows(&ids, &field_id).await;
     let found = found.map_err(|error| error.to_string())?;
-    store.with(|store| store.show_found_for(login.account(), found))
+    store.write(&account, |store| {
+        store.show_found_for(login.account(), found)
+    })
 }
 
 /// What the user can change in these issues, as far as Fettle knows.
 #[tauri::command(async)]
-pub fn forms_of(store: State<LocalStore>, ids: Vec<String>) -> Result<Vec<FormGroup>, String> {
-    store.with(|store| store.forms_of(&ids))
+pub fn forms_of(
+    store: State<LocalStore>,
+    account: &str,
+    ids: Vec<String>,
+) -> Result<Vec<FormGroup>, String> {
+    store.read(account, |store| store.forms_of(&ids))
 }
 
 /// How the status of these issues can change, as far as Fettle knows.
 #[tauri::command(async)]
 pub fn transitions_of(
     store: State<LocalStore>,
+    account: &str,
     ids: Vec<String>,
 ) -> Result<Vec<StatusChanges>, String> {
-    store.with(|store| store.transitions_of(&ids))
+    store.read(account, |store| store.transitions_of(&ids))
 }
 
 /// Asks Jira how the status of these issues can change.
@@ -74,16 +91,18 @@ pub async fn load_transitions(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     ids: Vec<String>,
 ) -> Result<(), String> {
     if is_demo() {
         return Ok(());
     }
-    let login = background.login_for(&store)?;
-    let fields = store.with(|store| store.fields_to_load())?;
+    let login = background.login_for_account(&store, &account)?;
+    let fields = store.read(&account, |store| store.fields_to_load())?;
     let loaded = login.transitions(&ids, &fields).await;
     let loaded = loaded.map_err(|error| error.to_string())?;
-    sync::notify(&app, store.with(|store| loaded.save(store))?);
+    let changed = store.write(&account, |store| loaded.save(store))?;
+    sync::notify(&app, changed);
     Ok(())
 }
 
@@ -93,12 +112,14 @@ pub async fn load_issue(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
 ) -> Result<(), String> {
     if is_demo() {
         return Ok(());
     }
-    load(&app, &store, &background.login()?, &id).await
+    let login = background.login_for_account(&store, &account)?;
+    load(&app, &store, &login, &id).await
 }
 
 pub async fn load(
@@ -109,7 +130,7 @@ pub async fn load(
 ) -> Result<(), String> {
     let loaded = login.issue(id).await;
     let loaded = loaded.map_err(|error| error.to_string())?;
-    let changed = store.with(|store| loaded.save(store))?;
+    let changed = store.write(login.account(), |store| loaded.save(store))?;
     sync::notify(app, changed);
     Ok(())
 }
@@ -120,19 +141,20 @@ pub async fn load_tabs(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
 ) -> Result<(), String> {
     if is_demo() {
         return Ok(());
     }
-    let login = background.login_for(&store)?;
-    let Some(details) = store.with(|store| store.issue(&id))? else {
+    let login = background.login_for_account(&store, &account)?;
+    let Some(details) = store.read(&account, |store| store.issue(&id))? else {
         return Ok(());
     };
     let tabs = login.tabs(&details.issue).await;
     if let Some(tabs) = tabs.map_err(|error| error.to_string())? {
         let save = |store: &mut Store| store.save_tabs(login.account(), &details.issue, &tabs);
-        sync::notify(&app, store.with(save)?);
+        sync::notify(&app, store.write(&account, save)?);
     }
     Ok(())
 }
@@ -142,16 +164,17 @@ pub async fn load_tabs(
 pub async fn all_comments(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
 ) -> Result<Vec<Comment>, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        return store.with(|store| demo::content::all_comments(store, &id));
+        return store.read(&account, |store| demo::content::all_comments(store, &id));
     }
-    let login = background.login_for(&store)?;
+    let login = background.login_for_account(&store, &account)?;
     let comments = login.comments(&id).await;
     let comments = comments.map_err(|error| error.to_string())?;
-    store.with(|store| {
+    store.write(&account, |store| {
         store.save_pictures(
             login.account(),
             comments.iter().flat_map(|comment| &comment.author),
@@ -165,16 +188,17 @@ pub async fn all_comments(
 pub async fn issue_history(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
 ) -> Result<Vec<HistoryEntry>, String> {
     #[cfg(debug_assertions)]
     if is_demo() {
-        return store.with(|store| demo::history::of(store, &id));
+        return store.read(&account, |store| demo::history::of(store, &id));
     }
-    let login = background.login_for(&store)?;
+    let login = background.login_for_account(&store, &account)?;
     let history = login.history(&id).await;
     let history = history.map_err(|error| error.to_string())?;
-    store.with(|store| {
+    store.write(&account, |store| {
         store.save_pictures(
             login.account(),
             history.iter().flat_map(|entry| &entry.author),
@@ -184,8 +208,13 @@ pub async fn issue_history(
 }
 
 #[tauri::command(async)]
-pub fn keep_issue(app: AppHandle, store: State<LocalStore>, id: &str) -> Result<(), String> {
-    let changed = store.with(|store| store.keep_issue(id))?;
+pub fn keep_issue(
+    app: AppHandle,
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+) -> Result<(), String> {
+    let changed = store.write(account, |store| store.keep_issue(id))?;
     sync::notify(&app, changed);
     Ok(())
 }
@@ -197,14 +226,20 @@ pub fn save_issues_in_tabs(
     account: &str,
     ids: Vec<String>,
 ) -> Result<(), String> {
-    let changed = store.with(|store| store.save_issues_in_tabs(account, &ids))?;
+    let changed = store.own(account, |store, account| {
+        store.save_issues_in_tabs(account, &ids)
+    })?;
     sync::notify(&app, changed);
     Ok(())
 }
 
 #[tauri::command(async)]
-pub fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Person>, String> {
-    store.with(|store| store.assignable_people(id))
+pub fn assignable_people(
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+) -> Result<Vec<Person>, String> {
+    store.read(account, |store| store.assignable_people(id))
 }
 
 /// Finds people who can see the issue in all of Jira, for mentions.
@@ -212,19 +247,22 @@ pub fn assignable_people(store: State<LocalStore>, id: &str) -> Result<Vec<Perso
 pub async fn find_people(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
     query: String,
 ) -> Result<Vec<Person>, String> {
     if is_demo() {
         return Ok(Vec::new());
     }
-    let Some(details) = store.with(|store| store.issue(&id))? else {
+    let Some(details) = store.read(&account, |store| store.issue(&id))? else {
         return Ok(Vec::new());
     };
     let login = background.login()?;
     let found = login.people(&details.issue.key, &query).await;
     let people = found.map_err(|error| error.to_string())?;
-    store.with(|store| store.save_pictures(login.account(), &people))?;
+    store.write(&account, |store| {
+        store.save_pictures(login.account(), &people)
+    })?;
     Ok(people)
 }
 
@@ -232,10 +270,11 @@ pub async fn find_people(
 #[tauri::command(async)]
 pub fn field_options(
     store: State<LocalStore>,
+    account: &str,
     id: &str,
     field_id: &str,
 ) -> Result<Option<Vec<FieldOption>>, String> {
-    store.with(|store| store.field_options(id, field_id))
+    store.read(account, |store| store.field_options(id, field_id))
 }
 
 /// Asks Jira what the user can choose for a field.
@@ -244,19 +283,20 @@ pub async fn find_field_options(
     app: AppHandle,
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
+    account: String,
     id: String,
     field: Field,
     query: String,
 ) -> Result<Vec<FieldOption>, String> {
     let saved = |store: &LocalStore| {
-        let options = store.with(|store| store.field_options(&id, &field.id))?;
+        let options = store.read(&account, |store| store.field_options(&id, &field.id))?;
         Ok(options.unwrap_or_default())
     };
     if is_demo() {
         return saved(&store);
     }
-    let login = background.login_for(&store)?;
-    let Some(details) = store.with(|store| store.issue(&id))? else {
+    let login = background.login_for_account(&store, &account)?;
+    let Some(details) = store.read(&account, |store| store.issue(&id))? else {
         return Ok(Vec::new());
     };
     let project = details.issue.fields.project.as_ref();
@@ -267,7 +307,7 @@ pub async fn find_field_options(
         return saved(&store);
     };
     if query.is_empty() {
-        store.with(|store| {
+        store.write(&account, |store| {
             store.save_field_options(login.account(), project_id, &field.id, &options)
         })?;
     }
@@ -275,13 +315,13 @@ pub async fn find_field_options(
 }
 
 #[tauri::command(async)]
-pub fn issue_url(store: State<LocalStore>, id: &str) -> Result<String, String> {
-    store.with(|store| store.issue_url(id))
+pub fn issue_url(store: State<LocalStore>, account: &str, id: &str) -> Result<String, String> {
+    store.read(account, |store| store.issue_url(id))
 }
 
 #[tauri::command(async)]
-pub fn list_changes(store: State<LocalStore>) -> Result<Changes, String> {
-    store.with(|store| store.changes())
+pub fn list_changes(store: State<LocalStore>, account: &str) -> Result<Changes, String> {
+    store.read(account, |store| store.changes())
 }
 
 /// Jira would refuse the whole text.
@@ -302,7 +342,7 @@ pub fn change_issue(
     before: Option<Edit>,
 ) -> Result<(), String> {
     expect_finished(&edit)?;
-    store.with(|store| store.change_for(account, id, edit, before))?;
+    store.write(account, |store| store.change_for(account, id, edit, before))?;
     background.issue_changed();
     Ok(())
 }
@@ -315,7 +355,7 @@ pub fn change_several_issues(
     account: &str,
     edits: Vec<IssueEdit>,
 ) -> Result<(), String> {
-    store.with(|store| store.change_issues_for(account, edits))?;
+    store.write(account, |store| store.change_issues_for(account, edits))?;
     background.issue_changed();
     Ok(())
 }
@@ -327,22 +367,30 @@ pub fn save_selected_issues(
     account: &str,
     ids: Vec<String>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_selected_issues(account, &ids))
+    store.own(account, |store, account| {
+        store.save_selected_issues(account, &ids)
+    })
 }
 
 /// The change that flags the issue as an impediment, or takes the flag away.
 #[tauri::command(async)]
-pub fn flag_edit(store: State<LocalStore>, id: &str, is_flagged: bool) -> Result<Edit, String> {
-    store.with(|store| store.flag_edit(id, is_flagged))
+pub fn flag_edit(
+    store: State<LocalStore>,
+    account: &str,
+    id: &str,
+    is_flagged: bool,
+) -> Result<Edit, String> {
+    store.read(account, |store| store.flag_edit(id, is_flagged))
 }
 
 #[tauri::command(async)]
 pub fn retry_change(
     store: State<LocalStore>,
     background: State<sync::Background>,
+    account: &str,
     id: i64,
 ) -> Result<(), String> {
-    store.with(|store| store.retry_change(id))?;
+    store.write(account, |store| store.retry_change(id))?;
     background.issue_changed();
     Ok(())
 }
@@ -352,40 +400,42 @@ pub fn retry_change(
 pub fn retry_changes(
     store: State<LocalStore>,
     background: State<sync::Background>,
+    account: &str,
     ids: Vec<i64>,
 ) -> Result<(), String> {
-    store.with(|store| store.retry_changes(&ids))?;
+    store.write(account, |store| store.retry_changes(&ids))?;
     background.issue_changed();
     Ok(())
 }
 
 #[tauri::command(async)]
-pub fn expect_editable(store: State<LocalStore>, id: i64) -> Result<(), String> {
-    store.with(|store| store.expect_editable(id))
+pub fn expect_editable(store: State<LocalStore>, account: &str, id: i64) -> Result<(), String> {
+    store.read(account, |store| store.expect_editable(id))
 }
 
 #[tauri::command(async)]
-pub fn discard_change(store: State<LocalStore>, id: i64) -> Result<(), String> {
-    store.with(|store| store.discard_change(id))
+pub fn discard_change(store: State<LocalStore>, account: &str, id: i64) -> Result<(), String> {
+    store.write(account, |store| store.discard_change(id))
 }
 
 #[tauri::command(async)]
-pub fn list_priorities(store: State<LocalStore>) -> Result<Vec<Priority>, String> {
-    store.with(|store| store.priorities())
+pub fn list_priorities(store: State<LocalStore>, account: &str) -> Result<Vec<Priority>, String> {
+    store.read(account, |store| store.priorities())
 }
 
 #[tauri::command(async)]
-pub fn list_labels(store: State<LocalStore>) -> Result<Vec<String>, String> {
-    store.with(|store| store.labels())
+pub fn list_labels(store: State<LocalStore>, account: &str) -> Result<Vec<String>, String> {
+    store.read(account, |store| store.labels())
 }
 
 #[tauri::command(async)]
 pub fn possible_parents(
     store: State<LocalStore>,
+    account: &str,
     id: &str,
     query: &str,
 ) -> Result<Vec<Issue>, String> {
-    store.with(|store| store.possible_parents(id, query))
+    store.read(account, |store| store.possible_parents(id, query))
 }
 
 #[tauri::command(async)]
@@ -394,7 +444,9 @@ pub fn unfinished_fields(
     account: &str,
     id: &str,
 ) -> Result<Vec<DraftField>, String> {
-    store.with(|store| store.unfinished_fields(account, id))
+    store.own(account, |store, account| {
+        store.unfinished_fields(account, id)
+    })
 }
 
 #[tauri::command(async)]
@@ -404,7 +456,9 @@ pub fn read_draft(
     id: &str,
     field: DraftField,
 ) -> Result<Option<Draft>, String> {
-    store.with(|store| store.draft_of(account, id, &field))
+    store.own(account, |store, account| {
+        store.draft_of(account, id, &field)
+    })
 }
 
 #[tauri::command(async)]
@@ -415,5 +469,7 @@ pub fn save_draft(
     field: DraftField,
     draft: Option<Draft>,
 ) -> Result<(), String> {
-    store.with(|store| store.save_draft_of(account, id, &field, draft.as_ref()))
+    store.own(account, |store, account| {
+        store.save_draft_of(account, id, &field, draft.as_ref())
+    })
 }

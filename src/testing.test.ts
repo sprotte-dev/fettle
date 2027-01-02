@@ -36,8 +36,10 @@ test("opens only projects known to the current site", async () => {
   backend.projects = [
     { id: "1", key: "TEA", name: "Tea", isChosen: true, boards: [], releases: [] },
   ];
-  await openProjectInJira("1");
-  await expect(openProjectInJira("2")).rejects.toBe("This project is no longer in Jira.");
+  await openProjectInJira(SESSION.account!, "1");
+  await expect(openProjectInJira(SESSION.account!, "2")).rejects.toBe(
+    "This project is no longer in Jira.",
+  );
   expect(backend.opened).toEqual(["https://tea.atlassian.net/browse/TEA"]);
 });
 
@@ -60,7 +62,7 @@ test("only announces recovered issues that have been loaded", async () => {
     issues: ["007"],
     lists: expect.arrayContaining([{ kind: "mine" }]),
   });
-  const { issues } = await readList({ kind: "mine" });
+  const { issues } = await readList(SESSION.account!, { kind: "mine" });
   expect(issues[0]).toMatchObject({ ...draft, id: "007", key: "TEA-7" });
 });
 
@@ -84,9 +86,9 @@ test.each([true, false])(
 
     const list = { kind: "project", id: project.id } as const;
     const created = expect.objectContaining({ id: "77", key: "TEA-77", project });
-    expect(await readIssue("77")).toEqual(created);
-    expect((await readList(list)).issues).toEqual(isChosen ? [created] : []);
-    expect((await readList({ kind: "recent" })).issues).toEqual([created]);
+    expect(await readIssue(SESSION.account!, "77")).toEqual(created);
+    expect((await readList(SESSION.account!, list)).issues).toEqual(isChosen ? [created] : []);
+    expect((await readList(SESSION.account!, { kind: "recent" })).issues).toEqual([created]);
     expect(sync).toHaveBeenCalledOnce();
     expect(sync.mock.calls[0][0].changed).toEqual({
       issues: ["77"],
@@ -97,21 +99,21 @@ test.each([true, false])(
 );
 
 test("matches separate words across the saved key and summary, ignoring case", async () => {
-  expect(await searchIssues("DEMO-2 WHISTLE")).toEqual([ISSUES[1]]);
-  expect(await searchIssues("DEMO-3 WHISTLE")).toEqual([]);
+  expect(await searchIssues(SESSION.account!, "DEMO-2 WHISTLE")).toEqual([ISSUES[1]]);
+  expect(await searchIssues(SESSION.account!, "DEMO-3 WHISTLE")).toEqual([]);
 });
 
 test("deleting a filter leaves the other filters safe from inserts and stale updates", async () => {
   const view: FilterView = { list: { kind: "mine" }, filter: NO_FILTER, names: {} };
-  const first = await saveFilter(null, "A", view);
-  const second = await saveFilter(null, "B", view);
-  await deleteFilter(first);
-  const third = await saveFilter(null, "C", view);
+  const first = await saveFilter(SESSION.account!, null, "A", view);
+  const second = await saveFilter(SESSION.account!, null, "B", view);
+  await deleteFilter(SESSION.account!, first);
+  const third = await saveFilter(SESSION.account!, null, "C", view);
   expect(third).not.toBe(second);
-  await expect(saveFilter(first, "Gone", view)).rejects.toBe(
+  await expect(saveFilter(SESSION.account!, first, "Gone", view)).rejects.toBe(
     "This filter does not exist any more.",
   );
-  expect(await listSavedFilters()).toEqual([
+  expect(await listSavedFilters(SESSION.account!)).toEqual([
     { id: second, name: "B", view },
     { id: third, name: "C", view },
   ]);
@@ -119,14 +121,14 @@ test("deleting a filter leaves the other filters safe from inserts and stale upd
 
 test("a stale update cannot overwrite the filter created after deleting the last one", async () => {
   const view: FilterView = { list: { kind: "mine" }, filter: NO_FILTER, names: {} };
-  const first = await saveFilter(null, "A", view);
-  await deleteFilter(first);
-  const second = await saveFilter(null, "B", view);
-  await expect(saveFilter(first, "Gone", view)).rejects.toBe(
+  const first = await saveFilter(SESSION.account!, null, "A", view);
+  await deleteFilter(SESSION.account!, first);
+  const second = await saveFilter(SESSION.account!, null, "B", view);
+  await expect(saveFilter(SESSION.account!, first, "Gone", view)).rejects.toBe(
     "This filter does not exist any more.",
   );
   expect(second).toBeGreaterThan(first);
-  expect(await listSavedFilters()).toEqual([{ id: second, name: "B", view }]);
+  expect(await listSavedFilters(SESSION.account!)).toEqual([{ id: second, name: "B", view }]);
 });
 
 test.each([
@@ -150,14 +152,17 @@ test.each([
       waiting: 2,
       rejected: [change, { ...change, id: 8 }, { ...change, id: 9 }],
     };
-    await retryChange(8);
-    await retryChange(8);
-    expect(await listChanges()).toEqual({ waiting: 3, rejected: [change, { ...change, id: 9 }] });
-    await discardChange(9);
-    expect(await listChanges()).toEqual({ waiting: 3, rejected: [change] });
-    await retryChange(7);
+    await retryChange(SESSION.account!, 8);
+    await retryChange(SESSION.account!, 8);
+    expect(await listChanges(SESSION.account!)).toEqual({
+      waiting: 3,
+      rejected: [change, { ...change, id: 9 }],
+    });
+    await discardChange(SESSION.account!, 9);
+    expect(await listChanges(SESSION.account!)).toEqual({ waiting: 3, rejected: [change] });
+    await retryChange(SESSION.account!, 7);
     // Retried summaries replace one another. Each comment is a separate change.
-    expect(await listChanges()).toEqual({ waiting, rejected: [] });
+    expect(await listChanges(SESSION.account!)).toEqual({ waiting, rejected: [] });
   },
 );
 

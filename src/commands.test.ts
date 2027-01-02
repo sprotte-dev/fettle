@@ -43,6 +43,25 @@ function offered() {
   );
 }
 
+/** Every function of the app with its name. */
+const functions = () =>
+  [...rust.matchAll(/^( *)(?:pub )?(?:async )?fn (\w+)[^]*?^\1\}$/gm)].map(([text, , name]) => ({
+    name,
+    text,
+  }));
+
+/** The commands that reach the saved data, also through other functions. */
+function readers() {
+  const all = functions();
+  const known = new Set<string>();
+  for (let count = -1; count < known.size;) {
+    count = known.size;
+    const uses = new RegExp(`LocalStore|(?<![\\w.]|fn )(?:${[...known].join("|") || "-"})\\(`);
+    for (const { name, text } of all) if (uses.test(text)) known.add(name);
+  }
+  return [...offered().keys()].filter((name) => known.has(name));
+}
+
 /** All calls of this function that name what they call, with their second argument. */
 function callsOf(callee: string, files = Object.values(callers)) {
   const calls: [string, ts.Expression | undefined][] = [];
@@ -91,4 +110,21 @@ test("listens only to events that Rust sends", () => {
   const heard = callsOf("listen").map(([name]) => name);
   expect(heard.length).toBeGreaterThan(0);
   expect(sent).toEqual(expect.arrayContaining(heard));
+});
+
+/** What reaches the saved data without the account that the window shows, and why that is right. */
+const WITHOUT_ACCOUNT = new Map([
+  ["read_session", "The window learns from it which account is saved."],
+  ["check_login", "Counts what stays behind with the saved account, whatever the window shows."],
+  ["finish_upload", "The account came with `begin_upload`."],
+  ["change_issues", "Only for measurements, which have a database of their own."],
+]);
+
+test("every command that reaches the saved data names the account", () => {
+  const commands = offered();
+  const all = readers();
+  // It does so through two other functions.
+  expect(all).toContain("open_attachment");
+  const unnamed = all.filter((name) => !commands.get(name)!.includes("account"));
+  expect(unnamed.sort()).toEqual([...WITHOUT_ACCOUNT.keys()].sort());
 });

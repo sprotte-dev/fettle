@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { issueHistory, type HistoryEntry, type IssueDetails } from "../backend";
-import { useRemembered } from "../shared/saved";
+import { useAccount, useRemembered } from "../shared/saved";
 import { SETTLED } from "../shared/useIssue";
 
 interface Loaded {
@@ -19,6 +19,7 @@ export function useHistory(
   /** Runs just before something new appears. */
   onLoaded: () => void,
 ) {
+  const account = useAccount();
   const [loaded, setLoaded] = useRemembered<Loaded | undefined>(`history:${id}`, undefined);
   const [error, setError] = useState<string>();
   const [tries, setTries] = useState(0);
@@ -26,7 +27,7 @@ export function useHistory(
 
   const load = useEffectEvent(async (isCurrent: () => boolean) => {
     try {
-      const entries = await issueHistory(id);
+      const entries = await issueHistory(account, id);
       if (!isCurrent()) return;
       onLoaded();
       setLoaded({ updated, entries });

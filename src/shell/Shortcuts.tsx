@@ -2,7 +2,7 @@ import { hasWatching } from "../backend";
 import { ACTIONS, type ActionId } from "../shared/actions";
 import { keyLabel } from "../shared/keys";
 import { Popover } from "../shared/Popover";
-import { useSaved } from "../shared/saved";
+import { useAccount, useSaved } from "../shared/saved";
 import "./Shortcuts.css";
 
 /** Every action with a key is in one of them. */
@@ -99,9 +99,10 @@ export const GROUPS: [string, ActionId[]][] = [
 ];
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
+  const account = useAccount();
   const { value: canWatch } = useSaved({
     key: "watching",
-    read: hasWatching,
+    read: () => hasWatching(account),
     isAffected: () => false,
   });
   return (

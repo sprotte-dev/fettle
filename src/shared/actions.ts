@@ -60,6 +60,8 @@ export const isLoaded = (issue: Issue, field: Field) =>
 
 /** What the window can always do. In a split view, every half has its own. */
 export interface Shell {
+  /** Whose issues the window shows. */
+  account: string;
   showList: (list: ListId, inTab?: boolean) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
   showFilter: (filter: SavedFilter, inTab?: boolean) => void;
@@ -426,15 +428,11 @@ const onDashboard = (name: string, act: "renameDashboard" | "deleteDashboard"): 
 });
 
 /** Takes the issue somewhere else. */
-const share = (
-  name: string,
-  key: string,
-  run: (issue: Issue, tell: Shell["tell"]) => void,
-): Action => ({
+const share = (name: string, key: string, run: (issue: Issue, shell: Shell) => void): Action => ({
   name,
   keys: [key],
   isInMenu: true,
-  prepare: ({ shell, issue }) => issue && (() => run(issue, shell.tell)),
+  prepare: ({ shell, issue }) => issue && (() => run(issue, shell)),
 });
 
 /** Where the page of the issue starts. An open one stays where the user has scrolled to. */
@@ -555,15 +553,17 @@ const ALL = {
   switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },
-  copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),
-  copyLink: share("Copy link", "shift+y", ({ id, key }, tell) =>
-    tell(copy(issueUrl(id)), `Copied the link to ${key}`),
+  copyKey: share("Copy key", "y", ({ key }, { tell }) => tell(copy(key), `Copied ${key}`)),
+  copyLink: share("Copy link", "shift+y", ({ id, key }, { account, tell }) =>
+    tell(copy(issueUrl(account, id)), `Copied the link to ${key}`),
   ),
-  copyBranch: share("Copy branch name", "shift+b", (issue, tell) => {
+  copyBranch: share("Copy branch name", "shift+b", (issue, { tell }) => {
     const name = branchName(issue);
     tell(copy(name), `Copied ${name}`);
   }),
-  openInJira: share("Open in Jira", "o", ({ id }, tell) => tell(openInJira(id))),
+  openInJira: share("Open in Jira", "o", ({ id }, { account, tell }) =>
+    tell(openInJira(account, id)),
+  ),
   read: {
     name: "Mark as read or unread",
     keys: ["r"],

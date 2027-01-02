@@ -14,7 +14,7 @@ import { IssueList, type IssueGroup } from "../lists/IssueList";
 import { actionKey, useActions, type Action } from "../shared/actions";
 import { isForTab } from "../shared/keys";
 import { Palette, rowId } from "../shared/Palette";
-import { useSaved } from "../shared/saved";
+import { useAccount, useSaved } from "../shared/saved";
 import { asOtherSite, findQuery, findTarget, leadsTo } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
 
@@ -37,6 +37,7 @@ interface Props {
  * takes longer and goes below it, so that nothing moves.
  */
 export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
+  const account = useAccount();
   const listId = useId();
   const window = useActions();
   const context = useSyncExternalStore(window.subscribe, window.current);
@@ -56,10 +57,10 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
   const text = key && query.includes("://") ? key : isOnlyLink ? "" : query.trim();
   const { value: found, error } = useSaved({
     key: query,
-    read: async () => ({ query, issues: isOnlyLink ? [] : await searchIssues(text) }),
+    read: async () => ({ query, issues: isOnlyLink ? [] : await searchIssues(account, text) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
-  const jira = useJira(text, findInJira);
+  const jira = useJira(text, (text) => findInJira(account, text));
 
   const matches = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -98,7 +99,7 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
       // After an error, the list behind the dialog stays.
       choose: (inTab) =>
         void openWhenReady("the search", async () => {
-          await checkQuery(jql);
+          await checkQuery(account, jql);
           return () => window.shell.showList({ kind: "query", id: jql }, inTab);
         }),
     });
@@ -169,7 +170,7 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
 
   const openFromJira = (key: string, inTab: boolean) =>
     openWhenReady(key, async () => {
-      const issue = await readIssue(await openIssue(key));
+      const issue = await readIssue(account, await openIssue(account, key));
       if (!issue) throw `${key} is no longer saved. Try again.`;
       return () => show(issue, inTab);
     });

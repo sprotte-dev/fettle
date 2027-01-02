@@ -18,6 +18,7 @@ use fettle_core::{
     issue::Attachment,
     jira::files::{DeletionError, TransferError},
     log,
+    store::StoreError,
     sync::files::known_media,
 };
 use tauri::{
@@ -43,7 +44,6 @@ const MOST_DOWNLOADS: usize = 4;
 const LONGEST_PICTURE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Says which upload a part of a file belongs to.
 const UPLOAD_HEADER: &str = "fettle-upload";
-const OTHER_ACCOUNT: &str = "This issue belongs to another Jira account.";
 const NOT_ATTACHED: &str = "This file is not attached any more.";
 /// How long a deleted file that another app has open waits for the next try.
 const DELETION_PAUSE: Duration = Duration::from_secs(30);
@@ -103,8 +103,16 @@ pub async fn show_file(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
     let query = url.map(|url| url.query_pairs().into_owned().collect());
     let query: HashMap<String, String> = query.unwrap_or_default();
     let (shown, caching) = match query.get("person") {
-        // Lists show the same people again and again, and their IDs are the same everywhere.
-        Some(id) => (find_picture(app, id).await, "max-age=3600"),
+        // Lists show the same people again and again. The address also has the account. Only Windows
+        // may write this to the disk, where it would still be after the user has left the account.
+        Some(id) => {
+            let caching = if cfg!(windows) {
+                "no-store"
+            } else {
+                "max-age=3600"
+            };
+            (find_picture(app, &query, id).await, caching)
+        }
         // Issues of another account can have the same IDs.
         None => (find_shown(app, &query).await, "no-store"),
     };
@@ -125,10 +133,17 @@ pub async fn show_file(app: &AppHandle, url: &str) -> Response<Vec<u8>> {
 /// The type of a file and what is in it.
 type Shown = (&'static str, Vec<u8>);
 
-async fn find_picture(app: &AppHandle, person_id: &str) -> Option<Shown> {
+async fn find_picture(
+    app: &AppHandle,
+    query: &HashMap<String, String>,
+    person_id: &str,
+) -> Option<Shown> {
+    let account = query.get("account")?;
     let store = app.state::<LocalStore>();
-    let (account, address) = store.with(|store| store.picture(person_id)).ok()??;
-    read_image(&fetch(app, &account, Wanted::Picture(&address)).await.ok()?)
+    let address = store
+        .read(account, |store| store.picture(person_id))
+        .ok()??;
+    read_image(&fetch(app, account, Wanted::Picture(&address)).await.ok()?)
 }
 
 fn read_image(path: &Path) -> Option<Shown> {
@@ -143,15 +158,13 @@ fn read_pdf(path: &Path) -> Option<Shown> {
 
 async fn find_shown(app: &AppHandle, query: &HashMap<String, String>) -> Option<Shown> {
     let issue_id = query.get("issue")?;
-    let (account, attachments) = saved_attachments(app, issue_id).ok()?;
-    if query.get("account")? != &account {
-        return None;
-    }
+    let account = query.get("account")?;
+    let attachments = attachments_of(app, account, issue_id).ok()?;
     let attachment = match (query.get("attachment"), query.get("media")) {
         (Some(id), _) => attachments.into_iter().find(|known| known.id == *id)?,
         (None, media_id) => {
             let name = query.get("name").map(String::as_str);
-            find_media(app, &account, issue_id, media_id?, name).await?
+            find_media(app, account, issue_id, media_id?, name).await?
         }
     };
     let is_image = attachment.is_image;
@@ -164,7 +177,7 @@ async fn find_shown(app: &AppHandle, query: &HashMap<String, String>) -> Option<
         Size::Full
     };
     let wanted = Wanted::Attachment(&attachment, size);
-    let path = fetch(app, &account, wanted).await.ok()?;
+    let path = fetch(app, account, wanted).await.ok()?;
     if is_image {
         read_image(&path)
     } else {
@@ -172,28 +185,20 @@ async fn find_shown(app: &AppHandle, query: &HashMap<String, String>) -> Option<
     }
 }
 
-fn saved_attachments(app: &AppHandle, issue_id: &str) -> Result<(String, Vec<Attachment>), String> {
-    app.state::<LocalStore>()
-        .with(|store| store.attachments(issue_id))
-}
-
 /// Fails when the user has switched to another account than the window still shows.
 fn attachments_of(
     app: &AppHandle,
-    expected: &str,
+    account: &str,
     issue_id: &str,
 ) -> Result<Vec<Attachment>, String> {
-    let (account, attachments) = saved_attachments(app, issue_id)?;
-    if account != expected {
-        return Err(OTHER_ACCOUNT.into());
-    }
-    Ok(attachments)
+    app.state::<LocalStore>()
+        .read(account, |store| store.attachments(issue_id))
 }
 
 /// `None` unless the attachment is certain.
 async fn find_media(
     app: &AppHandle,
-    expected: &str,
+    account: &str,
     issue_id: &str,
     media_id: &str,
     name: Option<&str>,
@@ -201,10 +206,7 @@ async fn find_media(
     let files = app.state::<Files>();
     let _turn = files.finding_media.lock().await;
     // The one before may have found out.
-    let (account, attachments) = saved_attachments(app, issue_id).ok()?;
-    if account != expected {
-        return None;
-    }
+    let attachments = attachments_of(app, account, issue_id).ok()?;
     if let Some(attachment) = known_media(&attachments, media_id) {
         return Some(attachment.clone());
     }
@@ -214,12 +216,13 @@ async fn find_media(
     let store = app.state::<LocalStore>();
     let login = app
         .state::<Background>()
-        .login_for_account(&store, &account)
+        .login_for_account(&store, account)
         .ok()?;
     let found = login.find_media(&attachments, media_id, name).await.ok()?;
     if !found.learned.is_empty()
-        && let Ok(changed) =
-            store.with(|store| store.save_media_ids(&account, issue_id, &found.learned))
+        && let Ok(changed) = store.write(account, |store| {
+            store.save_media_ids(account, issue_id, &found.learned)
+        })
     {
         sync::notify(app, changed);
     }
@@ -320,8 +323,9 @@ fn unless_left(
     account: &str,
     keep: impl FnOnce() -> Result<PathBuf, String>,
 ) -> Result<PathBuf, String> {
+    // Not `read`, because a database that fails says nothing about the account.
     let is_current = || {
-        let state = store.with(|store| store.sync_state())?;
+        let state = store.state()?;
         Ok::<_, String>(state.is_some_and(|state| state.account == account))
     };
     // Before, because a late file must not push out those of another account. After, because the
@@ -333,7 +337,7 @@ fn unless_left(
         }
     }
     cache.forget(account);
-    Err(OTHER_ACCOUNT.to_owned())
+    Err(text(StoreError::OtherAccount))
 }
 
 fn text(error: impl ToString) -> String {
@@ -342,11 +346,11 @@ fn text(error: impl ToString) -> String {
 
 fn find_attachment(
     app: &AppHandle,
-    expected: &str,
+    account: &str,
     issue_id: &str,
     id: &str,
 ) -> Result<Attachment, String> {
-    let attachments = attachments_of(app, expected, issue_id)?;
+    let attachments = attachments_of(app, account, issue_id)?;
     let attachment = attachments.into_iter().find(|known| known.id == id);
     attachment.ok_or(NOT_ATTACHED.into())
 }
@@ -438,7 +442,9 @@ pub async fn delete_attachment(
     };
     let is_gone = delete_copies(&app, &account, &id);
     // Jira has done it, so nothing from here on is a failure. The next sync corrects what is left.
-    if let Ok(changed) = store.with(|store| store.remove_attachment(&account, &issue_id, &id)) {
+    if let Ok(changed) = store.write(&account, |store| {
+        store.remove_attachment(&account, &issue_id, &id)
+    }) {
         sync::notify(&app, changed);
     }
     if let Some(login) = login {
@@ -480,8 +486,9 @@ pub fn forget_account(app: &AppHandle, account: &str) {
 
 /// Removes what is left of earlier accounts. Without the database, nobody knows which ones those are.
 pub fn forget_unknown_accounts(app: &AppHandle) {
-    let state = app.state::<LocalStore>().with(|store| store.sync_state());
-    let Ok(state) = state else { return };
+    let Ok(state) = app.state::<LocalStore>().state() else {
+        return;
+    };
     let known: Vec<_> = state.into_iter().map(|state| state.account).collect();
     if !app.state::<Files>().cache.forget_unknown(&known) {
         finish_deletions(app);
@@ -499,10 +506,7 @@ pub fn begin_upload(
     name: String,
     mime_type: String,
 ) -> Result<u32, String> {
-    let (current, _) = store.with(|store| store.attachments(&issue_id))?;
-    if current != account {
-        return Err(OTHER_ACCOUNT.into());
-    }
+    store.read(&account, |_| Ok(()))?;
     let path = files.cache.unfinished().map_err(text)?;
     fs::File::create(&path).map_err(|error| text(FileError(error)))?;
     let mut uploads = files.uploads.lock().expect("no earlier upload panicked");
@@ -602,7 +606,7 @@ async fn send(
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         let cache = app.state::<Files>().cache();
-        let changed = store.with(|store| {
+        let changed = store.write(&upload.account, |store| {
             demo::content::attach(store, &cache, &upload.issue_id, &upload.name, &upload.path)
         })?;
         sync::notify(app, changed);
@@ -671,8 +675,9 @@ pub async fn find_attached_picture(
         {
             attachment.media_id = Some(media_id.clone());
             let learned = HashMap::from([(attachment.id.clone(), media_id)]);
-            let changed =
-                store.with(|store| store.save_media_ids(&account, &issue_id, &learned))?;
+            let changed = store.write(&account, |store| {
+                store.save_media_ids(&account, &issue_id, &learned)
+            })?;
             sync::notify(&app, changed);
         }
     }
@@ -694,7 +699,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let cache = Cache::new(folder.path().join("files"));
         let store = Store::open(&folder.path().join("test.db")).unwrap();
-        let store = LocalStore(Mutex::new(Some(store)));
+        let store = LocalStore::from(store);
         // The same user on two sites, which can use the same IDs.
         let [left, current] = ["me a.net", "me b.net"];
         let enter = |account: &str| {
@@ -715,7 +720,7 @@ mod tests {
                 in_sprint: Vec::new(),
                 state,
             };
-            store.with(|store| store.apply(&update)).unwrap();
+            store.own(account, |store, _| store.apply(&update)).unwrap();
         };
         let keep = |account| {
             let file = cache.unfinished().unwrap();
@@ -733,11 +738,11 @@ mod tests {
             enter(current);
             Ok(keep(left))
         });
-        assert_eq!(leaving, Err(OTHER_ACCOUNT.into()));
+        assert_eq!(leaving, Err(text(StoreError::OtherAccount)));
         assert!(!kept.exists());
         // It does not even make space for itself.
         let late = unless_left(&cache, &store, left, || panic!("nothing is kept"));
-        assert_eq!(late, Err(OTHER_ACCOUNT.into()));
+        assert_eq!(late, Err(text(StoreError::OtherAccount)));
         assert_eq!(cache.find(current, "1", Size::Full), Some(other));
     }
 

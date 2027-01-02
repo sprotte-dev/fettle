@@ -1,5 +1,6 @@
 import { readDashboards, type Dashboard } from "../backend";
 import type { Shell } from "../shared/actions";
+import { useAccount } from "../shared/saved";
 import type { Saver } from "../shared/saver";
 import { useSetting } from "../shared/useSetting";
 
@@ -8,9 +9,10 @@ export type ChangeDashboard = (id: string, change: (dashboard: Dashboard) => Das
 
 /** All dashboards of the account. */
 export function useDashboards(saver: Saver<Dashboard[]>, tell: Shell["tell"]) {
+  const account = useAccount();
   const { value, error, change } = useSetting({
     key: "dashboards",
-    read: async () => (await readDashboards()) ?? [],
+    read: async () => (await readDashboards(account)) ?? [],
     saver,
     tell,
   });

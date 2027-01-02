@@ -245,9 +245,9 @@ async fn knows_the_pictures_of_everyone_in_the_issues() {
     })
     .await;
 
-    let (_, address) = setup.store().picture(ME).unwrap().unwrap();
+    let address = setup.store().picture(ME).unwrap().unwrap();
     assert_eq!(address, format!("https://pictures.example/{ME}"));
-    let (_, address) = setup.store().picture("reporter").unwrap().unwrap();
+    let address = setup.store().picture("reporter").unwrap().unwrap();
     assert_eq!(address, "https://pictures.example/jo.png");
     assert_eq!(setup.store().picture("nobody").unwrap(), None);
 }

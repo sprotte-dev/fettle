@@ -68,6 +68,6 @@ export function useFiles(issueId: string, show: (file: ShownImage | Attachment) 
     openFile,
     saveFile,
     deleteFile,
-    openInJira: () => shell.tell(openInJira(issueId)),
+    openInJira: () => shell.tell(openInJira(account, issueId)),
   };
 }

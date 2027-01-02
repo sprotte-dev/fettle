@@ -4,8 +4,8 @@ use tauri::{AppHandle, State};
 use crate::{LocalStore, notifications, sync};
 
 #[tauri::command(async)]
-pub fn read_inbox(store: State<LocalStore>) -> Result<Vec<InboxItem>, String> {
-    store.with(|store| store.inbox())
+pub fn read_inbox(store: State<LocalStore>, account: &str) -> Result<Vec<InboxItem>, String> {
+    store.read(account, |store| store.inbox())
 }
 
 #[tauri::command(async)]
@@ -16,7 +16,9 @@ pub fn mark_events(
     ids: Vec<String>,
     is_read: bool,
 ) -> Result<(), String> {
-    let changed = store.with(|store| store.mark_events_for(account, &ids, is_read))?;
+    let changed = store.write(account, |store| {
+        store.mark_events_for(account, &ids, is_read)
+    })?;
     sync::notify(&app, changed);
     if is_read {
         notifications::remove(account, &ids);
