@@ -408,13 +408,21 @@ impl Syncer {
             .filter(|id| !listed.contains(*id) || previous.outdated.contains(*id))
             .cloned()
             .collect();
-        let mut previous = previous.clone();
-        if previous.outdated != outdated {
-            previous.outdated = outdated;
+        let state = ListState {
+            outdated,
+            touched: match list {
+                // It leaves when nobody has looked at it for a while.
+                ListId::Query(_) => Some(started),
+                _ => previous.touched,
+            },
+            ..previous.clone()
+        };
+        if state != *previous {
             // Once the list is saved, nothing else tells which ones are new, also after a restart.
             self.changed
-                .extend(self.store.save_list_state(list, &previous)?);
+                .extend(self.store.save_list_state(list, &state)?);
         }
+        let previous = state;
         if *list != ListId::Recent {
             self.changed
                 .extend(self.store.save_list(list, &contents.ids)?);

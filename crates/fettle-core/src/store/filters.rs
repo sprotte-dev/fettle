@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{
     Changed, Store, StoreError, json,
-    lists::{account, remove_unused_lists},
+    lists::{account, remove_unused_issues, remove_unused_lists, remove_unused_queries},
     read_json, save_setting, setting,
 };
 use crate::{
@@ -151,15 +151,20 @@ impl Store {
                 |row| row.get(0),
             )?,
         };
+        forget_queries(&transaction, &account)?;
         transaction.commit()?;
         Ok(saved)
     }
 
-    pub fn delete_view(&self, id: i64) -> Result<(), StoreError> {
-        self.db.execute(
-            "DELETE FROM views WHERE id = ?1 AND account = (SELECT account FROM sync)",
-            [id],
+    pub fn delete_view(&mut self, id: i64) -> Result<(), StoreError> {
+        let transaction = self.write()?;
+        let account = account(&transaction)?;
+        transaction.execute(
+            "DELETE FROM views WHERE id = ?1 AND account = ?2",
+            params![id, account],
         )?;
+        forget_queries(&transaction, &account)?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -173,4 +178,12 @@ impl Store {
     pub fn save_dashboards(&self, account: &str, dashboards: &Value) -> Result<(), StoreError> {
         save_setting(&self.db, account, DASHBOARDS, dashboards)
     }
+}
+
+/// One that is not saved any more can be one too many.
+fn forget_queries(db: &Connection, account: &str) -> Result<(), StoreError> {
+    if !remove_unused_queries(db, account)?.is_empty() {
+        remove_unused_issues(db, account)?;
+    }
+    Ok(())
 }

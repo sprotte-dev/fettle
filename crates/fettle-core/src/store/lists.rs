@@ -87,14 +87,12 @@ impl Store {
         let transaction = self.write()?;
         let is_changed = set_list(&transaction, id, issue_ids)?;
         let account = account(&transaction)?;
-        let mut changed = match id {
+        let mut changed = Changed::default();
+        if let ListId::Query(_) = id {
             // It can be one too many.
-            ListId::Query(_) => remove_unused_lists(&transaction, &account)?,
-            _ => Changed {
-                issues: remove_unused_issues(&transaction, &account)?,
-                ..Default::default()
-            },
-        };
+            changed.lists = remove_unused_queries(&transaction, &account)?;
+        }
+        changed.issues = remove_unused_issues(&transaction, &account)?;
         if is_changed {
             changed.lists.insert(id.clone());
         }
@@ -728,7 +726,7 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
          )",
         [account],
     )?;
-    let mut query = db.prepare(&format!(
+    let mut query = db.prepare(
         "DELETE FROM lists
          WHERE name ->> 'kind' IN ('project', 'releases') AND name ->> 'id' NOT IN (
                 SELECT id FROM projects WHERE account = ?1 AND is_chosen
@@ -740,31 +738,46 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
             OR name ->> 'kind' = 'filter' AND name ->> 'id' NOT IN (
                 SELECT id FROM filters WHERE account = ?1 AND is_chosen
             )
-            OR name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
-                AND (coalesce(state ->> 'synced', state ->> 'touched') < ?3 OR name NOT IN (
-                    SELECT name FROM lists
-                    WHERE name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
-                    ORDER BY coalesce(state ->> 'synced', state ->> 'touched') DESC
-                    LIMIT {MOST_QUERIES}
-                ))
          RETURNING name",
-    ))?;
-    let now = Timestamp::now();
-    let lists = query
+    )?;
+    let mut lists: BTreeSet<ListId> = query
         .query_map(
-            [
-                account,
-                &(now - RELEASES_KEPT).to_string(),
-                &(now - QUERIES_KEPT).to_string(),
-            ],
+            [account, &(Timestamp::now() - RELEASES_KEPT).to_string()],
             |row| read_json(row, "name"),
         )?
         .collect::<Result<_, _>>()?;
+    lists.extend(remove_unused_queries(db, account)?);
     Ok(Changed {
         issues: remove_unused_issues(db, account)?,
         lists,
         ..Default::default()
     })
+}
+
+/// Removes the queries that the user has neither saved nor looked at for a while, and all but the
+/// latest ones. Their issues stay until `remove_unused_issues`.
+pub(super) fn remove_unused_queries(
+    db: &Connection,
+    account: &str,
+) -> Result<BTreeSet<ListId>, StoreError> {
+    let mut query = db.prepare(&format!(
+        "WITH unsaved AS (
+            SELECT name, state ->> 'touched' AS time
+            FROM lists
+            WHERE name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
+         )
+         DELETE FROM lists
+         WHERE name IN (SELECT name FROM unsaved WHERE time < ?2)
+            OR name IN (
+                SELECT name FROM unsaved ORDER BY time DESC LIMIT -1 OFFSET {MOST_QUERIES}
+            )
+         RETURNING name",
+    ))?;
+    let oldest = (Timestamp::now() - QUERIES_KEPT).to_string();
+    let removed = query
+        .query_map([account, &oldest], |row| read_json(row, "name"))?
+        .collect::<Result<_, _>>()?;
+    Ok(removed)
 }
 
 /// Whether the list has an order of its own. The others sort by time.

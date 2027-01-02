@@ -115,6 +115,10 @@ test("saves a query under a name and updates it with another one", async () => {
   await waitFor(() => expect(field().value).toBe(DONE));
   screen.getByRole("heading", { name: "JQL search" });
 
+  // No step back seems to do nothing.
+  await user.keyboard("{Meta>}{ArrowLeft}{/Meta}");
+  expect(field().value).toBe("");
+
   // A new one starts without the saved one.
   const sidebar = within(screen.getByRole("navigation", { name: "Lists" }));
   await user.click(sidebar.getByRole("button", { name: "Search with JQL" }));
@@ -141,14 +145,18 @@ test("says when a query finds more than Fettle loads, or cannot load again", asy
 });
 
 test("a pasted link to a search in Jira opens it, from the search and from its page", async () => {
-  const link = (jql: string) =>
-    `https://example.atlassian.net/issues/?jql=${encodeURIComponent(jql)}`;
+  const link = (jql: string, page = "issues/") =>
+    `https://example.atlassian.net/${page}?jql=${encodeURIComponent(jql)}`;
   backend.lists["query:parent = DEMO-2"] = ["3"];
   backend.lists["query:type = Bug"] = ["2", "4"];
   const user = await renderApp();
   await user.keyboard("{Meta>}k{/Meta}");
-  await user.click(screen.getByRole("combobox"));
-  await user.paste(link("parent = DEMO-2"));
+  const search = screen.getByRole("combobox");
+  await user.click(search);
+  await user.paste(link("parent = DEMO-2", "browse/DEMO-3"));
+  await screen.findByRole("option", { name: "Open DEMO-3", selected: true });
+  await user.clear(search);
+  await user.paste(`${link("parent = DEMO-2")}&selectedIssue=DEMO-3`);
   await screen.findByRole("option", { name: "Search with JQL: parent = DEMO-2", selected: true });
   backend.onCheckQuery = () => Promise.reject("The issue does not exist.");
   await user.keyboard("{Enter}");

@@ -78,9 +78,9 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
     // `run` does the same in every render.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, context, query]);
-  const choices = [...matches];
+  const choices: typeof matches = [];
   if (jql) {
-    choices.unshift({
+    choices.push({
       id: "query",
       name: `Search with JQL: ${jql}`,
       key: undefined,
@@ -93,13 +93,18 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
     });
   }
   if (key) {
-    choices.unshift({
+    const choice = {
       id: "key",
       name: `Open ${key}`,
       key: undefined,
-      choose: (inTab) => void openFromJira(key, inTab),
-    });
+      choose: (inTab: boolean) => void openFromJira(key, inTab),
+    };
+    // The address of an issue ends with its key. A search can also name the issue next to it.
+    const isOfIssue = URL.parse(query)?.pathname.toUpperCase().endsWith(`/${key}`);
+    if (isOfIssue) choices.unshift(choice);
+    else choices.push(choice);
   }
+  choices.push(...matches);
 
   const saved = error === undefined && shown ? shown.issues : NO_ISSUES;
   const more = useMemo(() => {

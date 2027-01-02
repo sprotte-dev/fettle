@@ -76,6 +76,17 @@ export function clean(history: History, settle: (route: Route) => Route): Histor
   });
 }
 
+/** Changes every route. `change` returns the same one when it stays. */
+export function rewrite(history: History, change: (route: Route) => Route): History {
+  const { route, past, future } = history;
+  if ([route, ...past, ...future].every((route) => change(route) === route)) return history;
+  return withoutRepeats({
+    route: change(route),
+    past: past.map(change),
+    future: future.map(change),
+  });
+}
+
 /** Otherwise, a step back or forward would seem to do nothing. */
 function withoutRepeats({ route, past, future }: History): History {
   const differs = (other: Route, index: number, all: Route[]) =>

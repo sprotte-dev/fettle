@@ -1,12 +1,13 @@
 //! Filters that are saved in Jira, from a simulated one, and JQL queries.
 
+use std::slice;
+
 use fettle_core::{
     change::DraftField,
     jira::JiraError,
     list::{FilterChoice, ListId, ListState},
     sync::{SyncError, Syncer},
 };
-
 use jiff::{SignedDuration, Timestamp};
 use serde_json::json;
 
@@ -278,7 +279,7 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
     let (setup, mut syncer) = with_others().await;
     let (saved, other) = (query("filter = 100"), query("filter = 100 ORDER BY key"));
     let view = json!({ "list": saved });
-    setup.store().save_view(None, "Others", &view).unwrap();
+    let view = setup.store().save_view(None, "Others", &view).unwrap();
 
     // Nobody has to look at it. An empty one is only a place to begin.
     load_all(&mut syncer, Some(&query(" "))).await;
@@ -292,11 +293,20 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
 
     let long_ago = ListState {
         synced: Some(Timestamp::now() - SignedDuration::from_hours(8 * 24)),
+        touched: Some(Timestamp::now() - SignedDuration::from_hours(8 * 24)),
         ..Default::default()
     };
-    for list in [&saved, &other] {
-        setup.store().save_list_state(list, &long_ago).unwrap();
+    let expire = |list| setup.store().save_list_state(list, &long_ago).unwrap();
+    // Someone looks at it again. It stays all the time.
+    expire(&other);
+    sync(&mut syncer).await;
+    while syncer.load_next(slice::from_ref(&other)).await.unwrap() {
+        assert_eq!(ids(&setup, &other), ["3", "2"]);
     }
+    assert!(state(&setup, &other).synced > long_ago.synced);
+
+    expire(&saved);
+    expire(&other);
     clean_up();
     assert_eq!(ids(&setup, &saved), ["3", "2"]);
     assert!(ids(&setup, &other).is_empty());
@@ -307,7 +317,7 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
         .collect();
     for (index, list) in (0..).zip(&tried) {
         let state = ListState {
-            synced: Some(Timestamp::now() - SignedDuration::from_mins(20 - index)),
+            touched: Some(Timestamp::now() - SignedDuration::from_mins(20 - index)),
             ..Default::default()
         };
         setup.store().save_list_state(list, &state).unwrap();
@@ -316,4 +326,6 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
     assert!(ids(&setup, &tried[0]).is_empty());
     assert!(tried[1..].iter().all(|list| ids(&setup, list) == ["2"]));
     assert_eq!(ids(&setup, &saved), ["3", "2"]);
+    setup.store().delete_view(view).unwrap();
+    assert!(ids(&setup, &saved).is_empty());
 }
