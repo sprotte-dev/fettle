@@ -34,11 +34,14 @@ pub fn close(window: &Window) {
 /// The page saves unfinished texts when its window disappears, and gets a moment for that. Fettle does
 /// not wait for an answer, because a page that hangs must not keep it from quitting.
 fn quit(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.hide();
-    }
-    let app = app.clone();
-    glib::timeout_add_once(TIME_TO_SAVE, move || app.exit(0));
+    let window = app.get_webview_window("main").expect("it always exists");
+    let _ = window.hide();
+    glib::timeout_add_once(TIME_TO_SAVE, move || {
+        // Otherwise, the user has started Fettle again in the meantime.
+        if !window.is_visible().unwrap_or_default() {
+            window.app_handle().exit(0);
+        }
+    });
 }
 
 /// GNOME has none without an extension, which can also come and go while Fettle is running.
