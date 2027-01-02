@@ -89,6 +89,32 @@ async fn load_error(site: &str) -> JiraError {
 }
 
 #[tokio::test]
+async fn sends_a_query_that_is_too_long_for_an_address_in_the_body() {
+    let server = MockServer::start().await;
+    let jql = format!("key IN ({})", ["TEA-1000"; 300].join(","));
+    let page = |token: Option<&str>, answer| {
+        let mut body = json!({
+            "jql": jql, "fields": ["id"], "maxResults": 5000, "reconcileIssues": [],
+        });
+        if let Some(token) = token {
+            body["nextPageToken"] = token.into();
+        }
+        Mock::given(method("POST"))
+            .and(path(SEARCH))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .expect(1)
+    };
+    let first = json!({ "issues": [{ "id": "1" }], "nextPageToken": "next" });
+    page(None, first).mount(&server).await;
+    let last = json!({ "issues": [{ "id": "2" }], "isLast": true });
+    page(Some("next"), last).mount(&server).await;
+
+    let ids = client(&server.uri()).issue_ids(&jql).await.unwrap();
+    assert_eq!(ids, ["1", "2"]);
+}
+
+#[tokio::test]
 async fn loads_all_pages_of_a_search() {
     let server = MockServer::start().await;
     let search = || {

@@ -151,6 +151,19 @@ export function cleanTabs(tabs: Tabs, settle: (route: Route) => Route): Tabs {
   return all.every((tab, index) => tab === tabs.all[index]) ? tabs : { ...tabs, all };
 }
 
+/** Changes what the tabs show and have shown. `change` returns the same route when it stays. */
+export function changeRoutes(tabs: Tabs, change: (route: Route) => Route): Tabs {
+  const all = tabs.all.map((tab) => {
+    const { route, past, future } = tab.history;
+    if ([route, ...past, ...future].every((route) => change(route) === route)) return tab;
+    return {
+      ...tab,
+      history: { route: change(route), past: past.map(change), future: future.map(change) },
+    };
+  });
+  return { ...tabs, all };
+}
+
 /** Opens another tab behind the current one. */
 export const addTab = ({ all, nextId: id, ...tabs }: Tabs, route: Route): Tabs => ({
   ...tabs,

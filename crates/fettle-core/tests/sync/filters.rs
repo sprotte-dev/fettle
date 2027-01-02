@@ -310,10 +310,9 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
             synced: Some(Timestamp::now() - SignedDuration::from_mins(20 - index)),
             ..Default::default()
         };
-        setup.store().save_list(list, &["2".into()]).unwrap();
         setup.store().save_list_state(list, &state).unwrap();
+        setup.store().save_list(list, &["2".into()]).unwrap();
     }
-    clean_up();
     assert!(ids(&setup, &tried[0]).is_empty());
     assert!(tried[1..].iter().all(|list| ids(&setup, list) == ["2"]));
     assert_eq!(ids(&setup, &saved), ["3", "2"]);

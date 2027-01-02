@@ -36,6 +36,7 @@ import {
   type ListId,
   type NewVersion,
   type ProjectChoice,
+  type SavedFilter,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
@@ -143,6 +144,7 @@ import { TabBar } from "./TabBar";
 import {
   addTab,
   alone,
+  changeRoutes,
   cleanTabs,
   closeTab,
   groupOf,
@@ -201,6 +203,12 @@ const startOf = (id: string | null | undefined): Route => ({
 /** Another list, filter or visit is another page. */
 const visitKey = ({ place, filterId, visit }: Route) =>
   [place && listKey(place), filterId, visit].join(" ");
+
+/** A list that the filter was saved for before does not belong to it any more. */
+const withoutOldFilter = (route: Route, { id, view }: SavedFilter): Route =>
+  route.filterId === id && route.place && listKey(route.place) !== listKey(view.list)
+    ? { ...route, filterId: undefined }
+    : route;
 
 const NOTICE_TIME = 4000;
 /** By then, the first list is on the screen. */
@@ -921,6 +929,7 @@ function Window({ savers, session, isNew }: Props) {
         key={key}
         release={release}
         projectName={release && projectOf(place, projects)?.name}
+        site={session.site}
         statusOrder={statusOrder.own}
         isWithoutProjects={allProjects !== undefined && projects.length === 0}
       />
@@ -1072,7 +1081,12 @@ function Window({ savers, session, isNew }: Props) {
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
       {dialog === "search" && (
-        <SearchDialog actions={searchable} projects={allProjects} onClose={closeDialog} />
+        <SearchDialog
+          actions={searchable}
+          projects={allProjects}
+          site={session.site}
+          onClose={closeDialog}
+        />
       )}
       {dialog === "firstProjects" && (
         <FirstProjects projects={allProjects} sync={sync} onClose={closeDialog} />
@@ -1131,8 +1145,11 @@ function Window({ savers, session, isNew }: Props) {
         <FilterDialog
           task={filterTask}
           filters={filters}
-          // An updated one is on the screen already.
-          onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
+          onSaved={(saved) => {
+            if (saved.id !== filterId) return actions.shell.showFilter(saved);
+            // It is on the screen already, but can have had another query before.
+            setTabs((tabs) => changeRoutes(tabs, (route) => withoutOldFilter(route, saved)));
+          }}
           onDeleted={({ id }) => {
             setTabs((tabs) =>
               inTab(tabs, activeId, (history) =>

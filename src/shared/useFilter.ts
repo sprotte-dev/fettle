@@ -42,8 +42,8 @@ export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {
       listKey(list) === listKey(savedView.list) &&
       isSameFilter(filter, savedView.filter) &&
       isSameArrangement(arrangement, savedView.arrangement);
-    const isWorthSaving = isFiltering(filter) || (list.kind === "query" && !isBlankQuery(list));
-    if (isSaved || !isWorthSaving) return;
+    const isWorthSaving = isFiltering(filter) || list.kind === "query";
+    if (isSaved || !isWorthSaving || isBlankQuery(list)) return;
     const chosen = [
       ...FILTER_FIELDS.map((field) => [field, filter[field]] as const),
       ...Object.entries(filter.others),

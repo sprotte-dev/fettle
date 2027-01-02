@@ -27,19 +27,21 @@ interface Props {
   /** Missing when there is nothing to save, or the user has changed the text. */
   onSave: (() => void) | undefined;
   textField: RefObject<HTMLTextAreaElement | null>;
+  /** The address of the Jira site. */
+  site: string | null;
 }
 
 /** Asks Jira before another query replaces the list, so that the last issues stay after an error. */
-export function QueryBar({ jql, text, onChange, syncError, onLeave, onSave, textField }: Props) {
+export function QueryBar({ jql, text, onChange, syncError, onSave, textField, ...props }: Props) {
   const errorId = useId();
   const { shell } = useActions();
   const [refusal, setRefusal] = useState<string>();
   const [isChecking, setChecking] = useState(false);
-  /** The query that Jira has not answered yet. An answer to any other one comes too late. */
-  const awaited = useRef<string>(undefined);
-  function wait(query: string | undefined) {
-    awaited.current = query;
-    setChecking(query !== undefined);
+  /** What Jira has not answered yet. An answer to anything else comes too late. */
+  const awaited = useRef<{ query: string }>(undefined);
+  function wait(request: { query: string } | undefined) {
+    awaited.current = request;
+    setChecking(request !== undefined);
   }
   const error = refusal ?? syncError;
 
@@ -54,16 +56,17 @@ export function QueryBar({ jql, text, onChange, syncError, onLeave, onSave, text
   }, [jql, shell, textField]);
 
   async function run() {
-    const query = findQuery(text) ?? text.trim();
-    if (!query || awaited.current === query) return;
+    const query = findQuery(text, props.site) ?? text.trim();
+    if (!query || awaited.current?.query === query) return;
     onChange(query);
-    wait(query);
+    const request = { query };
+    wait(request);
     const refusal = await checkQuery(query).then(() => undefined, String);
-    if (awaited.current !== query) return;
+    if (awaited.current !== request) return;
     wait(undefined);
     setRefusal(refusal);
     if (refusal !== undefined) return;
-    if (query === jql) onLeave();
+    if (query === jql) props.onLeave();
     else shell.runQuery(query);
   }
 
@@ -77,7 +80,7 @@ export function QueryBar({ jql, text, onChange, syncError, onLeave, onSave, text
     if (isEnter) return void run();
     // When there are no issues, there is no list to take the focus.
     textField.current?.blur();
-    onLeave();
+    props.onLeave();
   }
 
   return (

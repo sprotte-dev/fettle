@@ -87,6 +87,8 @@ interface Props {
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
+  /** The address of the Jira site. */
+  site: string | null;
 }
 
 export function ListPage(props: Props) {
@@ -283,6 +285,7 @@ export function ListPage(props: Props) {
           onLeave={() => scroller.current?.focus()}
           onSave={toSave && (() => actions.run("saveFilter"))}
           textField={queryField}
+          site={props.site}
         />
       )}
       {filter && saved && (

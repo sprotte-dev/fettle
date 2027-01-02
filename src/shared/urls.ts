@@ -36,12 +36,15 @@ export function issueLink(url: string, site: string): IssueLink | undefined {
   return { key: key.toUpperCase(), commentId };
 }
 
-/** The query of a pasted link to a search or a filter in Jira. */
-export function findQuery(text: string) {
+/**
+ * The query of a pasted link to a search in Jira, or to a filter on this site. Another site has other
+ * filters with the same IDs.
+ */
+export function findQuery(text: string, site: string | null) {
   const link = /^\s*https?:/i.test(text) ? URL.parse(text) : null;
   if (!link) return;
   const jql = link.searchParams.get("jql")?.trim();
   if (jql) return jql;
   const filter = link.searchParams.get("filter");
-  return filter && /^\d+$/.test(filter) ? `filter = ${filter}` : undefined;
+  return link.origin === site && filter && /^\d+$/.test(filter) ? `filter = ${filter}` : undefined;
 }

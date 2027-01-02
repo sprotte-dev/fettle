@@ -61,10 +61,12 @@ test("completes what someone has typed, unless it has a scheme of its own", () =
 test("finds the query that a link leads to", () => {
   const jql = "project = TEA AND created >= -7d";
   const query = new URLSearchParams({ filter: "10001", jql });
-  expect(findQuery(`${SITE}/issues/?${query}`)).toBe(jql);
-  expect(findQuery(`${SITE}/jira/software/projects/TEA/issues?filter=10001`)).toBe(
+  expect(findQuery(`${SITE}/issues/?${query}`, SITE)).toBe(jql);
+  expect(findQuery(`${SITE}/jira/software/projects/TEA/issues?filter=10001`, SITE)).toBe(
     "filter = 10001",
   );
-  expect(findQuery(`${SITE}/browse/TEA-12`)).toBeUndefined();
-  expect(findQuery(jql)).toBeUndefined();
+  expect(findQuery(`${SITE}/browse/TEA-12`, SITE)).toBeUndefined();
+  expect(findQuery(jql, SITE)).toBeUndefined();
+  // Another filter than there.
+  expect(findQuery("https://pot.atlassian.net/issues/?filter=10001", SITE)).toBeUndefined();
 });

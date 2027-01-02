@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
+  checkQuery,
   findInJira,
   openIssue,
   readIssue,
@@ -26,6 +27,8 @@ interface Props {
   actions: Action[];
   /** Every project of the site. */
   projects: ProjectChoice[] | undefined;
+  /** Its address. */
+  site: string | null;
   onClose: () => void;
 }
 
@@ -33,7 +36,7 @@ interface Props {
  * Finds issues and, once something is typed, actions. What is saved comes first. The answer of Jira
  * takes longer and goes below it, so that nothing moves.
  */
-export function SearchDialog({ actions, projects = [], onClose }: Props) {
+export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
   const listId = useId();
   const window = useActions();
   const context = useSyncExternalStore(window.subscribe, window.current);
@@ -41,12 +44,10 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   /** Without an ID, whatever comes first is selected. */
   const [selection, setSelection] = useState<{ index: number; id?: string }>({ index: 0 });
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
-  const { opening, openFromJira, cancelOpening } = useOpening((issue, inTab) =>
-    run(() => show(issue, inTab)),
-  );
+  const { opening, openWhenReady, cancelOpening } = useOpening(run);
 
   const key = findKey(query, projects);
-  const jql = findQuery(query);
+  const jql = findQuery(query, site);
   // Nothing contains a whole link.
   const isOnlyQuery = jql !== undefined && !key;
   const text = key && query.includes("://") ? key : isOnlyQuery ? "" : query.trim();
@@ -83,7 +84,12 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
       id: "query",
       name: `Search with JQL: ${jql}`,
       key: undefined,
-      choose: (inTab) => run(() => window.shell.showList({ kind: "query", id: jql }, inTab)),
+      // After an error, the list behind the dialog stays.
+      choose: (inTab) =>
+        void openWhenReady("the search", async () => {
+          await checkQuery(jql);
+          return () => window.shell.showList({ kind: "query", id: jql }, inTab);
+        }),
     });
   }
   if (key) {
@@ -145,6 +151,13 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     else window.shell.open(issue, true);
   }
 
+  const openFromJira = (key: string, inTab: boolean) =>
+    openWhenReady(key, async () => {
+      const issue = await readIssue(await openIssue(key));
+      if (!issue) throw `${key} is no longer saved. Try again.`;
+      return () => show(issue, inTab);
+    });
+
   function openResult(issue: Issue, inTab: boolean) {
     if (more.includes(issue)) return openFromJira(issue.key, inTab);
     // The results may still belong to what was typed before.
@@ -201,7 +214,7 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
         )}
         {opening ? (
           <p className="jira-state" role={opening.error ? "alert" : "status"}>
-            {opening.error ?? `Opening ${opening.key}`}
+            {opening.error ?? `Opening ${opening.name}`}
           </p>
         ) : (
           text.length >= SHORTEST_QUERY && (
@@ -219,11 +232,11 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   );
 }
 
-/** Opens an issue that may have to come from Jira first. */
-function useOpening(onOpened: (issue: Issue, inTab: boolean) => void) {
-  const [opening, setOpening] = useState<{ key: string; error?: string }>();
+/** Opens what has to come from Jira first. */
+function useOpening(run: (act: () => void) => void) {
+  const [opening, setOpening] = useState<{ name: string; error?: string }>();
   /** The one the user is still waiting for. */
-  const awaited = useRef<string>(undefined);
+  const awaited = useRef<{ name: string }>(undefined);
   useEffect(
     () => () => {
       awaited.current = undefined;
@@ -231,18 +244,19 @@ function useOpening(onOpened: (issue: Issue, inTab: boolean) => void) {
     [],
   );
 
-  async function openFromJira(key: string, inTab: boolean) {
-    if (awaited.current === key) return;
-    awaited.current = key;
-    setOpening({ key });
+  /** `prepare` asks Jira and returns what to do then. */
+  async function openWhenReady(name: string, prepare: () => Promise<() => void>) {
+    if (awaited.current?.name === name) return;
+    const request = { name };
+    awaited.current = request;
+    setOpening(request);
     try {
-      const issue = await readIssue(await openIssue(key));
-      if (!issue) throw `${key} is no longer saved. Try again.`;
-      if (awaited.current === key) onOpened(issue, inTab);
+      const open = await prepare();
+      if (awaited.current === request) run(open);
     } catch (error) {
-      if (awaited.current !== key) return;
+      if (awaited.current !== request) return;
       awaited.current = undefined;
-      setOpening({ key, error: String(error) });
+      setOpening({ name, error: String(error) });
     }
   }
 
@@ -251,5 +265,5 @@ function useOpening(onOpened: (issue: Issue, inTab: boolean) => void) {
     setOpening(undefined);
   }
 
-  return { opening, openFromJira, cancelOpening };
+  return { opening, openWhenReady, cancelOpening };
 }

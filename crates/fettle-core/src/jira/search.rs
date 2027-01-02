@@ -28,6 +28,8 @@ const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
 pub(super) const MAX_RECONCILED: usize = 50;
 /// Jira does not accept more in one request for single issues.
 pub(crate) const IDS_PER_REQUEST: usize = 100;
+/// A longer query may not fit into an address.
+const LONGEST_IN_ADDRESS: usize = 2000;
 /// More results than anyone reads.
 const MOST_FOUND: usize = 50;
 
@@ -262,17 +264,38 @@ impl JiraClient {
             .iter()
             .rev()
             .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
-            .map(|(id, _)| ("reconcileIssues", id.clone()))
+            .map(|(id, _)| id.clone())
             .collect();
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;
         loop {
-            let request = self
-                .get("/rest/api/3/search/jql")
-                .query(&[("jql", jql), ("fields", fields)])
-                .query(&[("maxResults", page_size)])
-                .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
-                .query(&reconciled);
+            let request = if jql.len() > LONGEST_IN_ADDRESS {
+                let ids: Vec<u64> = reconciled.iter().flat_map(|id| id.parse()).collect();
+                let mut body = json!({
+                    "jql": jql,
+                    "fields": fields.split(',').collect::<Vec<_>>(),
+                    "maxResults": page_size,
+                    "reconcileIssues": ids,
+                });
+                if let Some(expand) = expand {
+                    body["expand"] = expand.into();
+                }
+                if let Some(token) = &page_token {
+                    body["nextPageToken"] = token.as_str().into();
+                }
+                self.request(Method::POST, "/rest/api/3/search/jql")
+                    .json(&body)
+            } else {
+                let reconciled: Vec<_> = reconciled
+                    .iter()
+                    .map(|id| ("reconcileIssues", id))
+                    .collect();
+                self.get("/rest/api/3/search/jql")
+                    .query(&[("jql", jql), ("fields", fields)])
+                    .query(&[("maxResults", page_size)])
+                    .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
+                    .query(&reconciled)
+            };
             let mut page: SearchPage<T> = self.send(request).await?;
             let new = mem::take(&mut page.issues).into_iter();
             issues.extend(new.map(|issue| read(issue, &page.names)));

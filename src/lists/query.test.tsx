@@ -70,13 +70,22 @@ test("keeps the last issues while Jira refuses a query, and says why", async () 
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
-test("ignores the answer to a query that the user has changed meanwhile", async () => {
-  const answer = pause();
-  backend.onCheckQuery = () => answer.promise;
+test("only counts the last answer, also when the user has undone a change", async () => {
+  const answers = [pause(), pause()];
+  let asked = 0;
+  backend.onCheckQuery = async () => {
+    const index = asked++;
+    await answers[index].promise;
+    if (index === 0) throw "Too slow.";
+  };
   const user = await renderApp();
-  await user.keyboard("qproject = TEA{Enter} AND");
-  await answer.resume();
+  await user.keyboard("qproject = TEA{Enter} {Backspace}{Enter}");
+  await answers[0].resume();
+  expect(screen.queryByRole("alert")).toBeNull();
+  screen.getByText("Asking Jira");
 
+  await user.keyboard(" AND");
+  await answers[1].resume();
   expect(field().value).toBe("project = TEA AND");
   screen.getByText(/Type a query above/);
 });
@@ -101,11 +110,20 @@ test("saves a query under a name and updates it with another one", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.savedFilters).toEqual([savedQuery("type = Bug")]);
 
+  // Its name does not belong to the first query any more.
+  await user.keyboard("{Meta>}{ArrowLeft}{/Meta}");
+  await waitFor(() => expect(field().value).toBe(DONE));
+  screen.getByRole("heading", { name: "JQL search" });
+
   // A new one starts without the saved one.
   const sidebar = within(screen.getByRole("navigation", { name: "Lists" }));
   await user.click(sidebar.getByRole("button", { name: "Search with JQL" }));
   expect(field().value).toBe("");
   screen.getByRole("heading", { name: "JQL search" });
+  // There is nothing to save yet, whatever the filter says.
+  screen.getByRole("button", { name: "Filter" }).click();
+  await user.type(await screen.findByLabelText("Filter by text"), "kettle{Meta>}s{/Meta}");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("says when a query finds more than Fettle loads, or cannot load again", async () => {
@@ -132,6 +150,11 @@ test("a pasted link to a search in Jira opens it, from the search and from its p
   await user.click(screen.getByRole("combobox"));
   await user.paste(link("parent = DEMO-2"));
   await screen.findByRole("option", { name: "Search with JQL: parent = DEMO-2", selected: true });
+  backend.onCheckQuery = () => Promise.reject("The issue does not exist.");
+  await user.keyboard("{Enter}");
+  expect((await screen.findByRole("alert")).textContent).toBe("The issue does not exist.");
+  screen.getByRole("heading", { name: "My issues" });
+  backend.onCheckQuery = () => undefined;
   await user.keyboard("{Enter}");
   await waitFor(() => expect(rows()).toHaveLength(1));
   expect(field().value).toBe("parent = DEMO-2");
@@ -148,5 +171,5 @@ test("a pasted link to a search in Jira opens it, from the search and from its p
   await user.paste(link("type = Bug"));
   await screen.findByRole("option", { name: "Search with JQL: type = Bug", selected: true });
   await user.keyboard("{Enter}");
-  expect(field().value).toBe("type = Bug");
+  await waitFor(() => expect(field().value).toBe("type = Bug"));
 });

@@ -85,11 +85,19 @@ impl Store {
     /// no list any more are removed.
     pub fn save_list(&mut self, id: &ListId, issue_ids: &[String]) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
-        let mut changed = Changed::default();
-        if set_list(&transaction, id, issue_ids)? {
+        let is_changed = set_list(&transaction, id, issue_ids)?;
+        let account = account(&transaction)?;
+        let mut changed = match id {
+            // It can be one too many.
+            ListId::Query(_) => remove_unused_lists(&transaction, &account)?,
+            _ => Changed {
+                issues: remove_unused_issues(&transaction, &account)?,
+                ..Default::default()
+            },
+        };
+        if is_changed {
             changed.lists.insert(id.clone());
         }
-        changed.issues = remove_unused_issues(&transaction, &account(&transaction)?)?;
         transaction.commit()?;
         Ok(changed)
     }
