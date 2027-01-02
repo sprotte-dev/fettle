@@ -24,7 +24,7 @@ pub async fn create_release(
         let changed = store.write(&account, |store| {
             demo::releases::create(store, &project_id, release)
         })?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -45,7 +45,7 @@ pub async fn change_release(
     #[cfg(debug_assertions)]
     if is_demo() {
         let changed = store.write(&account, |store| demo::releases::change(store, &id, change))?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -69,7 +69,7 @@ pub async fn delete_release(
         let changed = store.write(&account, |store| {
             demo::releases::delete(store, &id, move_to.as_deref())
         })?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -106,7 +106,7 @@ fn show(
     outcome: &ReleaseOutcome,
 ) -> Result<(), String> {
     let changed = store.write(account, |store| outcome.save(store))?;
-    sync::notify(app, changed);
+    sync::notify(app, account, changed);
     background.compare_lists();
     Ok(())
 }

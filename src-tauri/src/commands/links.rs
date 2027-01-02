@@ -63,7 +63,7 @@ async fn reload_web_links(
     let changed = store.write(login.account(), |store| {
         store.save_web_links(login.account(), id, links)
     })?;
-    sync::notify(app, changed);
+    sync::notify(app, login.account(), changed);
     Ok(())
 }
 
@@ -79,7 +79,7 @@ pub async fn add_web_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let add = |store: &mut _| demo::content::add_web_link(store, &issue_id, link);
-        sync::notify(&app, store.write(&account, add)?);
+        sync::notify(&app, &account, store.write(&account, add)?);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -99,7 +99,7 @@ pub async fn remove_web_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let remove = |store: &mut _| demo::content::remove_web_link(store, &issue_id, &link.id);
-        sync::notify(&app, store.write(&account, remove)?);
+        sync::notify(&app, &account, store.write(&account, remove)?);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -156,7 +156,7 @@ pub async fn add_link(
         let changed = store.write(&account, |store| {
             demo::content::add_link(store, &type_id, &from, &to)
         })?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -183,7 +183,7 @@ pub async fn remove_link(
             changed.extend(demo::content::remove_link(store, &other_id, &link_id)?);
             Ok(changed)
         })?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;

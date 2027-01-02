@@ -48,6 +48,7 @@ import type {
   ReleaseChange,
   SavedFilter,
   Session,
+  SessionEvent,
   Status,
   SyncEvent,
   SyncStatus,
@@ -196,7 +197,8 @@ const freshBackend = () => ({
   priorities: [...PRIORITIES] as Priority[],
   /** What only Jira has, or why it cannot be reached. */
   jira: [] as Issue[] | Promise<Issue[]> | Error,
-  status: { lastSync: SYNCED.synced, error: null } as SyncStatus,
+  /** Of the account in `session`. */
+  status: { lastSync: SYNCED.synced, error: null } as Omit<SyncStatus, "account">,
   changes: { waiting: 0, rejected: [] } as Changes,
   retriedFields: new Set<string>(),
   /** The latest comments by issue ID. */
@@ -431,8 +433,20 @@ async function answerReleases(command: string, payload: Payload) {
   const lists = [id, moveTo, change?.moveOpenTo].flatMap((id) =>
     id ? [{ kind: "release" as const, id }] : [],
   );
-  return emit("sync", { status: backend.status, changed: { issues: [], lists, projects: true } });
+  return tellAbout({ issues: [], lists, projects: true });
 }
+
+/** The data of this account is different. */
+function tellAbout(
+  changed: SyncEvent["changed"],
+  status = backend.status,
+  { account } = backend.session,
+) {
+  return emit("sync", { account, status: { account, ...status }, changed } satisfies SyncEvent);
+}
+
+const tellSession = () =>
+  emit("session", { account: backend.session.account } satisfies SessionEvent);
 
 export const makeRelease = (name: string, projectId = "1"): Release => ({
   id: name,
@@ -514,10 +528,7 @@ async function answerContent(command: string, payload: Payload) {
       if (webLinks instanceof Error) throw webLinks.message;
       if (!webLinks) return;
       backend.contents[id] = { ...contentOf(id), webLinks };
-      return emit("sync", {
-        status: backend.status,
-        changed: { issues: [id], lists: [], projects: false },
-      });
+      return tellAbout({ issues: [id], lists: [], projects: false });
     }
     case "add_web_link":
     case "remove_web_link": {
@@ -726,10 +737,7 @@ async function create(
     if (!ids.includes(id)) ids.push(id);
     lists.push(list);
   }
-  await emit("sync", {
-    status: backend.status,
-    changed: { issues: [id], lists, projects: false },
-  });
+  await tellAbout({ issues: [id], lists, projects: false });
   return creation;
 }
 
@@ -751,12 +759,12 @@ const OWN_DATA = [
 
 async function answer(command: string, payload: Payload) {
   const isOther = "account" in payload && payload.account !== (backend.session.account ?? "");
-  if (isOther && !OWN_DATA.includes(command)) throw OTHER_ACCOUNT;
-  if (command === "sync_status") return backend.status;
   if (command === "show_lists") {
-    backend.visible = payload.lists.map(listKey);
+    if (!isOther) backend.visible = payload.lists.map(listKey);
     return;
   }
+  if (isOther && !OWN_DATA.includes(command)) throw OTHER_ACCOUNT;
+  if (command === "sync_status") return { account: backend.session.account, ...backend.status };
   if (command === "forget_login") return;
   if (command === "log_window_error") {
     backend.windowErrors.push(payload.error);
@@ -810,10 +818,7 @@ async function answer(command: string, payload: Payload) {
         issue,
         events: events.map((event) => (ids.includes(event.id) ? { ...event, isRead } : event)),
       }));
-      return emit("sync", {
-        status: backend.status,
-        changed: { issues: [], lists: [{ kind: "inbox" }], projects: false },
-      });
+      return tellAbout({ issues: [], lists: [{ kind: "inbox" }], projects: false });
     }
     case "list_projects":
       return backend.projects;
@@ -832,10 +837,7 @@ async function answer(command: string, payload: Payload) {
       backend.listFields = backend.listFields.map((field) =>
         field.id === id ? { ...field, isChosen: payload.isChosen } : field,
       );
-      return emit("sync", {
-        status: backend.status,
-        changed: { issues: [], lists: [{ kind: "mine" }], projects: true },
-      });
+      return tellAbout({ issues: [], lists: [{ kind: "mine" }], projects: true });
     case "list_filters":
       return backend.jiraFilters;
     case "find_filters":
@@ -848,10 +850,7 @@ async function answer(command: string, payload: Payload) {
       const others = backend.jiraFilters.filter((filter) => filter.id !== id);
       const filter = { id, name: payload.name, isChosen: payload.isChosen };
       backend.jiraFilters = [...others, filter];
-      return emit("sync", {
-        status: backend.status,
-        changed: { issues: [], lists: [{ kind: "filter", id }], projects: true },
-      });
+      return tellAbout({ issues: [], lists: [{ kind: "filter", id }], projects: true });
     }
     case "list_views":
       return backend.savedFilters;
@@ -904,7 +903,7 @@ async function answer(command: string, payload: Payload) {
     }
     case "log_in":
       backend.session = backend.nextSession;
-      return emit("session");
+      return tellSession();
     case "log_out":
       backend.session = {
         ...SESSION,
@@ -914,7 +913,7 @@ async function answer(command: string, payload: Payload) {
         site: null,
         email: null,
       };
-      return emit("session");
+      return tellSession();
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
     case "read_autostart": {
@@ -940,10 +939,7 @@ async function answer(command: string, payload: Payload) {
       backend.projects = backend.projects.map((project) =>
         project.id === id ? { ...project, isChosen: payload.isChosen } : project,
       );
-      return emit("sync", {
-        status: backend.status,
-        changed: { issues: [], lists: [{ kind: "project", id }], projects: true },
-      });
+      return tellAbout({ issues: [], lists: [{ kind: "project", id }], projects: true });
     case "find_in_jira":
       if (backend.jira instanceof Error) throw backend.jira.message;
       return backend.jira;
@@ -1219,21 +1215,22 @@ export function useBackend() {
 }
 
 interface Finished {
-  status?: SyncStatus;
+  /** Whose sync it was, if not of the account in `session`. */
+  account?: string;
+  status?: typeof backend.status;
   changed?: Partial<SyncEvent["changed"]>;
 }
 
-export function finishSync({ status = backend.status, changed }: Finished) {
-  const nothing = { issues: [], lists: [], projects: false };
-  return act(() =>
-    emit("sync", { status, changed: changed === null ? null : { ...nothing, ...changed } }),
-  );
+export function finishSync({ account, status, changed }: Finished) {
+  const all = { issues: [], lists: [], projects: false, ...changed };
+  const session = account === undefined ? undefined : { ...backend.session, account };
+  return act(() => tellAbout(changed === null ? null : all, status, session));
 }
 
 /** Tells the window that the login is different now. */
 export function changeSession(change: Partial<Session>) {
   backend.session = { ...backend.session, ...change };
-  return act(() => emit("session"));
+  return act(tellSession);
 }
 
 /** Renders the window and waits for the first list. */

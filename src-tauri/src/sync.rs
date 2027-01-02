@@ -12,7 +12,7 @@ use fettle_core::{
     jira::{JiraClient, JiraError},
     list::ListId,
     log,
-    store::{Changed, StoreError},
+    store::{Changed, StoreError, SyncState},
     sync::{
         LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer,
         account::{CheckedLogin, log_out},
@@ -41,16 +41,49 @@ const SHORTEST_WAIT: Duration = Duration::from_secs(5);
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
+    /// Whose sync this is. `None` before it is known.
+    account: Option<String>,
     pub last_sync: Option<Timestamp>,
     /// Why the latest sync failed.
     pub error: Option<String>,
 }
 
+impl SyncStatus {
+    /// Before anything has happened in this process.
+    fn new(saved: Option<SyncState>) -> Self {
+        Self {
+            last_sync: saved.as_ref().and_then(SyncState::last_sync),
+            account: saved.map(|state| state.account),
+            error: None,
+        }
+    }
+
+    /// Keeps nothing of another account.
+    fn continue_for(&mut self, account: Option<&str>) {
+        if self.account.as_deref() != account {
+            *self = Self {
+                account: account.map(str::to_owned),
+                ..Self::default()
+            };
+        }
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct SyncEvent {
+    /// Whose data is different. A command can be ahead of the sync in `status`, after another
+    /// process has switched the account. `None` when it could be anybody's.
+    account: Option<String>,
     status: SyncStatus,
     /// What the window has to load again. Everything without it.
     changed: Option<Changed>,
+}
+
+/// The login or the account is different now.
+#[derive(Clone, Serialize)]
+struct SessionEvent {
+    /// Whose data is saved, like in `SessionInfo`.
+    account: Option<String>,
 }
 
 /// The login that Fettle uses, without the token.
@@ -87,6 +120,25 @@ struct Switch {
     done: oneshot::Sender<Result<(), String>>,
 }
 
+/// The lists on screen. A dashboard has several.
+#[derive(Clone, Default, PartialEq)]
+struct Visible {
+    account: String,
+    lists: Vec<ListId>,
+}
+
+impl Visible {
+    /// None when the window still shows another account.
+    fn lists_of(&self, account: Option<&str>) -> Vec<ListId> {
+        // Until the first sync has ended, the window does not know the account.
+        if self.account.is_empty() || Some(&*self.account) == account {
+            self.lists.clone()
+        } else {
+            Vec::new()
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Background {
     session: watch::Sender<Session>,
@@ -96,8 +148,7 @@ pub struct Background {
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
     comparisons: watch::Sender<()>,
-    /// The lists on screen. A dashboard has several.
-    visible: watch::Sender<Vec<ListId>>,
+    visible: watch::Sender<Visible>,
     login: watch::Sender<Option<Login>>,
     /// The saved token. Unlike `login`, it is there before the first sync and after Jira rejects it.
     token: watch::Sender<Option<String>>,
@@ -121,16 +172,18 @@ impl Background {
     }
 
     /// Loads these lists before all others.
-    pub fn lists_shown(&self, lists: Vec<ListId>) {
+    pub fn lists_shown(&self, account: String, lists: Vec<ListId>) {
         self.visible.send_if_modified(|visible| {
-            let is_other = *visible != lists;
-            *visible = lists;
+            let shown = Visible { account, lists };
+            let is_other = *visible != shown;
+            *visible = shown;
             is_other
         });
     }
 
-    pub fn is_visible(&self, list: &ListId) -> bool {
-        self.visible.borrow().contains(list)
+    pub fn is_visible(&self, account: &str, list: &ListId) -> bool {
+        let visible = self.visible.borrow();
+        visible.account == account && visible.lists.contains(list)
     }
 
     /// Loads the lists soon that the user has just chosen.
@@ -144,6 +197,8 @@ impl Background {
             session.login = LoginState::Demo;
             session.site = Some(fettle_core::demo::SITE.into());
         });
+        self.status
+            .send_modify(|status| status.account = Some(fettle_core::demo::ACCOUNT.into()));
     }
 
     pub fn session(&self) -> Session {
@@ -160,25 +215,26 @@ impl Background {
         result.await.map_err(|_| UNEXPECTED)?
     }
 
-    /// For requests that cannot wait for the sync.
-    pub fn login(&self) -> Result<Login, String> {
-        let login = self.login.borrow().clone();
-        login.ok_or_else(|| {
-            let error = self.status.borrow().error.clone();
-            error.unwrap_or_else(|| "Fettle is still connecting to Jira.".to_owned())
-        })
-    }
-
     /// Whether this is the token that Fettle has now.
     pub fn uses_token(&self, token: &str) -> bool {
         self.token.borrow().as_deref() == Some(token.trim())
     }
 
-    /// Like `login`, but only while it belongs to this account and to the saved issues. Another site
-    /// can use the same IDs.
+    /// For requests that cannot wait for the sync. There is no login while it belongs to another
+    /// account than this one or the saved issues. Another site can use the same IDs.
     pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
-        let login = self.login()?;
-        if store.state()?.map(|state| state.account).as_deref() != Some(login.account()) {
+        const CONNECTING: &str = "Fettle is still connecting to Jira.";
+        let login = self.login.borrow().clone().ok_or_else(|| {
+            let error = self.status.borrow().error.clone();
+            error.unwrap_or_else(|| CONNECTING.to_owned())
+        })?;
+        let saved = store.state()?.map(|state| state.account);
+        // The first sync has just ended, and the window is about to hear the account. Or another
+        // process has logged out, and the sync is about to notice.
+        if account.is_empty() || saved.is_none() {
+            return Err(CONNECTING.into());
+        }
+        if saved.as_deref() != Some(login.account()) {
             return Err("Fettle is still switching to your other Jira account.".into());
         }
         if login.account() != account {
@@ -209,11 +265,7 @@ pub fn start(app: AppHandle) {
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
-        if let Ok(Some(state)) = app.state::<LocalStore>().state() {
-            background
-                .status
-                .send_modify(|status| status.last_sync = state.last_sync());
-        }
+        background.status.send_replace(SyncStatus::new(saved(&app)));
         forget_unknown_accounts(&app);
 
         let mut panics = 0;
@@ -271,12 +323,14 @@ async fn wait_after_panics(panics: u32, focus: &mut watch::Receiver<()>) {
 
 fn show_panic(app: &AppHandle) {
     log::note("The sync starts again soon");
+    let account = saved_account(app);
     app.state::<Background>().status.send_modify(|status| {
+        status.continue_for(account.as_deref());
         status.error =
             Some("The sync stopped because of an error in Fettle. It starts again soon.".into());
     });
-    // What the sync had already saved can be anything.
-    emit_event(app, None);
+    // What the sync had already saved can be anything, also of an account that is new here.
+    emit_event(app, None, None);
     notifications::update_badge(app);
     // Without this, the window would keep waiting for the login.
     change_session(app, |session| {
@@ -315,24 +369,23 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
         if let Some(account) = left {
             forget_account(&window, &account);
         }
-        Ok::<_, SyncError>(store.last_sync()?)
+        Ok::<_, SyncError>(store.sync_state()?)
     });
-    let last_sync = switched
+    let status = switched
         .await
         .expect("switching the login does not panic")
         .inspect_err(|error| log::failed("Switching the login", error))
+        .map(SyncStatus::new)
         .map_err(|error| error.to_string())?;
 
-    background.status.send_replace(SyncStatus {
-        last_sync,
-        error: None,
-    });
+    let account = status.account.clone();
+    background.status.send_replace(status);
     background.token.send_replace(token);
     background.session.send_replace(session);
     notifications::remove_all();
     notifications::update_badge(app);
     emit_session(app);
-    emit(app, Changed::default());
+    emit(app, account.as_deref(), Changed::default());
     Ok(())
 }
 
@@ -353,9 +406,7 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
                 background.login.send_replace(None);
                 previous = Some((credentials, end));
                 if matches!(end, LoginEnd::Changed) {
-                    background
-                        .status
-                        .send_modify(|status| status.last_sync = None);
+                    background.status.send_replace(SyncStatus::new(saved(app)));
                     // The other process may not have got everything, for example an open file.
                     forget_unknown_accounts(app);
                     change_session(app, |session| *session = Session::default());
@@ -368,7 +419,14 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
             Ok(None) => {}
             Err(error) => {
                 log::failed("Reading the login", &error);
-                publish(app, None, Changed::default(), Some(&error));
+                let account = saved_account(app);
+                publish(
+                    app,
+                    account.as_deref(),
+                    None,
+                    Changed::default(),
+                    Some(&error),
+                );
                 let login = match error {
                     SyncError::Credentials(
                         CredentialsError::NotLoggedIn | CredentialsError::Damaged,
@@ -437,7 +495,7 @@ struct Signals {
     focus: watch::Receiver<()>,
     edits: watch::Receiver<()>,
     comparisons: watch::Receiver<()>,
-    visible: watch::Receiver<Vec<ListId>>,
+    visible: watch::Receiver<Visible>,
 }
 
 /// Syncs in rounds, by default once a minute. The user's changes and a switch to another list come
@@ -451,7 +509,7 @@ async fn sync_until_login_ends(
     let mut next_round = Instant::now();
     let mut needs_sync = true;
     let window = app.clone();
-    syncer.on_progress(move |changed| notify(&window, changed));
+    syncer.on_progress(move |account, changed| notify(&window, account, changed));
     loop {
         if Instant::now() >= next_round {
             // The round that starts now covers everything that happened before.
@@ -519,28 +577,36 @@ fn retry_deadline(now: Instant, error: &SyncError, failures: u32) -> Instant {
 
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
     let started = Instant::now();
+    let previous = syncer.saved_account().map(str::to_owned);
     let result = syncer.sync().await;
     log::ended("A sync", started.elapsed(), result.as_ref().err());
     // The first sync with a login can have switched the account, also when it failed after that.
     if let Some(account) = syncer.take_left_account() {
         forget_account(app, &account);
     }
+    let account = syncer.saved_account().map(str::to_owned);
+    let mut is_other_session = account != previous;
     if result.is_ok() {
         let background = app.state::<Background>();
-        // The window has to know about another account before it shows its lists.
         if background.login.send_replace(syncer.login()).is_none() {
             background
                 .session
                 .send_modify(|session| session.is_rejected = false);
-            emit_session(app);
-            // After logging in or out, `open_store` already does this.
-            if let Err(error) = crate::accounts().read() {
-                log::failed("Reading the list of accounts", &error);
-            }
+            is_other_session = true;
+        }
+    }
+    // The window has to know about another account before it shows its lists. Until then, it ignores
+    // what comes below.
+    if is_other_session {
+        emit_session(app);
+        // After logging in or out, `open_store` already does this.
+        if let Err(error) = crate::accounts().read() {
+            log::failed("Reading the list of accounts", &error);
         }
     }
     publish(
         app,
+        account.as_deref(),
         syncer.last_sync().ok().flatten(),
         // A failed sync may still have sent some changes.
         syncer.take_changed(),
@@ -560,13 +626,17 @@ async fn load_lists(
         if signals.edits.has_changed().unwrap_or_default() {
             return Ok(false);
         }
-        let visible = signals.visible.borrow_and_update().clone();
+        let account = syncer.saved_account().map(str::to_owned);
+        let account = account.as_deref();
+        let visible = signals.visible.borrow_and_update().lists_of(account);
         let result = syncer.load_next(&visible).await;
+        let changed = syncer.take_changed();
         match result {
-            Ok(_) => notify(app, syncer.take_changed()),
+            Ok(_) if changed.is_empty() => {}
+            Ok(_) => emit(app, account, changed),
             Err(ref error) => {
                 log::failed("Loading the lists", error);
-                publish(app, None, syncer.take_changed(), Some(error));
+                publish(app, account, None, changed, Some(error));
             }
         }
         let alerts = syncer.take_alerts();
@@ -580,7 +650,7 @@ async fn load_lists(
         if is_done || Instant::now() >= next_round {
             let result = people_result(syncer.load_people().await);
             if let Err(ref error) = result {
-                publish(app, None, syncer.take_changed(), Some(error));
+                publish(app, account, None, syncer.take_changed(), Some(error));
             }
             return result.map(|()| is_done);
         }
@@ -596,25 +666,36 @@ fn people_result(result: Result<(), SyncError>) -> Result<(), SyncError> {
 }
 
 /// Tells the window how a sync ended and what it has to load again. Without a
-/// `last_sync`, the known one stays.
+/// `last_sync`, the known one of the account stays.
 pub fn publish(
     app: &AppHandle,
+    account: Option<&str>,
     last_sync: Option<Timestamp>,
     changed: Changed,
     error: Option<&SyncError>,
 ) {
     app.state::<Background>().status.send_modify(|status| {
+        status.continue_for(account);
         status.last_sync = last_sync.or(status.last_sync);
         status.error = error.map(ToString::to_string);
     });
-    emit(app, changed);
+    emit(app, account, changed);
 }
 
-/// Tells the window what it has to load again.
-pub fn notify(app: &AppHandle, changed: Changed) {
+/// Tells the window what it has to load again of this account.
+pub fn notify(app: &AppHandle, account: &str, changed: Changed) {
     if !changed.is_empty() {
-        emit(app, changed);
+        emit(app, Some(account), changed);
     }
+}
+
+/// What is saved, if the database can say it.
+fn saved(app: &AppHandle) -> Option<SyncState> {
+    app.state::<LocalStore>().state().ok().flatten()
+}
+
+fn saved_account(app: &AppHandle) -> Option<String> {
+    saved(app).map(|state| state.account)
 }
 
 /// Tells the window when the login is different now.
@@ -628,27 +709,76 @@ fn change_session(app: &AppHandle, change: impl FnOnce(&mut Session)) {
 }
 
 fn emit_session(app: &AppHandle) {
-    app.emit("session", ()).expect("the event is valid JSON");
+    let account = saved_account(app);
+    app.emit("session", SessionEvent { account })
+        .expect("the event is valid JSON");
 }
 
-fn emit(app: &AppHandle, changed: Changed) {
+fn emit(app: &AppHandle, account: Option<&str>, changed: Changed) {
     let has_news = changed.lists.contains(&ListId::Inbox);
-    emit_event(app, Some(changed));
+    emit_event(app, account, Some(changed));
     // The window comes first, because this waits for the system.
     if has_news {
         notifications::update_badge(app);
     }
 }
 
-fn emit_event(app: &AppHandle, changed: Option<Changed>) {
-    let status = app.state::<Background>().status.borrow().clone();
-    app.emit("sync", SyncEvent { status, changed })
-        .expect("the event is valid JSON");
+fn emit_event(app: &AppHandle, account: Option<&str>, changed: Option<Changed>) {
+    let event = SyncEvent {
+        account: account.map(str::to_owned),
+        status: app.state::<Background>().status.borrow().clone(),
+        changed,
+    };
+    app.emit("sync", event).expect("the event is valid JSON");
+}
+
+#[cfg(test)]
+impl From<Login> for Background {
+    fn from(login: Login) -> Self {
+        Self {
+            login: watch::Sender::new(Some(login)),
+            ..Self::default()
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn the_status_keeps_nothing_of_another_account() {
+        let synced = "2027-01-02T10:00:00Z";
+        let mut status = SyncStatus {
+            account: Some("a".into()),
+            last_sync: Some(synced.parse().unwrap()),
+            error: Some("No connection".into()),
+        };
+        status.continue_for(Some("a"));
+        let known = json!({ "account": "a", "lastSync": synced, "error": "No connection" });
+        assert_eq!(json!(status), known);
+        status.continue_for(Some("b"));
+        let fresh = json!({ "account": "b", "lastSync": null, "error": null });
+        assert_eq!(json!(status), fresh);
+    }
+
+    #[test]
+    fn only_lists_of_the_account_come_first() {
+        let background = Background::default();
+        let lists_of = |account| background.visible.borrow().lists_of(account);
+        // Before the first sync, neither side knows the account. The sync is the first to know.
+        background.lists_shown(String::new(), vec![ListId::Mine]);
+        assert_eq!(lists_of(None), [ListId::Mine]);
+        assert_eq!(lists_of(Some("a")), [ListId::Mine]);
+
+        background.lists_shown("a".into(), vec![ListId::Mine]);
+        assert_eq!(lists_of(Some("a")), [ListId::Mine]);
+        assert!(lists_of(Some("b")).is_empty());
+        assert!(background.is_visible("a", &ListId::Mine));
+        assert!(!background.is_visible("b", &ListId::Mine));
+    }
 
     #[test]
     fn an_external_switch_requires_a_fresh_login() {

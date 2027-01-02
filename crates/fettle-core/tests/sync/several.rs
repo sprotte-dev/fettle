@@ -145,7 +145,11 @@ async fn the_window_hears_about_changes_before_the_last_one_is_sent() {
     change(&setup, &texts(&[1, 2, 3]), &Edit::Assignee(Some(sam()))).unwrap();
     let heard = Arc::new(Mutex::new(Vec::new()));
     let hearing = heard.clone();
-    syncer.on_progress(move |changed| hearing.lock().unwrap().push(changed.issues));
+    let account = syncer.saved_account().unwrap().to_owned();
+    syncer.on_progress(move |about, changed| {
+        assert_eq!(about, account);
+        hearing.lock().unwrap().push(changed.issues);
+    });
 
     syncer.sync().await.unwrap();
     let last = syncer.take_changed().issues;

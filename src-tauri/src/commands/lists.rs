@@ -61,8 +61,18 @@ pub fn save_status_order(
 
 /// Tells the sync which lists the user is looking at.
 #[tauri::command(async)]
-pub fn show_lists(background: State<sync::Background>, lists: Vec<ListId>) {
-    background.lists_shown(lists);
+pub fn show_lists(
+    store: State<LocalStore>,
+    background: State<sync::Background>,
+    account: String,
+    lists: Vec<ListId>,
+) {
+    // A call from before a switch can come after the first one from the new window. It must not
+    // change anything, and the window has no use for the reason.
+    let _ = store.read(&account, |_| {
+        background.lists_shown(account.clone(), lists);
+        Ok(())
+    });
 }
 
 #[tauri::command(async)]
@@ -83,7 +93,7 @@ pub fn choose_project(
     is_chosen: bool,
 ) -> Result<(), String> {
     let changed = store.write(account, |store| store.choose_project(id, is_chosen))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     background.lists_chosen();
     Ok(())
 }
@@ -116,7 +126,7 @@ pub fn choose_field(
         }
         store.choose_field(id, is_chosen)
     })?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     background.lists_chosen();
     Ok(())
 }
@@ -132,7 +142,7 @@ pub async fn find_in_jira(
     if is_demo() {
         return store.read(&account, |store| store.search(&query));
     }
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let found = login.find(&query, project_id.as_deref()).await;
     let found = found.map_err(|error| error.to_string())?;
     store.write(&account, |store| {
@@ -157,9 +167,12 @@ pub async fn open_issue(
     if is_demo() {
         return Err(LookupError::NotFound(key).to_string());
     }
-    let loaded = background.login()?.issue(&key).await;
+    let loaded = background
+        .login_for_account(&store, &account)?
+        .issue(&key)
+        .await;
     let loaded = loaded.map_err(|error| error.to_string())?;
     let (id, changed) = store.write(&account, |store| loaded.save_as_opened(store))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, &account, changed);
     Ok(id)
 }

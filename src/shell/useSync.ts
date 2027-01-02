@@ -3,6 +3,13 @@ import { listChanges, onSync, syncStatus, type SyncStatus } from "../backend";
 import { retryPictures } from "../shared/Avatar";
 import { announce, useAccount, useSaved } from "../shared/saved";
 
+/**
+ * Whether something is about another account than the one on the screen. Before that is known,
+ * everything is about it.
+ */
+const isOther = (about: string | null, account: string) =>
+  about !== null && account !== "" && about !== account;
+
 /** Tells everything on the screen when the database changes. */
 export function useSync() {
   const account = useAccount();
@@ -21,8 +28,9 @@ export function useSync() {
     if (listenError !== undefined) return;
     let active = true;
     let latest = 0;
-    const listening = onSync(async ({ status, changed }) => {
-      if (!active) return;
+    const listening = onSync(async ({ account: about, status, changed }) => {
+      if (!active || isOther(about, account)) return;
+      if (isOther(status.account, account)) return void announce(changed ?? "all");
       const event = ++latest;
       await announce(changed ?? "all");
       if (!active || event !== latest) return;
@@ -36,8 +44,13 @@ export function useSync() {
         void announce("all");
         setListening(true);
         syncStatus().then(
-          (status) => setSync((current) => current ?? status),
-          (error) => setSync((current) => current ?? { lastSync: null, error: String(error) }),
+          (status) => {
+            if (!isOther(status.account, account)) setSync((current) => current ?? status);
+          },
+          (error) =>
+            setSync(
+              (current) => current ?? { account: null, lastSync: null, error: String(error) },
+            ),
         );
       },
       (error) => {
@@ -53,7 +66,7 @@ export function useSync() {
       listening.then((stop) => stop()).catch(() => {});
       window.removeEventListener("focus", onFocus);
     };
-  }, [listenError]);
+  }, [listenError, account]);
 
   const retry = () => setListenError(undefined);
 

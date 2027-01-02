@@ -55,6 +55,7 @@ const LABELS: [&str; 4] = [
     "good-first-task",
     "waiting-for-supplier",
 ];
+pub const ACCOUNT: &str = "demo";
 pub const SITE: &str = "https://example.atlassian.net";
 /// What a list or board of a large project can look like.
 const ISSUE_COUNT: usize = 400;
@@ -114,7 +115,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             .collect(),
         issues: Vec::new(),
         state: SyncState {
-            account: "demo".into(),
+            account: ACCOUNT.into(),
             site: SITE.into(),
             user: me(),
             synced: now,

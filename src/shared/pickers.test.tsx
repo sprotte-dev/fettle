@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type {
@@ -13,6 +12,7 @@ import type {
 } from "../backend";
 import {
   backend,
+  finishSync,
   EMPTY_CONTENT,
   ISSUES,
   renderApp,
@@ -365,12 +365,7 @@ async function changeMeanwhile(change: Partial<Issue>) {
   backend.issues = (backend.issues as Issue[]).map((issue) =>
     issue.id === "2" ? { ...issue, ...change } : issue,
   );
-  await act(() =>
-    emit("sync", {
-      status: backend.status,
-      changed: { issues: ["2"], lists: [{ kind: "mine" }], projects: false },
-    }),
-  );
+  await finishSync({ changed: { issues: ["2"], lists: [{ kind: "mine" }] } });
 }
 
 /** Someone else fills in the field and changes the status. */

@@ -793,7 +793,7 @@ function Window({ savers, session, isNew }: Props) {
     halves.flatMap(({ history }) => listsIn(history.route)).map((list) => [listKey(list), list]),
   );
   const showVisible = useEffectEvent(() => {
-    void showLists([...visible.values()]);
+    void showLists(memory.account, [...visible.values()]);
   });
   // Another order is no reason to tell the sync.
   const visibleKeys = [...visible.keys()].sort().join(" ");

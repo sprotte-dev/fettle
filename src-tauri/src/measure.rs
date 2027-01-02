@@ -27,6 +27,8 @@ const STATUSES: [(&str, StatusCategory); 3] = [
     ("Done", StatusCategory::Done),
 ];
 
+const ACCOUNT: &str = "demo";
+
 static FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn run(app: tauri::App) {
@@ -120,7 +122,7 @@ fn update(issues: Vec<IssueDetails>) -> Update {
         in_sprint: Vec::new(),
         issues,
         state: SyncState {
-            account: "demo".into(),
+            account: ACCOUNT.into(),
             site: "https://example.atlassian.net".into(),
             user: demo_person(),
             synced: Timestamp::now(),
@@ -137,7 +139,7 @@ pub async fn change_issues(app: AppHandle) -> Result<(), String> {
         let mut store = Store::open(&accounts().shown_database()?)?;
         for round in 1..=10 {
             let changed = store.apply(&update(issues(round)))?;
-            publish(&app, None, changed, None);
+            publish(&app, Some(ACCOUNT), None, changed, None);
             if round < 10 {
                 thread::sleep(Duration::from_millis(100));
             }

@@ -783,12 +783,17 @@ export type Creation =
   | { result: "unknown"; reason: string };
 
 export interface SyncStatus {
+  /** Whose sync this is. `null` before it is known. */
+  account: string | null;
   lastSync: string | null;
   /** Why the latest sync failed. */
   error: string | null;
 }
 
 export interface SyncEvent {
+  /** Whose data is different. `null` when it could be anybody's. */
+  account: string | null;
+  /** Can still be about another account, just after a switch. */
   status: SyncStatus;
   /** What is different in the database now. `null` when it could be anything. */
   changed: {
@@ -813,7 +818,8 @@ export const listStates = (account: string) =>
   invoke<[ListId, ListState][]>("list_states", { account });
 
 /** Tells the sync which lists the user is looking at, so that they come first. */
-export const showLists = (lists: ListId[]) => invoke<void>("show_lists", { lists });
+export const showLists = (account: string, lists: ListId[]) =>
+  invoke<void>("show_lists", { account, lists });
 
 /** What others have done, the latest first. */
 export const readInbox = (account: string) => invoke<InboxItem[]>("read_inbox", { account });
@@ -1321,8 +1327,14 @@ export const openProjectInJira = async (account: string, id: string) =>
 
 export const readSession = () => invoke<Session>("read_session");
 
+export interface SessionEvent {
+  /** Whose data is saved now. */
+  account: string | null;
+}
+
 /** Calls `handle` when the login or the account is different. Resolves to a function that stops it. */
-export const onSession = (handle: () => void) => listen("session", handle);
+export const onSession = (handle: (event: SessionEvent) => void) =>
+  listen<SessionEvent>("session", ({ payload }) => handle(payload));
 
 /**
  * Asks whether there is such a Jira site and returns its address. Rejects with a `LoginProblem`.
