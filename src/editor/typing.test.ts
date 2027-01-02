@@ -526,6 +526,30 @@ test("what only one Jira site knows stays there, but not the text", () => {
   expect(content()).toEqual(all);
 });
 
+test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes", (words) => {
+  const attrs = { localId: "only-here" };
+  const task = node("taskItem", text("Boil water"));
+  account = "here";
+  start(
+    { ...node("taskList", { ...task, attrs: { ...attrs, state: "DONE" } }), attrs },
+    { ...node("bulletList", item(p("tea"))), attrs },
+  );
+  select(words);
+  const html = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML;
+  view.destroy();
+
+  const paste = () => {
+    start();
+    view.pasteHTML(html, PASTE);
+    return JSON.stringify(content());
+  };
+  expect(paste()).toContain("only-here");
+  view.destroy();
+  account = "there";
+  expect(paste()).toMatch(new RegExp(`List".*${words}`));
+  expect(JSON.stringify(content())).not.toContain("only-here");
+});
+
 test("only the latest copy carries private Jira attributes between views", () => {
   const href = "https://a.example/";
   const link = { type: "link", attrs: { href, title: "Private" } };
