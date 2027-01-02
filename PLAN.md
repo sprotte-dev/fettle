@@ -450,7 +450,7 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 
 ## Linux
 
-The same three steps as for Windows. The second and the third one start after the first release in the Microsoft Store.
+The same three steps as for Windows. The third one starts after the first release in the Microsoft Store.
 
 **It runs**
 
@@ -458,11 +458,11 @@ The same three steps as for Windows. The second and the third one start after th
 - [x] Keep the database and files where the XDG Base Directory Specification puts them
 - [x] Start only once, and use Ctrl, the title bar and the words of the system
 - [x] Build and test on Linux with GitHub Actions
-- Until the next step, closing the window quits Fettle, and there are no notifications.
+- Until the next step, there are no notifications.
 
 **It feels right**
 
-- [ ] Keep running in the tray after the window is closed. Tauri only reports clicks on the icon with its feature `linux-ksni`. GNOME shows no tray without an extension, so a second start has to bring the window back.
+- [x] Keep running in the tray after the window is closed. GNOME shows no tray without an extension, and closing the window quits Fettle there.
 - [ ] Notifications that open an issue, and the number of unread issues where the desktop can show it
 - [ ] Open Fettle after the login to the computer
 - [x] The scroll bar of a list shines through dialogs on top of it

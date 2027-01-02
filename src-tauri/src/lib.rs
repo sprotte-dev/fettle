@@ -98,6 +98,10 @@ fn bus_name(id: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(all(target_os = "linux", not(feature = "measure")))]
+    if window::hand_over(&bus_name(fettle_core::app::ID)) {
+        return;
+    }
     if cfg!(not(feature = "measure")) {
         // Before the web view creates them. If it fails, `open_store` says why, and another user
         // could read the log.
@@ -116,7 +120,7 @@ pub fn run() {
     #[cfg(all(not(target_os = "macos"), not(feature = "measure")))]
     let builder = builder.plugin(
         tauri_plugin_single_instance::Builder::new()
-            .callback(|app, _, _| window::show(app))
+            .callback(|app, arguments, _| window::show_again(app, &arguments))
             .dbus_id(bus_name(fettle_core::app::ID))
             .build(),
     );
