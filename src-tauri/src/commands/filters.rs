@@ -70,17 +70,22 @@ pub fn list_views(store: State<LocalStore>) -> Result<Vec<View>, String> {
 
 #[tauri::command(async)]
 pub fn save_view(
+    app: AppHandle,
     store: State<LocalStore>,
     id: Option<i64>,
     name: &str,
     view: Value,
 ) -> Result<i64, String> {
-    store.with(|store| store.save_view(id, name, &view))
+    let (id, changed) = store.with(|store| store.save_view(id, name, &view))?;
+    sync::notify(&app, changed);
+    Ok(id)
 }
 
 #[tauri::command(async)]
-pub fn delete_view(store: State<LocalStore>, id: i64) -> Result<(), String> {
-    store.with(|store| store.delete_view(id))
+pub fn delete_view(app: AppHandle, store: State<LocalStore>, id: i64) -> Result<(), String> {
+    let changed = store.with(|store| store.delete_view(id))?;
+    sync::notify(&app, changed);
+    Ok(())
 }
 
 /// `None` when the user has never had one.

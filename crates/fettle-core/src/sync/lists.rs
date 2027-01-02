@@ -278,7 +278,7 @@ impl Syncer {
                 .extend(self.store.save_list_state(list, &state)?);
             return Ok(true);
         } else {
-            self.begin_list(list, &state).await
+            self.begin_list(list, &state, is_visible).await
         };
         self.lists.tried.insert(list.clone(), Instant::now());
 
@@ -303,7 +303,12 @@ impl Syncer {
     }
 
     /// Finds out which issues belong to the list and which of them have to be loaded.
-    async fn begin_list(&mut self, list: &ListId, previous: &ListState) -> Result<(), SyncError> {
+    async fn begin_list(
+        &mut self,
+        list: &ListId,
+        previous: &ListState,
+        is_visible: bool,
+    ) -> Result<(), SyncError> {
         let checked = Instant::now();
         let started = Timestamp::now();
         let since = match (previous.synced, previous.fully_synced) {
@@ -412,7 +417,7 @@ impl Syncer {
             outdated,
             touched: match list {
                 // It leaves when nobody has looked at it for a while.
-                ListId::Query(_) => Some(started),
+                ListId::Query(_) if is_visible => Some(started),
                 _ => previous.touched,
             },
             ..previous.clone()

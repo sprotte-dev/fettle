@@ -126,13 +126,13 @@ impl Store {
         Ok(views)
     }
 
-    /// Saves a new filter, or replaces the one with this ID. Returns its ID.
+    /// Saves a new filter, or replaces the one with this ID. Returns its ID and what had to leave.
     pub fn save_view(
         &mut self,
         id: Option<i64>,
         name: &str,
         view: &Value,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<(i64, Changed), StoreError> {
         let transaction = self.write()?;
         let account = account(&transaction)?;
         let saved = match id {
@@ -151,21 +151,21 @@ impl Store {
                 |row| row.get(0),
             )?,
         };
-        forget_queries(&transaction, &account)?;
+        let changed = forget_queries(&transaction, &account)?;
         transaction.commit()?;
-        Ok(saved)
+        Ok((saved, changed))
     }
 
-    pub fn delete_view(&mut self, id: i64) -> Result<(), StoreError> {
+    pub fn delete_view(&mut self, id: i64) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         let account = account(&transaction)?;
         transaction.execute(
             "DELETE FROM views WHERE id = ?1 AND account = ?2",
             params![id, account],
         )?;
-        forget_queries(&transaction, &account)?;
+        let changed = forget_queries(&transaction, &account)?;
         transaction.commit()?;
-        Ok(())
+        Ok(changed)
     }
 
     /// Every dashboard of the user. Only the window reads what is in there.
@@ -181,9 +181,14 @@ impl Store {
 }
 
 /// One that is not saved any more can be one too many.
-fn forget_queries(db: &Connection, account: &str) -> Result<(), StoreError> {
-    if !remove_unused_queries(db, account)?.is_empty() {
-        remove_unused_issues(db, account)?;
+fn forget_queries(db: &Connection, account: &str) -> Result<Changed, StoreError> {
+    let lists = remove_unused_queries(db, account)?;
+    if lists.is_empty() {
+        return Ok(Changed::default());
     }
-    Ok(())
+    Ok(Changed {
+        issues: remove_unused_issues(db, account)?,
+        lists,
+        ..Default::default()
+    })
 }

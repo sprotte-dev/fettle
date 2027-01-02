@@ -279,7 +279,7 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
     let (setup, mut syncer) = with_others().await;
     let (saved, other) = (query("filter = 100"), query("filter = 100 ORDER BY key"));
     let view = json!({ "list": saved });
-    let view = setup.store().save_view(None, "Others", &view).unwrap();
+    let (view, _) = setup.store().save_view(None, "Others", &view).unwrap();
 
     // Nobody has to look at it. An empty one is only a place to begin.
     load_all(&mut syncer, Some(&query(" "))).await;
@@ -326,6 +326,17 @@ async fn a_saved_query_stays_up_to_date_and_another_one_leaves_after_a_while() {
     assert!(ids(&setup, &tried[0]).is_empty());
     assert!(tried[1..].iter().all(|list| ids(&setup, list) == ["2"]));
     assert_eq!(ids(&setup, &saved), ["3", "2"]);
-    setup.store().delete_view(view).unwrap();
-    assert!(ids(&setup, &saved).is_empty());
+
+    // One that only stayed up to date leaves before those that the user has opened.
+    let yesterday = ListState {
+        touched: Some(Timestamp::now() - SignedDuration::from_hours(24)),
+        ..state(&setup, &saved)
+    };
+    setup.store().save_list_state(&saved, &yesterday).unwrap();
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    load_all(&mut syncer, None).await;
+    assert!(state(&setup, &saved).synced > yesterday.synced);
+    let changed = setup.store().delete_view(view).unwrap();
+    assert_eq!(changed.lists, [saved].into());
 }

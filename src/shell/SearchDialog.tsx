@@ -100,8 +100,8 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
       choose: (inTab: boolean) => void openFromJira(key, inTab),
     };
     // The address of an issue ends with its key. A search can also name the issue next to it.
-    const isOfIssue = URL.parse(query)?.pathname.toUpperCase().endsWith(`/${key}`);
-    if (isOfIssue) choices.unshift(choice);
+    const path = URL.parse(query)?.pathname.toUpperCase().replace(/\/$/, "");
+    if (path?.endsWith(`/${key}`)) choices.unshift(choice);
     else choices.push(choice);
   }
   choices.push(...matches);

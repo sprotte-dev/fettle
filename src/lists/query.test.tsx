@@ -153,7 +153,7 @@ test("a pasted link to a search in Jira opens it, from the search and from its p
   await user.keyboard("{Meta>}k{/Meta}");
   const search = screen.getByRole("combobox");
   await user.click(search);
-  await user.paste(link("parent = DEMO-2", "browse/DEMO-3"));
+  await user.paste(link("parent = DEMO-2", "browse/DEMO-3/"));
   await screen.findByRole("option", { name: "Open DEMO-3", selected: true });
   await user.clear(search);
   await user.paste(`${link("parent = DEMO-2")}&selectedIssue=DEMO-3`);

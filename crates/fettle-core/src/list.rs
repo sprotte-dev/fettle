@@ -53,7 +53,8 @@ pub struct ListState {
     #[serde(default)]
     pub fully_synced: Option<Timestamp>,
     /// When Fettle first began to load the list, or the user last changed a release in it. For a query,
-    /// when Fettle last began to load it. A new time makes the sync drop an answer from before that.
+    /// when Fettle last began to load it on the screen. A new time makes the sync drop an answer from
+    /// before that.
     #[serde(default)]
     pub touched: Option<Timestamp>,
     /// Issues that can be older than `synced` or missing, because they were saved before they joined
