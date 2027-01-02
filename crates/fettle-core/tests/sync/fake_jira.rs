@@ -10,7 +10,7 @@ mod search;
 
 use std::{
     borrow::Cow,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -18,6 +18,7 @@ pub use self::release::release;
 use fettle_core::{
     credentials::Credentials,
     issue::{Issue, IssueDetails, Person, Status, StatusCategory},
+    logins::Logins,
     store::Store,
     sync::Syncer,
 };
@@ -25,6 +26,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
+
+use crate::vault::{TestVault, logins};
 
 const SPRINT_FIELD: &str = "customfield_10020";
 /// What Jira's own dialog for editing an issue shows.
@@ -498,6 +501,15 @@ impl Setup {
 
     pub fn store(&self) -> Store {
         Store::open(&self.database()).unwrap()
+    }
+
+    pub fn folder(&self) -> &Path {
+        self.folder.path()
+    }
+
+    /// Nobody is logged in there yet.
+    pub fn logins(&self) -> Logins<TestVault> {
+        logins(self.folder(), &TestVault::default())
     }
 
     /// For rows that only an older version of Fettle would write.

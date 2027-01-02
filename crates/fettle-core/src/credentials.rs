@@ -1,9 +1,9 @@
-use std::env;
+use std::{env, io};
 
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
-const ACCOUNT: &str = "jira";
+use crate::store::StoreError;
 
 #[cfg(target_os = "macos")]
 mod system {
@@ -12,31 +12,36 @@ mod system {
         delete_generic_password, get_generic_password, set_generic_password,
     };
 
-    use super::ACCOUNT;
     use crate::app;
 
     pub const NAME: &str = "macOS Keychain";
     /// `errSecItemNotFound` from Apple's Security framework.
     const ITEM_NOT_FOUND: i32 = -25300;
+    /// `errSecDataTooLarge`.
+    const DATA_TOO_LARGE: i32 = -25302;
 
     pub fn is_missing(error: &Error) -> bool {
         error.code() == ITEM_NOT_FOUND
+    }
+
+    pub fn is_too_long(error: &Error) -> bool {
+        error.code() == DATA_TOO_LARGE
     }
 
     pub fn code(error: &Error) -> Option<i64> {
         Some(error.code().into())
     }
 
-    pub fn load() -> Result<Vec<u8>, Error> {
-        get_generic_password(app::ID, ACCOUNT)
+    pub fn load(entry: &str) -> Result<Vec<u8>, Error> {
+        get_generic_password(app::ID, entry)
     }
 
-    pub fn save(secret: &[u8]) -> Result<(), Error> {
-        set_generic_password(app::ID, ACCOUNT, secret)
+    pub fn save(entry: &str, secret: &[u8]) -> Result<(), Error> {
+        set_generic_password(app::ID, entry, secret)
     }
 
-    pub fn clear() -> Result<(), Error> {
-        delete_generic_password(app::ID, ACCOUNT)
+    pub fn clear(entry: &str) -> Result<(), Error> {
+        delete_generic_password(app::ID, entry)
     }
 }
 
@@ -45,7 +50,6 @@ mod system {
     use keyring::Entry;
     pub use keyring::Error;
 
-    use super::ACCOUNT;
     use crate::app;
 
     pub const NAME: &str = if cfg!(windows) {
@@ -55,12 +59,12 @@ mod system {
         "system keyring, such as GNOME Keyring or KWallet,"
     };
 
-    fn entry() -> Result<Entry, Error> {
-        Entry::new(app::ID, ACCOUNT)
-    }
-
     pub fn is_missing(error: &Error) -> bool {
         matches!(error, Error::NoEntry)
+    }
+
+    pub fn is_too_long(error: &Error) -> bool {
+        matches!(error, Error::TooLong(..))
     }
 
     /// Both systems only give a text.
@@ -68,16 +72,16 @@ mod system {
         None
     }
 
-    pub fn load() -> Result<Vec<u8>, Error> {
-        entry()?.get_secret()
+    pub fn load(entry: &str) -> Result<Vec<u8>, Error> {
+        Entry::new(app::ID, entry)?.get_secret()
     }
 
-    pub fn save(secret: &[u8]) -> Result<(), Error> {
-        entry()?.set_secret(secret)
+    pub fn save(entry: &str, secret: &[u8]) -> Result<(), Error> {
+        Entry::new(app::ID, entry)?.set_secret(secret)
     }
 
-    pub fn clear() -> Result<(), Error> {
-        entry()?.delete_credential()
+    pub fn clear(entry: &str) -> Result<(), Error> {
+        Entry::new(app::ID, entry)?.delete_credential()
     }
 }
 
@@ -88,11 +92,30 @@ pub enum CredentialsError {
     #[error("You are not logged in.")]
     NotLoggedIn,
     #[error("The {name} could not be used: {0}", name = system::NAME)]
-    Keychain(#[from] system::Error),
+    Keychain(system::Error),
+    #[error(
+        "The {name} has no room for a login of this length. Check the email and the API token.",
+        name = system::NAME
+    )]
+    TooLong,
+    #[error("The saved logins could not be locked: {0}")]
+    Lock(io::Error),
+    #[error(transparent)]
+    Accounts(#[from] StoreError),
     #[error("The saved login is damaged. Log in again.")]
     Damaged,
     #[error("Set FETTLE_SITE, FETTLE_EMAIL and FETTLE_TOKEN together, or none of them.")]
     IncompleteEnvironment,
+}
+
+impl From<system::Error> for CredentialsError {
+    fn from(error: system::Error) -> Self {
+        if system::is_too_long(&error) {
+            Self::TooLong
+        } else {
+            Self::Keychain(error)
+        }
+    }
 }
 
 /// A Jira login. It has no `Debug` so the token cannot end up in logs.
@@ -106,37 +129,40 @@ pub struct Credentials {
     pub token_expires: Option<Date>,
 }
 
-/// Where the login is saved. Tests have their own, so that none of them touches the Keychain.
+/// Where secrets are saved, each in an entry with a name. `Logins` knows what is in them. Tests have
+/// their own vault, so that none of them touches the Keychain.
 pub trait Vault {
-    fn load(&self) -> Result<Option<Credentials>, CredentialsError>;
-    /// Replaces an earlier login.
-    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError>;
-    fn clear(&self) -> Result<(), CredentialsError>;
+    /// Whether all logins share one entry.
+    fn has_one_entry(&self) -> bool;
+    fn load(&self, entry: &str) -> Result<Option<Vec<u8>>, CredentialsError>;
+    /// Replaces the entry in one step. If this fails, it is as before.
+    fn save(&self, entry: &str, secret: &[u8]) -> Result<(), CredentialsError>;
+    /// Also works if there is no such entry.
+    fn clear(&self, entry: &str) -> Result<(), CredentialsError>;
 }
 
 /// The macOS Keychain, the Credential Manager of Windows or the Secret Service of a Linux desktop.
 pub struct Keychain;
 
 impl Vault for Keychain {
-    fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
-        match system::load() {
-            // The reason could contain parts of the login.
-            Ok(json) => serde_json::from_slice(&json)
-                .map(Some)
-                .map_err(|_| CredentialsError::Damaged),
+    fn has_one_entry(&self) -> bool {
+        cfg!(target_os = "macos")
+    }
+
+    fn load(&self, entry: &str) -> Result<Option<Vec<u8>>, CredentialsError> {
+        match system::load(entry) {
+            Ok(secret) => Ok(Some(secret)),
             Err(error) if system::is_missing(&error) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }
 
-    // Site, email and token share one item so that they always belong together.
-    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError> {
-        let json = serde_json::to_vec(credentials).expect("a login is valid JSON");
-        Ok(system::save(&json)?)
+    fn save(&self, entry: &str, secret: &[u8]) -> Result<(), CredentialsError> {
+        Ok(system::save(entry, secret)?)
     }
 
-    fn clear(&self) -> Result<(), CredentialsError> {
-        match system::clear() {
+    fn clear(&self, entry: &str) -> Result<(), CredentialsError> {
+        match system::clear(entry) {
             Err(error) if !system::is_missing(&error) => Err(error.into()),
             _ => Ok(()),
         }
@@ -144,15 +170,8 @@ impl Vault for Keychain {
 }
 
 impl Credentials {
-    /// The environment variables take precedence over the saved login, so that scripts and tests
-    /// can run without the Keychain.
-    pub fn load() -> Result<Self, CredentialsError> {
-        match Self::from_environment()? {
-            Some(credentials) => Ok(credentials),
-            None => Keychain.load()?.ok_or(CredentialsError::NotLoggedIn),
-        }
-    }
-
+    /// The login in the environment variables, with which scripts and tests can run without the
+    /// Keychain.
     pub fn from_environment() -> Result<Option<Self>, CredentialsError> {
         match ["FETTLE_SITE", "FETTLE_EMAIL", "FETTLE_TOKEN"].map(|name| env::var(name).ok()) {
             [Some(site), Some(email), Some(token)] => Ok(Some(Self {
@@ -164,17 +183,5 @@ impl Credentials {
             [None, None, None] => Ok(None),
             _ => Err(CredentialsError::IncompleteEnvironment),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_login_from_before_the_expiry_was_known_still_works() {
-        let old = r#"{"site":"demo","email":"me@example.com","token":"secret"}"#;
-        let login: Credentials = serde_json::from_str(old).unwrap();
-        assert_eq!(login.token_expires, None);
     }
 }

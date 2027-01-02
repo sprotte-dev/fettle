@@ -3,7 +3,7 @@ use std::{error::Error, io, process::ExitCode};
 use clap::{Parser, Subcommand};
 use fettle_core::{
     app,
-    credentials::{CredentialsError, Keychain},
+    credentials::{Credentials, CredentialsError},
     files::Cache,
     issue::Issue,
     store::Store,
@@ -76,7 +76,7 @@ async fn login() -> Result<(), Box<dyn Error>> {
         .await
         .map_err(|problem| problem.message)?;
     let mut store = open_store()?;
-    remove_files(login.log_in(&mut store, &Keychain)?);
+    remove_files(login.log_in(&mut store, &app::logins())?);
     // The login is saved. If this fails, the next start makes up for it.
     let _ = app::accounts().read();
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
@@ -91,9 +91,10 @@ fn remove_files(left_account: Option<String>) {
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
-    let accounts = app::accounts();
+    let environment = Credentials::from_environment()?;
+    let database = app::accounts().shown_database()?;
     let (_, mut syncer) =
-        Syncer::from_saved(&accounts.shown_database()?, &accounts).inspect_err(|error| {
+        Syncer::from_saved(&database, &app::logins(), environment).inspect_err(|error| {
             if matches!(error, SyncError::Credentials(CredentialsError::NotLoggedIn)) {
                 eprintln!("Log in with Fettle or with `fettle-cli login` first.");
             }

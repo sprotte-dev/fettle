@@ -8,7 +8,8 @@ use std::{
 };
 
 use fettle_core::{
-    credentials::{Credentials, CredentialsError, Keychain},
+    app,
+    credentials::{Credentials, CredentialsError},
     jira::{JiraClient, JiraError},
     list::ListId,
     log,
@@ -362,8 +363,8 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
     let switched = tauri::async_runtime::spawn_blocking(move || {
         let mut store = crate::open_store()?;
         let left = match login {
-            Some(login) => login.log_in(&mut store, &Keychain)?,
-            None => log_out(&mut store, &Keychain)?,
+            Some(login) => login.log_in(&mut store, &app::logins())?,
+            None => log_out(&mut store, &app::logins())?,
         };
         // Files belong to the issues, which are gone after a switch.
         if let Some(account) = left {
@@ -452,7 +453,8 @@ async fn connect(
 ) -> Result<Option<(Credentials, Syncer)>, SyncError> {
     // The Keychain may ask the user for permission, which can take any amount of time.
     let (credentials, syncer) = tauri::async_runtime::spawn_blocking(|| {
-        Syncer::from_saved(&crate::shown_database()?, &crate::accounts())
+        let environment = Credentials::from_environment()?;
+        Syncer::from_saved(&crate::shown_database()?, &app::logins(), environment)
     })
     .await
     .expect("reading the login does not panic")?;

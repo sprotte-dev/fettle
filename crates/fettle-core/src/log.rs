@@ -468,6 +468,9 @@ impl From<&CredentialsError> for Cause {
                 code: crate::credentials::error_code(error),
                 ..Self::new("saved login not readable")
             },
+            CredentialsError::TooLong => Self::new("login too long to save"),
+            CredentialsError::Lock(error) => error.into(),
+            CredentialsError::Accounts(error) => error.into(),
             CredentialsError::Damaged => Self::new("saved login damaged"),
             CredentialsError::IncompleteEnvironment => Self::new("incomplete environment"),
         }

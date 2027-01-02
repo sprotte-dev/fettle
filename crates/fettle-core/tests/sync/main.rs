@@ -16,6 +16,8 @@ mod releases;
 mod setup;
 mod several;
 mod status;
+#[path = "../vault/mod.rs"]
+mod vault;
 mod watching;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
