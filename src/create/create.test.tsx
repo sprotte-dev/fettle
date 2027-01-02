@@ -1127,6 +1127,23 @@ test("attaches no picture when its text cannot become an unfinished description"
   expect(backend.attached).toEqual([]);
 });
 
+test("keeps the pictures of a lost issue when its form has no description any more", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByRole("button", { name: "Look for it" });
+  escape(dialog());
+
+  backend.offered = { types: TYPES, forms: forms({ Task: { fields: ["summary"] } }) };
+  await user.keyboard("n");
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(screen.getByRole("button", { name: "Look for it" }));
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  expect(backend.attached).toHaveLength(1);
+});
+
 test("attaches no picture when the new issue turns out to have customers", async () => {
   backend.isCreatedPublic = true;
   const user = await openDialog();

@@ -139,6 +139,11 @@ export class NewIssueStore {
    * attached to. They are only here, so they do not outlive the app.
    */
   readonly pictures = new Map<string, File>();
+  /**
+   * The description of the issue that Jira may have, with its pictures. `null` when it was left out.
+   * The form can have changed by the time the issue is found. Missing after a restart.
+   */
+  sentText?: Draft["description"];
 
   readonly subscribe = this.listeners.subscribe;
 
@@ -291,6 +296,7 @@ export class NewIssueStore {
   private empty() {
     this.isSaved = false;
     this.pictures.clear();
+    this.sentText = undefined;
     this.show({
       draft: null,
       phase: "editing",

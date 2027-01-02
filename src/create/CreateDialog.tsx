@@ -215,12 +215,15 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
     if (problems.summary) summaryField.current?.focus();
   }
 
+  const sentText = () => (newIssue.sentText === undefined ? description : newIssue.sentText);
+
   function send(isAgain = false) {
     if (phase !== (isAgain ? "unknown" : "editing")) return;
     const issue = complete();
     if (!issue) return;
     remember(issue);
-    onSent(newIssue.create(issue, isAgain), description);
+    if (!isAgain) newIssue.sentText = description;
+    onSent(newIssue.create(issue, isAgain), sentText());
   }
 
   async function discard() {
@@ -488,7 +491,7 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
               <button
                 type="button"
                 className="main"
-                onClick={() => onSent(newIssue.look(), description)}
+                onClick={() => onSent(newIssue.look(), sentText())}
               >
                 {phase === "looking" ? "Looking" : state.isMissing ? "Look again" : "Look for it"}
               </button>
