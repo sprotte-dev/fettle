@@ -38,7 +38,7 @@ fn quit(app: &AppHandle) {
         let _ = window.hide();
     }
     let app = app.clone();
-    glib::timeout_add_local_once(TIME_TO_SAVE, move || app.exit(0));
+    glib::timeout_add_once(TIME_TO_SAVE, move || app.exit(0));
 }
 
 /// GNOME has none without an extension, which can also come and go while Fettle is running.
@@ -173,7 +173,7 @@ impl Icon {
     }
 
     fn quit(&mut self) {
-        self.0.exit(0);
+        quit(&self.0);
     }
 }
 
