@@ -630,14 +630,19 @@ async fn an_issue_that_still_gets_pictures_is_lost_until_it_can_be_loaded() {
         panic!("expected a lost issue");
     };
     assert!(reason.contains("DEMO-1"), "{reason}");
-    assert_eq!(attempt(&setup), Some(begun.clone()));
+    let open = attempt(&setup).unwrap();
+    assert_eq!(open.mark, begun.mark);
+    assert!(login.create_again(&new, &open).await.is_err());
 
+    // Jira has confirmed the issue, so it is not sent again while the search does not know it.
     setup.change(|jira| {
         jira.breaks_after_change = false;
         jira.breaks_at = None;
+        jira.outdated = Some(Vec::new());
     });
-    let found = login.find_created(&begun).await.unwrap().unwrap();
+    let found = login.create_again(&new, &open).await.unwrap();
     assert_eq!(save(&setup, found.expect_issue()), created("1"));
+    assert_eq!(setup.jira().created.len(), 1);
     assert_eq!(attempt(&setup), None);
 }
 

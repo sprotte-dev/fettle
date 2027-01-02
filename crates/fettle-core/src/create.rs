@@ -93,6 +93,9 @@ pub struct Attempt {
     pub mark: String,
     pub project_id: String,
     pub started: Timestamp,
+    /// Set when Jira has created the issue, but Fettle could not load it yet.
+    #[serde(default)]
+    pub issue_id: Option<String>,
 }
 
 /// What Fettle keeps about a new issue.

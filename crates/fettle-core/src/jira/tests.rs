@@ -96,6 +96,7 @@ async fn finds_a_created_issue_on_a_later_page() {
         mark: "mark".into(),
         project_id: "10".into(),
         started: Timestamp::now(),
+        issue_id: None,
     };
     let found = client(server.uri()).find_created(&attempt).await.unwrap();
     assert_eq!(found.as_deref(), Some("2"));
