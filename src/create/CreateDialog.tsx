@@ -42,6 +42,7 @@ import {
   OtherFieldPicker,
   PickerButton,
 } from "../shared/FormFields";
+import { GrowingTextarea } from "../shared/GrowingTextarea";
 import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
@@ -321,10 +322,9 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
               </p>
             )}
 
-            <textarea
+            <GrowingTextarea
               ref={summaryField}
               className="summary"
-              rows={1}
               aria-label="Summary"
               placeholder="Summary"
               readOnly={isLocked}

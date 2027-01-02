@@ -9,6 +9,7 @@ import {
 } from "react";
 import { checkQuery } from "../backend";
 import { ACTIONS, isActionKey, useActions } from "../shared/actions";
+import { GrowingTextarea } from "../shared/GrowingTextarea";
 import { isComposing } from "../shared/keys";
 import { tip } from "../shared/Tooltip";
 import { findQuery } from "../shared/urls";
@@ -102,9 +103,8 @@ export function QueryBar({
 
   return (
     <div className="query-bar">
-      <textarea
+      <GrowingTextarea
         ref={textField}
-        rows={1}
         aria-label="JQL query"
         aria-invalid={error !== undefined}
         aria-describedby={error === undefined ? undefined : errorId}

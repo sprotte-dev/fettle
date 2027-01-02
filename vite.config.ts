@@ -6,6 +6,9 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(() => ({
   plugins: [react()],
+  // The WebKit of macOS 15, the oldest system that Fettle runs on. Without it, the build replaces
+  // `light-dark()` with something that ignores the appearance from the settings.
+  build: { cssTarget: "safari18" },
 
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,

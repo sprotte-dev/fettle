@@ -1,7 +1,7 @@
 
 ## Install on a Mac
 
-Fettle needs macOS 26 or later.
+Fettle needs macOS 15 or later.
 
 1. Open `Fettle.dmg` and drag Fettle into Applications.
 2. Open Fettle. macOS refuses, because Fettle has no certificate from Apple yet. Choose "Done".

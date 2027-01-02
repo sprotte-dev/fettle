@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { GrowingTextarea } from "./GrowingTextarea";
 import { isComposing } from "./keys";
 import { Popover, type Anchor } from "./Popover";
 import "./ValueForm.css";
@@ -59,9 +60,8 @@ export function ValueForm({ label, anchor, inputs, error, onChange, onSave, onCl
             <label key={index}>
               {name !== undefined && <span className="muted">{name}</span>}
               {isMultiline ? (
-                <textarea
+                <GrowingTextarea
                   {...props}
-                  rows={1}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" || event.shiftKey) return;
                     if (!isComposing(event.nativeEvent)) save(event);

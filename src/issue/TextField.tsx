@@ -1,5 +1,6 @@
 import { useLayoutEffect, type ComponentProps, type RefObject } from "react";
 import { useActions } from "../shared/actions";
+import { GrowingTextarea } from "../shared/GrowingTextarea";
 
 interface FieldProps extends ComponentProps<"textarea"> {
   ref: RefObject<HTMLTextAreaElement | null>;
@@ -18,7 +19,7 @@ export function TextField({ ref, ...props }: FieldProps) {
     element.focus();
     element.setSelectionRange(element.value.length, element.value.length);
   }, [ref, isActive]);
-  return <textarea ref={ref} {...props} />;
+  return <GrowingTextarea ref={ref} {...props} />;
 }
 
 /** Whether a click was the end of selecting text. */
