@@ -1,6 +1,15 @@
 // Texts and forms the user has not finished yet. They survive closing the issue and the app.
 import { createContext, use, useEffect, useSyncExternalStore } from "react";
-import { readDraft, saveDraft, unfinishedFields, type Draft, type DraftField } from "../backend";
+import {
+  readDraft,
+  readIssue,
+  saveDraft,
+  unfinishedFields,
+  type Draft,
+  type DraftField,
+  type Edit,
+} from "../backend";
+import { changedIn, valueAfter, withValue } from "./filled";
 import { createListeners } from "./listeners";
 
 /** How long typing has to stop before the text is saved. */
@@ -34,6 +43,27 @@ const STATUS_FORM = "status:";
 /** Names the unfinished form of a status. */
 export const statusForm = (statusId: string): DraftField => STATUS_FORM + statusId;
 const isStatusForm = (field: DraftField) => field.startsWith(STATUS_FORM);
+
+const REPLY = "reply:";
+
+/** Names the unfinished reply to a comment, the first one of its thread. */
+export const replyTo = (commentId: string): DraftField => REPLY + commentId;
+export const isReply = (field: DraftField) => field.startsWith(REPLY);
+/** The ID of that comment. `undefined` for all other texts. */
+export const repliedTo = (field: DraftField) =>
+  isReply(field) ? field.slice(REPLY.length) : undefined;
+
+const EDIT = "edit:";
+
+/** Names the unfinished change of a comment. */
+export const editOf = (commentId: string): DraftField => EDIT + commentId;
+/** The ID of that comment. `undefined` for all other texts. */
+export const editedIn = (field: DraftField) =>
+  field.startsWith(EDIT) ? field.slice(EDIT.length) : undefined;
+
+/** What to call an unfinished text of a comment. `undefined` for all other texts. */
+export const commentDraftName = (field: DraftField) =>
+  isReply(field) ? "reply" : editedIn(field) !== undefined ? "edited comment" : undefined;
 
 const keyOf = (issueId: string, field: DraftField) => `${field} ${issueId}`;
 
@@ -102,6 +132,34 @@ export class Drafts {
     if (entry.state.draft !== null) this.replace(entry, null);
   }
 
+  /**
+   * Notes in the unfinished forms of the issue what the user has changed elsewhere. Otherwise it
+   * would look like the change of someone else. Never fails, because that is all that can happen.
+   */
+  async follow(issueId: string, edit: Edit) {
+    const changed = changedIn(edit);
+    if (changed.length === 0) return;
+    try {
+      const forms = (await unfinishedFields(this.account, issueId)).filter(isStatusForm);
+      if (forms.length === 0) return;
+      await Promise.all(forms.map((field) => this.read(issueId, field)));
+      const issue = await readIssue(issueId);
+      for (const field of forms) {
+        const entry = this.entries.get(keyOf(issueId, field));
+        const draft = entry?.state.draft;
+        const own = draft?.status?.fields?.filter(({ id }) => changed.includes(id));
+        if (!entry || !draft || !issue || !own?.length) continue;
+        const base = own.reduce(
+          (known, field) => withValue(known, field, valueAfter(edit, known, field, issue)),
+          draft.base ?? [],
+        );
+        this.replace(entry, { ...draft, base });
+      }
+    } catch {
+      // The form still works.
+    }
+  }
+
   private replace(entry: Entry, draft: Draft | null) {
     entry.isSaved = false;
     this.show(entry, { ...entry.state, draft });
@@ -142,7 +200,8 @@ export class Drafts {
     await this.flush();
     const unsaved = [...this.entries.values()].find(({ isSaved }) => !isSaved);
     if (!unsaved) return;
-    const name = isStatusForm(unsaved.field) ? "status change" : unsaved.field;
+    const { field } = unsaved;
+    const name = isStatusForm(field) ? "status change" : (commentDraftName(field) ?? field);
     throw `An unfinished ${name} could not be saved: ${unsaved.state.error}`;
   }
 

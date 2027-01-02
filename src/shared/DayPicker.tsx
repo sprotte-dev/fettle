@@ -32,6 +32,8 @@ interface Props {
   anchor?: Anchor;
   /** Why the last choice could not be saved. */
   error?: string;
+  /** Another day is shown now, so the error is out of date. */
+  onEdit?: () => void;
   /** Closing the picker afterwards is up to the owner. */
   onChoose: (day: string | null) => void;
   onClose: () => void;
@@ -39,7 +41,7 @@ interface Props {
 
 /** A month to click on. Typing a day works as well, see `parseDay`. */
 export function DayPicker(props: Props) {
-  const { label, name, value, time, isRequired, anchor, error, onChoose, onClose } = props;
+  const { label, name, value, time, isRequired, anchor, error, onEdit, onChoose, onClose } = props;
   const today = toDay(new Date());
   const [day, setDay] = useState(value ?? today);
   const [query, setQuery] = useState("");
@@ -52,6 +54,7 @@ export function DayPicker(props: Props) {
     if (!inRange(next)) return;
     setDay(next);
     setQuery("");
+    onEdit?.();
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -82,7 +85,10 @@ export function DayPicker(props: Props) {
         placeholder="fri, 31 jan, in 2 weeks"
         spellCheck={false}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          onEdit?.();
+        }}
       />
       <p role={error === undefined ? "status" : "alert"}>
         {error ??

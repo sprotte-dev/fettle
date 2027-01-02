@@ -19,9 +19,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check your Jira login and save it in the macOS Keychain
+    /// Check your Jira login and save it in the macOS Keychain, the Windows Credential Manager or the
+    /// keyring of a Linux desktop
     Login,
-    /// Load your issues and the current sprint from Jira and save them on this Mac
+    /// Load your issues and the current sprint from Jira and save them on this computer
     Fetch,
     /// List the saved issues that are assigned to you
     List,
@@ -44,6 +45,8 @@ async fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<(), Box<dyn Error>> {
+    #[cfg(target_os = "linux")]
+    app::protect_folders()?;
     match command {
         Command::Login => login().await,
         Command::Fetch => fetch().await,
@@ -69,7 +72,7 @@ async fn login() -> Result<(), Box<dyn Error>> {
     let site = ask("Jira site (your-site.atlassian.net)", read_line)?;
     let email = ask("Email", read_line)?;
     let token = ask("API token (hidden)", rpassword::read_password)?;
-    let login = CheckedLogin::check(&site, &email, &token)
+    let login = CheckedLogin::check(&site, &email, &token, None)
         .await
         .map_err(|problem| problem.message)?;
     let mut store = open_store()?;
@@ -87,7 +90,12 @@ async fn fetch() -> Result<(), Box<dyn Error>> {
         }
     })?;
     syncer.sync().await?;
-    eprintln!("Issues saved: {}", open_store()?.issues()?.len());
+    let store = open_store()?;
+    eprintln!("Issues saved: {}", store.issues()?.len());
+    let waiting = store.changes()?.waiting;
+    if waiting > 0 {
+        eprintln!("Changes still waiting: {waiting}");
+    }
     Ok(())
 }
 

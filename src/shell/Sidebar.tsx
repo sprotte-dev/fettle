@@ -8,12 +8,13 @@ import type {
   SavedFilter,
   SyncStatus,
 } from "../backend";
-import { OWN_LISTS } from "../lists/names";
+import { NEW_QUERY, OWN_LISTS, projectOf } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
 import {
   BackIcon,
   ChevronIcon,
+  KeyIcon,
   PlusIcon,
   SettingsIcon,
   StateIcon,
@@ -56,6 +57,8 @@ interface Props {
   /** The number of a newer version of Fettle. */
   newVersion: string | undefined;
   onUpdate: () => void;
+  /** Set while the API token is about to expire. */
+  onRenewLogin: (() => void) | undefined;
   ways: Ways;
   /** Lies on top of the list, because the window is small. */
   isOverlay: boolean;
@@ -63,7 +66,9 @@ interface Props {
 
 export function Sidebar(props: Props) {
   const { current, currentFilter, projects, jiraFilters, filters, dashboards, states } = props;
-  const { unread, sync, newVersion, onUpdate, ways, isOverlay } = props;
+  const { unread, sync, newVersion, onUpdate, onRenewLogin, ways, isOverlay } = props;
+  const releasesOf =
+    !currentFilter && current?.kind === "release" ? projectOf(current, projects) : undefined;
   const actions = useActions();
   const { shell } = actions;
   const nav = useRef<HTMLElement>(null);
@@ -86,7 +91,11 @@ export function Sidebar(props: Props) {
       type="button"
       className={list.kind}
       aria-current={
-        !currentFilter && current && listKey(list) === listKey(current) ? "page" : undefined
+        !currentFilter && current && listKey(list) === listKey(current)
+          ? "page"
+          : list.kind === "releases" && list.id === releasesOf?.id
+            ? "true"
+            : undefined
       }
       {...(action && tip(ACTIONS[action].name, action))}
       onClick={(event) => shell.showList(list, isForTab(event))}
@@ -141,25 +150,32 @@ export function Sidebar(props: Props) {
               </button>
             ))}
           </section>
-          {filters.length > 0 && (
-            <section aria-label="Saved filters">
-              <h2>Saved filters</h2>
-              {filters.map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  aria-current={filter.id === currentFilter?.id ? "page" : undefined}
-                  onClick={(event) => shell.showFilter(filter, isForTab(event))}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    setMenu({ filter, anchor: { x: event.clientX, y: event.clientY } });
-                  }}
-                >
-                  <span className="name">{filter.name}</span>
-                </button>
-              ))}
-            </section>
-          )}
+          <section aria-label="Saved filters">
+            <h2>
+              Saved filters
+              <ActionButton
+                action="query"
+                // The key would go to the query on the screen instead.
+                onClick={(event) => shell.showList(NEW_QUERY, isForTab(event))}
+              >
+                <PlusIcon />
+              </ActionButton>
+            </h2>
+            {filters.map((filter) => (
+              <button
+                key={filter.id}
+                type="button"
+                aria-current={filter.id === currentFilter?.id ? "page" : undefined}
+                onClick={(event) => shell.showFilter(filter, isForTab(event))}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setMenu({ filter, anchor: { x: event.clientX, y: event.clientY } });
+                }}
+              >
+                <span className="name">{filter.name}</span>
+              </button>
+            ))}
+          </section>
           {jiraFilters.length > 0 && (
             <section aria-label="Jira filters">
               <h2>Jira filters</h2>
@@ -176,12 +192,18 @@ export function Sidebar(props: Props) {
                   {item({ kind: "board", id: board.id }, board.name)}
                 </Fragment>
               ))}
+              {item({ kind: "releases", id: project.id }, "Releases")}
             </section>
           ))}
         </div>
         <div className="setup">
+          {onRenewLogin && (
+            <button type="button" className="notable" onClick={onRenewLogin}>
+              <KeyIcon /> Renew your login
+            </button>
+          )}
           {newVersion !== undefined && (
-            <button type="button" className="new-version" onClick={onUpdate}>
+            <button type="button" className="notable" onClick={onUpdate}>
               <UpdateIcon /> Update to {newVersion}
             </button>
           )}

@@ -9,7 +9,9 @@ use super::{
     issues::{MOST_PARENTS, expect_account, save_all},
     json,
     lists::{account, add_to_list, find_list, keep},
-    read_json, save_choices, save_setting, setting, sync_state,
+    read_json,
+    releases::releases_with,
+    save_choices, save_setting, setting, sync_state,
 };
 use crate::{
     create::{Attempt, CreateForm, CreateType, Unfinished},
@@ -68,6 +70,7 @@ impl Store {
             mark: format!("new-{}", started.as_millisecond()),
             project_id: project_id.to_owned(),
             started,
+            issue_id: None,
         };
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
@@ -88,6 +91,16 @@ impl Store {
     /// The new issue that was sent last, unless Fettle knows what became of it.
     pub fn attempt(&self, account: &str) -> Result<Option<Attempt>, StoreError> {
         setting(&self.db, account, ATTEMPT)
+    }
+
+    /// Notes which issue Jira has created, so that Fettle never has to search for it.
+    pub(crate) fn note_created(&self, account: &str, issue_id: &str) -> Result<(), StoreError> {
+        self.db.execute(
+            "UPDATE settings SET value = json_set(value, '$.issueId', ?3)
+             WHERE account = ?1 AND name = ?2",
+            [account, ATTEMPT, issue_id],
+        )?;
+        Ok(())
     }
 
     /// Allows another attempt, because Jira does not have the issue or the user says so.
@@ -132,6 +145,11 @@ impl Store {
                 if find_list(&transaction, &list)?.is_some()
                     && add_to_list(&transaction, &list, id)?
                 {
+                    changed.lists.insert(list);
+                }
+            }
+            for list in releases_with(&transaction, details)? {
+                if add_to_list(&transaction, &list, id)? {
                     changed.lists.insert(list);
                 }
             }

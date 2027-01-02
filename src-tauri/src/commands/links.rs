@@ -1,11 +1,118 @@
-#[cfg(debug_assertions)]
-use fettle_core::demo;
-use fettle_core::{issue::LinkType, sync::lookup::Login};
-use tauri::{AppHandle, State};
+use std::{collections::BTreeMap, sync::Mutex};
 
 #[cfg(debug_assertions)]
-use crate::is_demo;
-use crate::{LocalStore, commands::issue::load, sync::Background};
+use fettle_core::demo;
+use fettle_core::{
+    issue::{LinkType, WebLink},
+    jira::links::{NewWebLink, WebLinkError},
+    sync::lookup::Login,
+};
+use tauri::{AppHandle, State};
+
+use crate::{
+    LocalStore,
+    commands::issue::load,
+    is_demo,
+    sync::{self, Background},
+};
+
+/// The number of the latest request for the web links of every issue.
+static LATEST: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Loads the links to other websites, which do not come with the issue.
+#[tauri::command]
+pub async fn load_web_links(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    id: String,
+) -> Result<(), String> {
+    if is_demo() {
+        return Ok(());
+    }
+    reload_web_links(&app, &store, &background.login_for(&store)?, &id).await
+}
+
+async fn reload_web_links(
+    app: &AppHandle,
+    store: &LocalStore,
+    login: &Login,
+    id: &str,
+) -> Result<(), String> {
+    let latest = || LATEST.lock().expect("no earlier request panicked");
+    let request = {
+        let mut latest = latest();
+        let number = latest.entry(id.to_owned()).or_default();
+        *number += 1;
+        *number
+    };
+    let links = login.web_links(id).await;
+    let links = links.map_err(|error| error.to_string())?;
+    // A slow older answer must not replace a newer one.
+    let latest = latest();
+    if latest[id] != request {
+        return Ok(());
+    }
+    let changed = store.with(|store| store.save_web_links(login.account(), id, links))?;
+    sync::notify(app, changed);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn add_web_link(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    account: String,
+    issue_id: String,
+    link: NewWebLink,
+) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if is_demo() {
+        let add = |store: &mut _| demo::content::add_web_link(store, &issue_id, link);
+        sync::notify(&app, store.with(add)?);
+        return Ok(());
+    }
+    let login = background.login_for_account(&store, &account)?;
+    let added = login.add_web_link(&issue_id, link).await;
+    show_web_links(&app, &store, &login, &issue_id, added).await
+}
+
+#[tauri::command]
+pub async fn remove_web_link(
+    app: AppHandle,
+    store: State<'_, LocalStore>,
+    background: State<'_, Background>,
+    account: String,
+    issue_id: String,
+    link: WebLink,
+) -> Result<(), String> {
+    #[cfg(debug_assertions)]
+    if is_demo() {
+        let remove = |store: &mut _| demo::content::remove_web_link(store, &issue_id, &link.id);
+        sync::notify(&app, store.with(remove)?);
+        return Ok(());
+    }
+    let login = background.login_for_account(&store, &account)?;
+    let removed = login.remove_web_link(&issue_id, &link).await;
+    show_web_links(&app, &store, &login, &issue_id, removed).await
+}
+
+/// Loads them after a change, also when it was refused because they are not as the user saw them.
+/// When Jira does not answer, that would only make the user wait twice.
+async fn show_web_links(
+    app: &AppHandle,
+    store: &LocalStore,
+    login: &Login,
+    id: &str,
+    result: Result<(), WebLinkError>,
+) -> Result<(), String> {
+    if !matches!(result, Err(WebLinkError::Jira(_))) {
+        // When this fails, they are loaded the next time that the issue is opened.
+        let _ = reload_web_links(app, store, login, id).await;
+    }
+    result.map_err(|error| error.to_string())
+}
 
 #[tauri::command]
 pub async fn link_types(
@@ -34,7 +141,7 @@ pub async fn add_link(
     #[cfg(debug_assertions)]
     if is_demo() {
         let changed = store.with(|store| demo::content::add_link(store, &type_id, &from, &to))?;
-        crate::sync::notify(&app, changed);
+        sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;
@@ -61,7 +168,7 @@ pub async fn remove_link(
             changed.extend(demo::content::remove_link(store, &other_id, &link_id)?);
             Ok(changed)
         })?;
-        crate::sync::notify(&app, changed);
+        sync::notify(&app, changed);
         return Ok(());
     }
     let login = background.login_for_account(&store, &account)?;

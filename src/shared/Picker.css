@@ -34,6 +34,20 @@
   display: flex;
 }
 
+/* The footer is below the choices, which scroll when there is no space for all of them. */
+.palette[open].anchored:has(> .palette-content + *) {
+  flex-direction: column;
+}
+
+.palette-content + .note button {
+  margin-left: -8px;
+}
+
+.anchored > .palette-content:has(+ *) {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
 .palette-content {
   flex: 1;
   display: grid;
@@ -147,6 +161,14 @@
 .choice .chosen,
 .choice kbd {
   margin-left: auto;
+}
+
+.choice .more {
+  margin-left: auto;
+}
+
+.choice .more:hover {
+  color: var(--text);
 }
 
 .choice[aria-selected="true"] {

@@ -1,23 +1,27 @@
-import { use, useEffect, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import type { Column, ListId } from "../backend";
-import { listKey, MemoryContext } from "../shared/saved";
+import { isText, isTexts, parseSaved } from "../shared/parseSaved";
+import { listKey, useStored } from "../shared/saved";
+
+const areColumns = (saved: Column[]) =>
+  saved.every(({ name, statusIds }) => isText(name) && isTexts(statusIds));
 
 /**
  * The columns that the user has hidden on a board, also after a restart. Every filter saved for the
  * board shares them. Jira gives columns no ID, so Fettle keeps their names and statuses.
  */
 export function useHiddenColumns(list: ListId, columns: Column[]) {
-  const memory = use(MemoryContext);
-  const key = `hiddenColumns:${listKey(list)}`;
-  const [saved, setHidden] = useState<Column[]>(() => JSON.parse(memory.stored(key) ?? "[]"));
+  const [stored, store] = useStored(`hiddenColumns:${listKey(list)}`);
   // One that is missing can come back, because the statuses of a project load after its issues.
   const hidden = useMemo(
-    () => saved.map((column) => findAgain(column, columns) ?? column),
-    [saved, columns],
+    () =>
+      (parseSaved(stored, areColumns) ?? []).map((column) => findAgain(column, columns) ?? column),
+    [stored, columns],
   );
+  const setHidden = (hidden: Column[]) => store(JSON.stringify(hidden));
   // A column that changes little by little is still known after the last step.
-  if (hidden.some((column, index) => column !== saved[index])) setHidden(hidden);
-  useEffect(() => memory.store(key, JSON.stringify(hidden)), [memory, key, hidden]);
+  const keep = useEffectEvent(() => setHidden(hidden));
+  useEffect(() => keep(), [columns]);
   return [hidden, setHidden] as const;
 }
 

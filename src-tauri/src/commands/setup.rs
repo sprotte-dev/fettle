@@ -3,8 +3,9 @@ use std::sync::Mutex;
 use fettle_core::{
     credentials::{Credentials, CredentialsError},
     issue::Person,
-    sync::account::{CheckedLogin, LoginProblem},
+    sync::account::{self, CheckedLogin, LoginProblem},
 };
+use jiff::civil::Date;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -72,6 +73,18 @@ fn problem(message: String) -> LoginProblem {
     }
 }
 
+/// Asks whether there is such a Jira site. Returns its address.
+#[tauri::command]
+pub async fn check_site(site: String) -> Result<String, LoginProblem> {
+    account::check_site(&site).await
+}
+
+/// Whether Fettle already uses this token. A renewal needs another one.
+#[tauri::command(async)]
+pub fn uses_token(background: State<sync::Background>, token: String) -> bool {
+    background.uses_token(&token)
+}
+
 /// Asks Jira whether the login works. Returns how many unsent changes stay behind with the
 /// account that is in use now. `log_in` switches to the new one.
 #[tauri::command]
@@ -81,6 +94,7 @@ pub async fn check_login(
     site: String,
     email: String,
     token: String,
+    token_expires: Option<Date>,
 ) -> Result<usize, LoginProblem> {
     let number = check.begin();
     match Credentials::from_environment() {
@@ -90,7 +104,7 @@ pub async fn check_login(
         }
         _ => return Err(problem("This version of Fettle has a fixed login.".into())),
     }
-    let login = CheckedLogin::check(&site, &email, &token).await?;
+    let login = CheckedLogin::check(&site, &email, &token, token_expires).await?;
     let left_behind = store
         .with(|store| login.changes_left_behind(store))
         .map_err(problem)?;

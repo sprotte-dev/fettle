@@ -330,20 +330,25 @@ function toChoice(type: FieldType, entries: Entry[]): Choice<Entry[]> {
 /** Most work goes into a version that is still to come. */
 const SECTIONS = ["Unreleased", "Released"];
 
+/** The heading for a version. Other options have none. */
+export const sectionOf = (isReleased: boolean | undefined) =>
+  isReleased === undefined ? undefined : SECTIONS[Number(isReleased)];
+
 /** The options of a cascade, with those below each of them right after it. */
 const toChoices = (type: FieldType, options: FieldOption[]) =>
   options.flatMap(({ id, name, below = [], isReleased }) => {
     const option = { id, name };
-    const section = isReleased === undefined ? undefined : SECTIONS[Number(isReleased)];
+    const section = sectionOf(isReleased);
     return [[option], ...below.map((other) => [option, other])].map((entries) => ({
       ...toChoice(type, entries),
       section,
     }));
   });
 
-const inSections = (choices: Choice<Entry[]>[]) => choices.toSorted((a, b) => rank(a) - rank(b));
+export const inSections = <T,>(choices: Choice<T>[]) =>
+  choices.toSorted((a, b) => rank(a) - rank(b));
 
-const rank = ({ section = "" }: Choice<Entry[]>) => SECTIONS.indexOf(section);
+const rank = ({ section = "" }: Choice<unknown>) => SECTIONS.indexOf(section);
 
 /** Fields with more options than Jira sends at once. */
 const SEARCHED: FieldType[] = ["person", "people", "labels", "group", "groups", "team"];

@@ -145,6 +145,37 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # For the Microsoft Store, which signs the package and updates the app. Tony uploads it there.
+  build_windows:
+    name: Build for the Microsoft Store
+    if: github.ref == 'refs/heads/main'
+    # GitHub's own runners cost nothing for a public repository.
+    runs-on: windows-latest
+    # A cache would be faster, but could contain what somebody else has put there.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      # Without release.conf.json, because Fettle must not look for updates there.
+      - run: bunx tauri build --no-bundle -- --locked
+        env:
+          # The data and the login of an installed Fettle, not those of a version in development.
+          FETTLE_APP_ID: dev.sprotte.fettle
+      - run: bun scripts/pack-msix.js target/release/fettle.exe Fettle.msix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store
+          path: Fettle.msix
+          if-no-files-found: error
+          retention-days: 30
+
   # Only this job gets the key. It runs none of the code that the app is made of and cannot write to
   # the repository.
   sign:

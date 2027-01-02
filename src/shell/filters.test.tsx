@@ -192,7 +192,7 @@ test("shows the name of a chosen person who is on no issue any more", async () =
 });
 
 test("keeps a filter on an unnamed list and hides filters on unknown lists", async () => {
-  backend.projects = [{ id: "1", name: "", key: "KIT", isChosen: true, boards: [] }];
+  backend.projects = [{ id: "1", name: "", key: "KIT", isChosen: true, boards: [], releases: [] }];
   backend.savedFilters = [
     saved(1, "Kitchen", { list: { kind: "project", id: "1" } }),
     saved(2, "Missing", { list: { kind: "project", id: "2" } }),
@@ -205,7 +205,14 @@ test("keeps a filter on an unnamed list and hides filters on unknown lists", asy
 });
 
 test("hides a saved filter while its project is not chosen", async () => {
-  const project = { id: "1", key: "KIT", name: "Kitchen", isChosen: true, boards: [] };
+  const project = {
+    id: "1",
+    key: "KIT",
+    name: "Kitchen",
+    isChosen: true,
+    boards: [],
+    releases: [],
+  };
   backend.projects = [project];
   backend.lists = { "project:1": ["2", "3"] };
   backend.savedFilters = [saved(1, "Kettles", { list: { kind: "project", id: "1" } })];
@@ -232,8 +239,17 @@ test("saves the filter of a board", async () => {
       name: "Kitchen",
       isChosen: true,
       boards: [
-        { id: "1", name: "Stove", projectId: "1", kind: "kanban", columns: null, sprints: [] },
+        {
+          id: "1",
+          name: "Stove",
+          projectId: "1",
+          kind: "kanban",
+          columns: null,
+          sprints: [],
+          swimlanes: null,
+        },
       ],
+      releases: [],
     },
   ];
   backend.boards = [
@@ -261,7 +277,7 @@ test.each([
   ["Choose Jira filters", "chooseFilter"],
 ] as const)("%s allows a retry after a save fails", async (name, command) => {
   const choice = { id: "1", name: "Kitchen", isChosen: false };
-  backend.projects = [{ ...choice, key: "KIT", boards: [] }];
+  backend.projects = [{ ...choice, key: "KIT", boards: [], releases: [] }];
   backend.jiraFilters = [choice];
   const choose = vi.spyOn(commands, command).mockRejectedValueOnce("Could not save.");
   onTestFinished(() => choose.mockRestore());
@@ -366,7 +382,14 @@ test("choosing a filter that Jira has found moves nothing, so that the same key 
 });
 
 test("a saved filter that is not shown does not block its name", async () => {
-  const project = { id: "1", key: "KIT", name: "Kitchen", isChosen: false, boards: [] };
+  const project = {
+    id: "1",
+    key: "KIT",
+    name: "Kitchen",
+    isChosen: false,
+    boards: [],
+    releases: [],
+  };
   backend.projects = [project];
   backend.savedFilters = [saved(1, "Late", { list: { kind: "project", id: "1" } })];
   const user = await renderApp();

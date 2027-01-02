@@ -5,6 +5,8 @@ import {
   issueUrl,
   openInJira,
   type Dashboard,
+  type Field as AnyField,
+  type FieldType,
   type FieldValue,
   type FilterView,
   type FormField,
@@ -14,12 +16,15 @@ import {
   type SavedFilter,
   type Source,
 } from "../backend";
+import { NEW_QUERY } from "../lists/names";
+import type { ReleaseTask } from "../releases/actions";
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
 import { keyLabel, matchesKey } from "./keys";
 import { useListFields } from "./listFields";
 import { createListeners } from "./listeners";
 import { listKey } from "./saved";
+import { branchName } from "./text";
 
 /** The fields of an issue that have a picker. Each is also the ID of the action that opens it. */
 export type Field = "status" | "assignee" | "priority" | "labels" | "due" | "parent";
@@ -30,15 +35,36 @@ export type OtherField = FormField & { value?: FieldValue };
 /** What the shell can change. For a field from a list, Jira's form says whether and how. */
 export type Pickable = Field | OtherField | ListField | "any";
 
+/** What can change in several issues at once. "any" asks for the field first. */
+export type SeveralField = "status" | "assignee" | "priority" | "labels" | "any" | AnyField;
+
+/** The fields without a key of their own that can change in several issues at once. */
+export const isForSeveral = (type: FieldType) =>
+  type === "versions" || type === "components" || type === "sprint";
+
+/** The issues that the user has selected in a list. */
+export interface Ticked {
+  /** Empty when the list hides all of them. Then nothing can change. */
+  issues: Issue[];
+  has: (issue: Issue) => boolean;
+  /**
+   * Throws if a sync has hidden or removed one of these issues since a picker has opened. The list
+   * says that it stays as it is.
+   */
+  expectActive: (ids: string[]) => void;
+}
+
 /** Whether Fettle knows what the field contains. Until then, it can be neither shown nor edited. */
 export const isLoaded = (issue: Issue, field: Field) =>
   field === "status" || field === "assignee" || issue.isComplete;
 
-/** What the window can always do. */
+/** What the window can always do. In a split view, every half has its own. */
 export interface Shell {
   showList: (list: ListId, inTab?: boolean) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
   showFilter: (filter: SavedFilter, inTab?: boolean) => void;
+  /** Shows what the query finds instead of the last one. A saved filter stays and can be updated. */
+  runQuery: (jql: string) => void;
   /**
    * Without `takesFocus`, the arrow keys keep moving through the list. The page of the issue starts
    * at the comment, or else at the top, unless the issue is open already.
@@ -48,12 +74,18 @@ export interface Shell {
   openFull: (issue: Issue, commentId?: string) => void;
   /** Gives the issue a tab of its own, without leaving the current one. */
   openInTab: (issue: Issue, commentId?: string) => void;
+  /** Shows the issue next to what is here, instead of what the other half shows. */
+  openBeside: (issue: Issue, commentId?: string) => void;
   /** Opens a tab with the page that Fettle starts with. */
   newTab: () => void;
   /** Shows the list next to the open issue again. */
   leaveFull: () => void;
-  /** Whether the window is so small that an issue always covers the list. */
+  /** Whether there is only space for one thing at a time. */
   isNarrow: () => boolean;
+  /** Whether an issue always covers the list. */
+  alwaysCovers: () => boolean;
+  /** Whether the keys belong to this half of the window. The other one must not take the focus. */
+  isActive: () => boolean;
   closeIssue: () => void;
   /** The open issue is no longer saved, so there is no way back to it. */
   leaveGoneIssue: (id: string) => void;
@@ -61,7 +93,13 @@ export interface Shell {
    * Without an anchor, the picker opens next to the field, wherever the window shows it. "any" asks
    * for the field first.
    */
-  pick: (field: Pickable, issue: Issue, anchor?: Anchor) => void;
+  pick: (field: Pickable, issue: Issue, anchor?: Anchor, isTicked?: boolean) => void;
+  /** Like `pick`, for all selected issues. */
+  pickForAll: (field: SeveralField, ticked: Ticked, anchor?: Anchor) => void;
+  /** Lets the user watch the issue, or stop doing so. */
+  watch: (issue: Issue, isWatching: boolean) => void;
+  /** Flags the issue as an impediment, or takes the flag away. */
+  flag: (issue: Issue, isFlagged: boolean) => void;
   showMenu: (issue: Issue, anchor: Anchor) => void;
   /** Opens the dialog for a new issue, or goes on with the unfinished one. */
   create: (parent?: Issue) => void;
@@ -80,10 +118,14 @@ export interface Shell {
   showDashboardMenu: (dashboard: Dashboard, anchor: Anchor) => void;
   /** Asks for the dashboard. `hasUnsaved` says that the user sees something else than is added. */
   addToDashboard: (source: Source, hasUnsaved: boolean) => void;
+  /** Opens the dialog for it. */
+  manageRelease: (task: ReleaseTask) => void;
   /** Asks for the order of the statuses. */
   arrangeStatuses: (anchor?: Anchor) => void;
   /** Asks which fields to show in lists and on boards. */
   chooseFields: (anchor?: Anchor) => void;
+  /** Asks which fields to show below the title of an issue. */
+  chooseMainFields: (anchor?: Anchor) => void;
   toggleSearch: () => void;
   toggleProjects: () => void;
   toggleJiraFilters: () => void;
@@ -102,6 +144,13 @@ export type Direction = Side | Vertical;
 /** What the list or board on the screen offers. */
 export interface View {
   selected?: Issue;
+  /** What the user has selected to change it together. */
+  ticked?: Ticked;
+  /** Adds the issue with the focus to them, or takes it out. */
+  tick?: () => void;
+  tickAll?: () => void;
+  /** Moves the focus and selects what it passes. */
+  extend?: (to: Vertical) => void;
   move?: (to: Move) => void;
   /** The ID of the comment that the row of the issue quotes. */
   commentOf?: (issue: Issue) => string | undefined;
@@ -118,6 +167,13 @@ export interface View {
   dashboard?: Dashboard;
   /** Whether Fettle starts with it. */
   isStart?: boolean;
+  /** Only on the page with the releases of a project. */
+  createRelease?: () => void;
+  /** Both only on the page of a release that can be changed. */
+  addToRelease?: () => void;
+  /** Asks for another release. Also only there. */
+  moveIssues?: (issues: Issue[], anchor?: Anchor) => void;
+  editRelease?: () => void;
   chooseSprint?: () => void;
   /** Asks which columns of the board to show. */
   chooseColumns?: () => void;
@@ -125,6 +181,8 @@ export interface View {
   chooseGroups?: () => void;
   preview?: () => void;
   filter?: () => void;
+  /** Goes to the query of the list. Only for a search with JQL. */
+  editQuery?: () => void;
   /** Asks how to sort and group. */
   arrange?: () => void;
   /** Changes between rows and columns. */
@@ -137,6 +195,8 @@ export interface View {
   toggleRead?: (issue: Issue) => (() => void) | undefined;
   /** Missing when everything is read. */
   readAll?: () => void;
+  /** Changes between all issues of the inbox and only the unread ones. */
+  switchUnread?: () => void;
   /** Closes what lies on top of the view, one thing at a time. Missing when there is nothing. */
   leave?: () => void;
   focus?: () => void;
@@ -158,6 +218,11 @@ export interface Panel {
   editSummary?: () => void;
   editDescription?: () => void;
   comment?: () => void;
+  /** Asks which comment the user wants to reply to. */
+  reply?: () => void;
+  /** Both ask which of their own comments the user means. */
+  editComment?: () => void;
+  deleteComment?: () => void;
   /** Opens the editor for a field with a long text, by its ID. */
   editField?: (id: string) => void;
   /** Goes back to a text that is not sent yet. */
@@ -165,7 +230,13 @@ export interface Panel {
   openParent?: (inTab?: boolean) => void;
   /** Asks for files. */
   attach?: () => void;
+  /** Asks which attachment. Missing when the user can delete none. */
+  deleteAttachment?: () => void;
   link?: () => void;
+  /** Asks for a link to another website. */
+  webLink?: () => void;
+  /** Goes on to the next one of comments, history and both. */
+  switchActivity?: () => void;
 }
 
 /** Where the user can go from here. Each is missing when there is nothing. */
@@ -175,6 +246,9 @@ export interface Ways {
   nextTab?: () => void;
   previousTab?: () => void;
   closeTab?: () => void;
+  /** Both only in a split view. */
+  otherHalf?: () => void;
+  separate?: () => void;
 }
 
 interface Parts {
@@ -189,6 +263,14 @@ export interface Context extends Parts {
   shell: Shell;
   /** The issue the action is about: the one that was clicked, the open one or the selected one. */
   issue?: Issue;
+  /** The one that a change is for, if it is only one. A selected issue comes before the others. */
+  target?: Issue;
+  /** Whether `target` is the only selected issue. */
+  isTicked: boolean;
+  /** Set when a change is for all of them. There are at least two. */
+  several?: Ticked;
+  /** Whether everything that a change would be for is hidden. Then `target` is missing. */
+  isHidden: boolean;
   /** Whether the user has chosen it with the mouse. */
   isClicked: boolean;
   /** What was clicked. */
@@ -205,6 +287,11 @@ export interface Action {
   isInMenu?: boolean;
   /** Only useful with its key, so Cmd+K leaves it out. */
   isKeyOnly?: boolean;
+  /**
+   * With several issues selected: whether it changes all of them, or only works for one at a time.
+   * Left out when it changes no issue. See `forOne`.
+   */
+  scope?: "one" | "all";
   /**
    * Returns what to do, in a new tab if it opens a list and is asked to, or nothing while the
    * action is not allowed. Left out when the part of the
@@ -266,19 +353,45 @@ const moveCard = (name: string, to: Side, key: string): Action => ({
   },
 });
 
-const moveTile = (name: string, to: Vertical, key: string): Action => ({
+/** A dashboard has no selection, and a list has nothing to move. */
+const extendOrMoveTile = (name: string, to: Vertical, key: string): Action => ({
   name,
   keys: [key],
-  prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.moveTile?.(to)),
+  prepare: ({ view, panel }) => {
+    if (panel?.coversView) return;
+    return view?.moveTile ? view.moveTile(to) : view?.extend && (() => view.extend?.(to));
+  },
+});
+
+/** With several issues selected, it must not pick one of them. */
+const forOne = (action: Action): Action => ({
+  ...action,
+  scope: "one",
+  prepare: (context) => (context.several ? undefined : action.prepare?.(context)),
 });
 
 const pick = (name: string, field: Field, key: string): Action => ({
   name,
   keys: [key],
   isInMenu: true,
-  prepare: ({ shell, issue, anchor }) =>
-    issue && isLoaded(issue, field) ? () => shell.pick(field, issue, anchor) : undefined,
+  prepare({ shell, target, anchor, isTicked }) {
+    if (!target || !isLoaded(target, field)) return;
+    return () => shell.pick(field, target, anchor, isTicked);
+  },
 });
+
+const pickForAll = (name: string, field: Field & SeveralField, key: string): Action => {
+  const action = pick(name, field, key);
+  return {
+    ...action,
+    scope: "all",
+    prepare(context) {
+      const { shell, several, anchor } = context;
+      if (!several) return action.prepare?.(context);
+      return () => shell.pickForAll(field, several, anchor);
+    },
+  };
+};
 
 /** Only for the open issue. */
 const onPage = (
@@ -349,7 +462,7 @@ const ALL = {
     prepare: (context) => {
       const { shell, issue, panel } = context;
       if (panel?.isFull) return shell.leaveFull;
-      if (!issue || panel?.isAlone || shell.isNarrow()) return;
+      if (!issue || panel?.isAlone || shell.alwaysCovers()) return;
       return () => shell.openFull(issue, startOf(issue, context));
     },
   },
@@ -363,37 +476,93 @@ const ALL = {
       return () => shell.openInTab(issue, startOf(issue, context));
     },
   },
-  status: pick("Change status", "status", "s"),
-  assignee: pick("Assign", "assignee", "a"),
-  priority: pick("Change priority", "priority", "p"),
-  labels: pick("Change labels", "labels", "l"),
-  due: pick("Change due date", "due", "d"),
-  parent: pick("Change parent", "parent", "shift+p"),
+  openBeside: {
+    name: "Open side by side",
+    keys: ["shift+Enter"],
+    isInMenu: true,
+    prepare: (context) => {
+      const { shell, issue, panel } = context;
+      const isHere = panel?.isAlone && panel.issue?.id === issue?.id;
+      if (!issue || isHere || shell.isNarrow()) return;
+      return () => shell.openBeside(issue, startOf(issue, context));
+    },
+  },
+  status: pickForAll("Change status", "status", "s"),
+  assignee: pickForAll("Assign", "assignee", "a"),
+  priority: pickForAll("Change priority", "priority", "p"),
+  labels: pickForAll("Change labels", "labels", "l"),
+  due: forOne(pick("Change due date", "due", "d")),
+  parent: forOne(pick("Change parent", "parent", "shift+p")),
   otherField: {
     name: "Change another field",
     keys: ["shift+f"],
     isInMenu: true,
-    prepare: ({ shell, issue }) => issue && (() => shell.pick("any", issue)),
+    scope: "all",
+    prepare({ shell, target, several, anchor, isTicked }) {
+      if (several) return () => shell.pickForAll("any", several, anchor);
+      return target && (() => shell.pick("any", target, undefined, isTicked));
+    },
   },
-  createSubtask: {
+  moveIssues: {
+    name: "Move to another release",
+    keys: ["shift+v"],
+    isInMenu: true,
+    scope: "all",
+    prepare({ view, panel, target, several, anchor }) {
+      const issues = several?.issues ?? (target && [target]);
+      if (panel?.coversView || !view?.moveIssues || !issues) return;
+      return () => view.moveIssues?.(issues, anchor);
+    },
+  },
+  watch: forOne({
+    name: "Watch or stop watching",
+    keys: ["shift+s"],
+    isInMenu: true,
+    prepare({ shell, target }) {
+      const watching = target?.watching;
+      return watching ? () => shell.watch(target, !watching.isWatching) : undefined;
+    },
+  }),
+  flag: forOne({
+    name: "Flag or remove flag",
+    keys: ["x"],
+    isInMenu: true,
+    prepare({ shell, target }) {
+      if (!target || target.impediment === null) return;
+      return () => shell.flag(target, !target.impediment);
+    },
+  }),
+  createSubtask: forOne({
     name: "Create subtask",
     keys: ["shift+n"],
     isInMenu: true,
-    prepare: ({ shell, issue }) =>
-      issue?.project && issue.kind && !issue.kind.isSubtask ? () => shell.create(issue) : undefined,
-  },
+    prepare({ shell, target }) {
+      if (!target?.project || !target.kind || target.kind.isSubtask) return;
+      return () => shell.create(target);
+    },
+  }),
   openParent: onPage("Open parent", "openParent", "u"),
   summary: onPage("Edit summary", "editSummary", "e"),
   description: onPage("Edit description", "editDescription", "shift+e"),
   comment: onPage("Comment", "comment", "c"),
+  reply: onPage("Reply to a comment", "reply", "shift+c"),
+  editComment: onPage("Edit a comment", "editComment", "shift+m"),
+  deleteComment: onPage("Delete a comment", "deleteComment"),
   attach: onPage("Attach files", "attach", "shift+a"),
+  deleteAttachment: onPage("Delete an attachment", "deleteAttachment"),
   link: onPage("Link an issue", "link", "shift+l"),
+  webLink: onPage("Add a web link", "webLink"),
+  switchActivity: onPage("Switch between comments and history", "switchActivity", "shift+h"),
   continueText: onPage("Continue unsent text", "continueText"),
   send: { name: "Save or send the text", keys: ["mod+Enter"] },
   copyKey: share("Copy key", "y", ({ key }, tell) => tell(copy(key), `Copied ${key}`)),
   copyLink: share("Copy link", "shift+y", ({ id, key }, tell) =>
     tell(copy(issueUrl(id)), `Copied the link to ${key}`),
   ),
+  copyBranch: share("Copy branch name", "shift+b", (issue, tell) => {
+    const name = branchName(issue);
+    tell(copy(name), `Copied ${name}`);
+  }),
   openInJira: share("Open in Jira", "o", ({ id }, tell) => tell(openInJira(id))),
   read: {
     name: "Mark as read or unread",
@@ -406,20 +575,49 @@ const ALL = {
     keys: ["shift+r"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.readAll),
   },
+  switchUnread: {
+    name: "Switch between all and unread",
+    keys: ["shift+u"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.switchUnread),
+  },
   next: move("Next issue", "next", ["j", "ArrowDown"]),
   previous: move("Previous issue", "previous", ["k", "ArrowUp"]),
+  tick: {
+    name: "Select or deselect",
+    keys: ["t"],
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.tick),
+  },
+  tickAll: {
+    name: "Select all issues",
+    keys: ["mod+a"],
+    // The text of the open issue can be selected as well.
+    prepare: ({ view, panel }) =>
+      panel?.coversView || panel?.hasFocus() ? undefined : view?.tickAll,
+  },
   first: move("First issue", "first", ["Home"]),
   last: move("Last issue", "last", ["End"]),
   columnLeft: moveAcross("Previous column", "left", "ArrowLeft"),
   columnRight: moveAcross("Next column", "right", "ArrowRight"),
   cardLeft: moveCard("Move card or list left", "left", "shift+ArrowLeft"),
   cardRight: moveCard("Move card or list right", "right", "shift+ArrowRight"),
-  tileUp: moveTile("Move list up", "up", "shift+ArrowUp"),
-  tileDown: moveTile("Move list down", "down", "shift+ArrowDown"),
+  tileUp: extendOrMoveTile("Extend selection or move list up", "up", "shift+ArrowUp"),
+  tileDown: extendOrMoveTile("Extend selection or move list down", "down", "shift+ArrowDown"),
   tileMenu: {
     name: "Options of the list",
     keys: ["m"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.tileMenu),
+  },
+  createRelease: {
+    name: "New release",
+    prepare: ({ view }) => view?.createRelease,
+  },
+  addToRelease: {
+    name: "Add issues to the release",
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.addToRelease),
+  },
+  editRelease: {
+    name: "Edit release",
+    prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.editRelease),
   },
   chooseSprint: {
     name: "Choose sprint",
@@ -445,6 +643,14 @@ const ALL = {
     keys: ["f"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
   },
+  query: {
+    name: "Search with JQL",
+    keys: ["q"],
+    prepare: ({ shell, view, panel }) => {
+      const edit = panel?.coversView ? undefined : view?.editQuery;
+      return (inTab) => (edit && !inTab ? edit() : shell.showList(NEW_QUERY, inTab));
+    },
+  },
   arrange: {
     name: "Sort and group",
     keys: ["v"],
@@ -463,6 +669,13 @@ const ALL = {
       ({ shell }) =>
       () =>
         shell.chooseFields(),
+  },
+  mainFields: {
+    name: "Choose main fields of issues",
+    prepare:
+      ({ shell }) =>
+      () =>
+        shell.chooseMainFields(),
   },
   switchLayout: {
     name: "Switch between list and board",
@@ -553,6 +766,16 @@ const ALL = {
     keys: ["ctrl+shift+Tab"],
     prepare: ({ ways }) => ways?.previousTab,
   },
+  otherHalf: {
+    name: "Go to the other half",
+    keys: ["w"],
+    prepare: ({ ways }) => ways?.otherHalf,
+  },
+  separate: {
+    name: "Turn the split view into two tabs",
+    keys: ["shift+w"],
+    prepare: ({ ways }) => ways?.separate,
+  },
   create: {
     name: "Create issue",
     keys: ["n"],
@@ -605,12 +828,22 @@ export function usePickField() {
   const actions = useActions();
   const chosen = useListFields();
   return (id: string, issue: Issue, anchor: Element) => {
+    const context = actions.context(issue, anchor, true);
     // The parent can be a chosen field too, but only its action can change it.
-    if (id in ACTIONS) return actions.run(id as ActionId, issue, anchor);
+    if (id in ACTIONS) return actions.prepare(id as ActionId, context)?.();
     const field = chosen.find((field) => field.id === id);
-    if (field) actions.shell.pick(field, issue, anchor);
+    if (!field) return;
+    const { shell, several, isTicked } = context;
+    if (!several) shell.pick(field, issue, anchor, isTicked);
+    else if (isForSeveral(field.type)) shell.pickForAll(field, several, anchor);
+    else shell.tell(Promise.reject(onlyForOne(`Change ${field.name}`)));
   };
 }
+
+const onlyForOne = (name: string) =>
+  `"${name}" works for one issue at a time. Clear the selection with ${keyLabel("Escape")} first.`;
+
+const ALL_HIDDEN = `All selected issues are hidden here. Clear the selection with ${keyLabel("Escape")} first.`;
 
 /** Runs actions on whatever is on the screen. */
 export class Actions {
@@ -628,19 +861,39 @@ export class Actions {
     this.listeners.notify();
   }
 
-  context(issue?: Issue, anchor?: Anchor): Context {
+  /**
+   * Without an issue, it is about what the keys reach. An issue that was clicked `inList` stands for
+   * all selected ones if it is one of them.
+   */
+  context(issue?: Issue, anchor?: Anchor, inList = false): Context {
     const { view, panel } = this.parts;
+    const ticked = panel?.coversView ? undefined : view?.ticked;
+    const isForTicked = ticked && (issue ? inList && ticked.has(issue) : true);
+    const chosen = issue ?? (panel ? panel.issue : view?.selected);
     return {
       shell: this.shell,
       ...this.parts,
-      issue: issue ?? (panel ? panel.issue : view?.selected),
+      issue: chosen,
+      target: isForTicked ? ticked.issues[0] : chosen,
+      isTicked: isForTicked === true && ticked.issues.length === 1,
+      several: isForTicked && ticked.issues.length > 1 ? ticked : undefined,
+      isHidden: isForTicked === true && ticked.issues.length === 0,
       isClicked: issue !== undefined,
       anchor,
     };
   }
 
+  /** Returns what to do, which can also be to say why nothing happens. */
+  prepare(id: ActionId, context = this.context()) {
+    const { name, scope, prepare } = ACTIONS[id];
+    const reason =
+      (scope && context.isHidden && ALL_HIDDEN) ||
+      (scope === "one" && context.several && onlyForOne(name));
+    return reason ? () => context.shell.tell(Promise.reject(reason)) : prepare?.(context);
+  }
+
   run(id: ActionId, issue?: Issue, anchor?: Anchor) {
-    ACTIONS[id].prepare?.(this.context(issue, anchor))?.();
+    this.prepare(id, this.context(issue, anchor))?.();
   }
 }
 

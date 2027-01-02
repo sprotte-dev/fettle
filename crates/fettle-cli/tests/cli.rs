@@ -6,6 +6,13 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
+/// Where the program looks for the folder with its data.
+const HOME: &str = if cfg!(windows) {
+    "LOCALAPPDATA"
+} else {
+    "HOME"
+};
+
 async fn simulated_jira(login_status: u16, search: Value) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(path("/rest/api/3/myself"))
@@ -49,7 +56,10 @@ fn two_issues() -> Value {
 fn fettle(home: &TempDir, jira: &str, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .args(arguments)
-        .env("HOME", home.path())
+        .env(HOME, home.path())
+        // On Linux, they come before the home folder.
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
         .env("FETTLE_SITE", jira)
         .env("FETTLE_EMAIL", "demo@example.com")
         .env("FETTLE_TOKEN", "demo-token")
@@ -79,6 +89,22 @@ async fn lists_and_searches_fetched_issues_after_jira_is_gone() {
     );
     let search = fettle(&home, &site, &["search", "tea", "more"]);
     assert_eq!(text(search.stdout), "DEMO-12  To Do  Order more tea\n");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn other_users_cannot_read_the_saved_issues() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempDir::new().unwrap();
+    fettle(&home, "https://example.atlassian.net", &["list"]);
+
+    for folder in [".local/share", ".cache"] {
+        let mut folders = home.path().join(folder).read_dir().unwrap();
+        let folder = folders.next().unwrap().unwrap();
+        let mode = folder.metadata().unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700, "{folder:?}");
+    }
 }
 
 #[tokio::test]
@@ -121,7 +147,10 @@ fn refuses_an_incomplete_login_from_the_environment() {
 
     let fetch = Command::new(env!("CARGO_BIN_EXE_fettle-cli"))
         .arg("fetch")
-        .env("HOME", home.path())
+        .env(HOME, home.path())
+        // On Linux, they come before the home folder.
+        .env_remove("XDG_DATA_HOME")
+        .env_remove("XDG_CACHE_HOME")
         .env("FETTLE_SITE", "example.atlassian.net")
         .env_remove("FETTLE_EMAIL")
         .env_remove("FETTLE_TOKEN")

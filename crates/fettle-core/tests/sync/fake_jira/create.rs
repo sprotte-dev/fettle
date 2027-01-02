@@ -19,7 +19,13 @@ impl FakeJira {
                 "fields",
                 vec![
                     field("summary", true, json!({})),
-                    field("project", true, json!({})),
+                    field(
+                        "project",
+                        true,
+                        json!({ "allowedValues": [{
+                            "id": "10", "key": "DEMO", "name": "Demo", "projectTypeKey": self.project_type,
+                        }] }),
+                    ),
                     field("issuetype", true, json!({})),
                     field("reporter", true, json!({})),
                     field("labels", true, json!({ "hasDefaultValue": true })),
@@ -73,6 +79,9 @@ impl FakeJira {
         // Fettle sends only the ID, Jira answers with the rest.
         if let Some(priority) = fields.get_mut("priority") {
             priority["name"] = "High".into();
+        }
+        for version in fields["fixVersions"].as_array_mut().into_iter().flatten() {
+            version["name"] = "Winter".into();
         }
         self.marks.push((id, body["properties"].clone()));
         self.created.push(body);

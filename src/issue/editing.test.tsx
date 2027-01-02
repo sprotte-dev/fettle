@@ -372,13 +372,18 @@ test("opens the parent with a click and with a key", async () => {
   backend.issues = ISSUES.map((issue) => (issue === kettle ? { ...issue, parent } : issue));
   const user = await openIssue();
 
-  await user.click(screen.getByRole("button", { name: "DEMO-4 Label the tea tins" }));
-  await screen.findByRole("article", { name: "DEMO-4" });
-  await user.keyboard("{Escape}{Home}{Enter}u");
+  // In the list of fields and in the toolbar.
+  for (const name of ["DEMO-4 Label the tea tins", "Parent DEMO-4 Label the tea tins"]) {
+    await user.click(screen.getByRole("button", { name }));
+    await screen.findByRole("article", { name: "DEMO-4" });
+    await user.keyboard("{Escape}{Home}{Enter}");
+    await screen.findByRole("article", { name: "DEMO-2" });
+  }
+  await user.keyboard("u");
   await screen.findByRole("article", { name: "DEMO-4" });
 });
 
-test("copies the key and the link and opens the issue in Jira", async () => {
+test("copies the key, the link and a branch name, and opens the issue in Jira", async () => {
   // jsdom has no clipboard items.
   vi.stubGlobal(
     "ClipboardItem",
@@ -397,6 +402,9 @@ test("copies the key and the link and opens the issue in Jira", async () => {
   await user.click(screen.getByRole("button", { name: "Copy link" }));
   await screen.findByText("Copied the link to DEMO-2");
   expect(await copied()).toBe("https://example.atlassian.net/browse/DEMO-2");
+  await user.keyboard("{Shift>}b{/Shift}");
+  await screen.findByText("Copied DEMO-2-kettle-does-not-whistle");
+  expect(await copied()).toBe("DEMO-2-kettle-does-not-whistle");
   await user.keyboard("o");
   await waitFor(() => expect(backend.opened).toHaveLength(1));
   vi.unstubAllGlobals();

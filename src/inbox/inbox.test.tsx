@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Comment, InboxItem, NewsEvent } from "../backend";
@@ -115,7 +115,9 @@ test("an issue that stays open is read, but keeps its place", async () => {
       id: "4",
       author: SAM,
       created: "2026-11-01T10:00:00Z",
+      updated: null,
       body: plain("Old"),
+      parentId: null,
       isWaiting: false,
       isInternal: false,
     },
@@ -123,7 +125,9 @@ test("an issue that stays open is read, but keeps its place", async () => {
       id: "5",
       author: SAM,
       created: "2026-12-01T10:00:00Z",
+      updated: null,
       body: plain("Which kettle?"),
+      parentId: null,
       isWaiting: false,
       isInternal: false,
     },
@@ -138,7 +142,7 @@ test("an issue that stays open is read, but keeps its place", async () => {
   expect(section("For you")).toEqual(["2", "3"]);
   // What was new stays visible for as long as the issue is open.
   expect(screen.getByRole("region", { name: "New" })).toBeTruthy();
-  const comments = within(await screen.findByRole("region", { name: "Comments" })).getAllByRole(
+  const comments = within(await screen.findByRole("region", { name: "Activity" })).getAllByRole(
     "article",
   );
   expect(comments.map((comment) => comment.textContent.includes("New"))).toEqual([false, true]);
@@ -189,6 +193,32 @@ test("all can be read at once", async () => {
   expect(unread()).toBeUndefined();
 });
 
+test("shows only unread issues when asked to, also after a restart", async () => {
+  const user = await openInbox();
+  await user.keyboard("r");
+  await waitFor(() => expect(unread()).toBe("2"));
+  await user.click(screen.getByRole("button", { name: "Unread" }));
+  expect(section("For you")).toEqual(["3"]);
+  expect(section("Also changed")).toEqual(["4"]);
+  expect(screen.queryByRole("group", { name: "Earlier" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("listbox", { name: "Inbox" }));
+
+  // One that is read now keeps its place here as well.
+  await user.keyboard("r");
+  await waitFor(() => expect(unread()).toBe("1"));
+  expect(section("For you")).toEqual(["3"]);
+
+  cleanup();
+  await openInbox();
+  expect(section("Also changed")).toEqual(["4"]);
+  expect(screen.queryByRole("group", { name: "For you" })).toBeNull();
+
+  await user.keyboard("{Shift>}r{/Shift}");
+  await screen.findByText("Nothing unread");
+  await user.keyboard("{Shift>}u{/Shift}");
+  expect(section("Earlier")).toHaveLength(4);
+});
+
 test("news arrive with a sync", async () => {
   backend.inbox = [];
   const user = await renderApp();
@@ -221,7 +251,9 @@ const written = (id: string, text: string): Comment => ({
   id,
   author: SAM,
   created: "2026-12-01T10:00:00Z",
+  updated: null,
   body: plain(text),
+  parentId: null,
   isWaiting: false,
   isInternal: false,
 });

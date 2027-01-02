@@ -33,7 +33,9 @@ test("accepts login cleanup but rejects an unknown command", async () => {
 
 test("opens only projects known to the current site", async () => {
   backend.session = { ...SESSION, site: "https://tea.atlassian.net" };
-  backend.projects = [{ id: "1", key: "TEA", name: "Tea", isChosen: true, boards: [] }];
+  backend.projects = [
+    { id: "1", key: "TEA", name: "Tea", isChosen: true, boards: [], releases: [] },
+  ];
   await openProjectInJira("1");
   await expect(openProjectInJira("2")).rejects.toBe("This project is no longer in Jira.");
   expect(backend.opened).toEqual(["https://tea.atlassian.net/browse/TEA"]);
@@ -66,7 +68,7 @@ test.each([true, false])(
   "saves and announces a created issue (isChosen = %s)",
   async (isChosen) => {
     const project = { id: "1", key: "TEA", name: "Tea" };
-    backend.projects = [{ ...project, isChosen, boards: [] }];
+    backend.projects = [{ ...project, isChosen, boards: [], releases: [] }];
     backend.onCreate = () => ({ result: "created", key: "TEA-77", id: "77" });
     const sync = vi.fn();
     const stop = await onSync(sync);

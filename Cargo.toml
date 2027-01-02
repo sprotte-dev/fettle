@@ -4,7 +4,7 @@ members = ["crates/fettle-core", "crates/fettle-cli", "src-tauri"]
 
 # The only version number. The app and the command-line program take theirs from here.
 [workspace.package]
-version = "0.3.0"
+version = "0.8.0"
 
 [workspace.dependencies]
 fettle-core = { path = "crates/fettle-core" }
@@ -20,8 +20,9 @@ wiremock = "0.6"
 # ThinLTO keeps cross-crate optimization while compiling in parallel across cores
 # (~2.7x faster release builds than fat LTO + codegen-units = 1, for ~2.6 MB binary size).
 # See https://tauri.app/concept/size/#cargo-configuration
+# Without `panic = "abort"`, because a panic would close Fettle without a word, and one that returns at
+# every sync would close it after every start.
 [profile.release]
 lto = "thin"
 opt-level = 3
-panic = "abort"
 strip = true

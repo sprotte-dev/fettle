@@ -3,6 +3,7 @@ import { imageUrl, type Attachment } from "../backend";
 import { useAccount } from "./saved";
 import { FileIcon } from "./icons";
 import type { AdfNode } from "./RichText";
+import { fileIn } from "./textFiles";
 import { tip } from "./Tooltip";
 import "./Media.css";
 
@@ -19,7 +20,7 @@ export interface Files {
   /** Missing until they are loaded. */
   attachments: Attachment[] | undefined;
   showImage: (image: ShownImage) => void;
-  openFile: (attachment: Attachment) => void;
+  showFile: (attachment: Attachment) => void;
   openInJira: () => void;
 }
 
@@ -39,22 +40,20 @@ export function Media({ node }: { node: AdfNode }) {
   if (!files) return <span className="muted">{name}</span>;
 
   const { issueId, attachments = [] } = files;
-  const known = attachments.find(({ mediaId }) => mediaId !== null && mediaId === id);
-  const withName = attachments.filter((attachment) => attachment.name === name);
-  // Without an ID to compare, the name is enough to open a file when only one has it.
-  const isCertain = withName.length === 1 && withName[0].mediaId === null;
-  const file = known ?? (isCertain ? withName[0] : undefined);
+  const file = fileIn(node, attachments);
+  const known = file?.mediaId ? file : undefined;
   const isImage = file ? file.isImage : IMAGE_NAME.test(name) || Number(width) > 0;
   const url = imageUrl(account, issueId, { media: String(id), name });
   const image = { url, name: known?.name ?? name, attachment: known };
 
   if (isImage && node.type === "media") {
-    return <Picture key={url} files={files} image={image} size={[Number(width), Number(height)]} />;
+    const size: PictureProps["size"] = [Number(width), Number(height)];
+    return <Picture key={url} files={files} image={image} fileId={file?.id} size={size} />;
   }
   const [open, hint] = isImage
     ? [() => files.showImage(image), "Show the image"]
     : file
-      ? [() => files.openFile(file), "Open the file"]
+      ? [() => files.showFile(file), "Show the file"]
       : [files.openInJira, "Open in Jira"];
   return <FileButton name={name} hint={hint} onClick={open} />;
 }
@@ -80,16 +79,24 @@ function FileButton(props: { name: string; hint: string; onClick: () => void }) 
 interface PictureProps {
   files: Files;
   image: ShownImage;
+  /** The ID of the attachment, also when only its name says so. */
+  fileId: string | undefined;
   size: [width: number, height: number];
 }
 
 /** Takes its space before it is loaded, and keeps it when the image is not available. */
-function Picture({ files, image, size }: PictureProps) {
+function Picture({ files, image, fileId, size }: PictureProps) {
   const { attachments, showImage, openInJira } = files;
   const [isShown, setShown] = useState(false);
   /** The attachments with which it has failed. Other ones are worth another try. */
   const [failedWith, setFailedWith] = useState<Attachment[]>();
-  const isMissing = failedWith !== undefined && !isShown;
+  const [knownId, setKnownId] = useState(fileId);
+  // A deleted image must not stay on the screen.
+  const isDeleted = !!knownId && !!attachments && !attachments.some(({ id }) => id === knownId);
+  // Another file with its name does not take its place.
+  const isCertain = image.attachment !== undefined || !isDeleted;
+  if (fileId && fileId !== knownId && isCertain) setKnownId(fileId);
+  const isMissing = isDeleted || (failedWith !== undefined && !isShown);
 
   return (
     <button
@@ -109,7 +116,7 @@ function Picture({ files, image, size }: PictureProps) {
           <FileIcon /> <span>{image.name}</span>
         </span>
       )}
-      {attachments && failedWith !== attachments && (
+      {attachments && !isDeleted && failedWith !== attachments && (
         <img
           src={image.url}
           alt=""

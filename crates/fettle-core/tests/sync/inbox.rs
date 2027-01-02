@@ -1,9 +1,11 @@
 //! What others have done, from a simulated Jira.
 
 use fettle_core::{
+    change::{Draft, DraftField},
     inbox::{ChangedField, InboxItem, News},
+    jira::JiraError,
     list::ListId,
-    sync::{Syncer, account::log_out},
+    sync::{SyncError, Syncer, account::log_out},
 };
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -612,11 +614,6 @@ async fn notices_a_mention_that_an_edit_has_added() {
     next_round(&mut syncer).await;
     assert_eq!(syncer.take_alerts().len(), 1);
 
-    let edited = |id: &str, created: i64, minutes: i64| {
-        let mut comment = comment(id, SAM, created, mention());
-        comment["updated"] = minutes_ago(minutes).to_string().into();
-        comment
-    };
     setup.change(|jira| {
         for issue in &mut jira.issues {
             issue.changed = true;
@@ -633,6 +630,276 @@ async fn notices_a_mention_that_an_edit_has_added() {
 
     next_round(&mut syncer).await;
     assert!(syncer.take_alerts().is_empty());
+}
+
+fn edited(id: &str, created: i64, minutes: i64) -> Value {
+    let mut comment = comment(id, SAM, created, mention());
+    comment["updated"] = minutes_ago(minutes).to_string().into();
+    comment
+}
+
+#[tokio::test]
+async fn finds_a_mention_that_an_edit_has_added_to_an_old_comment() {
+    let old = |id: u64| {
+        let number = |n: u64| (id * 100 + n).to_string();
+        let comments = (0..25).map(|n| comment(&number(n), SAM, 60 * 24 * 20, text("Tea")));
+        comments.collect::<Vec<_>>()
+    };
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![
+            FakeIssue {
+                comments: old(1),
+                ..someone_elses(1)
+            },
+            FakeIssue {
+                comments: old(2),
+                ..mine(2)
+            },
+        ],
+        ..Default::default()
+    })
+    .await;
+
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+            issue.version += 1;
+        }
+        jira.issues[0].comments[2] = edited("102", 60 * 24 * 20, 1);
+        jira.failing = Some(("changelog/bulkfetch", 500));
+    });
+    next_round(&mut syncer).await;
+    assert!(inbox(&setup).is_empty());
+
+    // A failure in between must not hide it.
+    setup.jira().failing = None;
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("edited:102", true)]);
+    let alerts = syncer.take_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].event.id, "edited:102");
+
+    // Nobody has mentioned the user in the other one, and the first one is known now.
+    let loaded = setup.requests_to("/rest/api/3/issue/1/comment").await;
+    next_round(&mut syncer).await;
+    assert_eq!(
+        setup.requests_to("/rest/api/3/issue/1/comment").await,
+        loaded
+    );
+    assert_eq!(setup.requests_to("/rest/api/3/issue/2/comment").await, 0);
+}
+
+#[tokio::test]
+async fn notices_a_mention_that_an_edit_has_added_after_the_answer() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
+        jira.issues[0].comments = vec![edited("5", 4, 2), comment("6", ME, 3, text("Done"))];
+        // The answer already knows this edit.
+        jira.issues[1].comments = vec![edited("7", 4, 3), comment("8", ME, 2, text("Done"))];
+    });
+    for _ in 0..2 {
+        next_round(&mut syncer).await;
+    }
+
+    let mut events: Vec<_> = inbox(&setup)
+        .into_iter()
+        .flat_map(|item| item.events)
+        .map(|event| (event.id, event.is_read))
+        .collect();
+    events.sort();
+    let expected = [
+        ("comment:5", true),
+        ("comment:7", true),
+        ("edited:5", false),
+    ];
+    assert_eq!(events, expected.map(|(id, is_read)| (id.into(), is_read)));
+    let alerts = syncer.take_alerts();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].event.id, "edited:5");
+}
+
+#[tokio::test]
+async fn catches_up_after_the_clock_was_ahead() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
+        jira.issues[0].comments = vec![
+            comment("5", SAM, 60 * 24 * 8, mention()),
+            comment("6", SAM, 60 * 24 * 2, mention()),
+        ];
+        // Fettle reads these older comments already while the clock is wrong.
+        jira.issues[1].comments = (100..125)
+            .map(|id| comment(&id.to_string(), SAM, 60 * 24 * 20, text("Tea")))
+            .collect();
+        jira.issues[1].comments[2] = edited("102", 60 * 24 * 20, 60 * 24 * 2);
+    });
+    next_round(&mut syncer).await;
+    let ahead = json!(Timestamp::now() + SignedDuration::from_hours(48)).to_string();
+    let sql = "UPDATE settings SET value = ?1 WHERE name = 'inbox'";
+    assert_eq!(setup.connection().execute(sql, [ahead]).unwrap(), 1);
+
+    next_round(&mut syncer).await;
+    let mut alerts: Vec<_> = syncer.take_alerts();
+    alerts.sort_by(|a, b| a.issue_id.cmp(&b.issue_id));
+    let alerts: Vec<_> = alerts.iter().map(|alert| alert.event.id.as_str()).collect();
+    assert_eq!(alerts, ["comment:6", "edited:102"]);
+    let events = inbox(&setup).into_iter().flat_map(|item| item.events);
+    assert_eq!(events.count(), 2);
+}
+
+/// Two issues of the user with an unread comment each.
+async fn two_unread() -> (Setup, Syncer) {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+            issue.comments = vec![comment(&issue.id.to_string(), SAM, 1, mention())];
+        }
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+    (setup, syncer)
+}
+
+#[tokio::test]
+async fn an_issue_that_is_gone_leaves_the_inbox_but_not_what_is_unsent() {
+    let (setup, mut syncer) = two_unread().await;
+    let draft = Draft {
+        text: "Unfinished".into(),
+        document: None,
+        audience: None,
+        status: None,
+        before: None,
+        base: None,
+    };
+    let store = setup.store();
+    store
+        .save_draft("2", DraftField::Comment, Some(&draft))
+        .unwrap();
+    setup.change(|jira| {
+        jira.issues.pop();
+    });
+
+    // Checking everything in every round would be too much.
+    let checks = setup.requests_to("/rest/api/3/issue/bulkfetch").await;
+    next_round(&mut syncer).await;
+    assert_eq!(
+        setup.requests_to("/rest/api/3/issue/bulkfetch").await,
+        checks
+    );
+
+    // The search still finds it, even with something new and more comments than it sends.
+    setup.change(|jira| {
+        let mut outdated = mine(2);
+        outdated.changed = true;
+        outdated.comments = (100..125)
+            .map(|id| comment(&id.to_string(), SAM, 60 * 24 * 20, text("Tea")))
+            .chain([comment("3", SAM, 1, mention())])
+            .collect();
+        jira.outdated = Some(vec![outdated]);
+    });
+    let mut syncer = setup.syncer();
+    for _ in 0..2 {
+        next_round(&mut syncer).await;
+        assert!(syncer.take_alerts().is_empty());
+        assert_eq!(only(&setup), [event("comment:1", true)]);
+    }
+    assert_eq!(setup.store().unread_issues().unwrap(), 1);
+    let kept = setup.store().draft("2", DraftField::Comment).unwrap();
+    assert_eq!(kept, Some(draft));
+}
+
+#[tokio::test]
+async fn an_incomplete_answer_removes_nothing_from_the_inbox() {
+    let (setup, _) = two_unread().await;
+
+    // Jira leaves out one of them, which still exists.
+    setup.change(|jira| jira.missing_details = Some(2));
+    next_round(&mut setup.syncer()).await;
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+
+    // Neither does it say anything when asked for this one.
+    setup.change(|jira| jira.failing = Some(("issue/2", 500)));
+    next_round(&mut setup.syncer()).await;
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+    assert_eq!(state(&setup, &ListId::Inbox).error, None);
+
+    // It also hides everything from a token that has just become invalid.
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    setup.change(|jira| jira.is_logged_out = true);
+    let error = loop {
+        match syncer.load_next(&[]).await {
+            Ok(is_loading) => assert!(is_loading),
+            Err(error) => break error,
+        }
+    };
+    assert!(matches!(error, SyncError::Jira(JiraError::LoginRejected)));
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn leaves_out_news_from_a_newer_version_and_keeps_them() {
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![mine(1), mine(2)],
+        ..Default::default()
+    })
+    .await;
+    setup.change(|jira| {
+        for issue in &mut jira.issues {
+            issue.changed = true;
+        }
+        jira.issues[0].comments = vec![
+            comment("5", SAM, 9, text("Look")),
+            comment("6", SAM, 8, text("Here")),
+        ];
+        jira.issues[1].comments = vec![comment("7", SAM, 7, text("Look"))];
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
+
+    let set_kind = |kind: &str| {
+        let sql = "UPDATE events SET event = json_set(event, '$.kind', ?1)
+                   WHERE id IN ('comment:5', 'comment:7')";
+        assert_eq!(setup.connection().execute(sql, [kind]).unwrap(), 2);
+    };
+    set_kind("fromTheFuture");
+    assert_eq!(only(&setup), [event("comment:6", true)]);
+    assert_eq!(setup.store().unread_issues().unwrap(), 1);
+
+    // The sync looks at the unknown one to find out whether the mention is new.
+    setup.change(|jira| {
+        jira.issues[0].changed = true;
+        let mut edited = comment("5", SAM, 9, mention());
+        edited["updated"] = minutes_ago(1).to_string().into();
+        jira.issues[0].comments[0] = edited;
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(
+        only(&setup),
+        [event("comment:6", true), event("edited:5", true)]
+    );
+
+    set_kind("comment");
+    assert_eq!(inbox(&setup).len(), 2);
+    assert_eq!(setup.store().unread_issues().unwrap(), 2);
 }
 
 #[tokio::test]
@@ -729,14 +996,124 @@ async fn remembers_what_is_read_also_after_another_account() {
     next_round(&mut setup.syncer()).await;
     assert!(inbox(&setup).iter().all(|item| item.events[0].is_read));
 
-    // One of the issues is gone when the user returns.
+    // Jira cannot send one of the issues when the user returns, and later it is gone.
     setup.change(|jira| {
         jira.user = None;
-        jira.issues.remove(1);
+        jira.issues[1].assignee = None;
+        jira.breaks_at = Some(2);
     });
+    let mut returned = setup.syncer();
+    next_round(&mut returned).await;
+    assert_eq!(only(&setup), [event("comment:c1", true)]);
+    setup.change(|jira| jira.breaks_at = None);
+    next_round(&mut returned).await;
+    assert_eq!(inbox(&setup).len(), 2);
+    setup.change(|jira| _ = jira.issues.remove(1));
+    setup
+        .connection()
+        .execute("DELETE FROM issues WHERE id = '2'", [])
+        .unwrap();
     next_round(&mut setup.syncer()).await;
     assert_eq!(only(&setup), [event("comment:c1", true)]);
     assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+/// Someone created the issue while Fettle was not running, and Jira could not send it yet.
+async fn with_unsent_issue() -> (Setup, Syncer) {
+    let (setup, mut syncer) = started(FakeJira::default()).await;
+    let project = PROJECT.to_string();
+    setup.store().choose_project(&project, true).unwrap();
+    load_all(&mut syncer, None).await;
+    setup.change(|jira| {
+        jira.issues.push(FakeIssue {
+            fields: json!({ "created": minutes_ago(120).to_string() }),
+            changed: true,
+            ..someone_elses(1)
+        });
+        jira.breaks_at = Some(1);
+    });
+    next_round(&mut syncer).await;
+    assert!(inbox(&setup).is_empty());
+    (setup, syncer)
+}
+
+#[tokio::test]
+async fn a_new_issue_that_jira_cannot_send_is_looked_for_again() {
+    let (setup, _) = with_unsent_issue().await;
+
+    // By now, a search for the latest issues does not find it any more.
+    setup.change(|jira| jira.breaks_at = None);
+    let mut restarted = setup.syncer();
+    next_round(&mut restarted).await;
+    assert_eq!(only(&setup), [event("created:1", false)]);
+    setup.change(|_| {});
+    next_round(&mut restarted).await;
+    assert!(setup.jira().loaded.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_issue_that_jira_never_sends_does_not_hold_up_other_news() {
+    let (setup, mut syncer) = with_unsent_issue().await;
+
+    setup.change(|jira| {
+        jira.fails_to_retry = true;
+        jira.issues.push(FakeIssue {
+            changed: true,
+            comments: vec![comment("5", SAM, 1, text("Hello"))],
+            ..mine(2)
+        });
+    });
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("comment:5", true)]);
+
+    setup.change(|jira| jira.breaks_at = None);
+    next_round(&mut syncer).await;
+    assert_eq!(inbox(&setup).len(), 2);
+}
+
+#[tokio::test]
+async fn new_issues_that_the_first_look_could_not_load_count_as_read() {
+    let old = FakeIssue {
+        fields: json!({ "created": minutes_ago(120).to_string() }),
+        changed: true,
+        ..someone_elses(2)
+    };
+    let changed = FakeIssue {
+        changed: true,
+        ..mine(1)
+    };
+    let (setup, mut syncer) = started(FakeJira {
+        issues: vec![changed, old],
+        failing: Some(("changelog/bulkfetch", 500)),
+        ..Default::default()
+    })
+    .await;
+    assert!(state(&setup, &ListId::Inbox).synced.is_none());
+    let project = PROJECT.to_string();
+    setup.store().choose_project(&project, true).unwrap();
+
+    setup.jira().failing = Some(("issue/bulkfetch", 503));
+    next_round(&mut syncer).await;
+    setup.jira().failing = None;
+    next_round(&mut syncer).await;
+    assert_eq!(only(&setup), [event("created:2", false)]);
+    assert!(inbox(&setup)[0].events[0].is_read);
+}
+
+#[tokio::test]
+async fn a_new_issue_that_jira_could_not_send_is_still_new_when_the_user_gets_it() {
+    let (setup, mut syncer) = with_unsent_issue().await;
+
+    setup.change(|jira| {
+        jira.breaks_at = None;
+        let issue = &mut jira.issues[0];
+        issue.assignee = Some(ME.into());
+        issue.history = vec![change("7", SAM, 1, json!([new_assignee(None, Some(ME))]))];
+        issue.changed = true;
+    });
+    next_round(&mut syncer).await;
+    let events = [event("created:1", false), event("change:7:0", true)];
+    assert_eq!(only(&setup), events);
 }
 
 #[tokio::test]

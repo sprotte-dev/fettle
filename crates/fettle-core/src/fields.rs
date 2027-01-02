@@ -30,6 +30,9 @@ pub(crate) const DUE: &str = "duedate";
 /// form says whether the user may do so.
 pub(crate) const REPORTER: &str = "reporter";
 
+/// The field that puts an issue into releases.
+pub(crate) const FIX_VERSIONS: &str = "fixVersions";
+
 impl Field {
     pub(crate) fn due(name: String) -> Self {
         Self {
@@ -83,7 +86,7 @@ pub(crate) fn read_values<'de, D: Deserializer<'de>>(values: D) -> Result<ListVa
         .collect())
 }
 
-/// The type of a field that a status change can require although it is not in `Content::fields`.
+/// The type of a field that a status change can ask for although it is not in `Content::fields`.
 pub(crate) fn own_kind(field_id: &str) -> Option<FieldType> {
     match field_id {
         "assignee" => Some(FieldType::Person),
@@ -124,6 +127,15 @@ impl IssueDetails {
         }
     }
 
+    /// Whether the description and all fields without a place of their own are from this version.
+    pub(crate) fn is_current(&self) -> bool {
+        self.details_from >= Some(self.issue.updated)
+    }
+
+    pub(crate) fn form(&self) -> Option<&Form> {
+        self.content.as_ref()?.form.as_ref()
+    }
+
     /// What is in a field that has no place of its own.
     pub(crate) fn other_value(&self, field_id: &str) -> Option<&FieldValue> {
         let fields = self.content.as_ref()?.fields.as_ref()?;
@@ -131,18 +143,22 @@ impl IssueDetails {
         Some(&filled.value)
     }
 
-    /// Leaves only those requirements of the status changes that the issue does not meet yet. Only
-    /// for showing them: the saved ones must stay complete, because a field can become empty again.
+    /// Leaves only those fields of the status changes that the issue does not have yet. Only for
+    /// showing them: the saved ones must stay complete, because a field can become empty again.
     pub(crate) fn ask_only_for_missing(&mut self) {
         let mut transitions = self.transitions.take();
+        let is_missing = |asked: &FormField| self.value_of(&asked.field.id).is_none();
         for transition in transitions.iter_mut().flatten() {
+            if let Some(optional) = &mut transition.optional {
+                optional.retain(is_missing);
+            }
             if transition.fields.is_empty() {
                 // An older version has saved it, without telling what Jira requires.
                 transition.has_unknown_form |= mem::take(&mut transition.needs_input);
                 continue;
             }
             let fields = &mut transition.fields;
-            fields.retain(|required| self.value_of(&required.field.id).is_none());
+            fields.retain(is_missing);
             transition.needs_input = needs_browser(fields);
         }
         self.transitions = transitions;
@@ -187,6 +203,14 @@ pub struct Form {
     pub options: Option<Options>,
 }
 
+/// One of the tabs over which Jira's own page of an issue spreads the fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldTab {
+    pub name: String,
+    /// The IDs of its fields, in the order of Jira.
+    pub fields: Vec<String>,
+}
+
 /// What the user can choose from, by the ID of the field.
 pub type Options = BTreeMap<String, Vec<FieldOption>>;
 
@@ -220,6 +244,9 @@ pub struct FormField {
     pub field: Field,
     /// It must not be empty.
     pub is_required: bool,
+    /// Jira has named options that nobody should choose any more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_retired_options: bool,
 }
 
 /// How Jira stores a field. The value alone does not tell.

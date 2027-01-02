@@ -1,0 +1,10 @@
+---
+interface Props {
+  label: string;
+  /** The inside of the drawing, from `drawing/figures.ts`. */
+  art: string;
+}
+const { label, art } = Astro.props;
+---
+
+<svg class="step" viewBox="0 0 360 330" role="img" aria-label={label} set:html={art} />

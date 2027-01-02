@@ -24,6 +24,7 @@ const KITCHEN: Board = {
   kind: "kanban",
   columns: [TO_DO, DOING, REVIEW, DONE].map(({ id, name }) => ({ name, statusIds: [id] })),
   sprints: [],
+  swimlanes: null,
 };
 
 beforeEach(() => {
@@ -34,7 +35,9 @@ beforeEach(() => {
     { ...issue(4, "Label the tea tins", "inProgress"), status: REVIEW },
   ];
   backend.statuses = [TO_DO, DOING, REVIEW, DONE].map(known);
-  backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
+  backend.projects = [
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [], releases: [] },
+  ];
   backend.lists = { "project:1": ["1", "2", "3", "4"] };
   backend.projectBoards = { "1": KITCHEN };
 });

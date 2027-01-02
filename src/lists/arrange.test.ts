@@ -16,10 +16,14 @@ const BASE: Issue = {
   parent: null,
   due: null,
   reporter: null,
+  creator: null,
   created: null,
   project: null,
   isComplete: true,
   hasCustomers: false,
+  watching: null,
+  isFlagged: false,
+  impediment: null,
   others: {},
 };
 const ISSUES: Issue[] = [

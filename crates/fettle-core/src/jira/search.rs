@@ -1,7 +1,7 @@
 //! Finding issues, and everything that needs a search.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     mem,
     time::Duration,
 };
@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{
     ALL_FIELDS, JiraClient, JiraError, LIST_FIELDS, RawId,
-    fields::{FieldNames, SPRINT, Schema},
+    fields::{CHECKBOXES, FLAG, FieldNames, SPRINT, Schema},
     raw::RawIssue,
 };
 use crate::{
@@ -28,8 +28,28 @@ const SEARCH_DELAY: Duration = Duration::from_secs(10 * 60);
 pub(super) const MAX_RECONCILED: usize = 50;
 /// Jira does not accept more in one request for single issues.
 pub(crate) const IDS_PER_REQUEST: usize = 100;
+/// A longer query may not fit into an address.
+const LONGEST_IN_ADDRESS: usize = 2000;
 /// More results than anyone reads.
 const MOST_FOUND: usize = 50;
+
+/// What Jira calls the field that marks an impediment, before it translates the name.
+const FLAGGED: &str = "Flagged";
+
+/// What Fettle needs to know about the fields of the site.
+pub(crate) struct SiteFields {
+    /// All that lists can show.
+    pub for_lists: Vec<SiteField>,
+    /// The IDs of those that flag an issue. Usually one, but anyone can add a field of this name.
+    pub flags: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawConfiguration {
+    watching_enabled: bool,
+    issue_linking_enabled: Option<bool>,
+}
 
 /// The issues a search has found, or parts of them.
 pub(crate) struct Found<T> {
@@ -38,10 +58,28 @@ pub(crate) struct Found<T> {
     pub is_shortened: bool,
 }
 
+/// The answer to a request for single issues. Those that are neither here nor there do not exist, or
+/// the user is not allowed to see them.
+#[derive(Default)]
+pub(crate) struct Loaded {
+    pub issues: Vec<IssueDetails>,
+    /// The IDs of those that Jira has, but could not send this time.
+    pub failed: Vec<String>,
+}
+
+impl Loaded {
+    /// Those of the requested issues that Jira does not show the user any more.
+    pub(crate) fn gone<'a>(&self, ids: &'a [String]) -> Vec<&'a String> {
+        let found = self.issues.iter().map(|details| &details.issue.id);
+        let known: HashSet<_> = found.chain(&self.failed).collect();
+        ids.iter().filter(|id| !known.contains(id)).collect()
+    }
+}
+
 impl JiraClient {
     /// Loads all issues that match the JQL query.
     pub async fn issues(&self, jql: &str) -> Result<Vec<IssueDetails>, JiraError> {
-        let found = self
+        let mut found = self
             .search_described(
                 jql,
                 ALL_FIELDS,
@@ -51,6 +89,7 @@ impl JiraClient {
                 RawIssue::with_details,
             )
             .await?;
+        self.add_parents(&mut found.issues).await?;
         Ok(found.issues)
     }
 
@@ -73,15 +112,21 @@ impl JiraClient {
         })
     }
 
+    /// Fails when Jira does not understand the JQL query, or the user may not use a part of it.
+    pub(crate) async fn check_query(&self, jql: &str) -> Result<(), JiraError> {
+        let found = self.first_issue_ids(jql, Some(1)).await;
+        found.map(|_| ()).map_err(in_query)
+    }
+
     /// Loads what a list shows of these issues, at most `IDS_PER_REQUEST` at once. Unlike the
-    /// search, this never lags behind and leaves out issues that do not exist any more.
+    /// search, this never lags behind.
     /// `chosen` are the IDs of fields that the user wants to see as well.
     pub(crate) async fn list_issues(
         &self,
         ids: &[String],
         chosen: &[String],
         with_transitions: bool,
-    ) -> Result<Vec<IssueDetails>, JiraError> {
+    ) -> Result<Loaded, JiraError> {
         let chosen_ids = chosen.iter().map(String::as_str);
         let fields: Vec<&str> = LIST_FIELDS.into_iter().chain(chosen_ids).collect();
         let mut expand = Vec::new();
@@ -94,14 +139,23 @@ impl JiraClient {
         let request = self
             .request(Method::POST, "/rest/api/3/issue/bulkfetch")
             .json(&json!({ "issueIdsOrKeys": ids, "fields": fields, "expand": expand }));
-        let BulkAnswer { issues, names } = self.send(request).await?;
-        let issues = issues.into_iter();
-        Ok(issues.map(|issue| issue.for_list(&names, chosen)).collect())
+        let answer: BulkAnswer = self.send(request).await?;
+        let issues = answer.issues.into_iter();
+        Ok(Loaded {
+            issues: issues
+                .map(|issue| issue.for_list(&answer.names, chosen))
+                .collect(),
+            failed: answer.issue_errors.into_iter().map(|raw| raw.id).collect(),
+        })
     }
 
     /// Finds issues by words in any of their texts, the latest first. The last word may be
-    /// unfinished.
-    pub async fn find(&self, text: &str) -> Result<Vec<IssueDetails>, JiraError> {
+    /// unfinished. With a project, only its issues take up the limited number of results.
+    pub async fn find(
+        &self,
+        text: &str,
+        project_id: Option<&str>,
+    ) -> Result<Vec<IssueDetails>, JiraError> {
         let words: Vec<String> = text
             // Everything else has a meaning of its own in Jira's search.
             .split(|letter: char| !letter.is_alphanumeric())
@@ -111,7 +165,9 @@ impl JiraClient {
         if words.is_empty() {
             return Ok(Vec::new());
         }
-        let jql = format!("text ~ \"{}\" ORDER BY updated DESC", words.join(" "));
+        let project = project_id.map_or_else(String::new, |id| format!(" AND project = {id}"));
+        let words = words.join(" ");
+        let jql = format!("text ~ \"{words}\"{project} ORDER BY updated DESC");
         let fields = LIST_FIELDS.join(",");
         let found: Found<RawIssue> = self
             .search(&jql, &fields, None, MOST_FOUND, Some(MOST_FOUND))
@@ -130,10 +186,27 @@ impl JiraClient {
             .map(|field| field.id))
     }
 
-    /// All fields of the site that lists can show.
-    pub(crate) async fn site_fields(&self) -> Result<Vec<SiteField>, JiraError> {
-        let fields = self.all_fields().await?.into_iter();
-        Ok(fields.filter_map(RawField::for_lists).collect())
+    pub(crate) async fn site_fields(&self) -> Result<SiteFields, JiraError> {
+        let fields = self.all_fields().await?;
+        let flags = fields.iter().filter(|field| field.is_flag());
+        Ok(SiteFields {
+            flags: flags.map(|field| field.id.clone()).collect(),
+            for_lists: fields.into_iter().filter_map(RawField::for_lists).collect(),
+        })
+    }
+
+    /// Whether the administrators let people watch issues.
+    pub(crate) async fn has_watching(&self) -> Result<bool, JiraError> {
+        Ok(self.configuration().await?.watching_enabled)
+    }
+
+    /// Whether the administrators have turned off links.
+    pub(super) async fn has_no_links(&self) -> Result<bool, JiraError> {
+        Ok(self.configuration().await?.issue_linking_enabled == Some(false))
+    }
+
+    async fn configuration(&self) -> Result<RawConfiguration, JiraError> {
+        self.send(self.get("/rest/api/3/configuration")).await
     }
 
     async fn all_fields(&self) -> Result<Vec<RawField>, JiraError> {
@@ -191,17 +264,38 @@ impl JiraClient {
             .iter()
             .rev()
             .filter(|(_, time)| time.elapsed() < SEARCH_DELAY)
-            .map(|(id, _)| ("reconcileIssues", id.clone()))
+            .map(|(id, _)| id.clone())
             .collect();
         let mut issues = Vec::new();
         let mut page_token: Option<String> = None;
         loop {
-            let request = self
-                .get("/rest/api/3/search/jql")
-                .query(&[("jql", jql), ("fields", fields)])
-                .query(&[("maxResults", page_size)])
-                .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
-                .query(&reconciled);
+            let request = if jql.len() > LONGEST_IN_ADDRESS {
+                let ids: Vec<u64> = reconciled.iter().flat_map(|id| id.parse()).collect();
+                let mut body = json!({
+                    "jql": jql,
+                    "fields": fields.split(',').collect::<Vec<_>>(),
+                    "maxResults": page_size,
+                    "reconcileIssues": ids,
+                });
+                if let Some(expand) = expand {
+                    body["expand"] = expand.into();
+                }
+                if let Some(token) = &page_token {
+                    body["nextPageToken"] = token.as_str().into();
+                }
+                self.request(Method::POST, "/rest/api/3/search/jql")
+                    .json(&body)
+            } else {
+                let reconciled: Vec<_> = reconciled
+                    .iter()
+                    .map(|id| ("reconcileIssues", id))
+                    .collect();
+                self.get("/rest/api/3/search/jql")
+                    .query(&[("jql", jql), ("fields", fields)])
+                    .query(&[("maxResults", page_size)])
+                    .query(&[("expand", expand), ("nextPageToken", page_token.as_deref())])
+                    .query(&reconciled)
+            };
             let mut page: SearchPage<T> = self.send(request).await?;
             let new = mem::take(&mut page.issues).into_iter();
             issues.extend(new.map(|issue| read(issue, &page.names)));
@@ -224,6 +318,17 @@ impl JiraClient {
                 });
             }
         }
+    }
+}
+
+/// A query that the user has written can be wrong, and only Jira knows why.
+pub(crate) fn in_query(error: JiraError) -> JiraError {
+    match error {
+        JiraError::RequestFailed {
+            status: 400,
+            message,
+        } => JiraError::InvalidQuery(message),
+        error => error,
     }
 }
 
@@ -250,17 +355,24 @@ impl<T> SearchPage<T> {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct BulkAnswer {
     issues: Vec<RawIssue>,
+    /// Only errors that can go away. Jira just leaves out what the user cannot see.
+    #[serde(default)]
+    issue_errors: Vec<RawId>,
     #[serde(flatten)]
     names: FieldNames,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RawField {
     id: String,
+    /// In the user's language.
     #[serde(default)]
     name: String,
+    untranslated_name: Option<String>,
     #[serde(default)]
     schema: Schema,
     /// Where the field exists. Missing for those that Jira has built in.
@@ -274,6 +386,16 @@ struct RawScope {
 }
 
 impl RawField {
+    /// Some sites have a type of its own for it, all others only the name.
+    fn is_flag(&self) -> bool {
+        let name = self.untranslated_name.as_ref().unwrap_or(&self.name);
+        match self.schema.custom.as_deref() {
+            Some(FLAG) => true,
+            Some(CHECKBOXES) => name == FLAGGED,
+            _ => false,
+        }
+    }
+
     fn for_lists(self) -> Option<SiteField> {
         let kind = kind_in_every_list(&self.id)
             .or_else(|| self.schema.kind().filter(|kind| kind.fits_lists()))?;

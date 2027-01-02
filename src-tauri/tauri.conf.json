@@ -12,6 +12,7 @@
     "windows": [
       {
         "title": "Fettle",
+        "visible": false,
         "width": 1200,
         "height": 760,
         "minWidth": 560,
@@ -19,11 +20,12 @@
         "titleBarStyle": "Overlay",
         "trafficLightPosition": { "x": 16, "y": 20 },
         "hiddenTitle": true,
+        "scrollBarStyle": "fluentOverlay",
         "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' fettle-file:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: fettle-file: http://fettle-file.localhost; frame-src fettle-file: http://fettle-file.localhost; connect-src ipc: http://ipc.localhost"
     }
   },
   "plugins": {
@@ -38,7 +40,17 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Tony David Sprotte",
+    "copyright": "© 2026 Tony David Sprotte",
     "macOS": { "minimumSystemVersion": "26.0", "signingIdentity": "-" },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "icons/installer.bmp",
+        "installerHooks": "installer.nsh"
+      }
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

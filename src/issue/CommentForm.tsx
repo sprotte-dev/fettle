@@ -3,12 +3,19 @@ import type { Audience, IssueDetails } from "../backend";
 import { trim } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey } from "../shared/actions";
+import { replyTo } from "../shared/drafts";
+import { hasNoFocus } from "../shared/keys";
+import type { Thread } from "./threads";
+import { usePictures } from "./usePictures";
 import { useText, withText } from "./useText";
 
 interface Props {
   details: IssueDetails;
   people: People;
-  field: RefObject<EditorHandle | null>;
+  field?: RefObject<EditorHandle | null>;
+  /** What the comment replies to. */
+  thread?: Thread;
+  onFocus?: () => void;
   /** Called when the user is done with the text field. */
   onLeave: () => void;
 }
@@ -18,14 +25,19 @@ const AUDIENCES: Record<Audience, string> = {
   customers: "Customers can see this",
 };
 
-export function CommentForm({ details, people, field, onLeave }: Props) {
+export function CommentForm({ details, people, field, thread, onFocus, onLeave }: Props) {
   const { id, hasCustomers, comments } = details;
   const form = useRef<HTMLFormElement>(null);
-  const comment = useText(id, "comment", { text: "", document: null, before: null });
+  const draft = thread ? replyTo(thread.id) : "comment";
+  const comment = useText(id, draft, { text: "", document: null, before: null });
   /** Chosen before there is a text that can remember it. */
   const [chosen, setChosen] = useState<Audience>();
-  const audience = hasCustomers ? (comment.audience ?? chosen ?? "team") : undefined;
+  // Customers cannot see what an internal comment is about. In doubt, it is one.
+  const isForTeam = thread !== undefined && thread.first?.isInternal !== false;
+  const wanted = isForTeam ? "team" : (comment.audience ?? chosen ?? "team");
+  const audience = hasCustomers ? wanted : undefined;
   const body = trim(comment.document);
+  const { pictures, isWaiting } = usePictures(details, comment.document);
 
   // A new comment above pushes the text field down while the user is still in it.
   useEffect(() => {
@@ -39,30 +51,43 @@ export function CommentForm({ details, people, field, onLeave }: Props) {
     if (comment.isChanged) comment.change({ ...withText(comment.document), audience });
   }
 
-  function send() {
-    if (!body) return;
+  async function send() {
+    if (!body || isWaiting) return;
     // The next comment starts with the team again.
     setChosen(undefined);
-    void comment.save({ field: "comment", value: { body, audience } });
+    const own = form.current;
+    const value = { body, audience, parentId: thread?.id };
+    const isDone = await comment.save({ field: "comment", value });
+    // A reply needs its text field only once.
+    if (thread && isDone && (own?.contains(document.activeElement) || hasNoFocus())) onLeave();
   }
+
+  function discard() {
+    comment.discard();
+    onLeave();
+  }
+
+  const label = thread ? "Write a reply" : "Add a comment";
 
   return (
     <form
       ref={form}
       className="text-form"
       data-audience={audience}
+      onFocus={onFocus}
       onSubmit={(event) => {
         event.preventDefault();
-        send();
+        void send();
       }}
     >
       <Editor
         ref={field}
-        label="Add a comment"
-        placeholder="Add a comment"
+        label={label}
+        placeholder={label}
         value={comment.document}
         onChange={(document) => comment.change({ ...withText(document), audience })}
         people={people}
+        pictures={pictures}
         onSend={send}
         onCancel={onLeave}
         onBlur={comment.flush}
@@ -72,7 +97,8 @@ export function CommentForm({ details, people, field, onLeave }: Props) {
         {hasCustomers === null && (
           <p className="muted">If this project has customers, only your team will see this.</p>
         )}
-        {audience && (
+        {audience && isForTeam && <p className="muted">Only your team can read this.</p>}
+        {audience && !isForTeam && (
           <fieldset
             className="audience"
             aria-label="Who can read the comment"
@@ -93,9 +119,14 @@ export function CommentForm({ details, people, field, onLeave }: Props) {
             ))}
           </fieldset>
         )}
-        <button disabled={!body}>
-          Comment <kbd>{actionKey(ACTIONS.send)}</kbd>
+        <button disabled={!body || isWaiting}>
+          {thread ? "Reply" : "Comment"} <kbd>{actionKey(ACTIONS.send)}</kbd>
         </button>
+        {thread && (
+          <button type="button" onClick={discard}>
+            {comment.isChanged ? "Discard" : "Cancel"}
+          </button>
+        )}
       </Editor>
     </form>
   );

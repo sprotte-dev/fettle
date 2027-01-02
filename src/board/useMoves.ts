@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { readIssue, readSession, type Column, type Issue, type Transition } from "../backend";
 import { useActions } from "../shared/actions";
+import { DraftsContext } from "../shared/drafts";
 import {
   allowedTransitions,
   applyTransition,
   completeTransition,
-  hasQuestions,
+  needsAnswers,
 } from "../shared/statusPickers";
 import { useAccount } from "../shared/saved";
 import { waysInto } from "./columns";
@@ -36,6 +37,7 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
   const saves = useRef(new Map<string, Promise<unknown>>());
   const account = useAccount();
   const actions = useActions();
+  const drafts = use(DraftsContext);
   const hasLeft = useRef(false);
   useEffect(() => {
     hasLeft.current = false;
@@ -99,8 +101,9 @@ export function useMoves(issues: Issue[], onError: (message: string) => void) {
       if (ways.length === 0) throw `Jira does not allow ${issue.key} to move to "${column.name}".`;
       if (ways.length > 1) return ask("status");
       const transition = await completeTransition(issue.id, ways[0]);
+      const mustAsk = await needsAnswers(drafts, issue.id, transition);
       if (!isWanted()) return;
-      if (hasQuestions(transition)) return ask(transition);
+      if (mustAsk) return ask(transition);
       if (await isOutdated()) return;
 
       show({ isSaving: true });

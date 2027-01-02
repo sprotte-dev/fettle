@@ -2,13 +2,16 @@
 
 use fettle_core::{
     change::{Changes, Edit, EntriesEdit, FieldEdit},
-    fields::{Choice, Field, FieldType, FieldValue, FilledField},
+    fields::{Choice, Field, FieldTab, FieldType, FieldValue, FilledField},
     issue::Person,
+    jira::JiraError,
+    store::Changed,
+    sync::lookup::Login,
 };
 use serde_json::{Value, json};
 
 use crate::{
-    fake_jira::{FakeIssue, FakeJira, ME, SAM, Setup, me, mine, sam},
+    fake_jira::{FakeIssue, FakeJira, ME, SAM, Setup, TABS, me, mine, sam},
     sync,
 };
 
@@ -361,4 +364,90 @@ async fn a_new_reporter_reaches_jira_but_never_silently_replaces_the_one_of_some
     syncer.sync().await.unwrap();
     assert_eq!(in_jira(&setup, "reporter"), Value::Null);
     assert_eq!(shown_reporter(&setup), None);
+}
+
+async fn with_tabs() -> Setup {
+    let setup = with_reviewers().await;
+    setup.change(|jira| {
+        jira.tabs = vec![
+            ("Field Tab", &["description"]),
+            ("QA", &["customfield_8", "customfield_7"]),
+        ];
+        jira.issues.push(FakeIssue {
+            id: 2,
+            ..jira.issues[0].clone()
+        });
+    });
+    sync(&mut setup.syncer()).await;
+    setup
+}
+
+/// Like opening the issue.
+async fn load_tabs(setup: &Setup, login: &Login, id: &str) -> Result<Changed, JiraError> {
+    let issue = setup.details(id).issue;
+    let Some(tabs) = login.tabs(&issue).await? else {
+        return Ok(Changed::default());
+    };
+    let changed = setup.store().save_tabs(login.account(), &issue, &tabs);
+    Ok(changed.unwrap())
+}
+
+fn names(tabs: Option<Vec<FieldTab>>) -> Option<Vec<String>> {
+    tabs.map(|tabs| tabs.into_iter().map(|tab| tab.name).collect())
+}
+
+#[tokio::test]
+async fn one_issue_tells_the_tabs_of_all_others_like_it() {
+    let setup = with_tabs().await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let login = syncer.login().unwrap();
+    assert_eq!(setup.details("1").tabs, None);
+
+    let changed = load_tabs(&setup, &login, "1").await.unwrap();
+    assert!(changed.issues.contains("1"));
+    let tabs = [
+        ("Field Tab", vec!["description"]),
+        ("QA", vec!["customfield_7", "customfield_8"]),
+    ];
+    let tabs = tabs.map(|(name, fields)| FieldTab {
+        name: name.into(),
+        fields: fields.into_iter().map(String::from).collect(),
+    });
+    assert_eq!(setup.details("1").tabs, Some(tabs.to_vec()));
+    assert_eq!(setup.details("2").tabs, Some(tabs.to_vec()));
+
+    // Once is enough until the next login or start.
+    setup.change(|jira| jira.tabs.truncate(1));
+    load_tabs(&setup, &login, "2").await.unwrap();
+    assert_eq!(setup.requests_to(TABS).await, 1);
+
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let changed = load_tabs(&setup, &syncer.login().unwrap(), "2").await;
+    assert!(changed.unwrap().issues.contains("2"));
+    assert_eq!(names(setup.details("1").tabs).unwrap(), ["Field Tab"]);
+}
+
+#[tokio::test]
+async fn asks_again_for_tabs_that_jira_did_not_tell() {
+    let setup = with_tabs().await;
+    let mut syncer = setup.syncer();
+    sync(&mut syncer).await;
+    let login = syncer.login().unwrap();
+
+    // Another issue of the same type may tell them.
+    setup.change(|jira| jira.refuses_edits = true);
+    let changed = load_tabs(&setup, &login, "1").await.unwrap();
+    assert_eq!(changed, Changed::default());
+    setup.change(|jira| {
+        jira.refuses_edits = false;
+        jira.failing = Some((TABS, 500));
+    });
+    load_tabs(&setup, &login, "1").await.unwrap_err();
+    assert_eq!(setup.details("1").tabs, None);
+
+    setup.change(|jira| jira.failing = None);
+    load_tabs(&setup, &login, "2").await.unwrap();
+    assert_eq!(names(setup.details("1").tabs).unwrap(), ["Field Tab", "QA"]);
 }

@@ -2,11 +2,13 @@ import type {
   CreateField,
   CreateForm,
   CreateType,
+  FieldValue,
   FilledField,
   NewIssue,
   Project,
 } from "../backend";
 import { trim } from "../editor/document";
+import { replaceWaiting, waitingPictures } from "../editor/pictures";
 import { missingIn, REQUIRED, toSend, valueOf } from "../shared/filled";
 import { isIn, type Draft } from "./newIssue";
 
@@ -16,8 +18,17 @@ const LONGEST_SUMMARY = 255;
 export const hasField = (form: CreateForm, type: CreateType, field: CreateField) =>
   form.fields.includes(field) || (field === "parent" && type.isSubtask);
 
+/** The default values of Jira, and the release that Fettle proposes. */
+export const defaultsOf = (
+  { release }: Draft,
+  { defaults }: CreateForm,
+): Record<string, FieldValue> =>
+  release ? { ...defaults, fixVersions: { kind: "choices", content: [release] } } : defaults;
+
 /** Adds the default values of all fields that the user has left alone. */
-export function withDefaults(draft: Draft, { defaults, others }: CreateForm): Draft {
+export function withDefaults(draft: Draft, form: CreateForm): Draft {
+  const { others } = form;
+  const defaults = defaultsOf(draft, form);
   const defaultOf = (id: string) => (isIn(draft.emptied, id) ? undefined : defaults[id]);
   const description = defaultOf("description");
   // Jira does not allow an empty priority.
@@ -44,6 +55,10 @@ export function emptiedIn({ emptied }: Draft, { defaults }: CreateForm) {
   };
 }
 
+/** Pictures can only follow once there is an issue. Until then, an empty line is in their place. */
+export const withoutPictures = (text: Draft["description"]) =>
+  trim(text && replaceWaiting(text, () => ({ type: "paragraph" })));
+
 /**
  * What Jira gets, and what has to be different before, by the ID of the field. The draft already
  * has the default values.
@@ -56,7 +71,7 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
     project,
     kind: { id: type.id, name: type.name, isSubtask: type.isSubtask },
     summary,
-    description: has("description") ? trim(draft.description) : null,
+    description: has("description") ? withoutPictures(draft.description) : null,
     assignee: has("assignee") ? assignee : null,
     priority: has("priority") ? priority : null,
     labels: has("labels") ? labels : [],
@@ -73,6 +88,9 @@ export function check(draft: Draft, project: Project, type: CreateType, form: Cr
   };
   const problems: Record<string, string> = missingIn(issue.fields, form.others);
   for (const field of form.required.filter(isEmpty)) problems[field] = REQUIRED;
+  if (problems.description && waitingPictures(draft.description).length > 0) {
+    problems.description = "Jira requires some text here, because pictures only follow later.";
+  }
   if (!summary) problems.summary = "The summary cannot be empty.";
   if (summary.length > LONGEST_SUMMARY) {
     problems.summary = `Jira allows ${LONGEST_SUMMARY} characters, this has ${summary.length}.`;

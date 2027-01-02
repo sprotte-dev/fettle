@@ -12,11 +12,30 @@ impl FakeJira {
             return ok(json!({ "enabled": true, "uploadLimit": self.upload_limit }));
         }
         let Some((_, media_id)) = self.media.iter().find(|(known, _)| *known == id) else {
-            return ResponseTemplate::new(404)
-                .set_body_json(json!({ "errorMessages": ["The attachment does not exist"] }));
+            return no_attachment();
         };
         let address = format!("{}/file/{media_id}/{what}?token=a", self.file_server);
         ResponseTemplate::new(303).insert_header("Location", address)
+    }
+
+    pub(super) fn delete_file(&mut self, id: &str) -> ResponseTemplate {
+        if let Some(refusal) = self.refusal {
+            return refused(refusal);
+        }
+        for issue in &mut self.issues {
+            let Some(files) = issue.fields["attachment"].as_array_mut() else {
+                continue;
+            };
+            let before = files.len();
+            files.retain(|file| file["id"] != id);
+            if files.len() < before {
+                issue.changed = true;
+                issue.version += 1;
+                let status = if self.loses_responses { 504 } else { 204 };
+                return ResponseTemplate::new(status);
+            }
+        }
+        no_attachment()
     }
 
     pub(super) fn receive_file(&mut self, id: &str, request: &Request) -> ResponseTemplate {
@@ -79,6 +98,38 @@ impl FakeJira {
         }
     }
 
+    pub(super) fn answer_web_link(&mut self, id: &str, request: &Request) -> ResponseTemplate {
+        if request.method == "GET" {
+            return ok(self.web_links.clone().into());
+        }
+        if let Some(body) = self.intercepts_changes {
+            return ResponseTemplate::new(200).set_body_string(body);
+        }
+        if let Some(refusal) = self.refusal {
+            return refused(refusal);
+        }
+        if let Some(id) = id.strip_prefix('/') {
+            assert_eq!(request.method, "DELETE");
+            self.web_links
+                .retain(|link| link["id"].as_u64() != id.parse().ok());
+            return ResponseTemplate::new(if self.loses_responses { 504 } else { 204 });
+        }
+        assert_eq!(request.method, "POST");
+        let mut link: Value = serde_json::from_slice(&request.body).unwrap();
+        let mut known = self.web_links.iter_mut();
+        match known.find(|known| known["globalId"] == link["globalId"]) {
+            Some(known) => known["object"] = link["object"].clone(),
+            None => {
+                link["id"] = (self.web_links.len() + 1).into();
+                self.web_links.push(link);
+            }
+        }
+        if self.loses_responses {
+            return ResponseTemplate::new(504);
+        }
+        ResponseTemplate::new(201).set_body_json(json!({ "id": 1 }))
+    }
+
     pub(super) fn answer_link(&mut self, path: &str, request: &Request) -> ResponseTemplate {
         let method = request.method.as_str();
         if (method, path) == ("GET", "Type") {
@@ -137,4 +188,9 @@ pub fn blocks(id: &str, issue_id: u64) -> Value {
         "key": format!("DEMO-{issue_id}"),
         "fields": { "summary": "Another one", "status": status_json("1") },
     } })
+}
+
+fn no_attachment() -> ResponseTemplate {
+    ResponseTemplate::new(404)
+        .set_body_json(json!({ "errorMessages": ["The attachment does not exist"] }))
 }

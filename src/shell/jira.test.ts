@@ -2,7 +2,14 @@ import { expect, test } from "vitest";
 import type { ProjectChoice } from "../backend";
 import { findKey } from "./jira";
 
-const TEA: ProjectChoice = { id: "1", key: "TEA", name: "Tea shop", isChosen: false, boards: [] };
+const TEA: ProjectChoice = {
+  id: "1",
+  key: "TEA",
+  name: "Tea shop",
+  isChosen: false,
+  boards: [],
+  releases: [],
+};
 
 test("finds the key in what the user types or pastes", () => {
   const key = (query: string) => findKey(query, [TEA]);
@@ -28,4 +35,10 @@ test("keeps issue keys around bare links and prefers keys in the link itself", (
   expect(findKey(`${site} https://team-3.atlassian.net`, [])).toBeUndefined();
   expect(findKey(`TEA-12 ${site}/browse/POT-7`, [TEA])).toBe("POT-7");
   expect(findKey(`utf-8 ${site}`, [TEA])).toBeUndefined();
+});
+
+test("a link to a search leads to no issue of its query", () => {
+  const site = "https://team-2.atlassian.net";
+  expect(findKey(`${site}/issues/?jql=key%20in%20(TEA-12)`, [TEA])).toBeUndefined();
+  expect(findKey(`${site}/browse/TEA-7?jql=key%20in%20(TEA-12)`, [TEA])).toBe("TEA-7");
 });

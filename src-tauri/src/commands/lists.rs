@@ -77,6 +77,12 @@ pub fn list_fields(store: State<LocalStore>) -> Result<Vec<FieldChoice>, String>
     store.with(|store| store.list_fields())
 }
 
+/// Whether people can watch the issues of the site.
+#[tauri::command(async)]
+pub fn has_watching(store: State<LocalStore>) -> Result<bool, String> {
+    store.with(|store| store.has_watching())
+}
+
 #[tauri::command(async)]
 pub fn choose_field(
     app: AppHandle,
@@ -102,12 +108,13 @@ pub async fn find_in_jira(
     store: State<'_, LocalStore>,
     background: State<'_, sync::Background>,
     query: String,
+    project_id: Option<String>,
 ) -> Result<Vec<Issue>, String> {
     if is_demo() {
         return store.with(|store| store.search(&query));
     }
     let login = background.login()?;
-    let found = login.find(&query).await;
+    let found = login.find(&query, project_id.as_deref()).await;
     let found = found.map_err(|error| error.to_string())?;
     store.with(|store| store.show_found_for(login.account(), found))
 }

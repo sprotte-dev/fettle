@@ -1,5 +1,6 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
+    slice,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -9,15 +10,20 @@ use reqwest::{
     header::{HeaderMap, RETRY_AFTER},
     redirect::Policy,
 };
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{
+    Deserialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
+use serde_json::json;
 
 use self::{
     fields::FieldNames,
-    raw::{RawComments, RawIssue, RawUser},
+    raw::{RawCommentList, RawComments, RawIssue, RawUser},
 };
 use crate::{
     credentials::Credentials,
     issue::{Comment, IssueDetails, Person},
+    log,
 };
 
 pub(crate) mod board;
@@ -27,16 +33,18 @@ pub(crate) mod fields;
 pub mod files;
 pub(crate) mod filter;
 pub(crate) mod history;
-mod links;
+pub mod links;
 mod raw;
+pub(crate) mod releases;
 pub(crate) mod search;
+mod tabs;
 #[cfg(test)]
 mod tests;
 
 /// Jira answers this many requests at once without slowing down.
 pub(crate) const REQUESTS_AT_ONCE: usize = 4;
 
-const LIST_FIELDS: [&str; 13] = [
+const LIST_FIELDS: [&str; 14] = [
     "summary",
     "status",
     "priority",
@@ -50,12 +58,18 @@ const LIST_FIELDS: [&str; 13] = [
     "creator",
     "created",
     "project",
+    "watches",
 ];
 /// How many comments two pages share. More that are deleted while Fettle loads them are unlikely.
 const COMMENT_OVERLAP: usize = 10;
+/// Jira does not accept the IDs of more comments in one request.
+const COMMENTS_PER_REQUEST: usize = 1000;
 /// Also what a team has added. The work log can be long, and Fettle does not show it.
 const ALL_FIELDS: &str = "*all,-worklog";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Why Jira limits requests, and the reason that only concerns changes to a single issue.
+const LIMIT_REASON: &str = "RateLimit-Reason";
+const ISSUE_LIMIT: &str = "jira-per-issue-on-write";
 /// The longest part that a web address can have between two dots.
 const LONGEST_NAME: usize = 63;
 
@@ -72,6 +86,8 @@ pub enum JiraError {
     SiteNotFound(String),
     #[error("Jira is limiting requests. {}", retry_hint(*.retry_after))]
     RateLimited { retry_after: Option<Duration> },
+    #[error("Jira is limiting changes to this issue. {}", retry_hint(*.retry_after))]
+    IssueLimited { retry_after: Option<Duration> },
     #[error("Jira could not process the request (HTTP {status}). {message}")]
     RequestFailed { status: u16, message: String },
     #[error("Could not reach {host}. Check your internet connection and the site address.")]
@@ -83,8 +99,13 @@ pub enum JiraError {
     TimedOut(#[source] reqwest::Error),
     #[error("This filter was deleted, or it is not shared with you any more.")]
     FilterGone,
-    #[error("Jira did not send the complete list of issues. Try again in a moment.")]
+    /// In the words of Jira, which say what is wrong and often where.
+    #[error("{0}")]
+    InvalidQuery(String),
+    #[error("Jira did not send a complete list. Try again in a moment.")]
     IncompleteResults,
+    #[error("Jira did not confirm the change. Something in between may have answered instead.")]
+    Unconfirmed,
     #[error("Attachments are turned off on this Jira site.")]
     AttachmentsOff,
     #[error("This Jira site only accepts files of up to {}.", file_limit(*.limit))]
@@ -107,6 +128,11 @@ impl JiraError {
             }
         )
     }
+
+    /// Whether every other request would fail as well, or must not be sent.
+    pub(crate) fn stops_everything(&self) -> bool {
+        matches!(self, Self::LoginRejected | Self::RateLimited { .. })
+    }
 }
 
 /// `None` when Jira refuses a request that Fettle can do without.
@@ -126,6 +152,28 @@ pub struct JiraClient {
     token: String,
     /// The issues Fettle has changed lately, latest last. Every clone knows the same ones.
     changed: Arc<Mutex<Vec<(String, Instant)>>>,
+    /// The projects and types whose tabs Jira has told since the login.
+    known_tabs: Arc<Mutex<HashSet<(String, String)>>>,
+    /// What comments reply to, by ID, as far as Jira has told since the login. It never changes.
+    known_parents: Arc<Mutex<HashMap<String, Option<String>>>>,
+}
+
+/// Sends the request and logs how it went. Every request has to go through here. Only addresses
+/// that Fettle has made itself are ours.
+async fn execute(request: RequestBuilder, is_ours: bool) -> reqwest::Result<Response> {
+    let (http, request) = request.build_split();
+    let request = request?;
+    let (method, url) = (request.method().clone(), request.url().clone());
+    let started = Instant::now();
+    let result = http.execute(request).await;
+    let status = result.as_ref().map(|response| response.status().as_u16());
+    log::answered(
+        &method,
+        is_ours.then_some(&url),
+        started.elapsed(),
+        status.map_err(Into::into),
+    );
+    result
 }
 
 impl JiraClient {
@@ -142,7 +190,23 @@ impl JiraClient {
             email: credentials.email.clone(),
             token: credentials.token.clone(),
             changed: Arc::default(),
+            known_tabs: Arc::default(),
+            known_parents: Arc::default(),
         })
+    }
+
+    /// Whether the site exists. This sends no login. A site that answers only to some people exists
+    /// as well.
+    pub(crate) async fn find_site(&self) -> Result<(), JiraError> {
+        // Not from the link of the user, which can contain a password.
+        let url = format!("{}/rest/api/3/serverInfo", self.site());
+        match self.send::<IgnoredAny>(self.http.get(url)).await {
+            Ok(_)
+            | Err(JiraError::LoginRejected | JiraError::RequestFailed { status: 403, .. }) => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// The user this login belongs to. Fails when Jira does not accept the login. The search alone
@@ -201,12 +265,55 @@ impl JiraClient {
             ),
         ]);
         let DescribedIssue { issue, names } = self.send(request).await?;
-        Ok(issue.with_details(&names))
+        let mut issue = issue.with_details(&names);
+        self.add_parents(slice::from_mut(&mut issue)).await?;
+        Ok(issue)
     }
 
     /// Like `issue`. `None` when it is gone or hidden from the user.
     pub async fn find_issue(&self, id: &str) -> Result<Option<IssueDetails>, JiraError> {
         unless_refused(self.issue(id).await)
+    }
+
+    /// Adds which comments are replies. Jira leaves this out when it sends them with their issue.
+    async fn add_parents(&self, issues: &mut [IssueDetails]) -> Result<(), JiraError> {
+        let known = || self.known_parents.lock().expect("no earlier use panicked");
+        let unknown: Vec<u64> = {
+            let known = known();
+            issues
+                .iter()
+                // A single comment has nothing to reply to.
+                .filter(|details| details.comment_count > 1)
+                .flat_map(|details| &details.comments)
+                .filter(|comment| !known.contains_key(&comment.id))
+                .filter_map(|comment| comment.id.parse().ok())
+                .collect()
+        };
+        for ids in unknown.chunks(COMMENTS_PER_REQUEST) {
+            let request = self
+                .request(Method::POST, "/rest/api/3/comment/list")
+                .json(&json!({ "ids": ids }));
+            let list: RawCommentList = match self.send(request).await {
+                Ok(list) => list,
+                Err(
+                    error @ (JiraError::LoginRejected
+                    | JiraError::RateLimited { .. }
+                    | JiraError::Unreachable { .. }),
+                ) => return Err(error),
+                // Comments also work without it, and nothing else may fail because of it.
+                Err(_) => break,
+            };
+            let mut known = known();
+            // Without those that someone has deleted meanwhile, Fettle would ask again every time.
+            known.extend(ids.iter().map(|id| (id.to_string(), None)));
+            let comments = list.values.into_iter().map(Comment::from);
+            known.extend(comments.map(|comment| (comment.id, comment.parent_id)));
+        }
+        let known = known();
+        for comment in issues.iter_mut().flat_map(|details| &mut details.comments) {
+            comment.parent_id = known.get(&comment.id).cloned().flatten();
+        }
+        Ok(())
     }
 
     /// All comments of an issue, oldest first.
@@ -262,13 +369,18 @@ impl JiraClient {
     }
 
     async fn read<T: DeserializeOwned>(&self, response: Response) -> Result<T, JiraError> {
-        let body = response.text().await.map_err(|e| self.network_error(e))?;
-        Ok(serde_json::from_str(&body)?)
+        let url = response.url().clone();
+        let answer = match response.text().await {
+            Ok(body) => serde_json::from_str(&body).map_err(JiraError::from),
+            Err(error) => Err(self.network_error(error)),
+        };
+        answer.inspect_err(|error| log::unreadable(&url, error))
     }
 
     async fn respond(&self, request: RequestBuilder) -> Result<Response, JiraError> {
-        let response = request.send().await.map_err(|e| self.network_error(e))?;
-        self.check(response).await
+        let response = execute(request, true).await;
+        self.check(response.map_err(|e| self.network_error(e))?)
+            .await
     }
 
     async fn check(&self, response: Response) -> Result<Response, JiraError> {
@@ -282,9 +394,18 @@ impl JiraClient {
             StatusCode::REQUEST_TIMEOUT => {
                 JiraError::TimedOut(response.error_for_status_ref().expect_err("HTTP 408"))
             }
-            StatusCode::TOO_MANY_REQUESTS => JiraError::RateLimited {
-                retry_after: retry_after(response.headers()),
-            },
+            StatusCode::TOO_MANY_REQUESTS => {
+                let headers = response.headers();
+                let retry_after = retry_after(headers);
+                if headers
+                    .get(LIMIT_REASON)
+                    .is_some_and(|reason| reason == ISSUE_LIMIT)
+                {
+                    JiraError::IssueLimited { retry_after }
+                } else {
+                    JiraError::RateLimited { retry_after }
+                }
+            }
             _ => match (reason(response).await, status) {
                 // A site that exists explains what else it could not find.
                 (None, StatusCode::NOT_FOUND) => JiraError::SiteNotFound(self.host()),

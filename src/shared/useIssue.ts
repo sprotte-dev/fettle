@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { loadIssue, readIssue } from "../backend";
+import { loadIssue, loadTabs, readIssue } from "../backend";
 import { announce, useSaved } from "./saved";
 
 /** Moving quickly through a list must not ask Jira for every issue on the way. */
@@ -7,7 +7,7 @@ export const SETTLED = 250;
 
 /**
  * An issue with its details. Loads what is missing or outdated once it stays open. What the user
- * can change is only loaded for `withForm`.
+ * can change and the tabs of the fields are only loaded for `withForm`.
  */
 export function useIssue(id: string, { withForm = false } = {}) {
   const { value: details, error } = useSaved({
@@ -24,8 +24,9 @@ export function useIssue(id: string, { withForm = false } = {}) {
     details &&
     (details.detailsFrom !== details.updated ||
       details.transitions === null ||
-      // Older versions of Fettle have not saved the fields.
-      !details.content?.fields);
+      // Older versions of Fettle have not saved these.
+      !details.content?.fields ||
+      details.transitions.some(({ optional }) => !optional));
   /** Names what has to be loaded, so that a newer version is loaded again. */
   const missing = isMissing ? `${id} ${details.updated}` : undefined;
   const [tried, setTried] = useState<{ missing: string; error?: string }>();
@@ -53,8 +54,9 @@ export function useIssue(id: string, { withForm = false } = {}) {
   }, [missing, hasFailed]);
 
   // Nothing on the page is missing without it, so nobody has to know when this fails.
-  const form = details?.content?.form;
-  const needsForm = withForm && details && !isMissing && (!form || form.isGeneral);
+  const { form, rights, deletable } = details?.content ?? {};
+  const lacksForm = !form || form.isGeneral || !rights || !deletable;
+  const needsForm = withForm && details && !isMissing && lacksForm;
   useEffect(() => {
     if (!needsForm) return;
     const timer = setTimeout(async () => {
@@ -67,6 +69,14 @@ export function useIssue(id: string, { withForm = false } = {}) {
     }, SETTLED);
     return () => clearTimeout(timer);
   }, [id, needsForm]);
+
+  // Jira takes a while to tell, so nothing waits for it.
+  const needsTabs = withForm && details && !isMissing;
+  useEffect(() => {
+    if (!needsTabs) return;
+    const timer = setTimeout(() => loadTabs(id).catch(() => {}), SETTLED);
+    return () => clearTimeout(timer);
+  }, [id, needsTabs]);
 
   return {
     /** `null` when the issue is no longer saved. */

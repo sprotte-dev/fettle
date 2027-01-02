@@ -1,0 +1,50 @@
+.status-form .answer {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  align-items: baseline;
+  margin-top: 10px;
+}
+
+.status-form .answer button {
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 1px solid var(--line);
+}
+
+.status-form .answer button.set {
+  color: var(--text);
+}
+
+.status-form .answer .problem {
+  grid-column: 2;
+}
+
+.status-form .long-text {
+  margin-top: 14px;
+}
+
+.status-form .long-text .editor {
+  margin-top: 4px;
+}
+
+.status-form .discard {
+  margin-right: auto;
+}
+
+.status-form .optional h2 {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The heading comes first when nothing is required. */
+.status-form h1 + .optional h2 {
+  margin-top: 6px;
+  padding-top: 0;
+  border-top: 0;
+}

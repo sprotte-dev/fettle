@@ -1,16 +1,22 @@
 //! Syncs with a simulated Jira whose issues change between the syncs.
 
+mod blocked;
 mod changes;
 mod create;
 mod fake_jira;
 mod fields;
 mod files;
 mod filters;
+mod flagging;
 mod inbox;
 mod list_fields;
 mod lists;
+mod own_comments;
+mod releases;
 mod setup;
+mod several;
 mod status;
+mod watching;
 
 use fake_jira::{FakeIssue, FakeJira, SAM, Setup, mine};
 use fettle_core::{
@@ -40,6 +46,11 @@ async fn sync(syncer: &mut Syncer) -> Changed {
     syncer.begin_round();
     syncer.sync().await.unwrap();
     syncer.take_changed()
+}
+
+/// A change that did not get through waits for a while. After a restart, Fettle tries it at once.
+async fn restart_and_sync(setup: &Setup) {
+    setup.syncer().sync().await.unwrap();
 }
 
 #[tokio::test]

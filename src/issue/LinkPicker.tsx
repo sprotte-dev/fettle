@@ -1,20 +1,11 @@
 import { useState } from "react";
-import {
-  addLink,
-  findInJira,
-  linkTypes,
-  openIssue,
-  searchIssues,
-  type Issue,
-  type Link,
-} from "../backend";
+import { addLink, linkTypes, openIssue, type Issue, type Link } from "../backend";
 import { Picker, type Choice } from "../shared/Picker";
-import { useChoices, useChoosing, useIssueChoices } from "../shared/pickers";
+import { useChoices, useChoosing } from "../shared/pickers";
 import type { Anchor } from "../shared/Popover";
 import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
-import { SHORTEST_QUERY, useJira } from "../shared/useJira";
-import { findKey } from "../shell/jira";
+import { useIssueSearch } from "./useIssueSearch";
 
 interface Props {
   issue: Issue;
@@ -62,23 +53,15 @@ export function LinkPicker(props: Props) {
   );
 }
 
-/** Finds saved issues first and then those that only Jira has, like the search does. */
 function OtherIssuePicker(props: Props & { relation: Relation }) {
   const { issue, links, anchor, relation, onClose } = props;
   const account = useAccount();
   const { error, isBusy, run, clearError } = useChoosing(onClose);
   const [query, setQuery] = useState("");
-  const key = findKey(query, []);
-  // Nothing contains a whole link.
-  const text = key && query.includes("://") ? key : query.trim();
-  const { shown, error: searchError } = useIssueChoices(query, () => searchIssues(text));
-  const jira = useJira(text, findInJira);
+  const { key, issues: all, ...search } = useIssueSearch(query);
 
   const linked = links.filter((link) => link.relation === relation.name);
   const excluded = new Set([issue.id, ...linked.map((link) => link.issue.id)]);
-  const saved = shown?.issues ?? [];
-  const isSaved = ({ id }: Issue) => saved.some((other) => other.id === id);
-  const all = [...saved, ...(jira?.found ?? []).filter((other) => !isSaved(other))];
 
   const choices: Choice<{ key: string; id?: string }>[] = all
     .filter(({ id }) => !excluded.has(id))
@@ -91,8 +74,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
   // Jira finds words, but no keys.
   const isKnown = [issue, ...all].some((other) => other.key === key);
   if (key && !isKnown) choices.push({ id: key, label: key, hint: "From Jira", value: { key } });
-  const isSearching = text.length >= SHORTEST_QUERY && !jira;
-  const isLoaded = shown !== undefined && (choices.length > 0 || !isSearching);
+  const isLoaded = !search.isLoading && (choices.length > 0 || !search.isAskingJira);
 
   async function link(other: { key: string; id?: string }, isOpen: () => boolean) {
     const { typeId, isInward } = relation;
@@ -115,12 +97,11 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
         clearError();
         setQuery(query);
       }}
-      error={searchError ?? error ?? (choices.length === 0 ? jira?.error : undefined)}
+      error={search.error ?? error ?? (choices.length === 0 ? search.jiraError : undefined)}
       empty="No other issue is saved. Type to search all of Jira"
       isBusy={isBusy}
       onChoose={(other) => {
-        // The results may still belong to what was typed before.
-        if (shown?.query === query) void run((isOpen) => link(other, isOpen));
+        if (search.isCurrent) void run((isOpen) => link(other, isOpen));
       }}
       onClose={onClose}
     />

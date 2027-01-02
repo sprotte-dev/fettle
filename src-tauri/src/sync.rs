@@ -2,6 +2,7 @@
 
 use std::{
     convert::Infallible,
+    panic::AssertUnwindSafe,
     sync::OnceLock,
     time::{Duration, Instant},
 };
@@ -10,6 +11,7 @@ use fettle_core::{
     credentials::{Credentials, CredentialsError, Keychain},
     jira::{JiraClient, JiraError},
     list::ListId,
+    log,
     store::Changed,
     sync::{
         LONGEST_WAIT, SYNC_INTERVAL, SyncError, Syncer,
@@ -18,7 +20,8 @@ use fettle_core::{
         wait_before_next_sync,
     },
 };
-use jiff::Timestamp;
+use futures_util::FutureExt;
+use jiff::{Timestamp, civil::Date};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::{
@@ -26,7 +29,7 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::{LocalStore, commands::files::Files, notifications};
+use crate::{LocalStore, UNEXPECTED, commands::files::Files, notifications};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -42,8 +45,8 @@ pub struct SyncStatus {
 #[derive(Clone, Serialize)]
 struct SyncEvent {
     status: SyncStatus,
-    /// What the window has to load again.
-    changed: Changed,
+    /// What the window has to load again. Everything without it.
+    changed: Option<Changed>,
 }
 
 /// The login that Fettle uses, without the token.
@@ -53,6 +56,8 @@ pub struct Session {
     pub login: LoginState,
     pub site: Option<String>,
     pub email: Option<String>,
+    /// The last day of the token, if the user has said it.
+    pub token_expires: Option<Date>,
     /// Jira does not accept the login any more.
     pub is_rejected: bool,
 }
@@ -86,10 +91,12 @@ pub struct Background {
     status: watch::Sender<SyncStatus>,
     focus: watch::Sender<()>,
     edits: watch::Sender<()>,
-    creations: watch::Sender<()>,
+    comparisons: watch::Sender<()>,
     /// The lists on screen. A dashboard has several.
     visible: watch::Sender<Vec<ListId>>,
     login: watch::Sender<Option<Login>>,
+    /// The saved token. Unlike `login`, it is there before the first sync and after Jira rejects it.
+    token: watch::Sender<Option<String>>,
 }
 
 impl Background {
@@ -103,10 +110,10 @@ impl Background {
         self.edits.send_replace(());
     }
 
-    /// Compares the visible lists with Jira right away, because only Jira knows whether the new
-    /// issue is on the board.
-    pub fn issue_created(&self) {
-        self.creations.send_replace(());
+    /// Compares the visible lists with Jira right away, because only Jira knows which of them a new
+    /// issue or a changed release has an effect on.
+    pub fn compare_lists(&self) {
+        self.comparisons.send_replace(());
     }
 
     /// Loads these lists before all others.
@@ -118,6 +125,10 @@ impl Background {
         });
     }
 
+    pub fn is_visible(&self, list: &ListId) -> bool {
+        self.visible.borrow().contains(list)
+    }
+
     /// Loads the lists soon that the user has just chosen.
     pub fn lists_chosen(&self) {
         self.visible.send_modify(|_| {});
@@ -125,8 +136,10 @@ impl Background {
 
     #[cfg(debug_assertions)]
     pub fn show_demo(&self) {
-        self.session
-            .send_modify(|session| session.login = LoginState::Demo);
+        self.session.send_modify(|session| {
+            session.login = LoginState::Demo;
+            session.site = Some(fettle_core::demo::SITE.into());
+        });
     }
 
     pub fn session(&self) -> Session {
@@ -140,7 +153,7 @@ impl Background {
         let (done, result) = oneshot::channel();
         let switches = self.switches.get().ok_or(STOPPED)?;
         switches.send(Switch { login, done }).map_err(|_| STOPPED)?;
-        result.await.map_err(|_| STOPPED)?
+        result.await.map_err(|_| UNEXPECTED)?
     }
 
     /// For requests that cannot wait for the sync.
@@ -150,6 +163,11 @@ impl Background {
             let error = self.status.borrow().error.clone();
             error.unwrap_or_else(|| "Fettle is still connecting to Jira.".to_owned())
         })
+    }
+
+    /// Whether this is the token that Fettle has now.
+    pub fn uses_token(&self, token: &str) -> bool {
+        self.token.borrow().as_deref() == Some(token.trim())
     }
 
     pub fn login_for_account(&self, store: &LocalStore, account: &str) -> Result<Login, String> {
@@ -190,26 +208,82 @@ pub fn start(app: AppHandle) {
         let mut signals = Signals {
             focus: background.focus.subscribe(),
             edits: background.edits.subscribe(),
-            creations: background.creations.subscribe(),
+            comparisons: background.comparisons.subscribe(),
             visible: background.visible.subscribe(),
         };
         // A database that cannot be opened is reported below.
-        if let Ok(last_sync) = crate::open_store().and_then(|store| store.last_sync()) {
+        if let Ok(last_sync) = app.state::<LocalStore>().with(|store| store.last_sync()) {
             background
                 .status
                 .send_modify(|status| status.last_sync = last_sync);
         }
 
+        let mut panics = 0;
         loop {
-            // Stopping the sync halfway is like losing the connection. A change that is on its way
-            // counts as not confirmed, and the next sync with its account finds out.
-            let Switch { login, done } = tokio::select! {
-                biased;
-                Some(switch) = switches.recv() => switch,
-                never = keep_in_sync(&app, &mut signals) => match never {},
-            };
-            // The window can be gone by now.
-            let _ = done.send(switch_login(&app, login).await);
+            let work = sync_until_switch(&app, &mut switches, &mut signals, panics);
+            if AssertUnwindSafe(work).catch_unwind().await.is_ok() {
+                panics = 0;
+            } else {
+                panics = panics.saturating_add(1);
+                show_panic(&app);
+            }
+        }
+    });
+}
+
+/// Syncs until the user changes the login, and changes it. `panics` counts how often this has failed
+/// since the last switch.
+async fn sync_until_switch(
+    app: &AppHandle,
+    switches: &mut mpsc::UnboundedReceiver<Switch>,
+    signals: &mut Signals,
+    panics: u32,
+) {
+    let sync = async {
+        wait_after_panics(panics, &mut signals.focus).await;
+        keep_in_sync(app, signals).await
+    };
+    // Stopping the sync halfway is like losing the connection. A change that is on its way counts as
+    // not confirmed, and the next sync with its account finds out.
+    let Switch { login, done } = tokio::select! {
+        biased;
+        Some(switch) = switches.recv() => switch,
+        never = sync => match never {},
+    };
+    // The window can be gone by now.
+    let _ = done.send(switch_login(app, login).await);
+}
+
+/// Waits longer after every panic, because the next try can end the same way. Like after any failed
+/// sync, the user can ask for it earlier.
+async fn wait_after_panics(panics: u32, focus: &mut watch::Receiver<()>) {
+    if panics == 0 {
+        return;
+    }
+    focus.mark_unchanged();
+    let next_focus = async {
+        sleep(SHORTEST_WAIT).await;
+        focus.changed().await
+    };
+    tokio::select! {
+        () = sleep(SYNC_INTERVAL.saturating_mul(panics).min(LONGEST_WAIT)) => {}
+        _ = next_focus => {}
+    }
+}
+
+fn show_panic(app: &AppHandle) {
+    log::note("The sync starts again soon");
+    app.state::<Background>().status.send_modify(|status| {
+        status.error =
+            Some("The sync stopped because of an error in Fettle. It starts again soon.".into());
+    });
+    // What the sync had already saved can be anything.
+    emit_event(app, None);
+    notifications::update_badge(app);
+    // Without this, the window would keep waiting for the login.
+    change_session(app, |session| {
+        if session.login == LoginState::Unknown {
+            session.login = LoginState::Failed;
         }
     });
 }
@@ -217,11 +291,13 @@ pub fn start(app: AppHandle) {
 async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<(), String> {
     let background = app.state::<Background>();
     background.login.send_replace(None);
+    let token = login.as_ref().map(|login| login.token().to_owned());
     let session = match &login {
         Some(login) => Session {
             login: LoginState::Keychain,
             site: Some(login.site().to_owned()),
             email: Some(login.email().to_owned()),
+            token_expires: login.token_expires(),
             is_rejected: false,
         },
         None => Session {
@@ -245,12 +321,14 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
     let last_sync = switched
         .await
         .expect("switching the login does not panic")
+        .inspect_err(|error| log::failed("Switching the login", error))
         .map_err(|error| error.to_string())?;
 
     background.status.send_replace(SyncStatus {
         last_sync,
         error: None,
     });
+    background.token.send_replace(token);
     background.session.send_replace(session);
     notifications::remove_all();
     notifications::update_badge(app);
@@ -288,6 +366,7 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
             }
             Ok(None) => {}
             Err(error) => {
+                log::failed("Reading the login", &error);
                 publish(app, None, Changed::default(), Some(&error));
                 let login = match error {
                     SyncError::Credentials(
@@ -322,6 +401,8 @@ async fn connect(
     }
     let site = JiraClient::new(&credentials).ok().map(|jira| jira.site());
     let is_from_environment = matches!(Credentials::from_environment(), Ok(Some(_)));
+    let token = Some(credentials.token.clone());
+    app.state::<Background>().token.send_replace(token);
     change_session(app, |session| {
         session.login = if is_from_environment {
             LoginState::Environment
@@ -330,6 +411,7 @@ async fn connect(
         };
         session.site = site;
         session.email = Some(credentials.email.clone());
+        session.token_expires = credentials.token_expires;
     });
     Ok(Some((credentials, syncer)))
 }
@@ -352,7 +434,7 @@ fn can_connect(
 struct Signals {
     focus: watch::Receiver<()>,
     edits: watch::Receiver<()>,
-    creations: watch::Receiver<()>,
+    comparisons: watch::Receiver<()>,
     visible: watch::Receiver<Vec<ListId>>,
 }
 
@@ -366,11 +448,13 @@ async fn sync_until_login_ends(
     let mut failures = 0;
     let mut next_round = Instant::now();
     let mut needs_sync = true;
+    let window = app.clone();
+    syncer.on_progress(move |changed| notify(&window, changed));
     loop {
         if Instant::now() >= next_round {
             // The round that starts now covers everything that happened before.
             signals.focus.mark_unchanged();
-            signals.creations.mark_unchanged();
+            signals.comparisons.mark_unchanged();
             syncer.begin_round();
             next_round = Instant::now() + SYNC_INTERVAL;
             needs_sync = true;
@@ -413,11 +497,14 @@ async fn sync_until_login_ends(
             sleep(SHORTEST_WAIT).await;
             signals.focus.changed().await
         };
+        // While Jira does not work at all, single changes have to wait as well.
+        let next_attempt = syncer.next_attempt().filter(|_| failures == 0);
+        let next_sync = next_attempt.map_or(next_round, |attempt| attempt.min(next_round));
         tokio::select! {
-            () = sleep_until(next_round.into()) => {}
+            () = sleep_until(next_sync.into()) => {}
             _ = next_focus => next_round = Instant::now(),
             _ = signals.edits.changed() => {}
-            _ = signals.creations.changed() => next_round = Instant::now(),
+            _ = signals.comparisons.changed() => next_round = Instant::now(),
             _ = signals.visible.changed() => needs_sync = failures > 0,
         }
     }
@@ -429,7 +516,9 @@ fn retry_deadline(now: Instant, error: &SyncError, failures: u32) -> Instant {
 }
 
 async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
+    let started = Instant::now();
     let result = syncer.sync().await;
+    log::ended("A sync", started.elapsed(), result.as_ref().err());
     if result.is_ok() {
         let background = app.state::<Background>();
         // The first sync with a login can have switched the account. The window has to know before
@@ -470,21 +559,25 @@ async fn load_lists(
         let result = syncer.load_next(&visible).await;
         match result {
             Ok(_) => notify(app, syncer.take_changed()),
-            Err(ref error) => publish(app, None, syncer.take_changed(), Some(error)),
+            Err(ref error) => {
+                log::failed("Loading the lists", error);
+                publish(app, None, syncer.take_changed(), Some(error));
+            }
         }
         let alerts = syncer.take_alerts();
         if !alerts.is_empty()
             && let Some(login) = syncer.login()
         {
-            notifications::show(login.account(), &alerts);
+            notifications::show(app, login.account(), &alerts);
         }
-        if !result? {
-            people_result(syncer.load_people().await)?;
-            return Ok(true);
-        }
+        let is_done = !result?;
         // Only now, so that lists make progress even when every sync takes long.
-        if Instant::now() >= next_round {
-            return Ok(false);
+        if is_done || Instant::now() >= next_round {
+            let result = people_result(syncer.load_people().await);
+            if let Err(ref error) = result {
+                publish(app, None, syncer.take_changed(), Some(error));
+            }
+            return result.map(|()| is_done);
         }
     }
 }
@@ -534,9 +627,15 @@ fn emit_session(app: &AppHandle) {
 }
 
 fn emit(app: &AppHandle, changed: Changed) {
-    if changed.lists.contains(&ListId::Inbox) {
+    let has_news = changed.lists.contains(&ListId::Inbox);
+    emit_event(app, Some(changed));
+    // The window comes first, because this waits for the system.
+    if has_news {
         notifications::update_badge(app);
     }
+}
+
+fn emit_event(app: &AppHandle, changed: Option<Changed>) {
     let status = app.state::<Background>().status.borrow().clone();
     app.emit("sync", SyncEvent { status, changed })
         .expect("the event is valid JSON");
@@ -552,6 +651,7 @@ mod tests {
             site: "demo".into(),
             email: "me@example.com".into(),
             token: "old".into(),
+            token_expires: None,
         };
         assert!(can_connect(&login, None).unwrap());
         let changed = (login.clone(), LoginEnd::Changed);
@@ -564,6 +664,28 @@ mod tests {
         login.token = "new".into();
         assert!(can_connect(&login, Some(&changed)).unwrap());
         assert!(can_connect(&login, Some(&rejected)).unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_longer_after_every_panic_unless_the_user_returns() {
+        let (user, mut focus) = watch::channel(());
+        let minutes = async |panics, focus: &mut _| {
+            let start = tokio::time::Instant::now();
+            wait_after_panics(panics, focus).await;
+            start.elapsed().as_secs_f64() / 60.0
+        };
+        assert_eq!(minutes(0, &mut focus).await, 0.0);
+        assert_eq!(minutes(1, &mut focus).await, 1.0);
+        assert_eq!(minutes(2, &mut focus).await, 2.0);
+        assert_eq!(minutes(u32::MAX, &mut focus).await, 15.0);
+        // Only what the user does after the panic counts.
+        user.send_replace(());
+        assert_eq!(minutes(2, &mut focus).await, 2.0);
+        let (waited, ()) = tokio::join!(minutes(2, &mut focus), async {
+            sleep(Duration::from_secs(1)).await;
+            user.send_replace(());
+        });
+        assert_eq!(waited, 5.0 / 60.0);
     }
 
     #[test]

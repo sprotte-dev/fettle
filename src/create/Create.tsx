@@ -1,7 +1,13 @@
 import { use, useEffect, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
-import { readIssue, type Creation, type Issue, type ProjectChoice } from "../backend";
+import { readIssue, type Creation, type Issue, type ProjectChoice, type Release } from "../backend";
+import { waitingPictures } from "../editor/pictures";
+import { UploadsContext } from "../issue/uploads";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
+import { DraftsContext } from "../shared/drafts";
+import type { AdfNode } from "../shared/RichText";
+import { useAccount } from "../shared/saved";
+import { addPictures } from "./addPictures";
 import { CreateDialog } from "./CreateDialog";
 import { NewIssueContext } from "./newIssue";
 
@@ -18,6 +24,8 @@ interface Props {
   projects: ProjectChoice[];
   /** The project on the screen. */
   current: ProjectChoice | undefined;
+  /** The release on the screen. */
+  release: Release | undefined;
   onClose: () => void;
 }
 
@@ -25,8 +33,11 @@ interface Props {
  * The dialog for a new issue. This part is always on the screen, because the answer of Jira can
  * arrive after the user has closed the dialog.
  */
-export function Create({ start, projects, current, onClose }: Props) {
+export function Create({ start, projects, current, release, onClose }: Props) {
   const newIssue = use(NewIssueContext);
+  const account = useAccount();
+  const drafts = use(DraftsContext);
+  const uploads = use(UploadsContext);
   const { shell } = useActions();
   const isOpen = useRef(false);
   useLayoutEffect(() => {
@@ -37,8 +48,9 @@ export function Create({ start, projects, current, onClose }: Props) {
   }, [newIssue]);
 
   const tell = (text: string) => shell.tell(Promise.resolve(), text);
+  const fail = (reason: string) => shell.tell(Promise.reject(reason));
 
-  async function follow(work: Promise<Creation | undefined>) {
+  async function follow(work: Promise<Creation | undefined>, description: AdfNode | null) {
     const creation = await work;
     if (creation?.result !== "created") {
       if (!isOpen.current) {
@@ -47,7 +59,20 @@ export function Create({ start, projects, current, onClose }: Props) {
       return;
     }
     const { key, id } = creation;
-    const issue = id && isOpen.current ? await readIssue(id).catch(() => null) : null;
+    const hasPictures = waitingPictures(description).length > 0;
+    const isNeeded = isOpen.current || hasPictures;
+    const issue = id && isNeeded ? await readIssue(id).catch(() => null) : null;
+    const finish =
+      // The project can have customers after all when the form was not there to say so.
+      issue?.hasCustomers === false && hasPictures
+        ? await addPictures(
+            { account, drafts, uploads },
+            issue,
+            description!,
+            // `finish` forgets them.
+            new Map(newIssue.pictures),
+          )
+        : undefined;
     // The user may have closed the dialog and gone on to something else.
     const wasOpen = isOpen.current;
     flushSync(() => {
@@ -55,7 +80,14 @@ export function Create({ start, projects, current, onClose }: Props) {
       onClose();
     });
     if (wasOpen && issue) shell.open(issue, true);
+    if (hasPictures && !finish) {
+      fail(`Created ${key}, but without its pictures. Add them on its page.`);
+      return;
+    }
     tell(id ? `Created ${key}` : `Created ${key}. Fettle could not load it yet.`);
+    if (finish && !(await finish())) {
+      fail(`${key} has no pictures in its description yet. Open it and continue with the text.`);
+    }
   }
 
   return (
@@ -64,6 +96,7 @@ export function Create({ start, projects, current, onClose }: Props) {
         start={start}
         projects={projects}
         current={current}
+        release={release}
         onSent={follow}
         onClose={onClose}
       />

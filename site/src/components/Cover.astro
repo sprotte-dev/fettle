@@ -1,0 +1,31 @@
+---
+import CoverDrawing from "./CoverDrawing.astro";
+import SectionLinks from "./SectionLinks.astro";
+---
+
+<header class="cover" id="cover">
+  <div class="cover-text">
+    <h1>
+      <span class="name">Fettle</span>{" "}
+      <span class="what">A fast, keyboard-driven app for Jira Cloud on Mac and Windows</span>
+    </h1>
+    <p class="lead">
+      Your issues are kept on your computer. Every action takes less than 50 ms, and you can keep
+      working offline.
+    </p>
+    <p class="action">
+      <a class="button" href="https://github.com/sprotte-dev/fettle">
+        View on GitHub
+      </a>
+    </p>
+    <p class="note">
+      Free and open source. You can <a href="#first-use">download it or build it yourself</a>. Needs
+      at least macOS 26 or Windows 10.
+    </p>
+  </div>
+  <CoverDrawing />
+  <nav class="contents" aria-label="Contents">
+    <p>In this manual</p>
+    <SectionLinks />
+  </nav>
+</header>

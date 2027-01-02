@@ -1,0 +1,91 @@
+---
+import Shot from "./Shot.astro";
+---
+
+<section class="faults" id="faults" aria-labelledby="faults-title">
+  <h2 id="faults-title">Faults and remedies</h2>
+  <p class="intro">
+    Changes show at once and reach Jira in the background. Now and then, something gets in the way.
+  </p>
+  <table class="fault-table">
+    <thead>
+      <tr>
+        <th scope="col">Fault</th>
+        <th scope="col">What Fettle does</th>
+        <th scope="col">Remedy</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">There is no connection</th>
+        <td data-label="What Fettle does">
+          Your changes wait on your computer, even after a restart. The sync display counts them, as
+          in Fig. 8.
+        </td>
+        <td data-label="Remedy">
+          None needed. Fettle sends them when you are back online. Only new issues, attachments,
+          links and older comments need a connection.
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">Someone else changed the same field</th>
+        <td data-label="What Fettle does">
+          It does not overwrite their change. It shows what Jira has and tells you, as in Fig. 9.
+        </td>
+        <td data-label="Remedy">Change it anyway, edit your text again, or dismiss the message.</td>
+      </tr>
+      <tr>
+        <th scope="row">Jira refuses a change</th>
+        <td data-label="What Fettle does">It shows what Jira has and explains why.</td>
+        <td data-label="Remedy">
+          Try again, choose the resolution that Jira asks for, or dismiss the message.
+        </td>
+      </tr>
+      <tr>
+        <th scope="row">You create an issue, and Jira's answer gets lost</th>
+        <td data-label="What Fettle does">
+          It says that it does not know whether the issue exists. It never sends it again on its
+          own, so you do not get two.
+        </td>
+        <td data-label="Remedy">Let Fettle look for the issue in Jira.</td>
+      </tr>
+      <tr>
+        <th scope="row">Fettle was closed during an upload</th>
+        <td data-label="What Fettle does">
+          It names the file at the next start, because it may or may not have arrived.
+        </td>
+        <td data-label="Remedy">Look at the issue. Only you can start an upload again.</td>
+      </tr>
+      <tr>
+        <th scope="row">Jira no longer accepts the login</th>
+        <td data-label="What Fettle does">Your saved issues stay available.</td>
+        <td data-label="Remedy">Log in again with a new API token.</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="crops">
+    <figure>
+      <div class="crop crop-offline">
+        <Shot
+          name="offline"
+          alt="The bottom line of Fettle: 1 change waiting. Could not reach example.atlassian.net. Check your internet connection and the site address."
+        />
+      </div>
+      <figcaption>
+        <b>Fig. 8. No connection.</b> One change is waiting, and Fettle says why.
+      </figcaption>
+    </figure>
+    <figure>
+      <div class="crop crop-conflict">
+        <Shot
+          name="conflict"
+          alt="A message at the bottom of Fettle: SHOP-142: Status not changed to Done. Someone else changed the status to In review. Next to it are Change anyway and Dismiss."
+        />
+      </div>
+      <figcaption>
+        <b>Fig. 9. Two people, one field.</b> Someone else has already moved the issue to In review.
+        Fettle asks instead of overwriting that.
+      </figcaption>
+    </figure>
+  </div>
+</section>

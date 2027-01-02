@@ -23,7 +23,7 @@ interface Props {
   count: number;
   onSelect: (index: number) => void;
   /** Can return whether something was chosen from a list that may stay open. */
-  onEnter: (inTab: boolean) => boolean | void;
+  onEnter: (inTab: boolean, withShift: boolean) => boolean | void;
   onClose: () => void;
   /** Above the text field and below the results. */
   header?: ReactNode;
@@ -31,8 +31,11 @@ interface Props {
   children: ReactNode;
 }
 
-/** Lets the text field point screen readers to the selected row. */
-export const rowId = (listId: string, id: string) => `${listId}-${id}`;
+/**
+ * Lets the text field point screen readers to the selected row. A space would end the ID, and a query
+ * has some.
+ */
+export const rowId = (listId: string, id: string) => `${listId}-${id}`.replace(/\s/g, "_");
 
 /** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {
@@ -55,7 +58,7 @@ export function Palette(props: Props) {
     if (isComposing(event.nativeEvent)) return;
     if (event.target instanceof HTMLButtonElement) return;
     if (event.key === "Enter") {
-      const hasChosen = props.onEnter(isForTab(event));
+      const hasChosen = props.onEnter(isForTab(event), event.shiftKey);
       // When the list stays open to choose more, the next text replaces this one.
       if (hasChosen && event.target instanceof HTMLInputElement) event.target.select();
     } else if (event.key === "ArrowDown") {

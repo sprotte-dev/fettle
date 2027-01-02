@@ -104,7 +104,7 @@ const numberOrNothing: AttributeSpec = { default: null, validate: "number|null" 
 const nodes: Record<string, NodeSpec> = {
   doc: {
     content:
-      "(paragraph | heading | list | taskList | blockquote | codeBlock | rule | keptTop | keptNested)+",
+      "(paragraph | heading | list | taskList | blockquote | codeBlock | rule | picture | keptTop | keptNested)+",
     /** Everything about the document except for its content. */
     attrs: { rest: { default: { type: "doc", version: 1 } } },
   },
@@ -151,7 +151,7 @@ const nodes: Record<string, NodeSpec> = {
     ],
   },
   listItem: {
-    content: "(paragraph | list | taskList | codeBlock | keptNested)+",
+    content: "(paragraph | list | taskList | codeBlock | picture | keptNested)+",
     attrs: EXTRA,
     defining: true,
     toDOM: () => ["li", 0],
@@ -181,7 +181,7 @@ const nodes: Record<string, NodeSpec> = {
     ],
   },
   blockquote: {
-    content: "(paragraph | list | codeBlock | keptNested)+",
+    content: "(paragraph | list | codeBlock | picture | keptNested)+",
     attrs: EXTRA,
     defining: true,
     toDOM: () => ["blockquote", 0],
@@ -212,6 +212,8 @@ const nodes: Record<string, NodeSpec> = {
   /** Only allowed where it was, because Jira would refuse a table in a list, for example. */
   keptTop: kept("keptTop", false),
   keptNested: kept("keptNested", false),
+  /** What the user has added here. Unlike a kept one, it is allowed wherever Jira allows pictures. */
+  picture: kept("picture", false),
   text: { group: "inline" },
   hardBreak: {
     group: "inline",

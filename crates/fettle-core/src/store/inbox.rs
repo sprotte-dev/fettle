@@ -1,9 +1,9 @@
 //! What others have done, and whether the user has seen it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError,
@@ -11,10 +11,10 @@ use super::{
     json,
     lists::{account, remove_unused_issues, set_list, set_list_state},
     pictures::save_pictures,
-    queue, read_ids, read_json, save_setting, setting, sync_state,
+    queue, read_ids, save_setting, setting, sync_state,
 };
 use crate::{
-    inbox::{Alert, Event, InboxItem},
+    inbox::{Alert, Event, InboxItem, News},
     issue::IssueDetails,
     list::{ListId, ListState},
 };
@@ -32,6 +32,8 @@ pub(crate) struct InboxUpdate {
     pub events: Vec<(String, Event)>,
     /// When the user has written the latest comment on an issue. They know what was before it.
     pub answered: HashMap<String, Timestamp>,
+    /// New issues that Jira could not send. The next look tries them again.
+    pub failed: BTreeSet<String>,
     pub checked: Timestamp,
     /// Read events from before this time are removed.
     pub oldest: Timestamp,
@@ -53,10 +55,10 @@ impl Store {
         )?;
         let mut rows = query.query([&state.account])?;
         while let Some(row) = rows.next()? {
-            let event = Event {
-                is_read: row.get("is_read")?,
-                ..read_json(row, "event")?
+            let Some(mut event) = read_event(row)? else {
+                continue;
             };
+            event.is_read = row.get("is_read")?;
             events.entry(row.get("issue_id")?).or_default().push(event);
         }
         let unsent = queue::unsent(&snapshot, &state.account)?;
@@ -81,14 +83,20 @@ impl Store {
         Ok(items)
     }
 
-    /// The number of issues with something that the user has not read.
+    /// The number of issues with something in the inbox that the user has not read.
     pub fn unread_issues(&self) -> Result<i64, StoreError> {
-        Ok(self.db.query_row(
-            "SELECT count(DISTINCT issue_id) FROM events JOIN sync USING (account)
+        let mut query = self.db.prepare(
+            "SELECT issue_id, event FROM events JOIN sync USING (account)
              WHERE NOT is_read AND issue_id IN (SELECT id FROM issues)",
-            [],
-            |row| row.get(0),
-        )?)
+        )?;
+        let mut rows = query.query([])?;
+        let mut issues: HashSet<String> = HashSet::new();
+        while let Some(row) = rows.next()? {
+            if read_event(row)?.is_some() {
+                issues.insert(row.get("issue_id")?);
+            }
+        }
+        Ok(issues.len() as i64)
     }
 
     /// Notes that the user has seen these events, or that they want to see them again.
@@ -142,17 +150,21 @@ impl Store {
             .collect();
         let mut changed = Changed::default();
         let mut alerts = Vec::new();
+        // The new comments that the user has answered. If someone has edited one of them after that,
+        // nobody knows whether the user has seen the mention.
+        let mut answered_comments = HashSet::new();
 
         for (issue_id, event) in &update.events {
-            if let Some(comment_id) = event.edited_comment_id()
-                && mentioned_before(&transaction, &account, comment_id)?
-            {
-                continue;
-            }
             let is_answered = update
                 .answered
                 .get(issue_id)
                 .is_some_and(|answered| event.created <= *answered);
+            if let Some(comment_id) = event.edited_comment_id()
+                && (is_answered || !answered_comments.contains(comment_id))
+                && mentioned_before(&transaction, &account, comment_id)?
+            {
+                continue;
+            }
             let is_read = is_first || is_answered;
             let is_new = transaction.execute(
                 "INSERT OR IGNORE INTO events
@@ -171,6 +183,9 @@ impl Store {
                 continue;
             }
             changed.lists.insert(ListId::Inbox);
+            if is_answered && let News::Comment { comment_id, .. } = &event.news {
+                answered_comments.insert(comment_id.as_str());
+            }
             if !is_read
                 && event.news.is_urgent()
                 && let Some(issue) = issues.get(issue_id)
@@ -219,6 +234,7 @@ impl Store {
         )?;
         let state = ListState {
             synced: Some(update.checked),
+            outdated: update.failed.clone(),
             ..Default::default()
         };
         let has_other_issues = set_list(&transaction, &ListId::Inbox, &ids)?;
@@ -236,14 +252,17 @@ impl Store {
         Ok((changed, alerts))
     }
 
-    /// Issues with news that are not saved, for example after a return to this account.
-    pub(crate) fn missing_in_inbox(&self) -> Result<Vec<String>, StoreError> {
-        read_ids(
+    /// Issues with news that are not saved, for example after a return to this account, or that lack
+    /// one of these fields.
+    pub(crate) fn missing_in_inbox(&self, fields: &[String]) -> Result<Vec<String>, StoreError> {
+        let mut ids: Vec<String> = read_ids(
             &self.db,
-            "SELECT DISTINCT issue_id FROM events JOIN sync USING (account)
-             WHERE issue_id NOT IN (SELECT id FROM issues)",
+            "SELECT DISTINCT issue_id FROM events JOIN sync USING (account)",
             [],
-        )
+        )?;
+        let complete = self.complete_ids(&ids, fields, false)?;
+        ids.retain(|id| !complete.contains(id));
+        Ok(ids)
     }
 
     /// Removes the news about issues that Jira does not show the user any more.
@@ -257,15 +276,23 @@ impl Store {
     }
 }
 
+/// `None` when only a newer version of Fettle knows this kind of news. It stays saved for that
+/// version.
+fn read_event(row: &Row) -> rusqlite::Result<Option<Event>> {
+    let text: String = row.get("event")?;
+    Ok(serde_json::from_str(&text).ok())
+}
+
 /// Whether the comment has mentioned the user already when Fettle first saw it.
 fn mentioned_before(db: &Connection, account: &str, comment_id: &str) -> Result<bool, StoreError> {
     let known: Option<Event> = db
         .query_row(
             "SELECT event FROM events WHERE account = ?1 AND id = ?2",
             [account, &format!("comment:{comment_id}")],
-            |row| read_json(row, "event"),
+            read_event,
         )
-        .optional()?;
+        .optional()?
+        .flatten();
     Ok(known.is_some_and(|event| event.news.is_urgent()))
 }
 
@@ -288,7 +315,7 @@ mod tests {
     use jiff::SignedDuration;
 
     use super::*;
-    use crate::{inbox::News, issue::Person, store::SyncState};
+    use crate::{issue::Person, store::SyncState};
 
     #[test]
     fn old_news_disappear_and_unread_ones_later() {
@@ -330,6 +357,7 @@ mod tests {
                     .map(|entry| ("1".into(), event(entry)))
                     .collect(),
                 answered: HashMap::new(),
+                failed: BTreeSet::new(),
                 checked: now,
                 oldest: days_ago(30),
                 oldest_unread: days_ago(90),

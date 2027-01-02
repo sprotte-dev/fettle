@@ -1,5 +1,6 @@
 import type { FilterChoice, ListId, ProjectChoice, SavedFilter, Source } from "../backend";
 import { titleOf } from "../lists/names";
+import { statusOf } from "../releases/release";
 
 /** Where the lists of a dashboard come from. */
 export interface Sources {
@@ -25,7 +26,7 @@ export function findSource(source: Source, sources: Sources): SourceInfo | undef
     if (!savedFilter) return;
     const { list } = savedFilter.view;
     const name = titleOf(list, projects, jiraFilters);
-    const kind = name === undefined ? undefined : `Filter on ${name}`;
+    const kind = name === undefined || list.kind === "query" ? name : `Filter on ${name}`;
     return { source, list, savedFilter, title: savedFilter.name, kind };
   }
   const title = titleOf(source, projects, jiraFilters);
@@ -37,6 +38,7 @@ const KINDS: Partial<Record<ListId["kind"], string>> = {
   filter: "Jira filter",
   project: "Project",
   board: "Board",
+  release: "Release",
 };
 
 /** Everything the user can put on a dashboard, in the order of the sidebar. */
@@ -47,9 +49,13 @@ export function allSources(sources: Sources): SourceInfo[] {
     { kind: "recent" },
     ...sources.filters.map(({ id }) => ({ kind: "saved" as const, id })),
     ...sources.jiraFilters.map(({ id }) => ({ kind: "filter" as const, id })),
-    ...sources.projects.flatMap(({ id, boards }) => [
+    ...sources.projects.flatMap(({ id, boards, releases }) => [
       { kind: "project" as const, id },
       ...boards.map((board) => ({ kind: "board" as const, id: board.id })),
+      // Hardly anything changes in the others, and there can be hundreds of them.
+      ...releases
+        .filter((release) => statusOf(release) === "unreleased")
+        .map((release) => ({ kind: "release" as const, id: release.id })),
     ]),
   ];
   return all.flatMap((source) => findSource(source, sources) ?? []);

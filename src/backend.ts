@@ -1,6 +1,7 @@
 // The interface to the Rust commands. See `src-tauri/src/commands.rs` for the other side.
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow, type Theme } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { Arrangement } from "./lists/arrange";
 import type { Filter } from "./shared/filter";
@@ -63,6 +64,13 @@ export interface Resolution {
   name: string;
 }
 
+export interface Watching {
+  /** Whether the user watches the issue. */
+  isWatching: boolean;
+  /** How many people do, including the user. */
+  count: number;
+}
+
 export interface Issue {
   id: string;
   key: string;
@@ -72,12 +80,21 @@ export interface Issue {
   assignee: Person | null;
   updated: string;
   isMine: boolean;
+  /** Someone has marked it as an impediment in Jira. */
+  isFlagged: boolean;
+  /**
+   * Whether the option for an impediment is chosen, see `flagEdit`. `null` when Jira does not let the
+   * user change it, or when Fettle does not know for certain.
+   */
+  impediment: boolean | null;
   kind: Kind | null;
   labels: string[];
   parent: Parent | null;
   /** A day like "2027-01-31". */
   due: string | null;
   reporter: Person | null;
+  /** Who has written it, which can be someone else. `null` when Fettle does not know. */
+  creator: Person | null;
   created: string | null;
   project: Project | null;
   /**
@@ -87,6 +104,8 @@ export interface Issue {
   isComplete: boolean;
   /** Whether customers can read comments, see `Audience`. `null` when Fettle does not know. */
   hasCustomers: boolean | null;
+  /** `null` when Fettle does not know, or when nobody can watch issues on this site. */
+  watching: Watching | null;
   /**
    * What the fields contain that the user has chosen for lists, by ID. `null` when a field is empty,
    * and missing while it is not loaded. See `valueIn`.
@@ -108,14 +127,29 @@ export interface IssueDetails extends Issue {
   comments: Comment[];
   /** The number of all comments, including those that are not in `comments`. See `allComments`. */
   commentCount: number;
+  ownComments: OwnComments;
   /** `null` when it is not loaded, which is not the same as empty. `loadIssue` loads it. */
   content: Content | null;
+  /**
+   * The first one also has all fields that are in none of them. `null` when they are not loaded.
+   * `loadTabs` loads them.
+   */
+  tabs: FieldTab[] | null;
+}
+
+/** One of the tabs over which Jira's own page of an issue spreads the fields. */
+export interface FieldTab {
+  name: string;
+  /** The IDs of its fields, in the order of Jira. */
+  fields: string[];
 }
 
 /** Everything on the page of an issue that is not text. */
 export interface Content {
   attachments: Attachment[];
   links: Link[];
+  /** `null` until `loadWebLinks` has loaded them once. */
+  webLinks: WebLink[] | null;
   subtasks: LinkedIssue[];
   /** All filled fields that have no place of their own. `null` when they are not loaded. */
   fields: FilledField[] | null;
@@ -124,6 +158,10 @@ export interface Content {
    * loaded, because only `loadIssue` asks.
    */
   form: Form | null;
+  /** `null` when they are not loaded, because only `loadIssue` asks. See `OwnComments`. */
+  rights: CommentRights | null;
+  /** Which attachments Jira allows the user to delete. `null` when it is not loaded. */
+  deletable: "all" | "own" | "none" | null;
 }
 
 /** A field that Fettle only knows by its type, such as one that a team has added. */
@@ -227,6 +265,7 @@ export interface Attachment {
   /** In bytes. */
   size: number;
   author: string | null;
+  authorId: string | null;
   created: string;
   /** Whether the window can show it, see `imageUrl`. */
   isImage: boolean;
@@ -242,6 +281,21 @@ export interface Link {
 }
 
 export type LinkedIssue = Pick<Issue, "id" | "key" | "summary" | "status">;
+
+/** A link to a page outside of Jira. Its texts come from others and can say anything. */
+export interface WebLink {
+  id: string;
+  /** Always `http` or `https`. */
+  url: string;
+  /** The website that it really leads to. */
+  host: string;
+  title: string;
+  summary: string | null;
+  /** What the page has to do with the issue, such as "mentioned in". Only apps say so. */
+  relation: string | null;
+  /** The name of the app that has added it. `null` for a person. */
+  app: string | null;
+}
 
 /** A way to link two issues. */
 export interface LinkType {
@@ -261,6 +315,11 @@ export interface Transition {
   /** What else Jira requires and the issue does not have yet. */
   fields: FormField[];
   /**
+   * What else the user can fill in, as long as the issue does not have it yet. `null` when an older
+   * version of Fettle has saved the transition.
+   */
+  optional: FormField[] | null;
+  /**
    * Jira shows a form whose fields are not known yet. `loadIssue` finds out, after that
    * everything else can be trusted.
    */
@@ -269,13 +328,64 @@ export interface Transition {
 
 export interface Comment {
   id: string;
+  /** The first comment of the thread that this one replies to. `null` when it is no reply. */
+  parentId: string | null;
   author: Person | null;
   created: string;
+  /** `null` until Jira has it. */
+  updated: string | null;
   body: AdfNode;
   /** Jira does not have it yet. */
   isWaiting: boolean;
   /** Only the team can read it, and not the customers of the service project. */
   isInternal: boolean;
+}
+
+/** What Jira allows the user to do with their own comments. */
+export interface CommentRights {
+  canEdit: boolean;
+  canDelete: boolean;
+}
+
+export interface OwnComments extends CommentRights {
+  /** The author to look for. */
+  userId: string;
+  /**
+   * What Jira does not have yet. `comments` has it already, but those that `allComments` returns do
+   * not.
+   */
+  edits: CommentText[];
+}
+
+/** What becomes of a comment that Jira has. */
+export interface CommentText {
+  id: string;
+  /** `null` deletes the comment. */
+  body: AdfNode | null;
+  /** Fettle asks before a text for the team goes into a comment that has become public. */
+  isInternal: boolean;
+}
+
+/** Everything that someone has changed at once. */
+export interface HistoryEntry {
+  id: string;
+  author: Person | null;
+  created: string;
+  items: HistoryItem[];
+}
+
+export interface HistoryItem {
+  /** The name in Jira's history, which can differ from the one of the field, such as "duedate". */
+  field: string;
+  /** `null` when the field had no value. */
+  from: HistoryValue | null;
+  to: HistoryValue | null;
+}
+
+export interface HistoryValue {
+  /** `null` for texts and numbers. A day or a time is only here in a format of its own. */
+  id: string | null;
+  text: string;
 }
 
 /** Who can read a comment in a service project. */
@@ -285,9 +395,11 @@ export interface NewComment {
   body: AdfNode;
   /** When it is missing and there are customers, only the team can read the comment. */
   audience?: Audience;
+  /** The first comment of the thread that this one replies to. */
+  parentId?: string;
 }
 
-/** `resolution` and `fields` are for what the `Transition` requires. */
+/** `resolution` and `fields` are for what the `Transition` asks for. */
 export interface NewStatus extends Status {
   resolution?: Resolution;
   fields?: FilledField[];
@@ -297,6 +409,7 @@ export type Edit =
   | { field: "status"; value: NewStatus }
   | { field: "assignee"; value: Person | null }
   | { field: "comment"; value: NewComment }
+  | { field: "commentText"; value: CommentText }
   | { field: "summary"; value: string }
   | { field: "description"; value: AdfNode | null }
   | { field: "priority"; value: Priority | null }
@@ -304,14 +417,15 @@ export type Edit =
   | { field: "labels"; value: { added: string[]; removed: string[] } }
   | { field: "due"; value: string | null }
   | { field: "parent"; value: Parent | null }
+  | { field: "watching"; value: boolean }
   /** A field that Fettle only knows by its type, or the reporter. `null` empties it. */
   | { field: "field"; value: Field & { value: FieldValue | null } }
   /** The same for a field with several values. Only what the user has changed, like for labels. */
   | { field: "entries"; value: Field & { added: Choice[]; removed: Choice[] } };
 
 /**
- * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm` in
- * `drafts.ts` returns.
+ * "summary", "description", "comment", the ID of a field with a long text, or what `statusForm`,
+ * `replyTo` or `editOf` in `drafts.ts` returns.
  */
 export type DraftField = string;
 
@@ -326,7 +440,12 @@ export interface Draft {
   /** Only for the form of a status, which has no text. */
   status?: NewStatus;
   /**
-   * What the field contained when the user began to write. `null` for a comment. For the form of a
+   * What the issue had in the fields of this form when the user first opened it. Missing when an
+   * older version of Fettle has saved it.
+   */
+  base?: FilledField[];
+  /**
+   * What the field contained when the user began to write. `null` for a new comment. For the form of a
    * status, the rejected change that it started with.
    */
   before: Edit | null;
@@ -345,7 +464,13 @@ export type ListId =
   | { kind: "project"; id: string }
   | { kind: "board"; id: string }
   /** What a filter that is saved in Jira finds, in its own order. */
-  | { kind: "filter"; id: string };
+  | { kind: "filter"; id: string }
+  /** What a JQL query finds, in its own order. The query is the ID, and empty until there is one. */
+  | { kind: "query"; id: string }
+  /** The releases of a project. It has a state but no issues, see `ProjectChoice`. */
+  | { kind: "releases"; id: string }
+  /** Every issue with this fix version, however long ago it was done. */
+  | { kind: "release"; id: string };
 
 export interface ListState {
   /** The last time the whole list was compared with Jira. */
@@ -410,6 +535,42 @@ export interface ProjectChoice extends Project {
   /** Whether the user wants to see it in Fettle. */
   isChosen: boolean;
   boards: Board[];
+  /** In the order of Jira, usually the oldest first. */
+  releases: Release[];
+}
+
+/** What Jira calls a version of a project. */
+export interface Release {
+  id: string;
+  projectId: string;
+  name: string;
+  /** Plain text, empty when there is none. */
+  description: string;
+  /** Like "2027-01-31". */
+  start: string | null;
+  /** The day of the release, or the one that is planned. */
+  date: string | null;
+  isReleased: boolean;
+  /** Archived releases keep whether they were released. */
+  isArchived: boolean;
+  /** How many it has in Jira. */
+  issues: ReleaseIssues;
+}
+
+export interface ReleaseIssues {
+  toDo: number;
+  inProgress: number;
+  done: number;
+}
+
+export type NewRelease = Pick<Release, "name" | "description" | "start" | "date">;
+
+/** What is missing stays as it is. */
+export interface ReleaseChange extends Partial<NewRelease> {
+  isReleased?: boolean;
+  isArchived?: boolean;
+  /** The ID of the release that gets the unresolved issues of a finished one. */
+  moveOpenTo?: string;
 }
 
 /** A filter that is saved in Jira. */
@@ -472,6 +633,8 @@ export interface Session {
     | "demo";
   site: string | null;
   email: string | null;
+  /** The last day of the API token, like "2027-01-31", if the user has said it. */
+  tokenExpires: string | null;
   /** Jira does not accept the login any more. */
   isRejected: boolean;
 }
@@ -506,7 +669,17 @@ export interface Board {
   columns: Column[] | null;
   /** The running sprints of a Scrum board. */
   sprints: Sprint[];
+  /** `null` when Jira shows the board without them. */
+  swimlanes: Swimlanes | null;
 }
+
+/** How Jira divides a board into rows that go across its columns. */
+export type Swimlanes =
+  /** `rest` names the lane for the issues that are in none of the others. */
+  | { by: "queries"; lanes: { id: string; name: string; issueIds: string[] }[]; rest: string }
+  | { by: "assignee"; unassignedFirst: boolean }
+  /** With "story", subtasks are with the issue that they belong to. */
+  | { by: "story" | "epic" | "project" };
 
 export interface Column {
   name: string;
@@ -534,8 +707,13 @@ export interface RejectedChange {
   isConflict: boolean;
   /** Jira only accepts this status together with a resolution or fields, see `Transition`. */
   isIncomplete: boolean;
-  /** Jira has the comment already, but without its formatting. Another one would repeat it. */
+  /**
+   * Jira has the comment already, but without its formatting, or may have it. Another one could
+   * repeat it.
+   */
   hasArrived: boolean;
+  /** What someone else has made of the comment that the user wanted to change. */
+  inJira?: Extract<Edit, { field: "commentText" }>;
 }
 
 export interface Changes {
@@ -574,6 +752,8 @@ export interface CreateForm {
   unsupported: string[];
   /** Has to be sent along with the issue. */
   needsReporter: boolean;
+  /** Whether customers can see the issues of the project. `null` when Jira does not tell. */
+  hasCustomers: boolean | null;
 }
 
 /** Leave out what is not on the form. */
@@ -610,19 +790,19 @@ export interface SyncStatus {
 
 export interface SyncEvent {
   status: SyncStatus;
-  /** What is different in the database now. */
+  /** What is different in the database now. `null` when it could be anything. */
   changed: {
     /** The IDs of issues that are new, different, or no longer saved. */
     issues: string[];
     /** Lists with other issues, another state, or one of the changed issues. */
     lists: ListId[];
-    /** Whether the projects, boards, filters or fields to choose from are different. */
+    /** Whether the projects, boards, releases, filters or fields to choose from are different. */
     projects: boolean;
-  };
+  } | null;
 }
 
 /**
- * Boards and Jira filters keep Jira's order. Recent starts with the last issue opened.
+ * Boards, Jira filters and queries keep Jira's order. Recent starts with the last issue opened.
  * Other lists start with the last issue updated.
  */
 export const readList = (list: ListId) => invoke<IssueList>("read_list", { list });
@@ -653,14 +833,32 @@ export interface Click {
 /** Calls `handle` when `takeClick` has something. Resolves to a function that stops it. */
 export const onNotification = (handle: () => void) => listen("notification", handle);
 
-/** All projects of the site with their boards, by name. */
+/** All projects of the site with their boards and releases, by name. */
 export const listProjects = () => invoke<ProjectChoice[]>("list_projects");
 
 export const chooseProject = (id: string, isChosen: boolean) =>
   invoke<void>("choose_project", { id, isChosen });
 
+/** Like everything that changes releases, this needs a connection. */
+export const createRelease = (account: string, projectId: string, release: NewRelease) =>
+  invoke<void>("create_release", { account, projectId, release });
+
+export const changeRelease = (account: string, id: string, change: ReleaseChange) =>
+  invoke<void>("change_release", { account, id, change });
+
+/** Its issues get the other release instead, or none. */
+export const deleteRelease = (account: string, id: string, moveTo?: string) =>
+  invoke<void>("delete_release", { account, id, moveTo });
+
+/** How many issues `moveOpenTo` would move. */
+export const countUnresolved = (account: string, id: string) =>
+  invoke<number>("count_unresolved", { account, id });
+
 /** All fields of the site that lists can show, by name. */
 export const listFields = () => invoke<ListField[]>("list_fields");
+
+/** Whether people can watch the issues of this site. */
+export const hasWatching = () => invoke<boolean>("has_watching");
 
 /** Shows a field in lists and on boards, or removes it. */
 export const chooseField = (id: string, isChosen: boolean) =>
@@ -668,6 +866,9 @@ export const chooseField = (id: string, isChosen: boolean) =>
 
 /** The favourites from Jira and the chosen filters, by name. */
 export const listFilters = () => invoke<FilterChoice[]>("list_filters");
+
+/** Fails when Jira cannot answer the query, and says why. Needs a connection. */
+export const checkQuery = (jql: string) => invoke<void>("check_query", { jql });
 
 /** Searches the names of all filters in Jira that the user can see. Needs a connection. */
 export const findFilters = (query: string) => invoke<FilterChoice[]>("find_filters", { query });
@@ -697,8 +898,9 @@ export const saveDashboards = (account: string, dashboards: Dashboard[]) =>
  */
 export const readBoard = (list: ListId) => invoke<Board | null>("read_board", { list });
 
-/** Searches all of Jira. Needs a connection. */
-export const findInJira = (query: string) => invoke<Issue[]>("find_in_jira", { query });
+/** Searches all of Jira, or the texts of one project. Needs a connection. */
+export const findInJira = (query: string, projectId?: string) =>
+  invoke<Issue[]>("find_in_jira", { query, projectId });
 
 /** Finds an issue by its key or a link to it, saves it and returns its ID. */
 export const openIssue = (keyOrLink: string) => invoke<string>("open_issue", { keyOrLink });
@@ -709,11 +911,54 @@ export const readIssue = (id: string) => invoke<IssueDetails | null>("read_issue
 /** The issue as in a list, without its details. */
 export const readIssueRow = (id: string) => invoke<Issue | null>("read_issue_row", { id });
 
+/**
+ * Several issues as lists show them, in no particular order. Those that are not saved any more are
+ * missing. With a field, `others` has its value as well, unless only Jira knows it.
+ */
+export const readIssueRows = (ids: string[], fieldId?: string) =>
+  invoke<Issue[]>("read_issue_rows", { ids, fieldId });
+
+/** The same from Jira, which takes one request for up to 100 issues. */
+export const findIssueRows = (ids: string[], fieldId: string) =>
+  invoke<Issue[]>("find_issue_rows", { ids, fieldId });
+
+/** Issues in which the user can change the same fields. */
+export interface FormGroup {
+  issueIds: string[];
+  /** Empty when Jira lets the user change nothing. `null` until Fettle has loaded one of them. */
+  fields: FormField[] | null;
+}
+
+export const formsOf = (ids: string[]) => invoke<FormGroup[]>("forms_of", { ids });
+
+/** Without the optional fields. Issues of the same project and type share what an ID asks for. */
+export interface StatusWay extends Transition {
+  id: string;
+}
+
+/** How the status of an issue can change. `null` until Fettle has loaded it. */
+export interface StatusChanges {
+  issueId: string;
+  transitions: StatusWay[] | null;
+}
+
+/** Issues that are not saved any more are missing. */
+export const transitionsOf = (ids: string[]) => invoke<StatusChanges[]>("transitions_of", { ids });
+
+/** Loads them from Jira, which takes one request for up to 100 issues. */
+export const loadTransitions = (ids: string[]) => invoke<void>("load_transitions", { ids });
+
 /** Loads what is missing or outdated from Jira. `readIssue` has it afterwards. */
 export const loadIssue = (id: string) => invoke<void>("load_issue", { id });
 
+/** Asks Jira once for every project and type which tabs its own page has for the fields. */
+export const loadTabs = (id: string) => invoke<void>("load_tabs", { id });
+
 /** All comments, oldest first. Needs a connection. */
 export const allComments = (id: string) => invoke<Comment[]>("all_comments", { id });
+
+/** What was changed since someone has created the issue, oldest first. Needs a connection. */
+export const issueHistory = (id: string) => invoke<HistoryEntry[]>("issue_history", { id });
 
 /** An image of the issue: an attachment, or a file in a text. */
 export type ImageSource = { attachment: string; small?: "" } | { media: string; name: string };
@@ -725,11 +970,21 @@ const fileUrl = (query: Record<string, string>) =>
 export const pictureUrl = (personId: string) => fileUrl({ person: personId });
 
 /**
- * The address of an image, which only works in an `img`. It fails when the image is not there or
- * when it is not certain which one is meant.
+ * The address of an image for an `img`, or of an attached PDF file for an `iframe`. It fails when the
+ * file is not there or when it is not certain which one is meant.
  */
 export const imageUrl = (account: string, issueId: string, image: ImageSource) =>
   fileUrl({ account, issue: issueId, ...image });
+
+export type Preview =
+  | { kind: "pdf" }
+  | { kind: "text"; text: string }
+  | { kind: "tooLarge" }
+  | { kind: "unknown" };
+
+/** Finds out how the window can show a file that is not an image. Needs a connection at first. */
+export const previewAttachment = (account: string, issueId: string, id: string) =>
+  invoke<Preview>("preview_attachment", { account, issueId, id });
 
 /**
  * Opens a file with its default app. Resolves to `false` when it could be a program, which is only
@@ -741,6 +996,13 @@ export const openAttachment = (account: string, issueId: string, id: string) =>
 /** Saves a file in the Downloads folder. */
 export const saveAttachment = (account: string, issueId: string, id: string) =>
   invoke<string>("save_attachment", { account, issueId, id });
+
+/**
+ * Deletes a file in Jira, where nobody can bring it back, and on this computer. Resolves to `false`
+ * when another app has it open, so that its copy only goes later. Needs a connection.
+ */
+export const deleteAttachment = (account: string, issueId: string, id: string) =>
+  invoke<boolean>("delete_attachment", { account, issueId, id });
 
 /** Large files go to Rust in parts, so that they never have to fit into memory. */
 const UPLOAD_PART = 4 * 1024 * 1024;
@@ -777,10 +1039,39 @@ export async function uploadFile(
   return invoke<UploadOutcome>("finish_upload", { id, onProgress: progress });
 }
 
+/**
+ * Finds an attachment by a name that no other one has. `null` when Jira does not have it. `mediaId` is
+ * `null` when Jira does not tell how texts refer to it.
+ */
+export const findAttachedPicture = (account: string, issueId: string, name: string) =>
+  invoke<{ id: string; mediaId: string | null } | null>("find_attached_picture", {
+    account,
+    issueId,
+    name,
+  });
+
 const readPart = (part: Blob) =>
   part.arrayBuffer().catch(() => {
     throw "Fettle cannot read the file. It may have been moved or changed.";
   });
+
+/** Loads the links to other websites. `readIssue` has them afterwards. Needs a connection. */
+export const loadWebLinks = (id: string) => invoke<void>("load_web_links", { id });
+
+/**
+ * Adds a link to a website. `mark` has to be the same when the user tries again, so that the link is
+ * only there once. `isCorrected` says that it is not the same link as in the last try. Needs a
+ * connection, like removing one.
+ */
+export const addWebLink = (
+  account: string,
+  issueId: string,
+  link: Pick<WebLink, "url" | "title"> & { mark: string; isCorrected: boolean },
+) => invoke<void>("add_web_link", { account, issueId, link });
+
+/** Rejects when the link is not like this any more. */
+export const removeWebLink = (account: string, issueId: string, link: WebLink) =>
+  invoke<void>("remove_web_link", { account, issueId, link });
 
 /** Every way to link two issues on this site. Needs a connection. */
 export const linkTypes = () => invoke<LinkType[]>("link_types");
@@ -859,6 +1150,24 @@ export const listChanges = () => invoke<Changes>("list_changes");
 export const changeIssue = (account: string, id: string, edit: Edit, before?: Edit) =>
   invoke<void>("change_issue", { account, id, edit, before });
 
+export interface IssueEdit {
+  id: string;
+  edit: Edit;
+  before?: Edit;
+}
+
+/** Like `changeIssue` for several issues. Either all of them change or none. */
+export const changeSeveralIssues = (account: string, edits: IssueEdit[]) =>
+  invoke<void>("change_several_issues", { account, edits });
+
+/** Keeps these issues, even if the user's own changes take them out of every list. */
+export const saveSelectedIssues = (account: string, ids: string[]) =>
+  invoke<void>("save_selected_issues", { account, ids });
+
+/** The edit that flags an issue as an impediment, or takes the flag away. */
+export const flagEdit = (id: string, isFlagged: boolean) =>
+  invoke<Edit>("flag_edit", { id, isFlagged });
+
 /** The fields of the issue with an unfinished text, whether or not the issue still has them. */
 export const unfinishedFields = (account: string, id: string) =>
   invoke<DraftField[]>("unfinished_fields", { account, id });
@@ -872,6 +1181,12 @@ export const saveDraft = (account: string, id: string, field: DraftField, draft:
 
 /** Tries a rejected change again, on top of what Jira has now. */
 export const retryChange = (id: number) => invoke<void>("retry_change", { id });
+
+/** Like `retryChange` for several changes. Either all of them wait again or none. */
+export const retryChanges = (ids: number[]) => invoke<void>("retry_changes", { ids });
+
+/** Fails while another change to the same text waits, which editing this one would replace. */
+export const expectEditable = (id: number) => invoke<void>("expect_editable", { id });
 
 /** Forgets a rejected change. */
 export const discardChange = (id: number) => invoke<void>("discard_change", { id });
@@ -958,11 +1273,19 @@ export const readSession = () => invoke<Session>("read_session");
 export const onSession = (handle: () => void) => listen("session", handle);
 
 /**
+ * Asks whether there is such a Jira site and returns its address. Rejects with a `LoginProblem`.
+ */
+export const checkSite = (site: string) => invoke<string>("check_site", { site });
+
+/** Whether Fettle already uses this token. */
+export const usesToken = (token: string) => invoke<boolean>("uses_token", { token });
+
+/**
  * Asks Jira whether the login works and keeps it ready for `logIn`. Returns how many unsent changes
  * would stay behind with the current account. Rejects with a `LoginProblem`.
  */
-export const checkLogin = (site: string, email: string, token: string) =>
-  invoke<number>("check_login", { site, email, token });
+export const checkLogin = (site: string, email: string, token: string, tokenExpires: string) =>
+  invoke<number>("check_login", { site, email, token, tokenExpires });
 
 /** Forgets the login that `checkLogin` keeps ready. */
 export const forgetLogin = () => invoke<void>("forget_login");
@@ -978,6 +1301,17 @@ export const createToken = () =>
 
 export const about = () => invoke<About>("about");
 
+/**
+ * Whether Fettle opens when the user logs in to the computer. "blocked" means that they have turned
+ * it off in the settings of the system, and `null` that this Fettle is not installed.
+ */
+export type Autostart = "on" | "off" | "blocked" | null;
+
+export const readAutostart = () => invoke<Autostart>("read_autostart");
+
+/** Returns what it is afterwards. */
+export const setAutostart = (isOn: boolean) => invoke<Autostart>("set_autostart", { isOn });
+
 /** Asks GitHub for a newer version of Fettle. */
 export const findUpdate = () => invoke<NewVersion | null>("find_update");
 
@@ -988,10 +1322,34 @@ export const downloadUpdate = (version: string, onProgress: (percentage: number)
 /** Replaces Fettle with the downloaded version and restarts it. Only comes back if that fails. */
 export const installUpdate = (version: string) => invoke<void>("install_update", { version });
 
+/** What the user can add to a report about a problem: the version, the system and the log. */
+export const readDiagnostics = () => invoke<string>("read_diagnostics");
+
+/** Opens an empty form in the browser. */
+export const openReport = () =>
+  openUrl("https://github.com/sprotte-dev/fettle/issues/new?template=problem.yml");
+
+/** An error without its text, which could quote an issue. */
+export interface WindowError {
+  /** Where it has happened. "background" shows nothing. */
+  part: "list" | "issue" | "window" | "background";
+  /** The log only takes those that browsers use. */
+  name: string;
+  /** The number of an error that comes from React. */
+  react: number | null;
+  /** The file, line and column of the code. The log only takes files of Fettle. */
+  places: [string, number, number][];
+}
+
+export const logWindowError = (error: WindowError) => invoke<void>("log_window_error", { error });
+
 export const openDownloads = () => openUrl("https://github.com/sprotte-dev/fettle/releases/latest");
 
 /** Calls `handle` for "Settings" in the menu of the app. Resolves to a function that stops it. */
 export const onSettings = (handle: () => void) => listen("settings", handle);
+
+/** Of the title bar. `null` follows the system. */
+export const showTheme = (theme: Theme | null) => getCurrentWindow().setTheme(theme);
 
 export const syncStatus = () => invoke<SyncStatus>("sync_status");
 

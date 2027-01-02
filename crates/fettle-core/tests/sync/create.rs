@@ -11,7 +11,7 @@ use fettle_core::{
 use serde_json::json;
 
 use crate::{
-    fake_jira::{FakeJira, PROJECT, Setup, me, mine, sam},
+    fake_jira::{FakeJira, PROJECT, Setup, me, mine, release, sam},
     lists::{self, project as project_list},
 };
 
@@ -138,6 +138,23 @@ async fn finds_out_what_jira_asks_for() {
     assert_eq!(form.options["customfield_3"][0].choice.name, "Option 1");
     assert_eq!(form.priorities[0].name, "High");
     assert!(form.needs_reporter);
+}
+
+#[tokio::test]
+async fn knows_whether_customers_can_see_a_new_issue() {
+    for (project_type, expected) in [
+        (None, None),
+        (Some("software"), Some(false)),
+        (Some("service_desk"), Some(true)),
+    ] {
+        let jira = FakeJira {
+            project_type,
+            ..FakeJira::default()
+        };
+        let (_setup, _, login) = connected(jira).await;
+        let form = login.create_form("10", "1").await.unwrap();
+        assert_eq!(form.has_customers, expected);
+    }
 }
 
 #[tokio::test]
@@ -304,6 +321,45 @@ async fn a_new_issue_is_saved_at_once_and_stays_in_its_lists() {
     for list in [ListId::Mine, project_list()] {
         assert_eq!(ids(&setup, &list), ["1", "2"]);
     }
+}
+
+#[tokio::test]
+async fn a_new_issue_appears_in_its_release_at_once() {
+    let (setup, mut syncer, login) = connected(FakeJira {
+        releases: vec![release(1, "Winter"), release(2, "Spring")],
+        custom_fields: vec![("fixVersions", "Fix versions", "multiversion")],
+        ..Default::default()
+    })
+    .await;
+    let list = |id: &str| ListId::Release(id.into());
+    for id in ["1", "2"] {
+        lists::load_all(&mut syncer, Some(&list(id))).await;
+    }
+    let winter = Choice {
+        id: "1".into(),
+        name: "Winter".into(),
+    };
+    let new = NewIssue {
+        fields: vec![FilledField {
+            field: Field {
+                id: "fixVersions".into(),
+                name: "Fix versions".into(),
+                kind: FieldType::Versions,
+            },
+            value: FieldValue::Choices(vec![winter]),
+        }],
+        ..new_issue()
+    };
+
+    create(&setup, &login, &new).await;
+
+    assert_eq!(ids(&setup, &list("1")), ["1"]);
+    assert!(ids(&setup, &list("2")).is_empty());
+
+    // The search does not know the new issue yet.
+    setup.change(|jira| jira.outdated = Some(Vec::new()));
+    round(&mut syncer, Some(&list("1"))).await;
+    assert_eq!(ids(&setup, &list("1")), ["1"]);
 }
 
 #[tokio::test]
@@ -556,6 +612,37 @@ async fn an_issue_that_cannot_be_loaded_still_counts_as_created() {
 
     let key = "DEMO-1".into();
     assert_eq!(creation, Creation::Created { key, id: None });
+    assert_eq!(attempt(&setup), None);
+}
+
+#[tokio::test]
+async fn an_issue_that_still_gets_pictures_is_lost_until_it_can_be_loaded() {
+    let (setup, _, login) = connected(FakeJira {
+        breaks_after_change: true,
+        ..Default::default()
+    })
+    .await;
+    let new = new_issue();
+    let begun = begin(&setup, &login, &new);
+
+    let answer = login.create(&new, &begun).await.unwrap().expect_issue();
+    let Creation::Unknown { reason } = save(&setup, answer) else {
+        panic!("expected a lost issue");
+    };
+    assert!(reason.contains("DEMO-1"), "{reason}");
+    let open = attempt(&setup).unwrap();
+    assert_eq!(open.mark, begun.mark);
+    assert!(login.create_again(&new, &open).await.is_err());
+
+    // Jira has confirmed the issue, so it is not sent again while the search does not know it.
+    setup.change(|jira| {
+        jira.breaks_after_change = false;
+        jira.breaks_at = None;
+        jira.outdated = Some(Vec::new());
+    });
+    let found = login.create_again(&new, &open).await.unwrap();
+    assert_eq!(save(&setup, found.expect_issue()), created("1"));
+    assert_eq!(setup.jira().created.len(), 1);
     assert_eq!(attempt(&setup), None);
 }
 

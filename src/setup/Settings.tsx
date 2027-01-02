@@ -1,11 +1,22 @@
-import { useState, type KeyboardEvent } from "react";
-import { about, type Session, type SyncStatus } from "../backend";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  about,
+  readAutostart,
+  setAutostart,
+  type Autostart,
+  type ListField,
+  type Session,
+  type SyncStatus,
+} from "../backend";
+import { shortDay } from "../shared/dates";
 import { useListFields } from "../shared/listFields";
+import { OWN_FIELDS, useMainFields } from "../shared/mainFields";
 import { Popover } from "../shared/Popover";
 import { useSaved } from "../shared/saved";
+import { BACKGROUND, COMPUTER, LOGIN_STORE, STARTUP_SETTINGS } from "../shared/system";
 import { appearance, chooseAppearance, type Appearance } from "./appearance";
 import { useUpdates } from "./updates";
-import { needsLogin } from "./useSession";
+import { expiresSoon, lastDay, needsLogin } from "./useSession";
 import "./setup.css";
 
 const APPEARANCES: [Appearance, string][] = [
@@ -20,19 +31,28 @@ interface Props {
   /** How many of them the user has chosen. */
   projects: number;
   jiraFilters: number;
+  /** All those that lists can show. */
+  siteFields: ListField[] | undefined;
   /** Each of these opens instead of the settings. */
   onLogin: () => void;
+  onRenewLogin: () => void;
   onLogOut: () => void;
   onProjects: () => void;
   onJiraFilters: () => void;
   onFields: () => void;
+  onMainFields: () => void;
   onUpdate: () => void;
+  onReport: () => void;
   onClose: () => void;
 }
 
 export function Settings(props: Props) {
-  const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onUpdate, onClose } = props;
+  const { projects, jiraFilters, onProjects, onJiraFilters, onFields, onMainFields } = props;
+  const { onUpdate, onReport, onClose } = props;
   const fields = useListFields();
+  const { ids } = useMainFields();
+  const known = [...OWN_FIELDS, ...(props.siteFields ?? [])];
+  const mainFields = ids.flatMap((id) => known.find((field) => field.id === id)?.name ?? []);
   const { value: info } = useSaved({ key: "about", read: about, isAffected: () => false });
   return (
     <Popover label="Settings" className="sheet" onClose={onClose}>
@@ -66,22 +86,39 @@ export function Settings(props: Props) {
             </button>
           </div>
         </section>
+        <section aria-label="Issues">
+          <h2>Issues</h2>
+          <div className="line">
+            <span>{mainFields.join(", ") || "No main fields"}</span>
+            <button type="button" onClick={onMainFields}>
+              Choose main fields
+            </button>
+          </div>
+        </section>
         <section aria-label="Appearance">
           <h2>Appearance</h2>
           <AppearanceChoice />
         </section>
+        <AutostartSettings />
         <section aria-label="About">
           <h2>{info ? `Fettle ${info.version}` : "Fettle"}</h2>
           {info?.canUpdate && <UpdateSettings onUpdate={onUpdate} />}
           <p className="path">{info && `Your data is in ${info.database}`}</p>
+          <div className="line">
+            <span>Something does not work?</span>
+            <button type="button" onClick={onReport}>
+              Report a problem
+            </button>
+          </div>
         </section>
       </div>
     </Popover>
   );
 }
 
-function Account({ session, sync, onLogin, onLogOut }: Props) {
+function Account({ session, sync, onLogin, onRenewLogin, onLogOut }: Props) {
   const { user, login, site, email } = session;
+  const tokenEnd = lastDay(session);
   const who = (
     <span>
       {user && <strong>{user.name}</strong>}
@@ -108,9 +145,18 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
       return (
         <>
           <div className="line">{who}</div>
-          {needsLogin(session) && <p className="path">Jira does not accept this login any more.</p>}
+          {needsLogin(session) ? (
+            <p className="path">Jira does not accept this login any more.</p>
+          ) : (
+            tokenEnd && <p className="path">The API token expires on {shortDay(tokenEnd)}.</p>
+          )}
           <div className="line">
             <span />
+            {expiresSoon(session) && (
+              <button type="button" onClick={onRenewLogin}>
+                Renew your login
+              </button>
+            )}
             <button type="button" onClick={onLogin}>
               {needsLogin(session) ? "Log in again" : "Switch account"}
             </button>
@@ -123,7 +169,7 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
     default:
       return (
         <div className="line">
-          <span>{sync?.error ?? (user ? user.name : "Waiting for the Keychain")}</span>
+          <span>{sync?.error ?? (user ? user.name : `Waiting for ${LOGIN_STORE}`)}</span>
           {login !== "unknown" && (
             <button type="button" onClick={onLogin}>
               Log in
@@ -132,6 +178,64 @@ function Account({ session, sync, onLogin, onLogOut }: Props) {
         </div>
       );
   }
+}
+
+/** Shows nothing when this Fettle cannot do it. */
+function AutostartSettings() {
+  const [state, setState] = useState<Autostart>(null);
+  const [error, setError] = useState<string>();
+  /** Counts when the user begins a change and when it is done. */
+  const changes = useRef(0);
+
+  useEffect(() => {
+    // The user may come back from the settings of the system, also with a click on the checkbox.
+    const read = async () => {
+      const before = changes.current;
+      const state = await readAutostart().catch(() => undefined);
+      if (state === undefined || changes.current !== before) return;
+      setState(state);
+      setError(undefined);
+    };
+    void read();
+    window.addEventListener("focus", read);
+    return () => window.removeEventListener("focus", read);
+  }, []);
+
+  async function choose(isOn: boolean) {
+    setError(undefined);
+    changes.current++;
+    try {
+      setState(await setAutostart(isOn));
+    } catch (error) {
+      setError(String(error));
+    }
+    changes.current++;
+  }
+
+  if (!state) return null;
+  const hint =
+    state === "blocked"
+      ? `This is turned off in ${STARTUP_SETTINGS}. Turn it on there.`
+      : `Fettle then waits ${BACKGROUND}, without its window, and shows notifications.`;
+  return (
+    <section aria-label="Startup">
+      <h2>Startup</h2>
+      <div className="line">
+        <label>
+          <input
+            type="checkbox"
+            checked={state === "on"}
+            disabled={state === "blocked"}
+            onChange={(event) => choose(event.target.checked)}
+          />
+          Open Fettle when you log in to {COMPUTER}
+        </label>
+      </div>
+      <p className="path" role="status">
+        {error ?? hint}
+      </p>
+    </section>
+  );
 }
 
 function UpdateSettings({ onUpdate }: { onUpdate: () => void }) {

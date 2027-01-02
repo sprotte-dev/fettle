@@ -26,12 +26,14 @@
   height: 4px;
 }
 
-.files [role="alert"] {
+.files li [role="alert"] {
   flex-basis: 100%;
   padding: 0 8px 6px 44px;
 }
 
+/** What is below still gets the mouse, so that a text notices at once when it can have the files. */
 .drop-cover {
+  pointer-events: none;
   position: absolute;
   inset: 8px;
   z-index: 1;

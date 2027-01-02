@@ -5,11 +5,17 @@ use std::{fs, path::Path};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use super::{PICTURED, fields, key, me, paragraph, people, picture, project_of, status, summary};
+use super::{
+    PICTURED, SITE, fields, key, me, paragraph, people, picture, project_of, status, summary,
+};
 use crate::{
     change::document,
     files::{Cache, FileError, MOST_BYTES, Size, is_image, picture_id},
-    issue::{Attachment, Comment, Content, Link, LinkType, LinkedIssue},
+    issue::{
+        Attachment, Comment, CommentRights, Content, Deletable, Link, LinkType, LinkedIssue,
+        WebLink,
+    },
+    jira::links::NewWebLink,
     store::{Changed, Store, StoreError},
 };
 
@@ -20,7 +26,7 @@ pub(super) const COMMENTS: u32 = 37;
 const ACCOUNT: &str = "demo";
 
 /// By ID. The two called "steam.png" can only be told apart by their media ID.
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 11] = [
     ("1", "kettle.png"),
     ("2", "steam.png"),
     ("3", "steam.png"),
@@ -31,8 +37,17 @@ const FILES: [(&str, &str); 7] = [
     ),
     ("6", "descale.command"),
     ("7", "cupboard.png"),
+    ("8", "Tea prices.csv"),
+    ("9", "Tea labels.zip"),
+    ("10", "How to descale.md"),
+    ("11", "kettle.json"),
 ];
 const PICTURE: (usize, usize) = (640, 400);
+
+pub(super) const ALL_RIGHTS: CommentRights = CommentRights {
+    can_edit: true,
+    can_delete: true,
+};
 
 pub(super) fn content(number: usize, updated: Timestamp) -> Content {
     let link = |id: &str, relation: &str, issue: LinkedIssue| Link {
@@ -47,8 +62,11 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
                 1 => vec![link("1", "blocks", linked(number + 2))],
                 _ => vec![link("1", "relates to", linked(number + 4))],
             },
+            web_links: Some(Vec::new()),
             fields: Some(fields::filled(number, updated)),
             form: Some(fields::form(&project_of(number))),
+            rights: Some(ALL_RIGHTS),
+            deletable: Some(Deletable::All),
             ..Default::default()
         };
     }
@@ -62,14 +80,18 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
         attachments: FILES
             .iter()
             .zip(0..)
-            .map(|(&(id, name), hours)| Attachment {
-                id: id.into(),
-                name: name.into(),
-                size: file(id, name, PICTURE).len() as u64,
-                author: Some(people()[hours as usize % 3].name.clone()),
-                created: updated - SignedDuration::from_hours(hours * 20 + 1),
-                is_image: is_image("", name),
-                media_id: Some(media_id(id)),
+            .map(|(&(id, name), hours)| {
+                let author = &people()[hours as usize % 3];
+                Attachment {
+                    id: id.into(),
+                    name: name.into(),
+                    size: file(id, name, PICTURE).len() as u64,
+                    author: Some(author.name.clone()),
+                    author_id: Some(author.id.clone()),
+                    created: updated - SignedDuration::from_hours(hours * 20 + 1),
+                    is_image: is_image("", name),
+                    media_id: Some(media_id(id)),
+                }
             })
             .collect(),
         links: vec![
@@ -78,10 +100,36 @@ pub(super) fn content(number: usize, updated: Timestamp) -> Content {
             link("3", "blocks", not_saved),
             link("4", "relates to", linked(22)),
         ],
+        web_links: Some(web_links()),
         subtasks: vec![linked(3), linked(5), linked(9)],
         fields: Some(fields::filled(number, updated)),
         form: Some(fields::form(&project_of(number))),
+        rights: Some(ALL_RIGHTS),
+        deletable: Some(Deletable::All),
     }
+}
+
+/// As people and apps add them. Confluence does not tell the titles of its pages.
+fn web_links() -> Vec<WebLink> {
+    let mut links = [
+        ("https://design.example.com/kettle/whistle", "Design of the new whistle"),
+        ("https://demo.example.com/wiki/pages/viewpage.action?pageId=1201", "Page"),
+        ("https://help.example.org/cases/418", "CASE-418"),
+        (
+            "https://www.example.com/manuals/kettle.html",
+            "Manual of the kettle, with everything about descaling, the lid, the filter and the whistle",
+        ),
+    ]
+    .iter()
+    .zip(1..)
+    .filter_map(|((url, title), id): (_, u32)| WebLink::new(id.to_string(), url, (*title).into()))
+    .collect::<Vec<_>>();
+    links[1].relation = Some("mentioned in".into());
+    links[1].app = Some("Confluence".into());
+    links[2].summary = Some("The kettle stays silent when it boils".into());
+    links[2].relation = Some("is caused by".into());
+    links[2].app = Some("Help desk".into());
+    links
 }
 
 fn linked(number: usize) -> LinkedIssue {
@@ -141,12 +189,24 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
         "Has anyone looked inside?",
         "The lid was not closed. It is still silent with the lid closed.",
     ];
+    let file_link = |id: &str, name: &str| {
+        json!({ "type": "text", "text": name, "marks": [{ "type": "link", "attrs": {
+            "href": format!("{SITE}/rest/api/3/attachment/content/{id}"),
+        } }] })
+    };
     (0..COMMENTS as usize)
         .map(|index| {
             let mut body = document(texts[index % texts.len()]);
             let content = body["content"].as_array_mut().expect("it has a paragraph");
             match index {
                 5 => content.push(image("7", "cupboard.png")),
+                35 => content.push(json!({ "type": "paragraph", "content": [
+                    { "type": "text", "text": "Please use " },
+                    file_link("8", "Tea prices.csv"),
+                    { "type": "text", "text": " and print the " },
+                    file_link("9", "labels"),
+                    { "type": "text", "text": "." },
+                ] })),
                 34 => content.push(image("3", "steam.png")),
                 36 => content.extend([
                     checked("Lid closed", "check_mark"),
@@ -158,8 +218,15 @@ pub(super) fn comments(updated: Timestamp) -> Vec<Comment> {
                 ]),
                 _ => {}
             }
+            // The first one is a reply to a comment that has to be loaded.
+            let first = match index {
+                18 => Some(9),
+                33 | 35 => Some(32),
+                _ => None,
+            };
             Comment {
                 id: format!("{SHOWCASE}-{index}"),
+                parent_id: first.map(|first| format!("{SHOWCASE}-{first}")),
                 author: Some(people()[index % 3].clone()),
                 created: updated - SignedDuration::from_hours((COMMENTS as usize - index) as i64),
                 updated: None,
@@ -233,6 +300,32 @@ pub fn remove_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Change
     })
 }
 
+pub fn add_web_link(
+    store: &mut Store,
+    issue_id: &str,
+    new: NewWebLink,
+) -> Result<Changed, StoreError> {
+    let id = format!("new-{}", Timestamp::now().as_millisecond());
+    store.change_content(ACCOUNT, issue_id, |content| {
+        let links = content
+            .get_or_insert_default()
+            .web_links
+            .get_or_insert_default();
+        links.extend(WebLink::new(id, &new.url, new.title));
+    })
+}
+
+pub fn remove_web_link(store: &mut Store, issue_id: &str, id: &str) -> Result<Changed, StoreError> {
+    store.change_content(ACCOUNT, issue_id, |content| {
+        if let Some(links) = content
+            .as_mut()
+            .and_then(|content| content.web_links.as_mut())
+        {
+            links.retain(|link| link.id != id);
+        }
+    })
+}
+
 /// Keeps a file as if Jira had it now.
 pub fn attach(
     store: &mut Store,
@@ -243,6 +336,7 @@ pub fn attach(
 ) -> Result<Changed, StoreError> {
     let created = Timestamp::now();
     let id = format!("new-{}", created.as_nanosecond());
+    let media_id = Some(media_id(&id));
     let size = fs::metadata(path)?.len();
     // The demo has no Jira to download the file again.
     if size > MOST_BYTES {
@@ -256,9 +350,10 @@ pub fn attach(
         name: name.into(),
         size,
         author: Some(me().name),
+        author_id: Some(me().id),
         created,
         is_image: is_image("", name),
-        media_id: None,
+        media_id,
     };
     let result = store.change_content(ACCOUNT, issue_id, |content| {
         content.get_or_insert_default().attachments.push(attachment);
@@ -295,10 +390,60 @@ fn file(id: &str, name: &str, picture: (usize, usize)) -> Vec<u8> {
     match name.rsplit_once('.') {
         Some((_, "png")) => png(picture, id.parse().unwrap_or_default()),
         Some((_, "pdf")) => PDF.into(),
+        Some((_, "csv")) => PRICES.into(),
+        Some((_, "md")) => DESCALING.into(),
+        Some((_, "json")) => KETTLE.into(),
+        Some((_, "zip")) => b"PK\x05\x06".iter().copied().chain([0; 18]).collect(),
         Some((_, "command")) => "#!/bin/sh\necho 'Descaling'\n".into(),
         _ => "The spare kettle is in the cupboard next to the window.\n".into(),
     }
 }
+
+/// With semicolons, like Excel in many countries.
+const PRICES: &str = "Tea;Origin;Price per 100 g;Note
+Sencha;Japan;8,90;80 °C, two minutes
+Assam;India;5,20;\"Strong; good with milk\"
+Earl Grey;Blend;6,40;
+Rooibos;South Africa;4,10;\"No caffeine.
+Also good cold.\"
+";
+
+const DESCALING: &str = "---
+owner: Kitchen
+---
+# How to descale the kettle
+
+Do this **every month**, or when it gets *loud*. See [the supplier](https://example.com/descale).
+
+1. Fill it with `1 l` of water
+2. Add the vinegar
+   - White vinegar only
+   - ~~Red vinegar~~
+3. Boil it twice
+
+- [x] Buy vinegar
+- [ ] Tell everyone
+
+> Never use it for tea in between.
+
+| Water | Vinegar |
+| --- | --- |
+| 1 l | 100 ml |
+
+```sh
+kettle --descale --times 2
+```
+";
+
+const KETTLE: &str = r#"{
+  "name": "Spare kettle",
+  "litres": 1.7,
+  "whistles": false,
+  "owner": null,
+  "tags": ["kitchen", "urgent"],
+  "note": "He said \"boil it twice\""
+}
+"#;
 
 const PDF: &str = "%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj

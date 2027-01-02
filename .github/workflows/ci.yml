@@ -8,14 +8,17 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the run of a pull request. Every run on main finishes, because the next one
+# may skip the Mac job.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
   # Skips checks a pull request cannot affect (inspired by T3 Code's `changes` job).
-  # Pushes to main always run everything as a backstop and to keep the Rust cache warm.
-  # Fails open: any diff error or unrecognized file runs both suites.
+  # Pushes to main run everything as a backstop, but the Mac job only after a change to Rust.
+  # Pull requests only wait for a Mac when they change code that Windows does not compile.
+  # Fails open: any diff error or unrecognized file runs all of them.
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
@@ -23,9 +26,10 @@ jobs:
     outputs:
       frontend: ${{ steps.detect.outputs.frontend }}
       rust: ${{ steps.detect.outputs.rust }}
+      macos: ${{ steps.detect.outputs.macos }}
+      site: ${{ steps.detect.outputs.site }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
           fetch-depth: 2
@@ -37,29 +41,46 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "rust=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
           if ! files=$(git diff --name-only --no-renames HEAD^1 HEAD) || [[ -z "$files" ]]; then
             echo "Could not resolve changed files; running all checks."
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "rust=true" >> "$GITHUB_OUTPUT"
+            printf '%s=true\n' frontend rust macos site >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          echo "Changed files:"
+          printf '  %s\n' "$files"
 
           frontend=false
           rust=false
+          macos=false
+          site=false
           while IFS= read -r file; do
+            # The code for macOS. src-tauri/src/lib.rs also has a few lines of it, but changes with
+            # every new command, so main checks those.
             case "$file" in
-              docs/*|site/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
+              */mac.rs|*/mac_*.rs|crates/fettle-core/src/app.rs|crates/fettle-core/src/credentials.rs|src-tauri/src/window.rs)
+                macos=true
+                ;;
+            esac
+            case "$file" in
+              docs/*|*.md|LICENSE|.gitignore|.coderabbit.yaml|.vscode/*|.github/first-start.md|.github/workflows/release.yml)
                 ;;
               # Shared across Rust and the frontend (src/shared/emojis.ts imports emojis.json;
               # package.json and bun.lock control @tauri-apps/cli and scripts.build).
               # The TypeScript tests compare src/backend.ts with the commands in src-tauri/src.
               crates/fettle-core/src/emojis.json|package.json|bun.lock|src-tauri/src/*)
+                frontend=true
+                rust=true
+                ;;
+              # Not part of the published page.
+              site/demo/*|site/drawing/*|site/serve.ts)
+                frontend=true
+                ;;
+              site/*)
+                frontend=true
+                site=true
+                ;;
+              # The Windows job packs the app with it.
+              scripts/pack-msix.js)
                 frontend=true
                 rust=true
                 ;;
@@ -72,21 +93,30 @@ jobs:
               *)
                 frontend=true
                 rust=true
+                macos=true
+                site=true
                 ;;
             esac
           done <<< "$files"
 
-          echo "Changed files:"
-          printf '  %s\n' "$files"
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            frontend=true
+            macos=$rust
+            rust=true
+            site=true
+          fi
+
           echo "frontend=$frontend" | tee -a "$GITHUB_OUTPUT"
           echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
+          echo "macos=$macos" | tee -a "$GITHUB_OUTPUT"
+          echo "site=$site" | tee -a "$GITHUB_OUTPUT"
 
   linux:
     name: Interface and formatting
     needs: changes
     if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.rust == 'true'
-    # Pull requests from forks stay on GitHub's free runners so strangers cannot cause costs.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'blacksmith-8vcpu-ubuntu-2404' }}
+    # GitHub's own runners cost nothing for a public repository.
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,11 +126,15 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
       - run: bun install --frozen-lockfile
         if: needs.changes.outputs.frontend == 'true'
-      # These checks only read the checkout and touch separate caches, so run them together.
+      - run: bun install --frozen-lockfile
+        if: needs.changes.outputs.site == 'true'
+        working-directory: site
+      # These checks do not need each other's output, so run them together.
       - name: TypeScript checks and tests, and Rust formatting
         env:
           RUN_FRONTEND: ${{ needs.changes.outputs.frontend }}
           RUN_RUST: ${{ needs.changes.outputs.rust }}
+          RUN_SITE: ${{ needs.changes.outputs.site }}
         run: |
           log_dir=$(mktemp -d)
           pids=() titles=()
@@ -119,6 +153,10 @@ jobs:
             # Verify the production frontend bundle here too so TS-only PRs still test Vite
             # bundling without spinning up a macOS runner.
             start "Frontend build" bunx vite build
+          fi
+          if [[ "$RUN_SITE" == "true" ]]; then
+            # One after the other, because both write the types of Astro.
+            start "Website check and build" bash -c "bun run --cwd site check && bun run --cwd site build"
           fi
           if [[ "$RUN_RUST" == "true" ]]; then
             start "Rust formatting" cargo fmt --all --check
@@ -141,11 +179,11 @@ jobs:
   macos:
     name: Rust and desktop app
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    # GitHub's own Macs are free, but often none is available. Pull requests from forks use them
-    # anyway, so that strangers cannot cause costs.
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'macos-latest' || 'blacksmith-6vcpu-macos-latest' }}
-    # A build without a cache takes long on the three cores of GitHub's Macs.
+    if: needs.changes.outputs.macos == 'true'
+    # GitHub's own Macs are free, but often none is available, above all with Apple Silicon. Run the
+    # job again if it never started.
+    runs-on: macos-26-intel
+    # A build without a cache takes long on the four cores of GitHub's Macs.
     timeout-minutes: 40
     env:
       # Builds faster and keeps the cache small.
@@ -169,3 +207,70 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo test -p fettle --lib --features measure --locked
       - run: bunx tauri build --debug --no-bundle
+
+  # Nobody gets Fettle for Linux yet. This keeps it running there.
+  linux_app:
+    name: Rust and desktop app on Linux
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    # GitHub's own runners cost nothing for a public repository.
+    runs-on: ubuntu-latest
+    # A build without a cache takes long on the four cores of GitHub's runners.
+    timeout-minutes: 40
+    env:
+      # Builds faster and keeps the cache small.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: bun install --frozen-lockfile
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p fettle --features measure --locked -- -D warnings
+      # The app that people install has no demo data, so code can be broken or unused only there.
+      - run: cargo clippy --workspace --release --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: bunx tauri build --debug --no-bundle
+
+  windows:
+    name: Rust and desktop app on Windows
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    # GitHub's own runners cost nothing for a public repository.
+    runs-on: windows-latest
+    # A build without a cache takes long on the four cores of GitHub's runners.
+    timeout-minutes: 40
+    env:
+      # Builds faster and keeps the cache small.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: bun install --frozen-lockfile
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p fettle --features measure --locked -- -D warnings
+      # The app that people install has no demo data, so code can be broken or unused only there.
+      - run: cargo clippy --workspace --release --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      # Its own name and identifier keep it away from an installed Fettle and its data.
+      - run: >-
+          bunx tauri build --debug --bundles nsis
+          --config '{"productName":"Fettle Dev","identifier":"dev.sprotte.fettle.dev"}'
+        shell: bash
+      # Only shows whether it can be packed. Windows installs no package without a signature.
+      - run: bun scripts/pack-msix.js target/debug/fettle.exe Fettle.msix --dev
+      # For trying a change on a Windows PC without building it there.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fettle-windows-debug
+          path: |
+            target/debug/fettle.exe
+            target/debug/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7

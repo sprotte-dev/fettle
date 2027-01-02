@@ -43,9 +43,11 @@ interface MessageProps {
   text?: string;
   /** What helps to go on from here. */
   action?: ActionId;
+  /** More buttons. */
+  children?: ReactNode;
 }
 
-export function Message({ title, text, action }: MessageProps) {
+export function Message({ title, text, action, children }: MessageProps) {
   const actions = useActions();
   return (
     <div className="message" role="status">
@@ -56,6 +58,7 @@ export function Message({ title, text, action }: MessageProps) {
           {ACTIONS[action].name} {ACTIONS[action].keys && <kbd>{actionKey(ACTIONS[action])}</kbd>}
         </button>
       )}
+      {children}
     </div>
   );
 }

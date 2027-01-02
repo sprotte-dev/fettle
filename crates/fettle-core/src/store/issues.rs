@@ -3,7 +3,6 @@
 use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap, HashSet},
-    slice,
 };
 
 use jiff::Timestamp;
@@ -11,22 +10,29 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 
 use super::{
     Changed, Store, StoreError, SyncState,
-    fields::{share_form, share_status_options, shared_form},
+    fields::{
+        Impediment, flag_form_of, impediments, issues_with_flag_form, share_form,
+        share_status_options, shared_form, shared_tabs,
+    },
     json,
-    list_fields::{fields_to_load, path_of},
+    list_fields::{fields_to_load, flags, has_watching, path_of},
     lists::{account, keep},
     pictures::save_pictures,
     queue, read_ids, read_json, read_optional_time, read_time, sync_state,
 };
 use crate::{
-    change::{Audience, Change, Edit},
-    fields::Options,
+    change::{Audience, Change, Edit, contains},
+    fields::{FieldValue, Options},
     issue::{
-        Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, Person, Search,
-        Transition,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, LinkedIssue, OwnComments,
+        Person, Search, Transition, WebLink,
     },
     list::ListId,
 };
+
+/// Missing in the fields of issues that were saved by version 0.7.0 or older, which makes the next
+/// sync load them once more. `null` when Jira did not say anything about it.
+const WATCHING: &str = "$.watching";
 
 impl Store {
     /// All saved issues with the user's changes, most recently updated first.
@@ -136,21 +142,22 @@ impl Store {
         Ok(changed)
     }
 
-    /// Saves an issue that was loaded with this account, unless the user has switched to another.
+    /// Saves issues that were loaded with this account, unless the user has switched to another.
     pub(crate) fn save_loaded(
         &mut self,
         account: &str,
-        issue: &IssueDetails,
+        issues: &[IssueDetails],
         opened: bool,
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let mut changed = if opened {
-            keep(&transaction, &issue.issue.id)?
-        } else {
-            Changed::default()
-        };
-        changed.extend(save_and_name(&transaction, slice::from_ref(issue))?);
+        let mut changed = Changed::default();
+        if opened {
+            for details in issues {
+                changed.extend(keep(&transaction, &details.issue.id)?);
+            }
+        }
+        changed.extend(save_and_name(&transaction, issues)?);
         transaction.commit()?;
         Ok(changed)
     }
@@ -172,8 +179,9 @@ impl Store {
             .filter(|state| state.account == account)
             .ok_or(StoreError::NoAccount)?;
         let unsent = queue::unsent(&snapshot, account)?;
+        let site = Site::read(&snapshot)?;
         for issue in &mut found {
-            show_changes(issue, &unsent, &state.user);
+            show_changes(issue, &unsent, &state.user, &site);
         }
         Ok(found)
     }
@@ -195,7 +203,8 @@ impl Store {
         fields: &[String],
         with_transitions: bool,
     ) -> Result<HashSet<String>, StoreError> {
-        let paths: Vec<String> = fields.iter().map(|id| path_of(id)).collect();
+        let mut paths: Vec<String> = fields.iter().map(|id| path_of(id)).collect();
+        paths.push(WATCHING.to_owned());
         read_ids(
             &self.db,
             "SELECT id FROM issues
@@ -215,9 +224,14 @@ impl Store {
             &self.db,
             r#"SELECT id FROM issues JOIN issue_details ON issue_id = id
              WHERE details_ms >= updated_ms AND instr(content, '"fields":[') > 0
+               AND json_type(fields, ?3) IS NOT NULL
                AND id IN (SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
                           WHERE name IN (?1, ?2))"#,
-            [json(&ListId::Mine), json(&ListId::Sprint)],
+            [
+                json(&ListId::Mine),
+                json(&ListId::Sprint),
+                WATCHING.to_owned(),
+            ],
         )
     }
 
@@ -229,53 +243,18 @@ impl Store {
         else {
             return Ok(None);
         };
-        let status_in_jira = details.issue.status.clone();
         let unsent = queue::unsent(&snapshot, &state.account)?;
-        show_changes(&mut details.issue, &unsent, &state.user);
-
-        // Until the new status is sent, the user can always go back.
-        if details.issue.status.id != status_in_jira.id
-            && let Some(transitions) = &mut details.transitions
-        {
-            transitions.retain(|transition| transition.to.id != status_in_jira.id);
-            transitions.push(Transition {
-                id: String::new(),
-                to: status_in_jira,
-                needs_input: false,
-                resolutions: Vec::new(),
-                fields: Vec::new(),
-                options: Options::new(),
-                has_unknown_form: false,
-            });
-        }
-        for change in unsent.iter().filter(|change| change.issue_id == id) {
-            match &change.edit {
-                Edit::Comment(comment) => {
-                    let has_customers = details.issue.fields.has_customers;
-                    details.comment_count += 1;
-                    details.comments.push(Comment {
-                        id: format!("waiting-{}", change.id),
-                        author: Some(state.user.clone()),
-                        created: change.created,
-                        updated: None,
-                        body: comment.body.clone(),
-                        is_waiting: true,
-                        is_internal: match comment.audience {
-                            Some(audience) => audience == Audience::Team,
-                            None => has_customers == Some(true),
-                        },
-                    });
-                }
-                // `show_changes` has only applied what lists show as well.
-                edit => edit.apply_to_details(&mut details),
-            }
-        }
+        let site = Site::read(&snapshot)?;
+        show_all_changes(&mut details, &unsent, &state.user, &site);
+        details.own_comments.user_id = state.user.id.clone();
         if let Some(content) = &mut details.content {
+            details.own_comments.rights = content.rights.unwrap_or_default();
             show_saved(&snapshot, &unsent, &state.user, content)?;
             if content.form.is_none() {
                 content.form = shared_form(&snapshot, &details.issue)?;
             }
         }
+        details.tabs = shared_tabs(&snapshot, &details.issue)?;
         details.ask_only_for_missing();
         Ok(Some(details))
     }
@@ -305,6 +284,34 @@ impl Store {
         })
     }
 
+    /// Saves the links to other websites. Without details, the issue has no page that shows them.
+    pub fn save_web_links(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        links: Vec<WebLink>,
+    ) -> Result<Changed, StoreError> {
+        self.change_content(account, issue_id, |content| {
+            if let Some(content) = content {
+                content.web_links = Some(links);
+            }
+        })
+    }
+
+    /// Forgets an attachment that Jira does not have any more.
+    pub fn remove_attachment(
+        &mut self,
+        account: &str,
+        issue_id: &str,
+        id: &str,
+    ) -> Result<Changed, StoreError> {
+        self.change_content(account, issue_id, |content| {
+            if let Some(content) = content {
+                content.attachments.retain(|attachment| attachment.id != id);
+            }
+        })
+    }
+
     pub(crate) fn change_content(
         &mut self,
         account: &str,
@@ -313,9 +320,10 @@ impl Store {
     ) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
         expect_account(&transaction, account)?;
-        let mut content = content(&transaction, issue_id)?;
+        let before = content(&transaction, issue_id)?;
+        let mut content = before.clone();
         change(&mut content);
-        let Some(content) = content else {
+        let Some(content) = content.filter(|content| before.as_ref() != Some(content)) else {
             return Ok(Changed::default());
         };
         let rows = transaction.execute(
@@ -460,11 +468,28 @@ pub(super) fn save_all(
     db: &Connection,
     issues: &[IssueDetails],
 ) -> Result<BTreeSet<String>, StoreError> {
+    let flags = if issues.iter().any(|details| details.form().is_some()) {
+        flags(db)?
+    } else {
+        Vec::new()
+    };
+    let before = impediments(db, &flags)?;
     let mut changed = BTreeSet::new();
     for details in issues {
         if save_issue(db, details)? {
             changed.insert(details.issue.id.clone());
         }
+    }
+    // A form is also about all other issues of the same project and type.
+    let after = impediments(db, &flags)?;
+    let forms = issues
+        .iter()
+        .filter_map(|details| flag_form_of(&details.issue));
+    let forms: BTreeSet<_> = forms
+        .filter(|form| before.get(form) != after.get(form))
+        .collect();
+    if !forms.is_empty() {
+        changed.extend(issues_with_flag_form(db, &forms)?);
     }
     Ok(changed)
 }
@@ -496,7 +521,11 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             None
         }
     };
-    let fields = add_chosen_fields(db, details)?;
+    let mut fields = add_chosen_fields(db, details)?;
+    let is_locked = is_locked(db, details)?;
+    if fields.is_locked != is_locked {
+        fields.to_mut().is_locked = is_locked;
+    }
     let mut upsert = db.prepare_cached(
         "INSERT INTO issues (id, key, summary, status, priority, assignee, updated_ms, fields)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
@@ -555,12 +584,28 @@ pub(super) fn save_issue(db: &Connection, details: &IssueDetails) -> Result<bool
             issue.id,
             details_from.as_millisecond(),
             details.description,
-            json(&details.comments),
+            json(&add_known_parents(db, &issue.id, &details.comments)?),
             details.comment_count,
             content.as_ref().map(json),
         ])?;
     }
     Ok(rows > 0)
+}
+
+/// What the form of the issue says, or what is known about this version of it. Answers for lists do
+/// not have the form.
+fn is_locked(db: &Connection, details: &IssueDetails) -> Result<bool, StoreError> {
+    let issue = &details.issue;
+    if let Some(form) = details.form().filter(|_| details.is_current()) {
+        return Ok(!form.can_edit);
+    }
+    let mut known = db.prepare_cached(
+        "SELECT 1 FROM issues WHERE id = ?1 AND updated_ms = ?2 AND fields ->> '$.isLocked'",
+    )?;
+    Ok(
+        issue.fields.is_locked
+            || known.exists(params![issue.id, issue.updated.as_millisecond()])?,
+    )
 }
 
 /// An answer with all fields also has those that the user has chosen for lists. In all others, they
@@ -572,7 +617,7 @@ fn add_chosen_fields<'a>(
     let issue = &details.issue;
     let has_all = details.content.as_ref().is_some_and(|content| content.fields.is_some())
         // The page of an issue can be older than its row.
-        && details.details_from >= Some(issue.updated);
+        && details.is_current();
     if !has_all {
         return Ok(Cow::Borrowed(&issue.fields));
     }
@@ -586,7 +631,7 @@ fn add_chosen_fields<'a>(
     }))
 }
 
-/// What a status change requires is only known from requests for single issues. The answer for a
+/// What a status change asks for is only known from requests for single issues. The answer for a
 /// list must not throw it away.
 fn add_known_forms<'a>(
     db: &Connection,
@@ -603,15 +648,31 @@ fn add_known_forms<'a>(
         .optional()?;
     let known = known.flatten().unwrap_or_default();
     for transition in transitions.iter_mut().filter(|way| way.has_unknown_form) {
-        let same = |known: &&Transition| known.id == transition.id && !known.has_unknown_form;
+        let same = |known: &&Transition| known.id == transition.id && known.has_known_form();
         if let Some(known) = known.iter().find(same) {
-            *transition = Transition {
-                to: transition.to.clone(),
-                ..known.clone()
-            };
+            transition.take_form_of(known);
         }
     }
     Ok(transitions.into())
+}
+
+/// Jira does not always say what a comment replies to, and that never changes.
+fn add_known_parents(
+    db: &Connection,
+    issue_id: &str,
+    comments: &[Comment],
+) -> Result<Vec<Comment>, StoreError> {
+    let known: Option<Vec<Comment>> = db
+        .prepare_cached("SELECT comments FROM issue_details WHERE issue_id = ?1")?
+        .query_row([issue_id], |row| read_json(row, "comments"))
+        .optional()?;
+    let known = known.unwrap_or_default();
+    let mut comments = comments.to_vec();
+    for comment in comments.iter_mut().filter(|new| new.parent_id.is_none()) {
+        let same = known.iter().find(|known| known.id == comment.id);
+        comment.parent_id = same.and_then(|known| known.parent_id.clone());
+    }
+    Ok(comments)
 }
 
 fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreError> {
@@ -623,7 +684,8 @@ fn content(db: &Connection, issue_id: &str) -> Result<Option<Content>, StoreErro
 }
 
 /// Jira does not send how texts refer to attachments, and finding out again takes a request for
-/// each of them. What the user can change is only known from requests for single issues.
+/// each of them. What the user can change is only known from requests for single issues, and the
+/// links to other websites have a request of their own.
 fn add_known_content(
     db: &Connection,
     issue_id: &str,
@@ -631,9 +693,6 @@ fn add_known_content(
     new: &Content,
 ) -> Result<Content, StoreError> {
     let mut new = new.clone();
-    if new.attachments.is_empty() && new.form.is_some() {
-        return Ok(new);
-    }
     let known = content(db, issue_id)?.unwrap_or_default();
     let mut media_ids: HashMap<String, String> = known
         .attachments
@@ -646,6 +705,10 @@ fn add_known_content(
             .take()
             .or_else(|| media_ids.remove(&attachment.id));
     }
+    // Jira still has the last word when the user makes use of them.
+    new.rights = new.rights.or(known.rights);
+    new.deletable = new.deletable.or(known.deletable);
+    new.web_links = new.web_links.or(known.web_links);
     // A change can have moved the issue to another project or type, or finished it.
     if new.form.is_none() {
         let mut same_version = db.prepare_cached(
@@ -693,6 +756,62 @@ fn show_saved(
     Ok(())
 }
 
+/// Like `show_changes`, for everything that only the page of an issue shows as well.
+pub(super) fn show_all_changes(
+    details: &mut IssueDetails,
+    unsent: &[Change],
+    user: &Person,
+    site: &Site,
+) {
+    let status_in_jira = details.issue.status.clone();
+    show_changes(&mut details.issue, unsent, user, site);
+
+    // Until the new status is sent, the user can always go back.
+    if details.issue.status.id != status_in_jira.id
+        && let Some(transitions) = &mut details.transitions
+    {
+        transitions.retain(|transition| transition.to.id != status_in_jira.id);
+        transitions.push(Transition {
+            id: String::new(),
+            to: status_in_jira,
+            needs_input: false,
+            resolutions: Vec::new(),
+            fields: Vec::new(),
+            optional: Some(Vec::new()),
+            options: Options::new(),
+            has_unknown_form: false,
+        });
+    }
+    let id = details.issue.id.clone();
+    for change in unsent.iter().filter(|change| change.issue_id == id) {
+        match &change.edit {
+            Edit::Comment(comment) => {
+                let has_customers = details.issue.fields.has_customers;
+                details.comment_count += 1;
+                details.comments.push(Comment {
+                    id: format!("waiting-{}", change.id),
+                    parent_id: comment.parent_id.clone(),
+                    author: Some(user.clone()),
+                    created: change.created,
+                    updated: None,
+                    body: comment.body.clone(),
+                    is_waiting: true,
+                    is_internal: match comment.audience {
+                        Some(audience) => audience == Audience::Team,
+                        None => has_customers == Some(true),
+                    },
+                });
+            }
+            Edit::CommentText(text) => {
+                details.change_comment(text, change.created);
+                details.own_comments.edits.push(text.clone());
+            }
+            // `show_changes` has only applied what lists show as well.
+            edit => edit.apply_to_details(details),
+        }
+    }
+}
+
 /// The issue without the changes that Jira does not have yet.
 pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDetails>, StoreError> {
     let details = db
@@ -703,26 +822,31 @@ pub(super) fn issue_in_jira(db: &Connection, id: &str) -> Result<Option<IssueDet
  FROM issues LEFT JOIN issue_details ON issue_id = issues.id WHERE issues.id = ?1"
             ),
             [id],
-            |row| {
-                Ok(IssueDetails {
-                    issue: read_issue(row)?,
-                    details_from: read_optional_time(row, "details_ms")?,
-                    description: row.get("description")?,
-                    transitions: read_json(row, "transitions")?,
-                    comments: read_json(row, "comments")?,
-                    comment_count: row.get("comment_count")?,
-                    content: read_json(row, "content")?,
-                })
-            },
+            read_details,
         )
         .optional()?;
     Ok(details)
 }
 
+pub(super) fn read_details(row: &Row) -> rusqlite::Result<IssueDetails> {
+    Ok(IssueDetails {
+        issue: read_issue(row)?,
+        details_from: read_optional_time(row, "details_ms")?,
+        description: row.get("description")?,
+        transitions: read_json(row, "transitions")?,
+        resolution: None,
+        comments: read_json(row, "comments")?,
+        comment_count: row.get("comment_count")?,
+        content: read_json(row, "content")?,
+        tabs: None,
+        own_comments: OwnComments::default(),
+    })
+}
+
 /// Every column that `read_issue` needs, except for `IN_SPRINT`.
-const LIST_COLUMNS: &str =
+pub(super) const LIST_COLUMNS: &str =
     "issues.id, key, summary, status, priority, assignee, updated_ms, fields";
-const IN_SPRINT: &str = r#"issues.id IN (
+pub(super) const IN_SPRINT: &str = r#"issues.id IN (
         SELECT issue_id FROM list_issues JOIN lists ON lists.id = list_id
         WHERE name = '{"kind":"sprint"}'
     ) AS in_sprint"#;
@@ -735,19 +859,21 @@ pub(super) fn read_issues(
     rest: &str,
     params: impl Params,
 ) -> Result<Vec<Issue>, StoreError> {
+    let site = Site::read(db)?;
     let mut query = db.prepare(&format!("SELECT {LIST_COLUMNS}, {IN_SPRINT} {rest}"))?;
     let issues = query
         .query_map(params, |row| {
             let mut issue = read_issue(row)?;
-            show_changes(&mut issue, unsent, user);
+            show_changes(&mut issue, unsent, user, &site);
             Ok(issue)
         })?
         .collect::<Result<_, _>>()?;
     Ok(issues)
 }
 
-/// `show_changes` fills in `is_mine`, because it depends on unsent changes too.
-fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
+/// `show_changes` fills in `is_mine`, `is_flagged` and `impediment`, because they depend on unsent
+/// changes too.
+pub(super) fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
     let fields: Option<Fields> = read_json(row, "fields")?;
     Ok(Issue {
         id: row.get("id")?,
@@ -759,16 +885,55 @@ fn read_issue(row: &Row) -> rusqlite::Result<Issue> {
         updated: read_time(row, "updated_ms")?,
         is_mine: false,
         in_sprint: row.get("in_sprint")?,
+        is_flagged: false,
+        impediment: None,
         is_complete: fields.is_some(),
         fields: fields.unwrap_or_default(),
     })
 }
 
-fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person) {
+/// What the site says about all of its issues.
+pub(super) struct Site {
+    flags: Vec<String>,
+    impediments: HashMap<String, Impediment>,
+    has_watching: bool,
+}
+
+impl Site {
+    pub(super) fn read(db: &Connection) -> Result<Self, StoreError> {
+        let flags = flags(db)?;
+        Ok(Self {
+            impediments: impediments(db, &flags)?,
+            flags,
+            has_watching: has_watching(db)?,
+        })
+    }
+
+    fn impediment_of(&self, issue: &Issue) -> Option<bool> {
+        if self.impediments.is_empty() {
+            return None;
+        }
+        let Impediment { field, option } = self.impediments.get(&flag_form_of(issue)?)?;
+        // Missing while the field is not loaded.
+        let value = issue.fields.others.get(&field.id)?;
+        Some(matches!(value, Some(FieldValue::Choices(chosen)) if contains(chosen, option)))
+    }
+}
+
+pub(super) fn show_changes(issue: &mut Issue, unsent: &[Change], user: &Person, site: &Site) {
     for change in unsent {
         if change.issue_id == issue.id {
             change.edit.apply_to(issue);
         }
     }
     issue.is_mine = issue.assignee.as_ref().is_some_and(|a| a.id == user.id);
+    let others = &issue.fields.others;
+    issue.is_flagged = site
+        .flags
+        .iter()
+        .any(|id| matches!(others.get(id), Some(Some(_))));
+    issue.impediment = site.impediment_of(issue);
+    if !site.has_watching {
+        issue.fields.watching = None;
+    }
 }

@@ -2,6 +2,7 @@
 //! and includes the cases that are hard to find in a real Jira.
 
 use std::{
+    collections::HashSet,
     env,
     error::Error,
     fs,
@@ -20,17 +21,19 @@ use crate::{
     fields::{Choice, FieldValue, FilledField, ListValues},
     files::Cache,
     issue::{
-        Comment, Content, Fields, Issue, IssueDetails, Kind, Parent, Person, Priority, Project,
-        Resolution, Status, StatusCategory, Transition,
+        Comment, Content, Deletable, Fields, Issue, IssueDetails, Kind, OwnComments, Parent,
+        Person, Priority, Project, Resolution, Status, StatusCategory, Transition, Watching,
     },
     jira::{JiraError, filter::Filter},
-    list::{Board, BoardKind, Column, ListId, ListState, Sprint},
+    list::{Board, BoardKind, Column, ListId, ListState, Sprint, Swimlane, Swimlanes},
     store::{Changed, Store, StoreError, SyncState, Update, queue::Outcome},
 };
 
 pub mod content;
 mod fields;
+pub mod history;
 mod inbox;
+pub mod releases;
 
 const SUMMARIES: [&str; 12] = [
     "Kettle does not whistle",
@@ -52,6 +55,7 @@ const LABELS: [&str; 4] = [
     "good-first-task",
     "waiting-for-supplier",
 ];
+pub const SITE: &str = "https://example.atlassian.net";
 /// What a list or board of a large project can look like.
 const ISSUE_COUNT: usize = 400;
 /// The one of `priorities` that Jira fills in.
@@ -108,7 +112,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         issues: Vec::new(),
         state: SyncState {
             account: "demo".into(),
-            site: "https://example.atlassian.net".into(),
+            site: SITE.into(),
             user: me(),
             synced: now,
             fully_synced: now,
@@ -168,7 +172,15 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
+    store.save_list_state(
+        &ListId::Releases("3".into()),
+        &ListState {
+            is_loading: true,
+            ..Default::default()
+        },
+    )?;
 
+    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
     let column = |name: &str, status_ids: &[&str]| Column {
         name: name.into(),
         status_ids: status_ids.iter().map(|id| (*id).to_owned()).collect(),
@@ -186,6 +198,14 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             column("Done", &["4", "5"]),
         ]),
         sprints: Vec::new(),
+        swimlanes: Some(Swimlanes::Queries {
+            lanes: vec![Swimlane {
+                id: "1".into(),
+                name: "Urgent".into(),
+                issue_ids: ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),
+            }],
+            rest: "Everything Else".into(),
+        }),
     })?;
     store.save_list(&board("1"), &ids(&|details| is_in(details, "KITCHEN")))?;
     store.save_list_state(&board("1"), &synced)?;
@@ -204,6 +224,9 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             column("Done", &["4", "5"]),
         ]),
         sprints,
+        swimlanes: Some(Swimlanes::Assignee {
+            unassigned_first: false,
+        }),
     })?;
     store.save_board(&Board {
         id: "3".into(),
@@ -212,6 +235,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         kind: BoardKind::Kanban,
         columns: None,
         sprints: Vec::new(),
+        swimlanes: None,
     })?;
     store.save_list_state(
         &board("3"),
@@ -231,7 +255,6 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
         store.choose_filter(id, name, true)?;
     }
     let list = |id: &str| ListId::Filter(id.into());
-    let is_urgent = |details: &IssueDetails| details.issue.fields.labels.contains(&"urgent".into());
     store.save_list(
         &list("1"),
         &ids(&|details| is_in(details, "KITCHEN") && is_urgent(details)),
@@ -244,7 +267,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
-    let view = store.save_view(
+    let (view, _) = store.save_view(
         None,
         "Kettles in progress",
         &json!({
@@ -254,6 +277,25 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
                 "priority": [], "type": [], "label": [],
             },
             "arrangement": { "sort": "priority", "group": "assignee" },
+            "names": {},
+        }),
+    )?;
+    let finished = "statusCategory = Done ORDER BY updated DESC";
+    let query = ListId::Query(finished.into());
+    store.save_list(
+        &query,
+        &ids(&|details| details.issue.status.category == StatusCategory::Done)[..40],
+    )?;
+    store.save_list_state(&query, &synced)?;
+    store.save_view(
+        None,
+        "Finished lately",
+        &json!({
+            "list": query,
+            "filter": {
+                "text": "", "status": [], "assignee": [], "priority": [], "type": [], "label": [],
+            },
+            "arrangement": { "sort": "jira", "group": "none" },
             "names": {},
         }),
     )?;
@@ -276,19 +318,34 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
     )?;
 
     store.save_issues(&issues)?;
-    store.save_site_fields(&fields::of_site())?;
+    releases::fill(store, &issues)?;
+    let mut known = HashSet::new();
+    for IssueDetails { issue, .. } in &issues {
+        let (project, kind) = (&issue.fields.project, &issue.fields.kind);
+        if let (Some(project), Some(kind)) = (project, kind)
+            && known.insert((&project.id, &kind.id))
+        {
+            store.save_tabs("demo", issue, &fields::tabs(project))?;
+        }
+    }
+    store.save_site_fields(&fields::of_site(), &[fields::FLAG.into()])?;
+    store.save_has_watching(true)?;
+    load_values(store, fields::FLAG)?;
     for id in fields::CHOSEN {
         choose_field(store, id, true)?;
     }
     inbox::fill(store, &issues, now)?;
 
     store.change("2", Edit::Status(statuses()[1].clone().into()))?;
-    let change = store.next_change("demo")?.expect("it was just made");
+    let change = store
+        .next_change("demo", &Default::default())?
+        .expect("it was just made");
     let rejection = Rejection {
         reason: "Someone else changed the status to In review.".into(),
         is_conflict: true,
         is_incomplete: false,
         has_arrived: false,
+        in_jira: None,
     };
     let current = None;
     store.settle(&change, Outcome::Rejected { rejection, current })?;
@@ -300,6 +357,12 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
 /// Also loads what only Jira knows, like the next sync would.
 pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Changed, StoreError> {
     let changed = store.choose_field(id, is_chosen)?;
+    load_values(store, id)?;
+    Ok(changed)
+}
+
+/// What only Jira knows about issues that are saved in part.
+fn load_values(store: &mut Store, id: &str) -> Result<(), StoreError> {
     let issues = store.issues()?;
     let ids: Vec<_> = issues.iter().map(|issue| issue.id.clone()).collect();
     let complete = store.complete_ids(&ids, &store.fields_to_load()?, false)?;
@@ -312,8 +375,7 @@ pub fn choose_field(store: &mut Store, id: &str, is_chosen: bool) -> Result<Chan
         let field = filled.into_iter().find(|filled| filled.field.id == id);
         values.push((issue.id, field.map(|FilledField { value, .. }| value)));
     }
-    store.save_list_values(id, &values)?;
-    Ok(changed)
+    store.save_list_values(id, &values)
 }
 
 /// Even numbers belong to the tea shop, odd ones to the kitchen.
@@ -343,6 +405,8 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             updated,
             is_mine,
             in_sprint: false,
+            is_flagged: false,
+            impediment: None,
             fields: Fields {
                 kind: Some(Kind {
                     id: kind.0.into(),
@@ -364,6 +428,11 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
                 created: Some(updated - SignedDuration::from_hours(48)),
                 // The customers of the tea shop can see its issues.
                 has_customers: Some(project.key == "TEA"),
+                watching: Some(Watching {
+                    is_watching: number.is_multiple_of(2),
+                    count: (number % 4 + 1) as u32,
+                }),
+                is_locked: false,
                 project: Some(project),
                 others: ListValues::new(),
             },
@@ -373,6 +442,7 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
         details_from: is_mine.then_some(updated),
         description: (is_mine && !number.is_multiple_of(5)).then(|| description(number)),
         transitions: is_mine.then(|| transitions(number)),
+        resolution: None,
         comments: if is_mine {
             comments(number, updated)
         } else {
@@ -384,6 +454,8 @@ fn issue(number: usize, now: Timestamp) -> IssueDetails {
             _ => 0,
         },
         content: is_mine.then(|| content::content(number, updated)),
+        tabs: None,
+        own_comments: OwnComments::default(),
     }
 }
 
@@ -410,6 +482,8 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
             updated: now,
             is_mine: false,
             in_sprint: false,
+            is_flagged: false,
+            impediment: None,
             fields: Fields {
                 kind: Some(new.kind),
                 labels: new.labels,
@@ -419,6 +493,11 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
                 creator: Some(me()),
                 created: Some(now),
                 has_customers: Some(new.project.key == "TEA"),
+                watching: Some(Watching {
+                    is_watching: true,
+                    count: 1,
+                }),
+                is_locked: false,
                 project: Some(new.project),
                 others: ListValues::new(),
             },
@@ -426,12 +505,18 @@ pub fn create(store: &mut Store, new: NewIssue) -> Result<(Creation, Changed), S
         },
         details_from: Some(now),
         content: Some(Content {
+            web_links: Some(Vec::new()),
             fields: Some(others),
             form: Some(form),
+            rights: Some(content::ALL_RIGHTS),
+            deletable: Some(Deletable::All),
             ..Default::default()
         }),
+        tabs: None,
+        own_comments: OwnComments::default(),
         description: new.description,
         transitions: Some(transitions(number)),
+        resolution: None,
         comments: Vec::new(),
         comment_count: 0,
     };
@@ -485,6 +570,7 @@ fn create_form(project: &Project, kind: &CreateType) -> CreateForm {
             _ => Vec::new(),
         },
         needs_reporter: false,
+        has_customers: Some(project.key == "TEA"),
     }
 }
 
@@ -519,6 +605,7 @@ fn transitions(number: usize) -> Vec<Transition> {
             "3" => fields::for_review(number),
             _ => Vec::new(),
         },
+        optional: Some(fields::optional(number, &to.id)),
         options: Default::default(),
         resolutions: match to.category {
             StatusCategory::Done => ["Done", "Won't do", "Duplicate"]
@@ -578,9 +665,14 @@ fn comments(number: usize, updated: Timestamp) -> Vec<Comment> {
         .enumerate()
         .map(|(index, text)| Comment {
             id: format!("{number}-{index}"),
-            author: Some(people()[(number + index) % 3].clone()),
+            parent_id: (index == 1).then(|| format!("{number}-0")),
+            // The user can only change their own.
+            author: Some(match (number % 2, index) {
+                (0, 2) => me(),
+                _ => people()[(number + index) % 3].clone(),
+            }),
             created: updated - SignedDuration::from_hours(3 - index as i64),
-            updated: None,
+            updated: (index == 0).then_some(updated),
             body: if (number, index) == (inbox::MENTIONED, 2) {
                 inbox::mention()
             } else {
@@ -792,8 +884,22 @@ mod tests {
             (9, 6)
         );
         assert_eq!(store.filters().unwrap().len(), 3);
-        assert_eq!(store.views().unwrap().len(), 1);
-        assert!(store.dashboards().unwrap().is_some());
+        let mut projects = store.projects().unwrap().into_iter();
+        let kitchen = projects.find(|choice| choice.project.key == "KITCHEN");
+        let releases = kitchen.unwrap().releases;
+        assert_eq!(releases.len(), 5);
+        assert!(releases[..4].iter().all(|release| release.issues.done > 0));
+        assert_eq!(releases[4].issues, Default::default());
+        assert_eq!(store.views().unwrap().len(), 2);
+        let dashboards = store.dashboards().unwrap().unwrap();
+        let kettles = &dashboards[0]["columns"][0][1]["source"]["id"];
+        assert!(
+            store
+                .views()
+                .unwrap()
+                .iter()
+                .any(|view| *kettles == view.id)
+        );
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

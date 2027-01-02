@@ -8,11 +8,14 @@
   --muted: light-dark(#5c6567, #9ba3a5);
   /* The green of old copper. */
   --patina: light-dark(#23736e, #62b8ae);
+  /* Amber, for what is stuck. */
+  --flag: light-dark(#c26a00, #f0a146);
   accent-color: var(--patina);
 
   font:
     13px/1.5 -apple-system,
     BlinkMacSystemFont,
+    "Segoe UI",
     sans-serif;
   color: var(--text);
   background: var(--surface);

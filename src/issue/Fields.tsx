@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { Content, Issue } from "../backend";
 import { isLoaded, useActions, type Field } from "../shared/actions";
 import { PersonName } from "../shared/Avatar";
@@ -6,61 +6,107 @@ import { fullDate, longDay } from "../shared/dates";
 import { EditIcon } from "../shared/icons";
 import { isForTab } from "../shared/keys";
 import { valueIn } from "../shared/listFields";
+import { REPORTER, useMainFields } from "../shared/mainFields";
 import { StatusIcon } from "../shared/StatusIcon";
 import { tip } from "../shared/Tooltip";
-import { Fact } from "./Fact";
-import { FieldRows, sortFields } from "./MoreFields";
+import { Fact, None, type FactProps } from "./Fact";
+import { FieldButton } from "./FieldButton";
+import { FieldLine } from "./FieldLine";
+import { FieldRows, isLong, Labels, sortFields, tabOf, type ShownTab } from "./MoreFields";
 
-/** Everything about the issue that is not a text. A click on a value changes it. */
-export function Fields({ issue, content }: { issue: Issue; content: Content | null | undefined }) {
+interface Props {
+  issue: Issue;
+  content: Content | null | undefined;
+  /** Their fields are next to the description instead. */
+  tabs: ShownTab[];
+}
+
+/**
+ * Everything about the issue that is not a text. A click on a value changes it. The styles decide
+ * between the whole list and a line that the rest of the list only follows on request.
+ */
+export function Fields({ issue, content, tabs }: Props) {
   const { status, priority, assignee, labels, due, parent, kind, project } = issue;
   // Stays when the user moves on to the next issue.
   const [showsAll, setShowsAll] = useState(false);
-  const { used, others } = sortFields(content);
+  const reporter = valueIn(issue, "reporter") ?? undefined;
+  const isHere = ({ id }: { id: string }) => !tabOf(tabs, id);
+  const fields = sortFields(content);
+  const used = fields.used.filter(isHere);
+  const others = fields.others.filter(isHere);
+  const { ids } = useMainFields();
+  const has = (id: string) => ids.includes(id);
   return (
     <>
-      <dl>
-        <FieldRow name="Status" field="status" issue={issue}>
+      <FieldLine
+        issue={issue}
+        content={content}
+        ids={ids}
+        showsAll={showsAll}
+        onShowAll={setShowsAll}
+      />
+      <dl data-open={showsAll || undefined}>
+        <FieldRow name="Status" field="status" issue={issue} isInLine={has("status")}>
           <StatusIcon status={status} /> {status.name}
         </FieldRow>
-        <FieldRow name="Priority" field="priority" issue={issue}>
-          {priority?.name ?? "None"}
+        <FieldRow name="Priority" field="priority" issue={issue} isInLine={has("priority")}>
+          {priority?.name ?? <None />}
         </FieldRow>
-        <FieldRow name="Assignee" field="assignee" issue={issue}>
+        <FieldRow name="Assignee" field="assignee" issue={issue} isInLine={has("assignee")}>
           <PersonName person={assignee} none="Unassigned" />
         </FieldRow>
-        <FieldRow name="Labels" field="labels" issue={issue}>
-          {labels.length === 0
-            ? "None"
-            : labels.map((label) => (
-                <span key={label} className="label">
-                  {label}
-                </span>
-              ))}
+        <FieldRow
+          name="Labels"
+          field="labels"
+          issue={issue}
+          isInLine={has("labels")}
+          isWide={isLong(labels.join(", "))}
+        >
+          {labels.length === 0 ? <None /> : <Labels names={labels} />}
         </FieldRow>
-        <FieldRow name="Due date" field="due" issue={issue}>
-          {due ? longDay(due) : "None"}
+        <FieldRow name="Due date" field="due" issue={issue} isInLine={has("duedate")}>
+          {due ? longDay(due) : <None />}
         </FieldRow>
         {parent ? (
           <Parent issue={issue} />
         ) : (
           <FieldRow name="Parent" field="parent" issue={issue}>
-            None
+            <None />
           </FieldRow>
         )}
         <FieldRows
           issue={issue}
           fields={used.filter(({ value }) => value.kind !== "longText")}
           form={content?.form}
+          inLine={ids}
         />
-        {kind && <Fact name="Type">{kind.name}</Fact>}
-        {project && <Fact name="Project">{project.name}</Fact>}
-        {issue.isComplete && (
-          <FieldRows issue={issue} fields={[reporterOf(issue)]} form={content?.form} />
+        {kind && (
+          <Fact name="Type" isInLine={has("issuetype")} isWide={isLong(kind.name)}>
+            {kind.name}
+          </Fact>
         )}
-        {issue.created && <Fact name="Created">{fullDate(issue.created)}</Fact>}
-        <Fact name="Updated">{fullDate(issue.updated)}</Fact>
-        {showsAll && <FieldRows issue={issue} fields={others} form={content?.form} />}
+        {project && (
+          <Fact name="Project" isInLine={has("project")} isWide={isLong(project.name)}>
+            {project.name}
+          </Fact>
+        )}
+        {issue.isComplete && (
+          <FieldRows
+            issue={issue}
+            fields={[{ ...REPORTER, value: reporter }]}
+            form={content?.form}
+            inLine={ids}
+          />
+        )}
+        {issue.created && (
+          <Fact name="Created" isInLine={has("created")}>
+            {fullDate(issue.created)}
+          </Fact>
+        )}
+        <Fact name="Updated" isInLine={has("updated")}>
+          {fullDate(issue.updated)}
+        </Fact>
+        {showsAll && <FieldRows issue={issue} fields={others} form={content?.form} inLine={ids} />}
       </dl>
       {others.length > 0 && (
         <p className="more-fields">
@@ -75,35 +121,19 @@ export function Fields({ issue, content }: { issue: Issue; content: Content | nu
   );
 }
 
-/** Jira's form says whether the user may change it, like for the fields that a team has added. */
-const reporterOf = (issue: Issue) => ({
-  id: "reporter",
-  name: "Reporter",
-  type: "person" as const,
-  value: valueIn(issue, "reporter") ?? undefined,
-});
-
-interface FieldProps {
+interface FieldProps extends FactProps {
   field: Field;
-  name: string;
   issue: Issue;
-  children: ReactNode;
 }
 
 /** Left out while Fettle does not know the value, which would look like an empty one. */
-function FieldRow({ field, name, issue, children }: FieldProps) {
-  const actions = useActions();
+function FieldRow({ field, name, issue, children, ...layout }: FieldProps) {
   if (!isLoaded(issue, field)) return null;
   return (
-    <Fact name={name}>
-      <button
-        type="button"
-        data-field={field}
-        {...tip(`Change ${name.toLowerCase()}`, field)}
-        onClick={(event) => actions.run(field, issue, event.currentTarget)}
-      >
+    <Fact name={name} {...layout}>
+      <FieldButton field={field} name={name} issue={issue}>
         {children}
-      </button>
+      </FieldButton>
     </Fact>
   );
 }
@@ -113,7 +143,7 @@ function Parent({ issue }: { issue: Issue }) {
   const actions = useActions();
   const { key, summary } = issue.parent!;
   return (
-    <Fact name="Parent">
+    <Fact name="Parent" isWide>
       <div className="with-edit" data-field="parent">
         <button
           type="button"

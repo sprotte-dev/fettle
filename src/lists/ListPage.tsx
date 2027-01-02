@@ -1,6 +1,7 @@
 import { use, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
-import type { Issue, ListId, ListState, SavedFilter, SyncStatus } from "../backend";
+import type { Issue, ListId, ListState, Release, SavedFilter, SyncStatus } from "../backend";
+import { ReleaseHeader } from "../releases/ReleaseHeader";
 import { useActions, usePickField, useProvide } from "../shared/actions";
 import { filterIssues, goneFrom, isFiltering, NO_FILTER, type Filter } from "../shared/filter";
 import { FilterBar } from "../shared/FilterBar";
@@ -12,18 +13,26 @@ import { LayoutSwitch } from "../shared/LayoutSwitch";
 import { useListFields } from "../shared/listFields";
 import { Message, Page } from "../shared/Page";
 import { rowId } from "../shared/Palette";
+import type { Anchor } from "../shared/Popover";
 import { MemoryContext, useEdited } from "../shared/saved";
-import { ShownPicker } from "../shared/ShownPicker";
+import { keysText } from "../shared/text";
 import { ActionButton } from "../shared/Tooltip";
 import { pageKey, sourceOf, useFilter } from "../shared/useFilter";
 import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
+import { GroupsPicker } from "./GroupsPicker";
 import { IssueList } from "./IssueList";
+import { isBlankQuery } from "./names";
+import { QueryBar } from "./QueryBar";
 import { shownState } from "./shownState";
 import { statusKey } from "./statusOrder";
 import { useCollapsed } from "./useCollapsed";
 import { useList } from "./useList";
+import { findSelectionBar, SelectionBar } from "./SelectionBar";
 import { useSelection } from "./useSelection";
+import { useTicks } from "./useTicks";
+
+const NO_ISSUES: Issue[] = [];
 
 const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   mine: { title: "Nothing assigned to you", text: "New issues appear here by themselves." },
@@ -43,6 +52,17 @@ const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   project: { title: "No issues" },
   board: { title: "No issues" },
   filter: { title: "No issues", text: "In Jira, this filter finds nothing at the moment." },
+  query: { title: "No issues", text: "This query finds nothing at the moment." },
+  releases: { title: "No releases yet" },
+  release: {
+    title: "No issues",
+    text: "An issue belongs to a release when it is one of its fix versions.",
+  },
+};
+
+const BLANK_QUERY: ComponentProps<typeof Message> = {
+  title: "Search with JQL",
+  text: "Type a query above and press Enter. A link to a search in Jira works as well.",
 };
 
 /** Empty until something is assigned to the user. */
@@ -54,6 +74,10 @@ interface Props {
   title: string;
   /** What the user has saved for this list and looks at now. */
   savedFilter: SavedFilter | undefined;
+  /** Only for the page of a release. */
+  release?: Release;
+  /** Several projects can have releases with the same name. */
+  projectName?: string;
   arranging: Arranging;
   rank: Rank;
   /** Whether the user has not chosen any project yet. */
@@ -63,11 +87,13 @@ interface Props {
   /** The issue whose menu is open. */
   marked: Issue | undefined;
   sync: SyncStatus | undefined;
+  /** The address of the Jira site. */
+  site: string | null;
 }
 
 export function ListPage(props: Props) {
-  const { list, title, savedFilter, openId, marked, sync, arranging, rank, isWithoutProjects } =
-    props;
+  const { list, title, savedFilter, release, projectName, openId, marked, sync } = props;
+  const { arranging, rank, isWithoutProjects } = props;
   const { arrangement, onSwitchLayout } = arranging;
   const id = pageKey(list, savedFilter?.id);
   const actions = useActions();
@@ -83,6 +109,10 @@ export function ListPage(props: Props) {
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
+  const queryField = useRef<HTMLTextAreaElement>(null);
+  const jql = list.kind === "query" ? list.id : undefined;
+  /** What the user is writing there. */
+  const [query, setQuery] = useState(jql ?? "");
 
   const matching = useMemo(
     () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER, fields),
@@ -98,15 +128,30 @@ export function ListPage(props: Props) {
     [groups, collapsed],
   );
   const { selected, move, select } = useSelection(id, ordered, filter, arrangement, openId);
+  const ticks = useTicks({
+    all: saved?.issues ?? NO_ISSUES,
+    visible: ordered,
+    focused: selected,
+    shownBy: [filter, arrangement, collapsed],
+    // Fettle knows by itself who is assigned and what is in a release.
+    leavesLate: list.kind !== "mine" && list.kind !== "release",
+  });
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
   const count = saved?.issues.length.toLocaleString("en");
-  const toSave = unsaved(arrangement);
+  // Nobody should save another query than the one they see.
+  const toSave = jql === undefined || query.trim() === jql ? unsaved(arrangement) : undefined;
+  // Only a saved query stays up to date.
+  const canAddToDashboard = jql === undefined || savedFilter !== undefined;
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
+    if (!actions.shell.isActive()) return;
+    const field = queryField.current;
+    // The user is already writing another query.
+    if (field && field === document.activeElement && field.value.trim() !== jql) return;
     if (isLoaded && isFocusFree(isOpen)) scroller.current?.focus();
-  }, [isOpen, isLoaded]);
+  }, [actions.shell, jql, isOpen, isLoaded]);
 
   const hasNoMatch = isLoaded && matching.length === 0;
   useEffect(() => {
@@ -142,12 +187,42 @@ export function ListPage(props: Props) {
 
   function leave() {
     if (isPreviewing) return setPreviewing(false);
+    if (ticks.hasAny) return ticks.clear();
     flushSync(reset);
     scroller.current?.focus();
   }
 
+  const findRow = (issue: Issue) => document.getElementById(rowId(id, issue.id));
+  const canMove = release !== undefined && !release.isArchived;
+
+  function moveIssues(issues: Issue[], anchor?: Anchor) {
+    if (!release) return;
+    const inRelease = new Set(saved?.issues.map(({ id }) => id));
+    const movable = issues.filter(({ id }) => inRelease.has(id));
+    if (movable.length === 0) {
+      const keys = keysText(issues.map(({ key }) => key));
+      const verb = issues.length === 1 ? "is" : "are";
+      return actions.shell.tell(Promise.reject(`${keys} ${verb} not in ${release.name}.`));
+    }
+    actions.shell.manageRelease({
+      kind: "moveIssues",
+      release,
+      issues: movable,
+      others: issues.length - movable.length,
+      expectActive: ticks.ticked?.has(issues[0]) ? ticks.ticked.expectActive : undefined,
+      anchor: anchor ?? (issues.length > 1 ? findSelectionBar() : findRow(movable[0])) ?? undefined,
+    });
+  }
+
   useProvide("view", {
     selected,
+    ticked: ticks.ticked,
+    tick: selected && (() => ticks.toggle(selected)),
+    tickAll: ordered.length > 0 ? ticks.tickAll : undefined,
+    extend: (to) => {
+      const issue = ticks.extend(to === "down" ? 1 : -1);
+      if (issue) select(ordered.indexOf(issue));
+    },
     move: (to) => {
       const issue = move(to);
       if (issue && isOpen) actions.shell.open(issue, false);
@@ -157,21 +232,35 @@ export function ListPage(props: Props) {
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
+    editQuery:
+      jql === undefined
+        ? undefined
+        : () => {
+            queryField.current?.focus();
+            queryField.current?.select();
+          },
     arrange: arrangementPicker.open,
     switchLayout: onSwitchLayout,
     chooseGroups: groups.some(({ title }) => title) ? () => setChoosingGroups(true) : undefined,
     savedFilter,
     unsaved: toSave,
-    addToDashboard: () =>
-      actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
-    leave: isPreviewing || isChanged ? leave : undefined,
-    focus: () => scroller.current?.focus(),
+    addToDashboard: canAddToDashboard
+      ? () => actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined)
+      : undefined,
+    ...(release &&
+      canMove && {
+        addToRelease: () => actions.shell.manageRelease({ kind: "addIssues", release }),
+        moveIssues,
+        editRelease: () => actions.shell.manageRelease({ kind: "edit", release }),
+      }),
+    leave: isPreviewing || ticks.hasAny || isChanged ? leave : undefined,
+    focus: () => (isBlankQuery(list) ? queryField : scroller).current?.focus(),
   });
 
   return (
     <Page
       title={savedFilter?.name ?? title}
-      subtitle={savedFilter && title}
+      subtitle={savedFilter ? title : projectName}
       state={saved && shownState(list, saved.state, sync)}
       buttons={
         <>
@@ -180,12 +269,29 @@ export function ListPage(props: Props) {
             <FilterIcon />
           </ActionButton>
           {arrangementPicker.button}
-          <ActionButton action="addToDashboard">
-            <DashboardIcon />
-          </ActionButton>
+          {canAddToDashboard && (
+            <ActionButton action="addToDashboard">
+              <DashboardIcon />
+            </ActionButton>
+          )}
         </>
       }
     >
+      {release && <ReleaseHeader release={release} list={saved} />}
+      {jql !== undefined && (
+        <QueryBar
+          jql={jql}
+          openId={openId}
+          text={query}
+          onChange={setQuery}
+          // Without issues, the page says it in their place.
+          syncError={saved?.issues.length ? (saved.state.error ?? undefined) : undefined}
+          onLeave={() => scroller.current?.focus()}
+          onSave={toSave && (() => actions.run("saveFilter"))}
+          textField={queryField}
+          site={props.site}
+        />
+      )}
       {filter && saved && (
         <FilterBar
           issues={saved.issues}
@@ -196,7 +302,7 @@ export function ListPage(props: Props) {
             if (!isFiltering(filter)) reset();
             scroller.current?.focus();
           }}
-          onSave={toSave && (() => actions.run("saveFilter"))}
+          onSave={toSave && jql === undefined ? () => actions.run("saveFilter") : undefined}
           textField={filterField}
         />
       )}
@@ -217,6 +323,12 @@ export function ListPage(props: Props) {
             collapsed={collapsed}
             onToggle={toggleGroup}
             selected={selected}
+            ticked={ticks.issues}
+            onTick={(issue, isRange) => {
+              if (isRange) ticks.tickTo(issue);
+              else ticks.toggle(issue);
+              select(ordered.indexOf(issue));
+            }}
             place={selected && placeOf(selected, arrangement, rank, fields)}
             marked={marked}
             onOpen={(issue, inTab) =>
@@ -233,31 +345,35 @@ export function ListPage(props: Props) {
       )}
       {saved?.state.isShortened && (
         <p className="shortened muted">
-          {list.kind === "filter"
+          {list.kind === "filter" || list.kind === "query"
             ? `Only the first ${count} issues`
             : `Only the ${count} newest issues`}
         </p>
       )}
-      {isPreviewing && !isOpen && selected ? (
-        <IssuePreview
-          issue={selected}
-          findAnchor={() => document.getElementById(rowId(id, selected.id))}
+      {ticks.hasAny && (
+        <SelectionBar
+          ticks={ticks}
+          canMove={canMove}
+          // It can cover the row with the focus.
+          onShown={() => selected && findRow(selected)?.scrollIntoView({ block: "nearest" })}
+          onClear={() => {
+            ticks.clear();
+            scroller.current?.focus();
+          }}
         />
+      )}
+      {isPreviewing && !isOpen && selected ? (
+        <IssuePreview issue={selected} findAnchor={() => findRow(selected)} />
       ) : (
-        <HoverPreview issues={ordered} openId={openId} />
+        <HoverPreview page={scroller} issues={ordered} openId={openId} />
       )}
       {arrangementPicker.picker}
       {isChoosingGroups && (
-        <ShownPicker
-          label="Collapse or expand groups"
-          allLabel="Expand all groups"
-          parts={groups.map(({ key, title = "", issues }) => ({
-            name: title,
-            count: issues.length,
-            isHidden: collapsed.includes(key),
-          }))}
-          onToggle={(index) => toggleGroup(groups[index].key)}
-          onShowAll={() => setCollapsed([])}
+        <GroupsPicker
+          groups={groups}
+          collapsed={collapsed}
+          onToggle={toggleGroup}
+          onExpandAll={() => setCollapsed([])}
           onClose={() => setChoosingGroups(false)}
         />
       )}
@@ -298,6 +414,7 @@ export function emptyMessage(
   state: ListState | undefined,
   sync: SyncStatus | undefined,
 ): ComponentProps<typeof Message> {
+  if (isBlankQuery(list)) return BLANK_QUERY;
   if (state?.error) return { title: "The issues could not be loaded", text: state.error };
   // Fettle fills the list of opened issues itself.
   if (state?.synced || list.kind === "recent") return EMPTY[list.kind];

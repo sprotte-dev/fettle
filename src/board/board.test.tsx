@@ -33,6 +33,7 @@ const BOARD: Board = {
     { name: "Finished", statusIds: ["3"] },
   ],
   sprints: [],
+  swimlanes: null,
 };
 
 const TEA = issue(11, "Order tea", "toDo");
@@ -48,6 +49,7 @@ const to = (status: Status, more = {}) => ({
   needsInput: false,
   resolutions: [],
   fields: [],
+  optional: [],
   hasUnknownForm: false,
   ...more,
 });
@@ -72,7 +74,7 @@ beforeEach(() => {
 function show(board: Board, ids: string[]) {
   backend.boards = [board];
   backend.projects = [
-    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [board] },
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [board], releases: [] },
   ];
   backend.lists = { "board:1": ids };
 }
@@ -406,6 +408,25 @@ test("forgets a move that still waits for Jira when the user cancels", async () 
   expect(backend.requests).toEqual([]);
 });
 
+test("asks for the resolution only when the user is back from the other half", async () => {
+  backend.notLoaded.add("11");
+  backend.transitions = [to(REVIEW, { resolutions: [FIXED] })];
+  const user = await openBoard();
+  await user.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}{ArrowUp}");
+  await screen.findByRole("article", { name: "DEMO-12" });
+  let answer = () => {};
+  backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
+
+  await user.keyboard("{Shift>}{ArrowRight}{/Shift}w");
+  await waitFor(() => expect(backend.loaded).toContain("11"));
+  await act(async () => answer());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.keyboard("w");
+  await screen.findByRole("dialog", { name: /^Resolution for/ });
+});
+
 test("takes a waiting move back by dragging the card home", async () => {
   backend.notLoaded.add("11");
   backend.onLoad = () => new Promise(() => {});
@@ -421,7 +442,7 @@ test("takes a waiting move back by dragging the card home", async () => {
 });
 
 test("forgets a waiting move when the user chooses another status meanwhile", async () => {
-  backend.transitions = [to(REVIEW), to(STATUSES[2], { hasUnknownForm: true })];
+  backend.transitions = [to(REVIEW), to(STATUSES[2], { optional: [], hasUnknownForm: true })];
   let answer = () => {};
   backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));
   const user = await openBoard();
@@ -596,7 +617,9 @@ const KITCHEN: Board = {
 
 /** A project that has no board in Jira. */
 async function openProject(ids = ["11", "12", "13"]) {
-  backend.projects = [{ id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [] }];
+  backend.projects = [
+    { id: "1", key: "KITCHEN", name: "Kitchen", isChosen: true, boards: [], releases: [] },
+  ];
   backend.projectBoards = { "1": KITCHEN };
   backend.lists = { "project:1": ids };
   const user = await renderApp();
@@ -711,8 +734,9 @@ test("sorts the board of a project and comes back to it as a board", async () =>
 
   await user.keyboard("v");
   const sorts = within(await screen.findByRole("group", { name: "Sort by" }));
-  // The columns are its groups.
-  expect(screen.queryByRole("group", { name: "Group by" })).toBeNull();
+  // The columns are the statuses already.
+  const groupings = within(screen.getByRole("group", { name: "Group by" }));
+  expect(groupings.queryByRole("option", { name: "Status" })).toBeNull();
   await user.click(sorts.getByRole("option", { name: "Due date" }));
   fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
   expect(keysIn("To Do, 2")).toEqual(["DEMO-12", "DEMO-11"]);
@@ -921,4 +945,103 @@ test("hides a column on the board of a project", async () => {
   await screen.findByRole("group", { name: "To Do, 2" });
   hide("Done");
   expect(shownColumns()).toEqual(["To Do, 2", "In Progress, 0", "In Review, 1"]);
+});
+
+const LANED: Board = {
+  ...BOARD,
+  swimlanes: {
+    by: "queries",
+    lanes: [
+      { id: "7", name: "Urgent", issueIds: ["12"] },
+      { id: "8", name: "Nothing here", issueIds: [] },
+    ],
+    rest: "Everything else",
+  },
+};
+
+const lane = (name: string) => screen.queryByRole("button", { name });
+const laneNames = () =>
+  [...document.querySelectorAll("[data-toggle-lane]")].map(({ textContent }) => textContent);
+const allKeys = () =>
+  screen.getAllByRole("option").map((card) => card.textContent?.match(/DEMO-\d+/)?.[0]);
+
+test("shows the swimlanes of Jira and moves through them with the keys", async () => {
+  show(LANED, ["11", "12", "13", "14"]);
+  const user = await openBoard();
+
+  expect(laneNames()).toEqual(["Urgent 1", "Everything else 2"]);
+  expect(allKeys()).toEqual(["DEMO-12", "DEMO-11", "DEMO-13"]);
+  column("Open, 2");
+  expect(selected()).toContain("DEMO-12");
+  await user.keyboard("{ArrowDown}");
+  expect(selected()).toContain("DEMO-11");
+  await user.keyboard("{ArrowRight}");
+  expect(selected()).toContain("DEMO-13");
+});
+
+test("collapses a lane and skips its cards", async () => {
+  show(LANED, ["11", "12", "13"]);
+  const user = await openBoard();
+
+  await user.click(lane("Urgent 1")!);
+  expect(allKeys()).toEqual(["DEMO-11", "DEMO-13"]);
+  // Its cards still count.
+  column("Open, 2");
+  expect(selected()).toContain("DEMO-11");
+
+  await user.keyboard("g");
+  await user.click(await screen.findByRole("option", { name: /Urgent/ }));
+  fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  expect(allKeys()).toEqual(["DEMO-12", "DEMO-11", "DEMO-13"]);
+});
+
+test("changes the status of a card that is dropped on a column with lanes", async () => {
+  show(LANED, ["11", "12", "13"]);
+  await openBoard();
+
+  grab("DEMO-12");
+  drop("Finished, 0");
+
+  await waitFor(() =>
+    expect(backend.requests).toEqual([["12", expect.objectContaining({ field: "status" })]]),
+  );
+  expect(keysIn("Urgent, Finished")).toEqual(["DEMO-12"]);
+  expect(laneNames()).toEqual(["Urgent 1", "Everything else 2"]);
+});
+
+test("turns the swimlanes off, groups by something else and remembers it", async () => {
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "11" ? { ...issue, assignee: null } : issue,
+  );
+  show(LANED, ["11", "12", "13"]);
+  const user = await openBoard();
+  const choose = async (name: string) => {
+    await user.keyboard("v");
+    await user.click(await screen.findByRole("option", { name }));
+    fireEvent(screen.getByRole("dialog"), new Event("cancel", { cancelable: true }));
+  };
+
+  await choose("None");
+  expect(laneNames()).toEqual([]);
+  expect(keysIn("Open, 2")).toEqual(["DEMO-11", "DEMO-12"]);
+
+  await choose("Assignee");
+  expect(laneNames().at(-1)).toBe("Unassigned 1");
+  await user.keyboard("{Meta>}1{/Meta}");
+  await user.click(await screen.findByRole("button", { name: "Kitchen board" }));
+  await screen.findByRole("button", { name: "Unassigned 1" });
+});
+
+test("a flagged issue is marked on its card and on its page", async () => {
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "11" ? { ...issue, isFlagged: true } : issue,
+  );
+  await openBoard();
+  const flagIn = (element: HTMLElement) => within(element).queryByRole("img", { name: "Flagged" });
+
+  expect(flagIn(screen.getByRole("option", { name: /Order tea/ }))).not.toBeNull();
+  expect(flagIn(screen.getByRole("option", { name: /Warm the pot/ }))).toBeNull();
+
+  fireEvent.click(screen.getByText("Order tea"));
+  expect(flagIn(await screen.findByRole("region", { name: "Open issue" }))).not.toBeNull();
 });

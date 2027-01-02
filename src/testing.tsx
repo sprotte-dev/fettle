@@ -7,10 +7,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach } from "vitest";
 import type {
   Attachment,
+  Autostart,
   Board,
   Changes,
   Click,
   Comment,
+  CommentText,
   Content,
   CreateForm,
   CreateType,
@@ -18,13 +20,17 @@ import type {
   Dashboard,
   Draft,
   Edit,
+  Field,
   FieldOption,
+  FieldTab,
   FieldValue,
   FilterChoice,
   FilterView,
+  HistoryEntry,
   Issue,
   InboxItem,
   IssueDetails,
+  IssueEdit,
   KnownStatus,
   ListField,
   ListId,
@@ -32,17 +38,23 @@ import type {
   ListState,
   LoginProblem,
   NewIssue,
+  NewRelease,
   NewVersion,
   Person,
+  Preview,
   Priority,
   ProjectChoice,
+  Release,
+  ReleaseChange,
   SavedFilter,
   Session,
   Status,
   SyncEvent,
   SyncStatus,
   Transition,
+  WebLink,
   UploadOutcome,
+  WindowError,
 } from "./backend";
 import type { Draft as NewDraft } from "./create/newIssue";
 import type { AdfNode } from "./shared/RichText";
@@ -75,15 +87,19 @@ export function issue(id: number | string, summary: string, category: Status["ca
     assignee: ME,
     updated: "2026-12-01T10:00:00Z",
     isMine: true,
+    isFlagged: false,
+    impediment: null,
     kind: null,
     labels: [],
     parent: null,
     due: null,
     reporter: null,
+    creator: null,
     created: null,
     project: null,
     isComplete: true,
     hasCustomers: false,
+    watching: { isWatching: false, count: 2 },
     others: {},
   };
 }
@@ -115,6 +131,7 @@ export const SESSION: Session = {
   login: "keychain",
   site: "https://example.atlassian.net",
   email: "demo@example.com",
+  tokenExpires: null,
   isRejected: false,
 };
 
@@ -132,6 +149,8 @@ const freshBackend = () => ({
   /** The issues of every list except "My issues", by `listKey`. */
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
+  /** Runs before a list is read, which waits for a promise. */
+  onReadList: (): unknown => undefined,
   inbox: [] as InboxItem[],
   /** Runs before the inbox is read, which waits for a promise. */
   onReadInbox: (): unknown => undefined,
@@ -140,17 +159,26 @@ const freshBackend = () => ({
   projects: [] as ProjectChoice[],
   /** All fields that lists can show. */
   listFields: [] as ListField[],
+  hasWatching: true,
   session: SESSION,
+  /** The one that is in use. */
+  token: "",
+  /** Why there is no such site, if so. */
+  onCheckSite: async (): Promise<LoginProblem | void> => undefined,
   /** What Jira says about a login, which can take a while. */
   onCheckLogin: async (): Promise<LoginProblem | void> => undefined,
   /** Whose login `log_in` switches to. */
   nextSession: SESSION,
   /** Every login that was checked. */
   logins: [] as unknown[],
+  /** What Jira says about a changed release, which can take a while. */
+  onChangeRelease: (): unknown => undefined,
   jiraFilters: [] as FilterChoice[],
   /** What a search for filters in Jira finds, or why it fails. */
   foundFilters: [] as FilterChoice[] | Error,
   savedFilters: [] as SavedFilter[],
+  /** What Jira says about a query, which waits for a promise. */
+  onCheckQuery: (_jql: string): unknown => undefined,
   lastFilterId: 0,
   /** Saved by the account in `SESSION`. */
   dashboards: null as Dashboard[] | null,
@@ -176,15 +204,30 @@ const freshBackend = () => ({
   nextComment: 1,
   /** Those that only `all_comments` returns, or why it fails, by issue ID. */
   olderComments: {} as Record<string, Comment[] | Promise<Comment[]> | Error>,
+  commentRights: { canEdit: true, canDelete: true },
+  /** The changes to `olderComments` that Jira does not have yet, by issue ID. */
+  waitingEdits: {} as Record<string, CommentText[]>,
+  /** What `issue_history` returns, or why it fails, by issue ID. */
+  history: {} as Record<string, HistoryEntry[] | Promise<HistoryEntry[]> | Error>,
   /** By issue ID. All others have nothing. */
   contents: {} as Record<string, Content>,
+  /** Of every issue that is loaded. */
+  tabs: null as FieldTab[] | null,
   linkTypes: [
     { id: "1", outward: "blocks", inward: "is blocked by" },
     { id: "2", outward: "relates to", inward: "relates to" },
   ] as LinkType[],
+  /** What `load_web_links` finds, or why it fails, by issue ID. All others stay as they are. */
+  webLinks: {} as Record<string, WebLink[] | Error>,
+  /** What `preview_attachment` returns, or why it fails, by the ID of the attachment. */
+  previews: {} as Record<string, Preview | Error>,
   /** Runs before a file or a link is changed, which waits for a promise. */
   onSend: (): unknown => undefined,
   uploadOutcome: { result: "attached" } as UploadOutcome,
+  /** Whether Jira tells how texts refer to attachments. */
+  hasMediaIds: true,
+  /** Whether no other app has a deleted file open. */
+  isCopyGone: true,
   /** What was attached: the issue, the name and the content. */
   attached: [] as [issueId: string, name: string, content: string][],
   /** What an issue has instead of "Description 1". */
@@ -204,6 +247,8 @@ const freshBackend = () => ({
     | Error,
   /** What happens to a new issue, which waits for a promise. */
   onCreate: (): Creation | Promise<Creation> => ({ result: "created", key: "DEMO-9", id: "9" }),
+  /** Whether customers can see a new issue. */
+  isCreatedPublic: false,
   /** What looking for a lost issue finds. */
   onFindCreated: (): Creation | null | Promise<Creation | null> => null,
   /** What every edit was based on, in the order of the edits. */
@@ -213,14 +258,21 @@ const freshBackend = () => ({
     needsInput: false,
     resolutions: [],
     fields: [],
+    optional: [],
     hasUnknownForm: false,
   })),
+  /** Instead of `transitions`, by issue. */
+  transitionsOf: {} as Record<string, Transition[]>,
   /** Issues without details until `load_issue` has loaded them. */
   notLoaded: new Set<string>(),
+  /** Issues whose fields only Jira has, except for those of the lists. */
+  unknownValues: new Set<string>(),
   /** Makes `load_issue` fail. */
   loadError: undefined as string | undefined,
   /** Makes `save_draft` fail. */
   draftError: undefined as string | undefined,
+  /** Makes `expect_editable` fail. */
+  textWaiting: undefined as string | undefined,
   /** Runs when `load_issue` succeeds, which waits for a promise. */
   onLoad: (): unknown => undefined,
   /** Run before an edit or a draft is saved, which waits for a promise. */
@@ -239,11 +291,24 @@ const freshBackend = () => ({
   /** The lists the app has read. */
   read: [] as string[],
   loaded: [] as string[],
+  /** Issues that `load_tabs` was called for. */
+  askedForTabs: [] as string[],
   kept: [] as string[],
   inTabs: [] as string[],
+  /** Selected issues that stay saved. */
+  selected: [] as string[],
   /** Pages opened in the browser. */
   opened: [] as string[],
   canUpdate: false,
+  /** What `read_diagnostics` returns, or why it fails. */
+  diagnostics: "Fettle 0.1.0 (development)" as string | Error,
+  /** The errors that the window has sent to the log. */
+  windowErrors: [] as WindowError[],
+  autostart: null as Autostart,
+  /** Runs after `read_autostart` has read it, which waits for a promise. */
+  onReadAutostart: (): unknown => undefined,
+  /** What `set_autostart` leads to, or why it fails. */
+  onSetAutostart: (isOn: boolean): Autostart => (isOn ? "on" : "off"),
   /** What GitHub has, or why it cannot be reached. */
   newVersion: null as NewVersion | null | Error,
   updateChecks: 0,
@@ -260,7 +325,7 @@ function readList(list: ListId, issues: Issue[]) {
   const state = backend.states[key] ?? { ...SYNCED, synced: backend.status.lastSync };
   if (list.kind === "mine") return { issues: issues.filter(({ isMine }) => isMine), state };
   const ids = backend.lists[key] ?? [];
-  if (list.kind === "board" || list.kind === "filter" || list.kind === "recent") {
+  if (["board", "filter", "query", "recent"].includes(list.kind)) {
     const byId = new Map(issues.map((issue) => [issue.id, issue]));
     return { issues: ids.flatMap((id) => byId.get(id) ?? []), state };
   }
@@ -281,25 +346,105 @@ function readIssue(id: string, issues: Issue[]): IssueDetails | null {
       : id in backend.descriptions
         ? backend.descriptions[id]
         : plain(`Description ${id}`),
-    transitions: isLoaded ? backend.transitions : null,
+    transitions: isLoaded ? (backend.transitionsOf[id] ?? backend.transitions) : null,
     comments: [...comments],
     commentCount: comments.length + (Array.isArray(older) ? older.length : 1),
+    ownComments: {
+      userId: ME.id,
+      ...backend.commentRights,
+      edits: backend.waitingEdits[id] ?? NO_EDITS,
+    },
     content: isLoaded ? contentOf(id) : null,
+    tabs: isLoaded ? backend.tabs : null,
   };
 }
+
+/** The value of a field that no list shows comes from the details. */
+const rowsWith = (
+  fieldId: string | undefined,
+  issues: Issue[],
+  ids: string[],
+  isKnown: (issue: Issue) => boolean,
+) =>
+  issues
+    .filter(({ id }) => ids.includes(id))
+    .map((issue) => {
+      if (!fieldId || fieldId in issue.others || !isKnown(issue)) return issue;
+      const field = contentOf(issue.id).fields?.find(({ id }) => id === fieldId);
+      return { ...issue, others: { ...issue.others, [fieldId]: field?.value ?? null } };
+    });
 
 export const EMPTY_CONTENT: Content = {
   attachments: [],
   links: [],
+  webLinks: [],
   subtasks: [],
   fields: [],
   form: { fields: [], canEdit: true, isGeneral: false },
+  rights: { canEdit: true, canDelete: true },
+  deletable: "all",
 };
+
+const NO_EDITS: CommentText[] = [];
 
 const contentOf = (id: string): Content => backend.contents[id] ?? EMPTY_CONTENT;
 
 /** The file that the window is handing over. There is never more than one. */
 let upload: { issueId: string; name: string; parts: ArrayBuffer[] };
+
+/** Those of a project are in `backend.projects`, their issues in `backend.lists`. */
+async function answerReleases(command: string, payload: Payload) {
+  const { id, projectId, moveTo } = payload;
+  const issuesIn = (id: string) => (backend.lists[`release:${id}`] ??= []);
+  const isOpen = (id: string) =>
+    (backend.issues as Issue[]).some(
+      (issue) => issue.id === id && issue.status.category !== "done",
+    );
+  const update = (change: (releases: Release[], projectId: string) => Release[]) => {
+    backend.projects = backend.projects.map((project) => ({
+      ...project,
+      releases: change(project.releases, project.id),
+    }));
+  };
+  const move = (from: string, to: string | undefined, isMoved: (id: string) => boolean) => {
+    const moved = issuesIn(from).filter(isMoved);
+    backend.lists[`release:${from}`] = issuesIn(from).filter((id) => !moved.includes(id));
+    if (to) issuesIn(to).push(...moved);
+  };
+  if (command === "count_unresolved") return issuesIn(id).filter(isOpen).length;
+  const { release, change } = payload;
+  backend.requests.push([command, id ?? projectId, release ?? change ?? moveTo]);
+  await backend.onChangeRelease();
+  if (command === "create_release") {
+    const added = { ...makeRelease(release.name, projectId), ...release };
+    update((all, id) => (id === projectId ? [...all, added] : all));
+  } else if (command === "change_release") {
+    const { moveOpenTo, ...changed } = change;
+    if (moveOpenTo) move(id, moveOpenTo, isOpen);
+    update((all) =>
+      all.map((release) => (release.id === id ? { ...release, ...changed } : release)),
+    );
+  } else {
+    move(id, moveTo, () => true);
+    update((all) => all.filter((release) => release.id !== id));
+  }
+  const lists = [id, moveTo, change?.moveOpenTo].flatMap((id) =>
+    id ? [{ kind: "release" as const, id }] : [],
+  );
+  return emit("sync", { status: backend.status, changed: { issues: [], lists, projects: true } });
+}
+
+export const makeRelease = (name: string, projectId = "1"): Release => ({
+  id: name,
+  projectId,
+  name,
+  description: "",
+  start: null,
+  date: null,
+  isReleased: false,
+  isArchived: false,
+  issues: { toDo: 0, inProgress: 0, done: 0 },
+});
 
 async function answerContent(command: string, payload: Payload) {
   const { id, issueId, from, to, linkId } = payload;
@@ -309,12 +454,31 @@ async function answerContent(command: string, payload: Payload) {
       if (older instanceof Error) throw older.message;
       return [...(await older), ...(backend.comments[id] ?? [])];
     }
+    case "issue_history": {
+      backend.requests.push([command, id]);
+      const history = backend.history[id] ?? [];
+      if (history instanceof Error) throw history.message;
+      return history;
+    }
+    case "preview_attachment": {
+      const preview = backend.previews[id] ?? { kind: "unknown" };
+      if (preview instanceof Error) throw preview.message;
+      return preview;
+    }
     case "open_attachment":
     case "save_attachment": {
       backend.requests.push([command, id]);
       await backend.onSend();
       const { name } = contentOf(issueId).attachments.find((attachment) => attachment.id === id)!;
       return command === "save_attachment" ? name : !name.endsWith(".command");
+    }
+    case "delete_attachment": {
+      backend.requests.push([command, issueId, id]);
+      await backend.onSend();
+      const { attachments, ...others } = contentOf(issueId);
+      const left = attachments.filter((attachment) => attachment.id !== id);
+      backend.contents[issueId] = { ...others, attachments: left };
+      return backend.isCopyGone;
     }
     case "begin_upload":
       upload = { issueId, name: payload.name, parts: [] };
@@ -337,6 +501,38 @@ async function answerContent(command: string, payload: Payload) {
       backend.contents[issueId] = { ...others, attachments: [...attachments, added] };
       return backend.uploadOutcome;
     }
+    case "find_attached_picture": {
+      backend.requests.push([command, issueId, payload.name]);
+      const { attachments } = contentOf(issueId);
+      const found = attachments.find(({ name }) => name === payload.name);
+      return found
+        ? { id: found.id, mediaId: backend.hasMediaIds ? `media ${found.id}` : null }
+        : null;
+    }
+    case "load_web_links": {
+      const webLinks = backend.webLinks[id];
+      if (webLinks instanceof Error) throw webLinks.message;
+      if (!webLinks) return;
+      backend.contents[id] = { ...contentOf(id), webLinks };
+      return emit("sync", {
+        status: backend.status,
+        changed: { issues: [id], lists: [], projects: false },
+      });
+    }
+    case "add_web_link":
+    case "remove_web_link": {
+      const link = payload.link as unknown as WebLink;
+      backend.requests.push([command, issueId, link]);
+      await backend.onSend();
+      const { webLinks, ...others } = contentOf(issueId);
+      const left = (webLinks ?? []).filter(({ id }) => id !== link.id);
+      if (command === "add_web_link") {
+        const { host } = new URL(link.url);
+        left.push({ ...link, id: link.url, host, summary: null, relation: null, app: null });
+      }
+      backend.contents[issueId] = { ...others, webLinks: left };
+      return;
+    }
     case "link_types":
       return backend.linkTypes;
     case "add_link":
@@ -358,10 +554,20 @@ export const attachment = (id: string, name: string): Attachment => ({
   name,
   size: 240_000,
   author: SAM.name,
+  authorId: SAM.id,
   created: "2026-11-30T10:00:00Z",
   isImage: name.endsWith(".png"),
   mediaId: null,
 });
+
+const FLAG: Field = { id: "customfield_10021", name: "Flagged", type: "choices" };
+const IMPEDIMENT = { id: "10019", name: "Impediment" };
+
+/** Like `flag_edit` of the real backend. */
+export function flagged(isFlagged: boolean): Edit {
+  const [added, removed] = isFlagged ? [[IMPEDIMENT], []] : [[], [IMPEDIMENT]];
+  return { field: "entries", value: { ...FLAG, added, removed } };
+}
 
 function withEntries(
   before: FieldValue | undefined,
@@ -386,15 +592,32 @@ async function save(id: string, edit: Edit) {
   backend.requests.push([id, edit]);
   await backend.onSave();
   const reporter = reporterIn(edit);
+  if (edit.field === "entries" && edit.value.id === "fixVersions") {
+    for (const release of edit.value.added)
+      (backend.lists[`release:${release.id}`] ??= []).push(id);
+    for (const release of edit.value.removed) {
+      const key = `release:${release.id}`;
+      backend.lists[key] = (backend.lists[key] ?? []).filter((other) => other !== id);
+    }
+  }
   backend.issues = (backend.issues as Issue[]).map((issue) => {
-    if (issue.id !== id || ["comment", "description"].includes(edit.field)) return { ...issue };
+    if (issue.id !== id || ["comment", "commentText", "description"].includes(edit.field))
+      return { ...issue };
     if (reporter) return { ...issue, ...reporter };
+    if (edit.field === "entries" && edit.value.id === FLAG.id) {
+      const impediment = edit.value.added.length > 0;
+      return { ...issue, impediment, isFlagged: impediment };
+    }
     if (edit.field === "field" || edit.field === "entries") {
       const { id: fieldId } = edit.value;
       if (!(fieldId in issue.others)) return { ...issue };
       const before = issue.others[fieldId] ?? undefined;
       const value = edit.field === "field" ? edit.value.value : withEntries(before, edit.value);
       return { ...issue, others: { ...issue.others, [fieldId]: value } };
+    }
+    if (edit.field === "watching") {
+      const count = issue.watching!.count + (edit.value ? 1 : -1);
+      return { ...issue, watching: { isWatching: edit.value, count } };
     }
     if (edit.field === "labels") {
       const { added, removed } = edit.value;
@@ -414,12 +637,21 @@ async function save(id: string, edit: Edit) {
     const fields = value ? [...others, { id: fieldId, name, type, value }] : others;
     backend.contents[id] = { ...content, fields };
   }
+  if (edit.field === "commentText") {
+    const { id: commentId, body } = edit.value;
+    backend.comments[id] = (backend.comments[id] ?? []).flatMap((comment) => {
+      if (comment.id !== commentId) return comment;
+      return body ? { ...comment, body, updated: "2026-12-31T10:00:00Z" } : [];
+    });
+  }
   if (edit.field === "comment") {
     const created = "2026-12-01T10:00:00Z";
     (backend.comments[id] ??= []).push({
       id: `waiting-${backend.nextComment++}`,
+      parentId: edit.value.parentId ?? null,
       author: ME,
       created,
+      updated: null,
       body: edit.value.body,
       isWaiting: true,
       isInternal: edit.value.audience === "team",
@@ -451,8 +683,13 @@ type Payload = Record<string, string> & {
   isChosen: boolean;
   ids: string[];
   isRead: boolean;
+  isOn: boolean;
   onProgress: Channel<number>;
   view: FilterView;
+  release: NewRelease;
+  change: ReleaseChange;
+  error: WindowError;
+  edits: IssueEdit[];
 };
 
 async function create(
@@ -470,7 +707,14 @@ async function create(
   const assignee = input?.assignee ?? null;
   const isMine = assignee !== null && assignee.id === backend.session.user?.id;
   const project = input?.project ?? null;
-  const created = { ...issue(id, input?.summary ?? key, "toDo"), key, assignee, isMine, project };
+  const created = {
+    ...issue(id, input?.summary ?? key, "toDo"),
+    key,
+    assignee,
+    isMine,
+    project,
+    hasCustomers: backend.isCreatedPublic,
+  };
   backend.issues = [created, ...(backend.issues as Issue[]).filter((other) => other.id !== id)];
   const lists: ListId[] = [{ kind: "recent" }];
   const recent = backend.lists.recent ?? [];
@@ -493,12 +737,22 @@ async function answer(command: string, payload: Payload) {
   if (
     [
       "change_issue",
+      "change_several_issues",
+      "save_selected_issues",
       "add_link",
       "remove_link",
+      "add_web_link",
+      "remove_web_link",
       "mark_events",
       "open_attachment",
       "save_attachment",
+      "delete_attachment",
       "begin_upload",
+      "find_attached_picture",
+      "create_release",
+      "change_release",
+      "delete_release",
+      "count_unresolved",
     ].includes(command) &&
     payload.account !== backend.session.account
   ) {
@@ -510,6 +764,14 @@ async function answer(command: string, payload: Payload) {
     return;
   }
   if (command === "forget_login") return;
+  if (command === "log_window_error") {
+    backend.windowErrors.push(payload.error);
+    return;
+  }
+  if (command === "read_diagnostics") {
+    if (backend.diagnostics instanceof Error) throw backend.diagnostics.message;
+    return backend.diagnostics;
+  }
   if (command === "read_session") return backend.session;
   if (command === "take_click") {
     const { click } = backend;
@@ -528,17 +790,19 @@ async function answer(command: string, payload: Payload) {
   }
   switch (command) {
     case "read_list":
+      await backend.onReadList();
       return readList(list, issues);
     case "list_states": {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);
       const filters = backend.jiraFilters.filter(({ isChosen }) => isChosen);
       const keys = [
-        ...chosen.map(({ id }) => `project:${id}`),
+        ...chosen.flatMap(({ id }) => [`project:${id}`, `releases:${id}`]),
         ...filters.map(({ id }) => `filter:${id}`),
       ];
       const synced = Object.fromEntries(keys.map((key) => [key, SYNCED]));
       return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
-        const [kind, id] = key.split(":");
+        // A query can contain more colons.
+        const [kind, id] = key.split(/:(.*)/s);
         return [id === undefined ? { kind } : { kind, id }, state];
       });
     }
@@ -559,6 +823,15 @@ async function answer(command: string, payload: Payload) {
     }
     case "list_projects":
       return backend.projects;
+    case "create_release":
+    case "change_release":
+    case "delete_release":
+    case "count_unresolved":
+      return answerReleases(command, payload);
+    case "flag_edit":
+      return flagged(Boolean(payload.isFlagged));
+    case "has_watching":
+      return backend.hasWatching;
     case "list_fields":
       return backend.listFields;
     case "choose_field":
@@ -574,6 +847,9 @@ async function answer(command: string, payload: Payload) {
     case "find_filters":
       if (backend.foundFilters instanceof Error) throw backend.foundFilters.message;
       return backend.foundFilters;
+    case "check_query":
+      await backend.onCheckQuery(payload.jql);
+      return;
     case "choose_filter": {
       const others = backend.jiraFilters.filter((filter) => filter.id !== id);
       const filter = { id, name: payload.name, isChosen: payload.isChosen };
@@ -616,9 +892,16 @@ async function answer(command: string, payload: Payload) {
       await backend.onSave();
       backend.statusOrder = JSON.parse(JSON.stringify(payload.order));
       return;
+    case "check_site": {
+      const problem = await backend.onCheckSite();
+      if (problem) throw problem;
+      return `https://${payload.site}.atlassian.net`;
+    }
+    case "uses_token":
+      return payload.token === backend.token;
     case "check_login": {
-      const { site, email, token } = payload;
-      backend.logins.push({ site, email, token });
+      const { site, email, token, tokenExpires } = payload;
+      backend.logins.push({ site, email, token, tokenExpires });
       const problem = await backend.onCheckLogin();
       if (problem) throw problem;
       const isOther = backend.session.account !== backend.nextSession.account;
@@ -640,6 +923,13 @@ async function answer(command: string, payload: Payload) {
       return emit("session");
     case "about":
       return { version: "0.1.0", database: "/Users/demo/fettle.db", canUpdate: backend.canUpdate };
+    case "read_autostart": {
+      const { autostart } = backend;
+      await backend.onReadAutostart();
+      return autostart;
+    }
+    case "set_autostart":
+      return (backend.autostart = backend.onSetAutostart(payload.isOn));
     case "find_update":
       backend.updateChecks++;
       if (backend.newVersion instanceof Error) throw backend.newVersion.message;
@@ -674,7 +964,9 @@ async function answer(command: string, payload: Payload) {
     }
     case "field_options":
     case "options_for_new":
-      return backend.options[payload.fieldId] ?? null;
+      return (
+        backend.options[`${id}/${payload.fieldId}`] ?? backend.options[payload.fieldId] ?? null
+      );
     case "find_field_options":
     case "find_options_for_new":
       return backend.onFindOptions(query);
@@ -682,11 +974,40 @@ async function answer(command: string, payload: Payload) {
       return readIssue(id, issues);
     case "read_issue_row":
       return issues.find((issue) => issue.id === id) ?? null;
+    case "read_issue_rows":
+      return rowsWith(
+        payload.fieldId,
+        issues,
+        payload.ids,
+        ({ id }) => !backend.unknownValues.has(id),
+      );
+    case "find_issue_rows":
+      if (backend.jira instanceof Error) throw backend.jira.message;
+      return rowsWith(payload.fieldId, issues, payload.ids, () => true);
+    case "forms_of":
+      return payload.ids.map((id) => ({
+        issueIds: [id],
+        fields: backend.notLoaded.has(id) ? null : contentOf(id).form!.fields,
+      }));
+    case "transitions_of":
+      return payload.ids.map((id) => ({
+        issueId: id,
+        transitions:
+          readIssue(id, issues)?.transitions?.map((way) => ({ ...way, id: way.to.id })) ?? null,
+      }));
+    case "load_transitions":
+      if (backend.loadError) throw backend.loadError;
+      backend.loaded.push(payload.ids.join(" "));
+      for (const id of payload.ids) backend.notLoaded.delete(id);
+      return backend.onLoad();
     case "load_issue":
       if (backend.loadError) throw backend.loadError;
       backend.loaded.push(id);
       backend.notLoaded.delete(id);
       return backend.onLoad();
+    case "load_tabs":
+      backend.askedForTabs.push(id);
+      return;
     case "keep_issue":
       backend.kept.push(id);
       return;
@@ -699,6 +1020,27 @@ async function answer(command: string, payload: Payload) {
       if (JSON.stringify(edit.value).includes("Too much")) throw "The disk is full";
       backend.before.push(payload.before);
       return save(id, edit);
+    case "change_several_issues":
+      if (JSON.stringify(payload.edits).includes("Too much")) throw "The disk is full";
+      for (const { id, edit, before } of payload.edits) {
+        backend.before.push(before);
+        await save(id, edit);
+      }
+      return;
+    case "save_selected_issues":
+      backend.selected = payload.ids;
+      return;
+    case "expect_editable":
+      if (backend.textWaiting) throw backend.textWaiting;
+      return;
+    case "retry_changes": {
+      backend.requests.push([command, payload.ids]);
+      const ids = new Set(payload.ids.map(Number));
+      const { rejected, waiting } = backend.changes;
+      const others = rejected.filter((change) => !ids.has(change.id));
+      backend.changes = { waiting: waiting + rejected.length - others.length, rejected: others };
+      return;
+    }
     case "retry_change":
     case "discard_change": {
       backend.requests.push([command, id]);
@@ -826,7 +1168,8 @@ export function useBackend() {
     // jsdom has no layout, no dialogs and no media queries.
     Object.defineProperty(Element.prototype, "clientHeight", { value: 600 });
     Object.defineProperty(Element.prototype, "clientWidth", { value: 800 });
-    Element.prototype.scrollIntoView = () => {};
+    // Chromium returns a promise, which an effect must not return in turn.
+    Element.prototype.scrollIntoView = async () => {};
     Object.defineProperty(Element.prototype, "scrollHeight", { value: 1_000_000 });
     Element.prototype.scrollTo = function (this: Element, options) {
       this.scrollTop = (options as unknown as ScrollToOptions).top ?? 0;
@@ -837,6 +1180,12 @@ export function useBackend() {
       unobserve() {}
       disconnect() {}
     };
+    // jsdom loads no images.
+    HTMLImageElement.prototype.decode = async () => {};
+    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { value: 640 });
+    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", { value: 400 });
+    URL.createObjectURL = (file) => `blob:${(file as File).name}`;
+    URL.revokeObjectURL = () => {};
     HTMLElement.prototype.showPopover = function () {
       this.style.display = "block";
     };
@@ -882,10 +1231,12 @@ interface Finished {
   changed?: Partial<SyncEvent["changed"]>;
 }
 
-export const finishSync = ({ status = backend.status, changed }: Finished) =>
-  act(() =>
-    emit("sync", { status, changed: { issues: [], lists: [], projects: false, ...changed } }),
+export function finishSync({ status = backend.status, changed }: Finished) {
+  const nothing = { issues: [], lists: [], projects: false };
+  return act(() =>
+    emit("sync", { status, changed: changed === null ? null : { ...nothing, ...changed } }),
   );
+}
 
 /** Tells the window that the login is different now. */
 export function changeSession(change: Partial<Session>) {
@@ -910,3 +1261,17 @@ export async function openIssue() {
 }
 
 export const selected = () => screen.getByRole("option", { selected: true }).textContent;
+
+/** What the browser reports for files that are dragged or pasted. */
+export const transfer = (files: File[], text = "") => ({
+  types: text ? ["text/plain", "Files"] : ["Files"],
+  getData: (type: string) => (type === "text/plain" ? text : ""),
+  items: files.map((file) => ({ kind: "file", getAsFile: () => file })),
+});
+
+/** A promise that the test decides about. */
+export function pause() {
+  let resume = () => {};
+  const promise = new Promise<void>((resolve) => (resume = resolve));
+  return { promise, resume: () => act(async () => resume()) };
+}

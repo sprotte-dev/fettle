@@ -16,7 +16,7 @@ use jiff::civil::date;
 use serde_json::json;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{basic_auth, header, method, path, query_param, query_param_is_missing},
+    matchers::{basic_auth, body_json, header, method, path, query_param, query_param_is_missing},
 };
 
 const EMAIL: &str = "demo@example.com";
@@ -33,6 +33,7 @@ fn credentials(site: &str) -> Credentials {
         site: site.into(),
         email: EMAIL.into(),
         token: TOKEN.into(),
+        token_expires: None,
     }
 }
 
@@ -88,6 +89,32 @@ async fn load_error(site: &str) -> JiraError {
 }
 
 #[tokio::test]
+async fn sends_a_query_that_is_too_long_for_an_address_in_the_body() {
+    let server = MockServer::start().await;
+    let jql = format!("key IN ({})", ["TEA-1000"; 300].join(","));
+    let page = |token: Option<&str>, answer| {
+        let mut body = json!({
+            "jql": jql, "fields": ["id"], "maxResults": 5000, "reconcileIssues": [],
+        });
+        if let Some(token) = token {
+            body["nextPageToken"] = token.into();
+        }
+        Mock::given(method("POST"))
+            .and(path(SEARCH))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .expect(1)
+    };
+    let first = json!({ "issues": [{ "id": "1" }], "nextPageToken": "next" });
+    page(None, first).mount(&server).await;
+    let last = json!({ "issues": [{ "id": "2" }], "isLast": true });
+    page(Some("next"), last).mount(&server).await;
+
+    let ids = client(&server.uri()).issue_ids(&jql).await.unwrap();
+    assert_eq!(ids, ["1", "2"]);
+}
+
+#[tokio::test]
 async fn loads_all_pages_of_a_search() {
     let server = MockServer::start().await;
     let search = || {
@@ -107,6 +134,17 @@ async fn loads_all_pages_of_a_search() {
     search()
         .and(query_param("nextPageToken", "page+2/token=="))
         .respond_with(json_response(LAST_PAGE))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Only here, Jira says which comments are replies.
+    let reply = json!({
+        "id": "7", "parentId": 6, "created": "2026-12-27T08:00:00.000-0500", "body": {},
+    });
+    Mock::given(method("POST"))
+        .and(path("/rest/api/3/comment/list"))
+        .and(body_json(json!({ "ids": [7] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "values": [reply] })))
         .expect(1)
         .mount(&server)
         .await;
@@ -134,6 +172,8 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:29:36.885Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
+                    impediment: None,
                     fields: Fields {
                         kind: Some(Kind {
                             id: "10004".into(),
@@ -160,6 +200,8 @@ async fn loads_all_pages_of_a_search() {
                             name: "Demo".into()
                         }),
                         has_customers: None,
+                        watching: None,
+                        is_locked: false,
                         others: Default::default(),
                     },
                     is_complete: true,
@@ -173,6 +215,7 @@ async fn loads_all_pages_of_a_search() {
                         needs_input: false,
                         resolutions: Vec::new(),
                         fields: Vec::new(),
+                        optional: Some(Vec::new()),
                         options: Default::default(),
                         has_unknown_form: false,
                     },
@@ -182,12 +225,15 @@ async fn loads_all_pages_of_a_search() {
                         needs_input: false,
                         resolutions: Vec::new(),
                         fields: Vec::new(),
+                        optional: Some(Vec::new()),
                         options: Default::default(),
                         has_unknown_form: true,
                     },
                 ]),
+                resolution: None,
                 comments: vec![Comment {
                     id: "7".into(),
+                    parent_id: Some("6".into()),
                     author: Some(Person {
                         id: "alex".into(),
                         name: "Alex Mug".into(),
@@ -208,11 +254,13 @@ async fn loads_all_pages_of_a_search() {
                 }],
                 comment_count: 21,
                 content: Some(Content {
+                    web_links: None,
                     attachments: vec![Attachment {
                         id: "501".into(),
                         name: "kettle.png".into(),
                         size: 1234,
                         author: Some("Alex Mug".into()),
+                        author_id: Some("alex".into()),
                         created: "2026-12-27T13:00:00Z".parse().unwrap(),
                         is_image: true,
                         media_id: None,
@@ -235,7 +283,11 @@ async fn loads_all_pages_of_a_search() {
                         }]),
                     }]),
                     form: None,
+                    rights: None,
+                    deletable: None,
                 }),
+                tabs: None,
+                own_comments: Default::default(),
             },
             IssueDetails {
                 issue: Issue {
@@ -248,18 +300,23 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-12-27T19:12:32.221Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
+                    impediment: None,
                     fields: Fields::default(),
                     is_complete: true,
                 },
                 details_from: Some("2026-12-27T19:12:32.221Z".parse().unwrap()),
                 description: None,
                 transitions: Some(Vec::new()),
+                resolution: None,
                 comments: Vec::new(),
                 comment_count: 0,
                 content: Some(Content {
                     fields: Some(Vec::new()),
                     ..Default::default()
                 }),
+                tabs: None,
+                own_comments: Default::default(),
             },
             IssueDetails {
                 issue: Issue {
@@ -272,18 +329,23 @@ async fn loads_all_pages_of_a_search() {
                     updated: "2026-07-01T07:00:00Z".parse().unwrap(),
                     is_mine: false,
                     in_sprint: false,
+                    is_flagged: false,
+                    impediment: None,
                     fields: Fields::default(),
                     is_complete: true,
                 },
                 details_from: Some("2026-07-01T07:00:00Z".parse().unwrap()),
                 description: None,
                 transitions: Some(Vec::new()),
+                resolution: None,
                 comments: Vec::new(),
                 comment_count: 0,
                 content: Some(Content {
                     fields: Some(Vec::new()),
                     ..Default::default()
                 }),
+                tabs: None,
+                own_comments: Default::default(),
             },
         ]
     );

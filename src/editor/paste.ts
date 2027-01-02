@@ -1,15 +1,17 @@
 // Text from elsewhere. ProseMirror only takes over what the schema knows, so no other HTML gets in.
 import { createParagraphNear } from "prosemirror-commands";
-import { Slice } from "prosemirror-model";
-import { NodeSelection, Plugin } from "prosemirror-state";
+import { Fragment, Slice } from "prosemirror-model";
+import { NodeSelection, Plugin, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { fromLines, toText } from "../shared/plainText";
+import type { AdfNode } from "../shared/RichText";
 import { safeUrl } from "../shared/urls";
 import { open, writePart } from "./adf";
 import { linkText } from "./commands";
+import { waitingPictures } from "./pictures";
 import { rememberCopy, schema } from "./schema";
 
-const { keptNested, keptTop } = schema.nodes;
+const { keptNested, keptTop, paragraph, picture } = schema.nodes;
 // ProseMirror serializes drags through transformCopied before it sets view.dragging.
 const startingDrag = new WeakSet<EditorView>();
 
@@ -56,7 +58,57 @@ export const inserting = new Plugin({
 function leaveKept({ state, dispatch }: EditorView) {
   const { selection } = state;
   if (!(selection instanceof NodeSelection)) return;
-  if ([keptTop, keptNested].includes(selection.node.type)) createParagraphNear(state, dispatch);
+  if ([keptTop, keptNested, picture].includes(selection.node.type)) {
+    createParagraphNear(state, dispatch);
+  }
+}
+
+/** For a text that cannot wait for pictures, because nothing attaches them there. */
+export function withoutWaiting({ content, openStart, openEnd }: Slice) {
+  const clean = (part: Fragment): Fragment =>
+    Fragment.from(
+      part.content.map((node) =>
+        node.type === picture && waitingPictures(node.attrs.node).length > 0
+          ? paragraph.create()
+          : node.copy(clean(node.content)),
+      ),
+    );
+  return new Slice(clean(content), openStart, openEnd);
+}
+
+/**
+ * Puts pictures at a position, or else where the cursor is or for what is selected. The cursor goes
+ * on behind them.
+ */
+export function insertPictures(view: EditorView, nodes: AdfNode[], place?: number) {
+  if (place === undefined) leaveKept(view);
+  const { tr } = view.state;
+  if (place === undefined) tr.deleteSelection();
+  const pictures = Fragment.from(nodes.map((node) => picture.create({ node })));
+  let position = place ?? tr.selection.from;
+  // Divides the blocks around the cursor until one of them allows pictures.
+  for (;;) {
+    const $position = tr.doc.resolve(position);
+    const { parent, parentOffset } = $position;
+    const index = $position.index();
+    if (parent.canReplaceWith(index, index, picture)) break;
+    if (parentOffset === 0) position = $position.before();
+    else if (parentOffset === parent.content.size) position = $position.after();
+    else {
+      tr.split(position);
+      position++;
+    }
+  }
+  tr.insert(position, pictures);
+  const end = position + pictures.size;
+  const $end = tr.doc.resolve(end);
+  let cursor = Selection.findFrom($end, 1, true);
+  // Who pastes goes on writing there. Dropping only needs a line when there is none below.
+  if (!cursor || (place === undefined && !$end.nodeAfter?.isTextblock)) {
+    tr.insert(end, paragraph.create());
+    cursor = TextSelection.create(tr.doc, end + 1);
+  }
+  view.dispatch(tr.setSelection(cursor).scrollIntoView());
 }
 
 function pasteAddress({ state, dispatch }: EditorView, text: string) {

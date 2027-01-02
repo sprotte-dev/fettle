@@ -4,7 +4,6 @@
   "categories": { "correctness": "error" },
   "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
   "env": { "browser": true, "es2024": true },
-  "ignorePatterns": ["site"],
   "rules": {
     "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
     "eslint/no-unused-vars": [

@@ -1,0 +1,183 @@
+---
+import KeyTable from "./KeyTable.astro";
+import Shot from "./Shot.astro";
+---
+
+<section class="daily" id="daily-use" aria-labelledby="daily-title">
+  <h2 id="daily-title">Daily use</h2>
+  <p class="intro">
+    Most actions take a single letter: <kbd>J</kbd> for the next issue, <kbd>S</kbd> for its status,{" "}
+    <kbd>C</kbd> to comment. The mouse works as well, and tooltips show you the key for next time.
+  </p>
+  <figure class="fig-large">
+    <Shot
+      name="inbox"
+      alt="The inbox of Fettle. Four issues are below For you, three below Also changed and the rest below Earlier. Below each issue, a sentence says who has done what, for example: Sam Potter assigned this to you."
+    />
+    <KeyTable
+      caption="In the inbox"
+      rows={[
+        ["I", "Open the inbox"],
+        ["R", "Mark as read or unread"],
+        ["Shift+R", "Mark all as read"],
+      ]}
+    />
+    <figcaption>
+      <b>Fig. 2. The inbox.</b> It shows what others have done, with one row for each issue.
+      Mentions, assignments and news about your own issues come first. Open an issue to mark it as
+      read. The top of the issue says what is new.
+    </figcaption>
+  </figure>
+  <figure class="fig-half">
+    <Shot
+      name="dashboard"
+      alt="A dashboard in Fettle with the name Morning round. It has two columns with five lists: My issues, Tea room, Most urgent, Shop sprint and Bugs in the kettle."
+    />
+    <figcaption>
+      <b>Fig. 3. A dashboard.</b> It shows several lists at once: your issues, projects, boards or
+      filters. Drag them to where you want them. <kbd>Shift+D</kbd> adds a list. Fettle can start
+      with a dashboard, if you like.
+    </figcaption>
+  </figure>
+  <figure class="fig-half">
+    <Shot
+      name="board"
+      alt="A board in Fettle with the columns To do, In progress, In review and Done. The sidebar is on the left."
+    />
+    <figcaption>
+      <b>Fig. 4. A board.</b> It has the same columns as in Jira. A project without a board in Jira
+      can have one here. Drag a card, or move it with <kbd>Shift</kbd> and an arrow key. Columns
+      that Jira does not allow are dimmed.
+    </figcaption>
+  </figure>
+  <figure class="fig-half fig-search">
+    <Shot
+      name="search"
+      alt="The search of Fettle with the word kettle typed in. It lists four places to go to and four issues."
+    />
+    <figcaption>
+      <b>Fig. 5. The search.</b> <kbd>Cmd+K</kbd> looks on your computer first, then in all of Jira.
+    </figcaption>
+  </figure>
+  <figure class="fig-half fig-due">
+    <Shot
+      name="due"
+      alt="An open issue in Fettle. In the calendar for its due date, someone has typed in 2 weeks, and the calendar shows Monday 11 January 2027."
+    />
+    <figcaption>
+      <b>Fig. 6. A due date.</b> Type it the way you would say it. <kbd>D</kbd> opens the calendar.
+    </figcaption>
+  </figure>
+  <figure class="fig-large fig-writing">
+    <Shot
+      name="writing"
+      alt="A comment being written in Fettle. It has a bold word, two bullets and a mention of Ida Leaf, and buttons for formatting below it."
+    />
+    <KeyTable
+      caption="While writing"
+      rows={[
+        ["**bold**", "Bold text"],
+        ["# Space", "Heading"],
+        ["- Space", "Bullets"],
+        ["[] Space", "Tasks"],
+        ["@", "Mention someone"],
+        ["Cmd+Enter", "Send or save"],
+      ]}
+    />
+    <figcaption>
+      <b>Fig. 7. A comment.</b> Type the formatting as in Markdown, or choose it below the text.
+      Descriptions work the same way.
+    </figcaption>
+  </figure>
+  <details class="all-keys">
+    <summary>All keyboard shortcuts</summary>
+    <div class="keys">
+      <KeyTable
+        caption="Moving around"
+        rows={[
+          ["J K", "Next and previous issue"],
+          ["Enter", "Open the issue"],
+          ["Space", "Preview it"],
+          ["Esc", "Close it"],
+          ["U", "Open the parent"],
+          ["Cmd+1", "My issues"],
+          ["Cmd+2", "Current sprint"],
+          ["Cmd+3", "Recently opened"],
+          ["?", "All keys"],
+        ]}
+      />
+      <KeyTable
+        caption="Inbox"
+        rows={[
+          ["I", "Open it"],
+          ["R", "Mark as read or unread"],
+          ["Shift+R", "Mark all as read"],
+        ]}
+      />
+      <KeyTable
+        caption="Boards and dashboards"
+        rows={[
+          ["← →", "Move between the columns"],
+          ["Shift+← Shift+→", "Move the card or list"],
+          ["Shift+↑ Shift+↓", "Move the list up or down"],
+          ["M", "Rename, resize or remove the list"],
+          ["Shift+D", "Add a list to a dashboard"],
+          ["B", "In a project: switch between list and board"],
+        ]}
+      />
+      <KeyTable
+        caption="Changing"
+        rows={[
+          ["S", "Status"],
+          ["A", "Assignee"],
+          ["P", "Priority"],
+          ["L", "Labels"],
+          ["D", "Due date"],
+          ["Shift+P", "Parent"],
+          ["E", "Summary"],
+          ["Shift+E", "Description"],
+          ["X", "Flag as an impediment"],
+          ["Shift+S", "Watch, or stop watching"],
+        ]}
+      />
+      <KeyTable
+        caption="Several issues at once"
+        rows={[
+          ["T", "Select the issue, or deselect it"],
+          ["Shift+↑ Shift+↓", "Select more or fewer"],
+          ["Cmd+A", "Select all"],
+          ["Shift+V", "In a release: move to another one"],
+          ["Esc", "Clear the selection"],
+        ]}
+      />
+      <KeyTable
+        caption="Finding"
+        rows={[
+          ["Cmd+K", "Find issues and actions, or paste a key or link"],
+          ["F", "Filter the list"],
+          ["V", "Sort and group it"],
+          ["Cmd+S", "Save the filter under a name"],
+        ]}
+      />
+      <KeyTable
+        caption="Adding"
+        rows={[
+          ["N", "New issue"],
+          ["Shift+N", "New subtask"],
+          ["C", "Comment"],
+          ["Shift+A", "Attach files"],
+          ["Shift+L", "Link to another issue"],
+        ]}
+      />
+      <KeyTable
+        caption="Copy and open"
+        rows={[
+          ["Y", "Copy the key"],
+          ["Shift+Y", "Copy the link"],
+          ["Shift+B", "Copy a branch name"],
+          ["O", "Open in Jira"],
+        ]}
+      />
+    </div>
+  </details>
+</section>

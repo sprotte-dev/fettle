@@ -20,8 +20,8 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 
 - **Rust** owns Jira requests, SQLite, sync and the offline queue.
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
-- **The Jira login** (site, email and API token) lives in one macOS Keychain item (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
-- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`.
+- **The Jira login** (site, email and API token) lives in one item of the macOS Keychain, the Windows Credential Manager or the keyring of a Linux desktop (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
+- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`, on Windows `%LOCALAPPDATA%\dev.sprotte.fettle\fettle.db` and on Linux `~/.local/share/dev.sprotte.fettle/fettle.db`.
 
 Planned layout (a Cargo workspace):
 
@@ -267,6 +267,10 @@ Every UI track brings its own mouse support: hover, click, right-click menu, and
 - [x] A better default than the alphabet: the columns of the boards from Jira, then the age of a status. A backlog counts as open, also when Jira says that it is in progress.
 - [x] The user can put the statuses in order with the mouse or the keyboard, once for all lists, filters and boards of projects (setting `statusOrder`)
 
+**9D History** (`src/issue/{Activity,Change,useHistory}`, `jira/history.rs`)
+
+- [x] Who has changed what in an issue, on its own or in one order with the comments. It is loaded when the user wants to see it and is not saved.
+
 Candidates: ranking, backlog and sprint planning, changing several issues at once, creating issues offline.
 
 ### Step 10: All fields
@@ -288,6 +292,7 @@ Every field of Jira, including custom fields such as a reviewer or a QA engineer
 
 - [x] Fill in required fields when creating an issue, and optional ones on request
 - [x] The same for status changes that require more than a resolution. Fettle only asks for what the issue does not have yet, because Jira keeps the rest. The fields belong to the change of the status, take part in the conflict check and are sent on their own when the status does not ask for them.
+- [x] The form also offers the optional fields that Fettle can fill in and the issue does not have yet. A status that requires nothing, or only a resolution, does not show the form unasked: "More fields" (Shift+Enter) in the picker opens it.
 
 **10D Find** (`store/list_fields.rs`, `sync/lists.rs`, `src/shared/{listFields,filter}.ts`, `src/lists`, `src/board`)
 
@@ -308,7 +313,7 @@ Work on several issues and lists at the same time, without losing the place in a
 - [x] **11A Full view:** an issue can cover its list, with the fields next to the texts. The layout follows the width of the page, not of the window, so that it also fits into half of a split.
 - [x] **11B Back and forward:** following a link to another issue no longer loses the first one, and going back finds the place in it
 - [x] **11C Tabs:** issues and lists in tabs, which come back after a restart. The bar only appears with a second tab.
-- [ ] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
+- [x] **11D Split view:** a tab can hold two of them side by side. The keys belong to the one that is active.
 
 **Done when:** two issues can be compared, and a third one stays open meanwhile, without the browser.
 
@@ -347,6 +352,7 @@ If the membership ends, installed versions [keep working](https://developer.appl
 3. Tony tries the draft and publishes it with one click. Only then do the tag and the public download exist, and Fettle offers the update. Before that, everyone with a GitHub account can already get the files from the page of the run, because the repository is public.
 
 - **One download for all Macs:** a universal `.dmg` for Apple Silicon and Intel. macOS 27 only runs on Apple Silicon, but Intel Macs with macOS 26 are still in use. It costs a larger file and a longer build, and nobody has to know which chip they have. The Intel half has been started with Rosetta, not on a real Intel Mac. Fettle needs macOS 26, the last version for Intel Macs. It has only been used on macOS 27 so far.
+- **Windows comes from the Microsoft Store:** the workflow also builds `Fettle.msix` for x64, which Windows on ARM can run as well. It is not part of the draft: Tony uploads it to the Store by hand. If its build fails, the Mac release still goes ahead.
 - **One version number:** in the `Cargo.toml` of the workspace. Everything else takes it from there. The first release is 0.2.0, because 0.1.0 is what people have built themselves.
 - **Secrets** belong to a GitHub environment "release" that only works on `main` and that Tony has to approve for each run. The workflow has no other trigger than the button, so pull requests and forks never get near it. The job with the secrets runs none of the code that the app is made of and cannot write to the repository. No job uses a cache that others could have filled.
 - **`fettle-cli` is not part of the download.** It would be a second program with its own Keychain question. Whoever needs it can still build it.
@@ -386,28 +392,91 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 
 **Done when:** with the certificate, a Mac that has never seen Fettle runs it after a download without Terminal and System Settings, and the next version arrives with one click, with the same login, issues and unsent changes.
 
-## Later: Windows
+## Windows
 
-Mac comes first. Windows starts after the week of real work in step 8, from the same codebase.
+Same codebase, in three steps. Code for only one system lives in files named `mac.rs`, `windows.rs` or `linux.rs`, and in `mac_menu.rs`. Don't build Mac paths or key names into new features.
 
-**Keep it easy until then:** put new Mac-only code in one place instead of spreading it, and don't build Mac paths or key names into new features.
+**It runs**
 
-- [ ] Store the Jira login in the Windows Credential Manager. `credentials.rs` uses Apple's `security-framework` directly, so it needs a Windows version or a library that covers both, such as `keyring`.
-- [ ] Choose the database folder per system. `store.rs` has the Mac path built in. The Mac path must stay the same so existing data is still found.
-- [ ] Use Ctrl+K instead of Cmd+K, and show the right key in the UI
-- [ ] Adapt the window: the title bar overlay is Mac-only, the UI needs a Windows font, and a closed window needs another way back than the Dock
-- [ ] Make the CLI tests work without the `HOME` variable, which Windows doesn't use for the home folder
-- [ ] Build and test on Windows and macOS with GitHub Actions
+- [x] Store the Jira login in the Windows Credential Manager
+- [x] Keep the database and files in `%LOCALAPPDATA%`. The Mac paths stay the same.
+- [x] Let the window load the app and its images, which have other addresses on Windows
+- [x] Attachments: file names that Windows allows, and the mark that a file comes from the internet
+- [x] Build and test on Windows with GitHub Actions. Every run has a `fettle.exe` to try.
+
+**It feels right**
+
+- [x] Keep running in the tray after the window is closed, and start only once
+- [x] Notifications that open an issue, and the number of unread issues on the taskbar and the tray icon
+- [x] Open Fettle after the login to the computer, as a setting that is off at first, also on the Mac
+- [x] Texts that say "Keychain", "Finder" or "this Mac"
+- [x] Decide between the title bar of Windows and one of our own: it stays the one of Windows, in the colors of Fettle's theme
 - [ ] Check layout, rich text, scrolling and the 50 ms target on a real Windows PC, because Windows renders with WebView2 instead of WebKit
-- [ ] Create an installer and decide on code signing. Without it, Windows will probably warn users.
+
+**It ships**
+
+- [x] Installer, updates and the release workflow, tried from one version to the next on GitHub's Windows with made-up data
+- [x] Tony decides on code signing: the Microsoft Store
+- [x] The package for the Store, tried on GitHub's Windows with made-up data
+- [x] Account in Partner Center and the name "Fettle"
+- [ ] Page in the Store: description, screenshots, a demo account on the test site for Microsoft's check
+- [ ] First release in the Store, public right away. Then README and website.
+- [x] Tony tries it on a real PC
+
+### The signature on Windows
+
+**Decision:** Fettle for Windows comes from the Microsoft Store. Microsoft signs it, which costs nothing, and it is the only way without a [warning](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) before the first start.
+
+What it means:
+
+- Fettle is packed as MSIX, and the Store updates it. Microsoft checks every version first.
+- The first submission is public, without a private test before. A public app [cannot become private](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/visibility-options) later.
+- The Store [accepts no version that starts with 0](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements), so the package counts one higher: 0.6.0 becomes 1.6.0.
+- A [workflow could upload updates](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions), but only after the first version is public and with another account at Microsoft (Entra). Until then, Tony uploads the package.
+- A few PCs with Windows 10 lack WebView2, which Fettle needs. A package cannot install it.
+
+The other ways, checked on 2026-12-30:
+
+| Way | Cost | Why not |
+|---|---|---|
+| None | Free | Windows says "Windows protected your PC", and "Run anyway" is behind "More info". Every version starts again without a reputation. Where [Smart App Control](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003) is on, Fettle may not start at all. |
+| [SignPath Foundation](https://signpath.org/terms) | Free for open source | Only for projects that have already released what it signs, and it has [turned down](https://github.com/wslkit/skrog/issues/358) others that few people know |
+| [Certum Open Source](https://shop.certum.eu/open-source-code-signing-on-simplysign.html) | About 49 EUR | The warning stays until enough people have installed Fettle, which can take weeks and hundreds of installs |
+| [Azure Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) | About 10 USD a month | The same warning. Individuals only in the USA and Canada |
+
+The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. They stay for trying changes from CI, and in case the Store does not work out.
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 
+## Linux
+
+The same three steps as for Windows. The second and the third one start after the first release in the Microsoft Store.
+
+**It runs**
+
+- [x] Store the Jira login in the keyring of the desktop (Secret Service)
+- [x] Keep the database and files where the XDG Base Directory Specification puts them
+- [x] Start only once, and use Ctrl, the title bar and the words of the system
+- [x] Build and test on Linux with GitHub Actions
+- Until the next step, closing the window quits Fettle, and there are no notifications.
+
+**It feels right**
+
+- [ ] Keep running in the tray after the window is closed. Tauri only reports clicks on the icon with its feature `linux-ksni`. GNOME shows no tray without an extension, so a second start has to bring the window back.
+- [ ] Notifications that open an issue, and the number of unread issues where the desktop can show it
+- [ ] Open Fettle after the login to the computer
+- [ ] The scroll bar of a list shines through dialogs on top of it
+- [ ] Check layout, rich text, scrolling and the 50 ms target on real PCs, at least with GNOME and KDE, because Linux renders with WebKitGTK. Attached PDF files open on Ubuntu 24.04, but not every distribution may include the viewer.
+
+**It ships**
+
+- [ ] An AppImage with updates, built on an old distribution so that it also runs there
+- [ ] README, website and privacy policy
+
 ## Not planned
 
-- OAuth: it needs a small backend to protect the client secret
+- OAuth: it needs a small backend to protect the client secret, the admins of a site see it as a connected app and can block it, and all users would share one request limit
 - Managing Jira: workflows, boards, permissions
-- Linux
 
 ## Jira details to remember
 
@@ -417,32 +486,49 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 - Status names arrive in the user's language ("In Arbeit", "Fertig"), so never compare them in code. Use the status ID or category. The only exception is a backlog, which has no category of its own.
 - After a change, the search returned the old value for a while. Every search therefore names the issues Fettle has just changed in `reconcileIssues` (at most 50).
 - The search sends the latest 20 comments of an issue and, with `expand=transitions`, the status changes Jira allows.
+- A reply to a comment has a `parentId`, a number that Jira does not document. `/rest/api/3/issue/{id}/comment` and `/rest/api/3/comment/list` (up to 1,000 IDs) send it, but it is missing in the comments that come with an issue or a search. Checked against a real Jira on 2026-12-30.
+- `POST /rest/api/3/issue/{id}/comment` accepts `parentId`, which is not documented either. It has to be the first comment of a thread: the ID of a reply gets 400, but a deleted comment that still has replies works. A reply does not inherit who can see it. Below an internal comment, it is public unless the request has the property `sd.public.comment`. With it, `jsdPublic` is `false` from the start, also in the answer. The documented way for internal comments refuses `parentId`, and `PUT` ignores it. In projects without customers, `jsdPublic` is always `true`. Checked against a real Jira on 2026-12-31.
+- `PUT /rest/api/3/issue/{id}/comment/{id}` with only a `body` changes nothing else: the thread, who can see the comment and its properties stay. `DELETE` answers with 204, and both answer with 404 when the comment is gone. The replies to a deleted comment stay. `/rest/api/3/mypermissions` with `issueId` says whether the user can do that with their own comments (`EDIT_OWN_COMMENTS`, `DELETE_OWN_COMMENTS`), and the permissions for all comments include them. Checked against a real Jira on 2026-12-31.
 - Comments from Fettle carry a hidden property, `dev.sprotte.fettle`. After a lost response, Fettle looks for it instead of posting the comment again. Reading it with `expand=properties` works but is not documented for this request.
 - `/rest/api/3/issue/createmeta/{project}/issuetypes` and `.../{type}` say what a new issue can have. The older request for everything at once is deprecated.
 - The fields for a new issue come with `hasDefaultValue`. On the test site, Jira also sent `defaultValue` for options, priorities and security levels, but not for people. Fettle has not seen the format for dates, texts and other types there, and ignores what it cannot read.
 - When a new issue leaves a field out or sends `null`, Jira fills in its default value. Only `{ "id": "-1" }` keeps an option or a security level empty, which is not documented. A priority cannot be empty. Checked against a real Jira.
+- The field `project` of this form has the project in its `allowedValues`, with its `projectTypeKey`. That tells whether customers can see a new issue, without another request. Checked against a real Jira on 2027-01-02.
 - New issues from Fettle carry the same property. JQL only finds properties that an app has declared, so after a lost response Fettle asks for the user's latest issues in the project with `properties` and compares the mark itself. Checked against a real Jira. The search only knows a new issue after a moment.
 - In Jira Service Management projects, comments are visible to customers by default. The only [documented way](https://developer.atlassian.com/cloud/jira/service-desk/rest/api-group-request/) to add an internal one takes plain text. Fettle uses it and then adds the formatting with the normal API, together with the property `sd.public.comment`, which keeps it internal and is not part of the reference. If the second step fails, the comment is internal but plain. Checked against a real Jira: the comment is internal from its first moment, stays internal after the second step, and customers do not see it. Issues that nobody has requested in the portal refuse the first step, so the normal API adds the comment there, with the same property.
 - Fettle only trusts the project types `software`, `business` and `product_discovery` to have no customers. For all others, a comment without a choice is internal.
 - Jira may add numbers (`localId`), reorder marks or drop empty parts of a description. Fettle ignores these when it looks for conflicts, everything else counts.
 - Webhooks need a public server, so Fettle has to poll.
 - `/rest/agile/1.0/board/{id}/configuration` has the columns with their status IDs, the saved filter and the kanban sub-filter. A column can hold many statuses or none.
+- No documented endpoint has the swimlanes of a board (JRACLOUD-94725). `/rest/greenhopper/1.0/xboard/work/allData.json?rapidViewId=<ID>`, which the page of a board in Jira uses, has `swimlanesData` with the strategy (`custom` stands for queries) and, for queries, the lanes with the IDs of their cards. A login with an API token is enough. Checked on the test site for `custom`, `parentChild` and `none`, the other names come from the documentation for creating boards. Jira can change it at any time, so a board has no swimlanes without it.
 - The endpoints that list the issues of a board or sprint [are being removed](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/). The search with `filter = <id> ORDER BY Rank ASC` gives the same issues in board order, up to 5,000 IDs at once.
+- `/rest/api/3/issue/bulkfetch` leaves out issues that the user cannot see. `issueErrors` has the IDs of those that it could not send because of an error that can go away, so these must not count as deleted.
 - Loading is slow for full issues (1 to 3 seconds per 100) and fast for list fields: 400 issues in four parallel blocks took 0.9 seconds. Page tokens only allow one page after the other, blocks of IDs load in parallel.
 - API tokens with scopes do not work with the address of the site (JRACLOUD-94545), so the login asks for one without them.
-- API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds).
+- API tokens are only limited per second (free sites: 25 reading requests per endpoint) and per issue (20 changes in 2 seconds). The header `RateLimit-Reason: jira-per-issue-on-write` marks the limit per issue, and [everything else may go on](https://developer.atlassian.com/cloud/jira/platform/rate-limiting/).
+- Jira answers changes of fields, the assignee and the status with 204 and no content. Any other success does not come from Jira, so Fettle looks at the issue. Checked against a real Jira.
+- `editmeta` never names the resolution, but `PUT` changes it for finished issues all the same, also where no screen has it. It cannot be emptied that way. Checked on the test site as an admin on 2026-12-31. Fettle therefore just tries it and shows what Jira says.
 - On the test site, only service desk projects ask for more information when the status changes.
 - Descriptions and comments use the Atlassian Document Format (JSON), not Markdown or HTML.
 - Jira's own emojis, such as the check mark, come without a character: `text` is only the name, `:check_mark:`, and the ID begins with `atlassian-`. [The whole set](https://api-private.atlassian.com/emoji/atlassian) is public, but this address is not documented.
 - Images in texts only carry an ID of Atlassian's media service, not the ID of the attachment. `/rest/api/3/attachment/content/{id}` redirects to an address that contains this ID (`https://api.media.atlassian.com/file/<ID>/binary`). Atlassian does not document that. Checked against a real Jira.
+- A new picture in a text is a `mediaSingle` with a `media` of the type `file`, this ID and an empty `collection`. Without `width` and `height`, Jira leaves the space empty. Jira's own HTML mixes up files with the same name. An ID that Jira does not know leads to a 400 with `ATTACHMENT_VALIDATION_ERROR`, and nothing of the text is saved. Jira replaces characters such as `:` in the names of files. Checked against a real Jira on 2027-01-01.
 - Attachments are on another server, so Fettle follows their redirect without the token.
+- `DELETE /rest/api/3/attachment/{id}` answers with 204, and moves the `updated` time of the issue. It answers with 404 when the file is gone, also to someone who cannot see the issue, and with 403 when the user is not allowed to delete it. `/rest/api/3/mypermissions` has `DELETE_OWN_ATTACHMENTS` and `DELETE_ALL_ATTACHMENTS`. The texts that use the file stay as they are. Checked against a real Jira on 2027-01-01.
 - Pictures of people are on a server of Atlassian or on Gravatar and need no token.
 - On the page of an issue, `outwardIssue` is the issue to which it does what the type calls `outward`. When creating a link, `inwardIssue` is therefore the one that "blocks". Checked against a real Jira.
 - Jira has no official API for the notifications behind its bell, so Fettle works out the news itself: from the comments, and from `/rest/api/3/changelog/bulkfetch`, which has the changes of up to 10 fields for many issues at once. New links are missing there, because they are not a field.
+- `/rest/api/3/issue/bulkfetch` leaves out deleted issues without a word. Without a valid login, it answers 200 with no issues at all, and a single issue answers 404. Fettle therefore only removes news after a 404 and a successful `/rest/api/3/myself`. Checked against a real Jira on 2026-12-31.
+- Editing a comment also moves the `updated` time of its issue, but nothing says which comment it was, and Jira sorts comments only by `created`. Checked against a real Jira on 2026-12-31.
+- With the property `sd.public.comment` in the same `PUT`, an internal comment becomes public or a public one internal, and the other properties and the thread stay. Others can publish a comment, so Fettle asks before it sends a text for the team into a public one, and sends such a text with `internal: true`, in case that happens right before. Projects without customers ignore it. Checked against a real Jira on 2026-12-31.
 - The search `text ~ currentUser()` finds mentions in descriptions and comments of the whole site, also old ones. In the history of a description, a mention is `[~accountid:<ID>]`. Checked against a real Jira.
+- The field `watches` of an issue, also in the search and in `bulkfetch`, says how many people watch it and whether the user does. `POST /rest/api/3/issue/{id}/watchers` with the account ID and `DELETE` with `?accountId=` answer with 204, also when nothing changes. Only a real change moves the `updated` time. Creating an issue and commenting on it make Jira watch it for the user, an edit did not. The search `watcher = currentUser()` lags behind for a second or two, unless `reconcileIssues` names the issue. `watchingEnabled` in `/rest/api/3/configuration` says whether the site has watching at all. Checked against a real Jira on 2027-01-01 as an admin, but not with watching turned off.
 - Deleting a link answers 404 both when it is gone and when the user is not allowed to delete it.
+- Links to other websites have an endpoint of their own, `/rest/api/3/issue/{id}/remotelink`, and come in no order. Only those from apps have an `application` and a `relationship`. Confluence calls nearly all of its pages "Page", and then the address only has their ID. Adding or removing a link moves the `updated` time of the issue. Without a `globalId` (at most 255 characters), sending a link twice creates two, with the same one Jira updates the first. Jira takes only `http` and `https`, and a title of 1 to 255 characters. Checked against a real Jira on 2027-01-01. According to the documentation, it answers 403 when links are turned off.
 - `/rest/api/3/field` lists every field of the site with its type. Names are in the user's language and can occur several times, IDs differ between sites. Only `schema.custom` tells what kind of field it is.
-- `expand=editmeta` on a single issue says which fields the user can change there, with the possible choices. There is no API for the order of fields on the page of an issue.
+- The flag for an impediment is a field that Jira Software adds, with checkboxes and the only option "Impediment". Its ID differs between sites and its name is in the user's language, but `/rest/api/3/field` also sends `untranslatedName`, which stays "Flagged". Atlassian's help also names a type of its own, `customfieldtypes:flagged`. `editmeta` of an issue has the ID of the option and says whether the user can change the field, and nothing else does without being an admin. It is the same field and option in team-managed projects. `PUT` with `add` or `remove` for the option answers with 204, also when nothing changes, and only a real change moves the `updated` time. It adds no comment. Where the field is not on the screen, Jira answers with 400 ("cannot be set. It is not on the appropriate screen, or unknown"), and for a locked issue, `editmeta` is empty. Checked against a real Jira on 2027-01-01 as an admin, with a team-managed business project, but without a team-managed software project and without further options.
+- `expand=editmeta` on a single issue says which fields the user can change there, with the possible choices.
+- The REST API only tells admins the tabs of a screen. `/secure/QuickEditIssue!default.jspa?issueId=<ID>&decorator=none`, which Jira's own dialog for editing an issue uses, tells everyone who can edit the issue: every field has a `tab` with its name and position. It is not documented and takes 0.3 to 0.8 seconds, so nothing waits for it, and the page has no tabs without it. The documented way in Atlassian's GraphQL API, `jira.issueContainersByType`, named the tabs of a software project but left them empty. Checked against a real Jira.
 - An issue has around 270 fields on the test site, of which 20 to 40 are filled. Loading all of them for one issue takes about 0.6 instead of 0.4 seconds. The search describes them once per page with `expand=names,schema`.
 - Jira fills fields with their default value even in projects whose issues do not show them. Only `editmeta` tells them apart from those in use, so Fettle hides what it does not name. The search can send it too, but then takes 3.4 seconds for 50 issues.
 
@@ -509,3 +595,22 @@ Mac comes first. Windows starts after the week of real work in step 8, from the 
 | 2026-12-29 | The board of a project uses that order only within open, begun and done | Work moves to the right on a board, but begun work belongs to the top of a list |
 | 2026-12-30 | A split is a tab with two halves, not a feature of its own | There is one way to open something elsewhere, and combining or separating tabs loses nothing |
 | 2026-12-30 | No second window | Every window would have its own copy of unfinished texts, and they could overwrite each other |
+| 2026-12-30 | On Windows, Fettle keeps the title bar of the system | Snapping windows, the menu of the title bar and high contrast work without code of our own |
+| 2026-12-30 | Fettle for Windows comes from the Microsoft Store instead of a download with a certificate | It is free, and the only way without a security warning at the first start |
+| 2026-12-30 | Swimlanes come from an endpoint of Jira that is not documented | There is no other way, and boards work without it |
+| 2026-12-30 | The login stays with API tokens and gets shorter instead of using OAuth | Fettle is only another interface for Jira. An app that companies have to approve would be too official |
+| 2026-12-30 | The user tells Fettle the last day of a token | Jira does not tell it to an app, and a reminder is better than a login that stops working |
+| 2026-12-30 | Jira's swimlanes are on by default, and every board can turn them off or have other lanes | A board looks like in Jira at first, and the choice only concerns Fettle |
+| 2026-12-30 | Optional fields of a status only appear on request when Jira requires nothing or only a resolution | Changing a status has to stay one step, and an unfinished form still opens by itself, so nothing gets lost |
+| 2026-12-31 | Fettle asks macOS (`SMAppService`) and Windows (`StartupTask`) itself to open it after the login, without the plugin of Tauri | Both show Fettle in their own settings that way, and the plugin does not know apps from the Microsoft Store |
+| 2026-12-31 | A change that does not get through only holds up later changes of the same issue. Timeouts count as failures too, but no failure counts while Jira does not work at all. | One change must not stop all others and the news, and an outage must not use up the attempts |
+| 2026-12-31 | The log only takes fixed texts, numbers and known parts of addresses instead of removing private data from messages | People publish it, and nobody can foresee what a message of Jira, SQLite or the system quotes |
+| 2027-01-01 | Web links load when an issue is opened, not with the sync | They take a request for every issue |
+| 2027-01-01 | Attachments are deleted in Jira at once instead of through the queue, like uploads | Nobody can bring the file back, so the answer has to come while the user is looking |
+| 2027-01-01 | An unfinished text refers to a new picture by the name of its file, which is unique, and Fettle looks for that name in Jira | This also works after a restart or a lost answer, without a second upload and without another queue |
+| 2027-01-01 | New pictures do not go into the texts of service projects, also when Fettle does not know whether it is one | Nobody has checked what customers would see |
+| 2027-01-02 | Fettle also runs on Linux, which was not planned before. It is not released there yet. | Windows has already separated the code of the systems, and the shared code can then be built and tested without a Mac |
+| 2027-01-02 | A saved JQL query is a saved filter on a list whose ID is the query | It needs no table and no name of its own, and filters, order, groups and dashboards work with it |
+| 2027-01-02 | Jira checks a query before its list opens | The last result stays when a query has a mistake. Suggestions while typing can come later. |
+| 2027-01-02 | The description of a new issue gets its pictures right after Jira has the issue. Until then, it is an unfinished description of that issue. | A picture can only belong to an issue that exists. If something fails, everything that helps with unfinished texts is already there. |
+| 2027-01-02 | Until the issue is created, its pictures are only in the window and do not survive a restart | Every other place for them has to be cleaned up, also after logging out. Fettle says so and refuses an update or another login until then. |

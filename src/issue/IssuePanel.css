@@ -1,4 +1,5 @@
 .issue-panel {
+  container: issue-panel / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -12,14 +13,68 @@
   margin-left: 8px;
 }
 
+/* The space on the right keeps both keys together like a path. */
+.issue-panel .toolbar .parent {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0 -14px 0 8px;
+}
+
+.issue-panel .toolbar .parent button {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.issue-panel .toolbar :is(.key, .flagged) {
+  flex-shrink: 0;
+}
+
+.issue-panel .toolbar .flagged {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  /* Small text needs more contrast than the icon. */
+  color: color-mix(in srgb, var(--flag) 85%, var(--text));
+}
+
+/* The fields are in sight then, see below. */
+@container issue-panel (min-width: 940px) {
+  .issue-panel .toolbar .parent {
+    display: none;
+  }
+}
+
+/* There is no space for all of them. */
+@container issue-panel (width < 440px) {
+  .issue-panel .toolbar :is(.parent:has(~ .unsent), .flagged span, [data-action="copyBranch"]) {
+    display: none;
+  }
+}
+
 .issue-panel .toolbar .unsent {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--patina);
+}
+
+.issue-panel .toolbar .watch {
+  grid-auto-flow: column;
+  gap: 5px;
+  width: auto;
+  padding: 0 5px;
+}
+
+.issue-panel .toolbar .watch[data-watching] {
   color: var(--patina);
 }
 
 .issue {
   container: issue / size;
   flex: 1;
-  /* `Comments` keeps the place itself. */
+  /* `Activity` keeps the place itself. */
   overflow-anchor: none;
   overflow-y: auto;
   outline: none;
@@ -78,14 +133,121 @@
   color: var(--patina);
 }
 
+.field-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: 10px -8px 18px;
+  line-height: 20px;
+}
+
+.field-line > div,
+.field-line :is(button, [data-field]) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.field-line button {
+  color: var(--text);
+  text-align: left;
+}
+
+/* A value that is no button is in line with those that are. */
+.field-line > div:not(:has(> button[data-field], > div:not(.with-edit))) {
+  padding: 3px 8px;
+}
+
+/* However long a value is, it takes one row at most. */
+.field-line :is(.title, .short, .short .plain-text) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.field-line .title {
+  flex-shrink: 0;
+  max-width: 200px;
+}
+
+/* As parts of the text, those without space make way for the dots. */
+.field-line .short .values {
+  display: inline;
+}
+
+.field-line .short .label {
+  display: inline-block;
+  vertical-align: top;
+}
+
+.field-line .short :is(.label, .person):not(:last-child) {
+  margin-right: 6px;
+}
+
+.field-line .with-edit > button {
+  margin: -3px -6px;
+}
+
+.field-line .quiet {
+  color: var(--muted);
+}
+
+.field-line .quiet svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.field-line .quiet[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+@container issue (width < 940px) {
+  .facts > :is(dl:not([data-open]), .more-fields),
+  .facts [data-in-line] {
+    display: none;
+  }
+
+  /* Long names have less space here, and one line of them is still as high as a value. */
+  .issue-content .facts dt {
+    padding: 3px 0;
+    line-height: 20px;
+  }
+}
+
+/* Two fields next to each other. The columns of both halves are the same in all rows. The order is the
+   one in the page, which the Tab key follows. */
+@container issue (510px <= width < 940px) {
+  .issue-content .facts dl {
+    grid-template-columns: repeat(2, fit-content(22%) minmax(0, 1fr));
+  }
+
+  .facts [data-wide] > dt {
+    grid-column: 1;
+  }
+
+  .facts [data-wide] > dd {
+    grid-column: 2 / -1;
+  }
+}
+
 /* With enough space, the fields stay in sight next to the texts. */
 @container issue (min-width: 940px) {
   .issue-content {
     display: grid;
-    grid-template: "head facts" auto "body facts" 1fr / minmax(0, 1fr) 300px;
+    grid-template:
+      "head facts" auto
+      "body facts" auto
+      "activity facts" 1fr / minmax(0, 1fr) 300px;
     column-gap: 32px;
     max-width: 1080px;
-    padding: 24px 32px 64px;
+    padding: 24px 32px;
   }
 
   .issue-head {
@@ -97,15 +259,26 @@
     grid-area: body;
   }
 
+  .activity {
+    scroll-margin-top: 24px;
+    grid-area: activity;
+    padding-bottom: 40px;
+  }
+
+  /* Fields that are higher than the page scroll with it until their end is in sight. The height keeps
+     fewer fields at the top. */
   .facts {
     grid-area: facts;
-    align-self: start;
+    align-self: end;
     position: sticky;
-    top: 24px;
-    max-height: calc(100cqh - 48px);
+    bottom: 24px;
+    min-height: calc(100cqh - 48px);
     padding-left: 24px;
-    overflow-y: auto;
     border-left: 1px solid var(--line);
+  }
+
+  .field-line {
+    display: none;
   }
 
   .issue-content .facts dl {
@@ -117,12 +290,51 @@
   }
 }
 
+/* On a large screen, the activity is next to the description instead of far below it. Longer lines
+   would only make the texts harder to read. */
+@container issue (min-width: 1400px) {
+  .issue-content {
+    grid-template:
+      "head activity facts" auto
+      "body activity facts" 1fr / minmax(0, 7fr) minmax(0, 5fr) 300px;
+    max-width: 1760px;
+  }
+
+  /* Loading older comments depends on where the texts end. */
+  .issue-body {
+    align-self: start;
+    margin-bottom: 40px;
+  }
+
+  .issue-content > .activity {
+    margin-top: 0;
+    padding: 0 0 40px 24px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+
+.tab-switch {
+  flex-wrap: wrap;
+  width: fit-content;
+  margin-bottom: 16px;
+}
+
 .issue-content dl {
   display: grid;
   /* A team can give its fields long names. */
   grid-template-columns: fit-content(40%) 1fr;
   gap: 2px 12px;
   margin: 16px 0 24px;
+}
+
+/* A tab can have nothing but long texts. */
+.issue-content dl:empty {
+  display: none;
+}
+
+.fact {
+  display: contents;
 }
 
 .issue-content dt {
@@ -155,8 +367,9 @@
   min-height: 26px;
 }
 
-/* The button around it has the height already, plus its padding. */
-.issue-content dd button .values {
+/* What is around it has the height already, plus its padding. */
+.issue-content :is(dd button, .field-line) .values {
+  min-width: 0;
   min-height: 0;
 }
 
@@ -182,18 +395,34 @@
   display: flex;
 }
 
-.issue-content .with-edit button {
+.with-edit .values {
+  min-width: 0;
+}
+
+/* A value among others that opens something. Its text stays where it would be without a button. */
+.issue-content .values > button {
+  max-width: calc(100% + 8px);
+  margin: -3px 0 -3px -8px;
+}
+
+.issue-content .values > .label {
+  min-height: 0;
+  max-width: 100%;
+  margin: 0;
+}
+
+.issue-content .with-edit > button {
   flex-wrap: nowrap;
   min-width: 0;
   white-space: nowrap;
 }
 
-.issue-content .with-edit button:first-child > :last-child {
+.issue-content .with-edit > button:first-child > :last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.issue-content .with-edit button:last-child {
+.issue-content .with-edit > button:last-child {
   flex-shrink: 0;
   margin-left: 0;
 }
@@ -217,6 +446,10 @@
   background: none;
 }
 
+:is(.issue-body, .activity article) .rich-text > :first-child {
+  margin-top: 0;
+}
+
 .rich-text.editable {
   margin: -6px -8px;
   padding: 6px 8px;
@@ -235,7 +468,7 @@
   margin-top: 24px;
 }
 
-:is(.content-section, .comments) h2 {
+:is(.content-section, .activity) h2 {
   font-size: 14px;
   font-weight: 600;
 }
@@ -282,7 +515,8 @@
   color: var(--text);
 }
 
-.content-section li:not(:hover, :focus-within) > .quiet {
+.content-section li:not(:hover, :focus-within) > .quiet,
+.activity article:not(:hover, :focus-within) > .comment-actions {
   opacity: 0;
 }
 
@@ -295,36 +529,109 @@
   margin-top: 16px;
 }
 
-.comments {
+.activity {
   margin-top: 32px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
 
-.comments > button {
+.activity-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.activity > button {
   margin: 4px 0 0 -8px;
 }
 
-.comments article {
+.change {
+  margin-top: 12px;
+}
+
+.change p {
+  margin: 0;
+}
+
+/* Below the name, next to the picture. */
+.change ul {
+  margin: 2px 0 0 24px;
+  padding: 0;
+  list-style: none;
+}
+
+.change li {
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.change .plain-text {
+  margin-bottom: 8px;
+}
+
+.activity article {
+  position: relative;
   margin-top: 12px;
   padding: 10px 14px 12px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 
-.comments article > .rich-text {
+/* Below what they reply to, with a line that leads to each of them. */
+.replies {
+  margin-left: 32px;
+}
+
+.replies article::before,
+.replies article:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: -13px;
+  left: -17px;
+  border-left: 1px solid var(--line);
+}
+
+.replies article::before {
+  width: 16px;
+  height: 34px;
+  border-bottom: 1px solid var(--line);
+  border-bottom-left-radius: 6px;
+}
+
+.replies article:not(:last-child)::after {
+  bottom: 0;
+}
+
+.thread > p {
+  margin: 12px 0 0;
+}
+
+.activity article > :is(.rich-text, .unsaved) {
   margin-top: 6px;
 }
 
-.comments article > .rich-text > :first-child {
-  margin-top: 0;
+.activity article > .text-form {
+  margin-top: 8px;
 }
 
-.comments article > .rich-text > :last-child {
+/* On top of the line with the name, which can need the whole width. */
+.comment-actions {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.activity article:has(> .text-form) > .comment-actions {
+  display: none;
+}
+
+.activity article > .rich-text > :last-child {
   margin-bottom: 0;
 }
 
-.comments article[data-wanted] {
+.activity article[data-wanted] {
   animation: wanted 2.4s ease-in;
 }
 
@@ -336,16 +643,16 @@
 }
 
 @media (prefers-reduced-motion) {
-  .comments article[data-wanted] {
+  .activity article[data-wanted] {
     animation-timing-function: step-end;
   }
 }
 
-.comments form {
+.activity form {
   margin-top: 16px;
 }
 
-.comments :is(.internal, .is-new) {
+.activity :is(.internal, .is-new) {
   margin-left: 6px;
   padding: 0 6px;
   border: 1px solid var(--line);
@@ -354,7 +661,11 @@
   color: var(--muted);
 }
 
-.comments .is-new {
+.activity .edited {
+  margin-left: 6px;
+}
+
+.activity .is-new {
   border-color: var(--patina);
   color: var(--surface);
   background: var(--patina);
@@ -365,7 +676,7 @@
   field-sizing: content;
 }
 
-.text-form p[role="alert"],
+.text-form .editor-footer > :is([role="alert"], [role="status"]),
 .audience {
   flex-basis: 100%;
 }

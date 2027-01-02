@@ -5,6 +5,7 @@ mod create;
 pub mod files;
 mod filter;
 mod issue;
+mod release;
 mod search;
 
 use std::{
@@ -13,6 +14,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+pub use self::release::release;
 use fettle_core::{
     credentials::Credentials,
     issue::{Issue, IssueDetails, Person, Status, StatusCategory},
@@ -25,6 +27,10 @@ use tempfile::TempDir;
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
 
 const SPRINT_FIELD: &str = "customfield_10020";
+/// What Jira's own dialog for editing an issue shows.
+pub const TABS: &str = "/secure/QuickEditIssue!default.jspa";
+/// What the page of a board in Jira shows.
+pub const SWIMLANES: &str = "/rest/greenhopper/1.0/xboard/work/allData.json";
 const CUSTOM: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 const TIME: &str = "2026-12-01T10:00:00.000+0100";
 /// The project of all issues, unless a test says otherwise.
@@ -80,26 +86,50 @@ pub struct FakeJira {
     pub active_sprints: Vec<u64>,
     pub has_sprint_field: bool,
     pub rejects_login: bool,
+    /// The token is not valid any more. Jira treats requests for issues like those of a stranger.
+    pub is_logged_out: bool,
     pub fails_after_login: bool,
     pub fails_to_search: bool,
     /// An issue whose ID is listed but whose details are missing from search results.
     pub missing_details: Option<u64>,
     /// A path that Jira answers with this status.
     pub failing: Option<(&'static str, u16)>,
+    /// After this many more changes, Jira answers everything with this status.
+    pub stops_after: Option<(usize, u16)>,
     /// Changes arrive, but Fettle does not learn about it.
     pub loses_responses: bool,
+    /// Something in between answers changes with this body and success. Jira never gets them.
+    pub intercepts_changes: Option<&'static str>,
+    /// Changes arrive, but something in between replaces Jira's empty answer.
+    pub replaces_answers: bool,
+    /// An issue with too many changes, and how many seconds Jira wants to wait.
+    pub busy: Option<(u64, u64)>,
+    /// Jira does not care that a reply should be internal.
+    pub publishes_replies: bool,
+    /// The user is not allowed to delete comments, not even their own.
+    pub keeps_comments: bool,
+    /// Comments that Jira counts but does not send.
+    pub hidden_comments: usize,
     /// An issue that Jira cannot show or change because of an error of its own.
     pub breaks_at: Option<u64>,
+    /// The same for every issue with a smaller ID.
+    pub breaks_below: u64,
+    /// The request for only this issue fails as a whole.
+    pub fails_to_retry: bool,
     /// Changes arrive and are confirmed, but Jira cannot show the issue after that.
     pub breaks_after_change: bool,
     /// Finishing an issue requires a resolution.
     pub asks_for_resolution: bool,
-    /// It also requires these fields, by ID.
+    /// It also asks for these fields, by ID.
     pub asks_for_fields: Value,
     /// The boards of `PROJECT`, by ID, with the name of their type. Their IDs are also those of
     /// their filters.
     pub boards: Vec<(u64, &'static str)>,
+    /// What the page of every board in Jira says about swimlanes.
+    pub swimlanes: Value,
     pub filters: Vec<FakeFilter>,
+    /// The releases of `PROJECT`, as Jira sends them.
+    pub releases: Vec<Value>,
     /// The JQL of every search for the issues of a filter.
     pub filter_searches: Vec<String>,
     /// A board that the user may not see.
@@ -124,6 +154,10 @@ pub struct FakeJira {
     pub upload_limit: u64,
     /// The ends of every link, as Fettle has sent them.
     pub new_links: Vec<Value>,
+    /// The links of every issue to other websites, as Jira sends them.
+    pub web_links: Vec<Value>,
+    /// The administrators have turned off links.
+    pub has_no_links: bool,
     /// Nobody can watch issues.
     pub has_no_watching: bool,
     /// Issues whose fields nobody can change.
@@ -140,19 +174,54 @@ pub struct FakeJira {
     pub project_type: Option<&'static str>,
     /// Issues of a service project that nobody has requested in its portal.
     pub has_no_requests: bool,
+    /// Someone makes a comment public right before Jira gets its new text.
+    pub publishes_before_edits: bool,
     /// How Jira answers when an internal comment gets its formatting.
     pub formatting_error: Option<u16>,
+    /// The next request for the formatting gets no answer. Turns `false` when it arrives.
+    pub hangs_at_formatting: bool,
     /// The ID, name and type of the fields that a team has added. The user can change all of them.
     pub custom_fields: Vec<(&'static str, &'static str, &'static str)>,
+    /// The one of the custom fields that flags an issue. Its name is in the user's language.
+    pub flag: Option<&'static str>,
+    /// What the user can choose for it, by ID and name. Only the form of an issue says it.
+    pub flag_options: Vec<(&'static str, &'static str)>,
+    /// Replaces what the form says about the field for flags.
+    pub flag_meta: Option<(&'static str, Value)>,
     /// Whether an issue needs a reporter. `None` when the user must not change it.
     pub needs_reporter: Option<bool>,
     /// The one of the custom fields that a search cannot use, as a search calls it.
     pub unsearchable: Option<&'static str>,
     /// Those of the custom fields that only `PROJECT` has.
     pub fields_of_project: Vec<&'static str>,
+    /// The tabs on the page of every issue, with the IDs of their fields.
+    pub tabs: Vec<(&'static str, &'static [&'static str])>,
+    /// The user must not change any issue.
+    pub refuses_edits: bool,
 }
 
 impl FakeJira {
+    fn answer_tabs(&self, request: &Request) -> ResponseTemplate {
+        let id = request
+            .url
+            .query_pairs()
+            .find(|(name, _)| name == "issueId");
+        let (_, id) = id.unwrap();
+        assert!(self.issues.iter().any(|issue| issue.id.to_string() == id));
+        if self.refuses_edits {
+            return ResponseTemplate::new(400).set_body_json(json!({ "errorMessages": ["No."] }));
+        }
+        let tabs = self.tabs.iter().enumerate();
+        let fields = tabs.flat_map(|(position, (label, fields))| {
+            let tab = json!({ "label": label, "position": position });
+            let field = move |id| json!({ "id": id, "label": "A field", "tab": tab });
+            fields.iter().map(field)
+        });
+        // Jira does not sort them by tab.
+        let fields: Vec<_> = fields.rev().collect();
+        ok(json!({ "fields": fields }))
+    }
+
     fn answer(&mut self, request: &Request) -> ResponseTemplate {
         let method = request.method.as_str();
         let path = request.url.path();
@@ -160,14 +229,26 @@ impl FakeJira {
         if self.rejects_login {
             return ResponseTemplate::new(401);
         }
+        if let Some((0, status)) = self.stops_after {
+            return ResponseTemplate::new(status);
+        }
         if let Some((_, status)) = self.failing.filter(|(failing, _)| *failing == path) {
             return ResponseTemplate::new(status);
+        }
+        if self.is_logged_out && path == "myself" {
+            return ResponseTemplate::new(401);
         }
         if path == "myself" {
             return ok(user(self.user.unwrap_or(ME)));
         }
         if self.fails_after_login {
             return ResponseTemplate::new(503);
+        }
+        if path == TABS {
+            return self.answer_tabs(request);
+        }
+        if path == SWIMLANES {
+            return ok(json!({ "swimlanesData": self.swimlanes }));
         }
         if let Some(path) = path.strip_prefix("/rest/agile/1.0/board") {
             return self.answer_board(path, request);
@@ -179,7 +260,10 @@ impl FakeJira {
             return self.answer_issue(id, "internal comment", request);
         }
         if let Some(path) = path.strip_prefix("attachment/") {
-            return self.answer_file(path);
+            return match method {
+                "DELETE" => self.delete_file(path),
+                _ => self.answer_file(path),
+            };
         }
         if let Some(path) = path.strip_prefix("issueLink") {
             return self.answer_link(path, request);
@@ -190,8 +274,14 @@ impl FakeJira {
         {
             return self.receive_file(id, request);
         }
+        if let Some((_, id)) = path.split_once("/remotelink") {
+            return self.answer_web_link(id, request);
+        }
         if let Some(path) = path.strip_prefix("filter/") {
             return self.answer_filter(path, request);
+        }
+        if let Some(path) = path.strip_prefix("version") {
+            return self.answer_release(path, request);
         }
         if path == "issue" {
             assert_eq!(method, "POST");
@@ -218,6 +308,8 @@ impl FakeJira {
                 { "id": "11", "key": "TEA", "name": "Tea shop" },
             ])),
             // Jira names every type of issue with its statuses, in no order.
+            "project/10/version" => self.list_releases(),
+            "project/11/version" => page(json!([])),
             "project/11/statuses" => refused("No project could be found."),
             "project/10/statuses" => ok(json!([
                 { "name": "Task", "statuses": [status_json("3"), status_json("1")] },
@@ -226,7 +318,21 @@ impl FakeJira {
             "project/10" => ok(json!({ "projectTypeKey": self.project_type.unwrap() })),
             "priority/search" => page(json!([{ "id": "2", "name": "High" }])),
             "label" => page(json!(["tea"])),
-            "issue/bulkfetch" => ok(self.bulk(request)),
+            "configuration" => ok(json!({
+                "watchingEnabled": !self.has_no_watching,
+                "issueLinkingEnabled": !self.has_no_links,
+            })),
+            "mypermissions" => {
+                let rights = param(request, "permissions").unwrap();
+                let rights = rights.split(',').map(|name| {
+                    let has = !name.contains("_ALL_")
+                        && !(self.keeps_comments && name.starts_with("DELETE"));
+                    (name.to_owned(), json!({ "havePermission": has }))
+                });
+                ok(json!({ "permissions": rights.collect::<serde_json::Map<_, _>>() }))
+            }
+            "comment/list" => ok(issue::listed_comments(&self.issues, request)),
+            "issue/bulkfetch" => self.bulk(request),
             "changelog/bulkfetch" => ok(self.history(request)),
             "search/jql" if method == "GET" => self.answer_search(request),
             _ => panic!("unexpected {method} {path}"),
@@ -248,6 +354,9 @@ impl FakeJira {
         }
         fields.extend(self.custom_fields.iter().map(|(id, name, kind)| {
             let mut field = json!({ "id": id, "name": name, "schema": schema(kind) });
+            if self.flag == Some(*id) {
+                field["untranslatedName"] = "Flagged".into();
+            }
             if self.fields_of_project.contains(id) {
                 let project = json!({ "id": PROJECT.to_string() });
                 field["scope"] = json!({ "type": "PROJECT", "project": project });
@@ -281,6 +390,15 @@ impl FakeJira {
                 })
             });
             answer["editmeta"] = json!({ "fields": fields });
+            if let (Some(flag), [_, ..]) = (self.flag, &self.flag_options[..]) {
+                let options = self.flag_options.iter();
+                answer["editmeta"]["fields"][flag]["allowedValues"] = options
+                    .map(|(id, name)| json!({ "id": id, "value": name }))
+                    .collect();
+            }
+            if let (Some(flag), Some((name, value))) = (self.flag, &self.flag_meta) {
+                answer["editmeta"]["fields"][flag][name] = value.clone();
+            }
             if let Some(is_required) = self.needs_reporter {
                 answer["editmeta"]["fields"]["reporter"] = json!({
                     "name": "Reporter", "schema": { "type": "user", "system": "reporter" },
@@ -292,6 +410,9 @@ impl FakeJira {
 }
 
 fn schema(kind: &str) -> Value {
+    if kind == "resolution" {
+        return json!({ "type": kind, "system": kind });
+    }
     json!({ "type": "any", "custom": format!("{CUSTOM}{kind}") })
 }
 
@@ -384,6 +505,7 @@ impl Setup {
             site: self.site(),
             email: "demo@example.com".into(),
             token: "demo-token".into(),
+            token_expires: None,
         };
         Syncer::new(&credentials, self.store()).unwrap()
     }

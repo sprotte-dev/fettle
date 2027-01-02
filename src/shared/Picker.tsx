@@ -1,12 +1,13 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { isRealMove } from "./hover";
+import { keyLabel } from "./keys";
 import { Palette, rowId } from "./Palette";
 import type { Anchor } from "./Popover";
 import { finder } from "./text";
 import "./Picker.css";
 
 /** Nobody scrolls further than this, typing a name is faster. */
-const MOST_ROWS = 100;
+export const MOST_ROWS = 100;
 
 export interface Choice<T> {
   id: string;
@@ -15,8 +16,10 @@ export interface Choice<T> {
   hint?: string;
   /** Shown after the hint. Typing does not search it. */
   remark?: string;
-  /** Set for lists in which several can be chosen. */
-  isChosen?: boolean;
+  /** Set for lists in which several can be chosen. "mixed" when it is only for some issues. */
+  isChosen?: boolean | "mixed";
+  /** Whether `onMore` can ask for more than the choice. */
+  hasMore?: boolean;
   /** The heading it is below, if the list has several parts. Typing searches it too. */
   section?: string;
   value: T;
@@ -47,11 +50,15 @@ interface Props<T> {
   footer?: ReactNode;
   /** Closing the picker afterwards is up to the owner. */
   onChoose: (value: T) => void;
+  /** The other thing to do with a choice, for example to fill in more fields. */
+  onMore?: (value: T) => void;
+  moreLabel?: string;
   onClose: () => void;
 }
 
 export function Picker<T>(props: Props<T>) {
-  const { label, anchor, choices, error, isBusy, note, empty, onChoose, onClose } = props;
+  const { label, anchor, choices, error, isBusy, note, empty, onChoose, onMore, onClose } = props;
+  const { moreLabel = "More fields" } = props;
   const { find = (query) => choices && findChoices(choices, query), onQuery } = props;
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -88,7 +95,18 @@ export function Picker<T>(props: Props<T>) {
             <span>{choice.label}</span>
             {choice.hint && <span className="muted">{choice.hint}</span>}
             {choice.remark && <span className="muted">{choice.remark}</span>}
-            {choice.isChosen && <span className="chosen">✓</span>}
+            {choice.isChosen === true && <span className="chosen">✓</span>}
+            {choice.hasMore && choice === selected && (
+              <span
+                className="more muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMore?.(choice.value);
+                }}
+              >
+                {moreLabel} <kbd>{keyLabel("shift+Enter")}</kbd>
+              </span>
+            )}
           </div>
         ),
     );
@@ -111,8 +129,9 @@ export function Picker<T>(props: Props<T>) {
       index={index}
       count={matches?.length ?? 0}
       onSelect={setIndex}
-      onEnter={() => {
-        if (selected) onChoose(selected.value);
+      onEnter={(_, withShift) => {
+        if (withShift && selected?.hasMore) onMore?.(selected.value);
+        else if (selected) onChoose(selected.value);
         return selected !== undefined;
       }}
       onClose={onClose}

@@ -1,12 +1,17 @@
-//! Everything about the files, links and comments of an issue that the user waits for.
+//! Everything about the files, links, comments and history of an issue that the user waits for.
 
 use std::{collections::HashMap, path::Path};
 
 use super::lookup::Login;
 use crate::{
     files::Size,
-    issue::{Attachment, Comment, LinkType},
-    jira::{JiraError, files::TransferError},
+    issue::{Attachment, Comment, HistoryEntry, LinkType, WebLink},
+    jira::{
+        JiraError,
+        files::{DeletionError, TransferError},
+        history::Entry,
+        links::{NewWebLink, WebLinkError},
+    },
 };
 
 /// What Fettle knows about a file in a text.
@@ -75,6 +80,20 @@ impl Login {
         Ok(found)
     }
 
+    /// Fails when Jira does not list the attachments, because then the file may still be there.
+    pub async fn has_attachment_named(
+        &self,
+        issue_id: &str,
+        name: &str,
+    ) -> Result<bool, JiraError> {
+        self.jira.has_attachment_named(issue_id, name).await
+    }
+
+    /// How texts refer to an attachment. `None` when Jira does not tell.
+    pub async fn media_id(&self, attachment_id: &str) -> Result<Option<String>, JiraError> {
+        self.jira.media_id(attachment_id).await
+    }
+
     pub async fn download(
         &self,
         attachment: &Attachment,
@@ -104,9 +123,40 @@ impl Login {
             .await
     }
 
+    /// See `JiraClient::delete_attachment`.
+    pub async fn delete_attachment(&self, issue_id: &str, id: &str) -> Result<(), DeletionError> {
+        self.jira.delete_attachment(issue_id, id).await
+    }
+
     /// Oldest first.
     pub async fn comments(&self, issue_id: &str) -> Result<Vec<Comment>, JiraError> {
         self.jira.comments(issue_id).await
+    }
+
+    /// Everything that was changed since someone has created the issue, oldest first.
+    pub async fn history(&self, issue_id: &str) -> Result<Vec<HistoryEntry>, JiraError> {
+        let found = self.jira.history(&[issue_id.to_owned()], &[]).await?;
+        let entries = found.into_values().flatten();
+        Ok(entries.filter_map(Entry::readable).collect())
+    }
+
+    /// The links to other websites, oldest first.
+    pub async fn web_links(&self, issue_id: &str) -> Result<Vec<WebLink>, JiraError> {
+        self.jira.web_links(issue_id).await
+    }
+
+    /// See `JiraClient::add_web_link`.
+    pub async fn add_web_link(&self, issue_id: &str, link: NewWebLink) -> Result<(), WebLinkError> {
+        self.jira.add_web_link(issue_id, link).await
+    }
+
+    /// See `JiraClient::remove_web_link`.
+    pub async fn remove_web_link(
+        &self,
+        issue_id: &str,
+        link: &WebLink,
+    ) -> Result<(), WebLinkError> {
+        self.jira.remove_web_link(issue_id, link).await
     }
 
     pub async fn link_types(&self) -> Result<Vec<LinkType>, JiraError> {

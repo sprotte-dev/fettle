@@ -1,7 +1,10 @@
 //! Requests that the user is waiting for, so they do not queue behind the sync.
 
+use std::slice;
+
+use super::lists::load_blocks;
 use crate::{
-    fields::{Field, FieldOption},
+    fields::{Field, FieldOption, FieldTab, FieldValue},
     issue::{Issue, IssueDetails, Person, Search, find_key},
     jira::{JiraClient, JiraError, filter::Filter},
     store::{Changed, Store, StoreError},
@@ -33,14 +36,64 @@ pub struct Loaded {
     issue: IssueDetails,
 }
 
+/// Like `Loaded`, for what a list shows of several issues.
+pub struct LoadedRows {
+    account: String,
+    issues: Vec<IssueDetails>,
+}
+
 impl Login {
     /// Loads everything about an issue, by its ID or key.
     pub async fn issue(&self, id_or_key: &str) -> Result<Loaded, LookupError> {
         let issue = self.jira.find_issue(id_or_key).await?;
+        let mut issue = issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?;
+        if let Some(content) = &mut issue.content {
+            // The page also works without them, and asks again the next time.
+            let _ = self.jira.add_rights(&issue.issue.id, content).await;
+        }
         Ok(Loaded {
             account: self.account.clone(),
-            issue: issue.ok_or_else(|| LookupError::NotFound(id_or_key.to_owned()))?,
+            issue,
         })
+    }
+
+    /// What lists show of these issues, with one more field. Those that Jira cannot send are missing.
+    pub async fn issue_rows(
+        &self,
+        ids: &[String],
+        field_id: &str,
+    ) -> Result<Vec<Issue>, JiraError> {
+        let loaded = load_blocks(&self.jira, ids, &[field_id.to_owned()], false).await?;
+        let issues = loaded.issues.into_iter().map(|mut details| {
+            if field_id == "description" {
+                // No list shows it, so it is not with the other fields.
+                let description = details.description.take().map(FieldValue::LongText);
+                let others = &mut details.issue.fields.others;
+                others.insert(field_id.to_owned(), description);
+            }
+            details.issue
+        });
+        Ok(issues.collect())
+    }
+
+    /// How the status of these issues can change, without what Jira asks for. `fields` are those
+    /// that lists need.
+    pub async fn transitions(
+        &self,
+        ids: &[String],
+        fields: &[String],
+    ) -> Result<LoadedRows, JiraError> {
+        let loaded = load_blocks(&self.jira, ids, fields, true).await?;
+        Ok(LoadedRows {
+            account: self.account.clone(),
+            issues: loaded.issues,
+        })
+    }
+
+    /// The tabs of the fields, for this issue and all others like it. `None` when Jira has already
+    /// told them, or does not tell.
+    pub async fn tabs(&self, issue: &Issue) -> Result<Option<Vec<FieldTab>>, JiraError> {
+        self.jira.tabs(issue).await
     }
 
     /// People who can see the issue, by the beginning of their name.
@@ -73,16 +126,25 @@ impl Login {
         self.jira.find_filters(query).await
     }
 
+    /// Whether Jira can answer this JQL query. The error says why not.
+    pub async fn check_query(&self, jql: &str) -> Result<(), JiraError> {
+        self.jira.check_query(jql).await
+    }
+
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words
-    /// in their summary.
-    pub async fn find(&self, query: &str) -> Result<Vec<Issue>, JiraError> {
+    /// in their summary. `project_id` limits the words to one project, but not the key.
+    pub async fn find(
+        &self,
+        query: &str,
+        project_id: Option<&str>,
+    ) -> Result<Vec<Issue>, JiraError> {
         let with_key = async {
             match find_key(query) {
                 Some(key) => self.jira.find_issue(&key).await,
                 None => Ok(None),
             }
         };
-        let (with_key, found) = tokio::try_join!(with_key, self.jira.find(query))?;
+        let (with_key, found) = tokio::try_join!(with_key, self.jira.find(query, project_id))?;
         let search = Search::new(query);
         let (in_summary, elsewhere): (Vec<_>, Vec<_>) = found
             .into_iter()
@@ -101,14 +163,20 @@ impl Login {
     }
 }
 
+impl LoadedRows {
+    pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
+        store.save_loaded(&self.account, &self.issues, false)
+    }
+}
+
 impl Loaded {
     pub fn save(&self, store: &mut Store) -> Result<Changed, StoreError> {
-        store.save_loaded(&self.account, &self.issue, false)
+        store.save_loaded(&self.account, slice::from_ref(&self.issue), false)
     }
 
     /// Saves the issue as recently opened, which also keeps it. Returns its ID.
     pub fn save_as_opened(&self, store: &mut Store) -> Result<(String, Changed), StoreError> {
-        let changed = store.save_loaded(&self.account, &self.issue, true)?;
+        let changed = store.save_loaded(&self.account, slice::from_ref(&self.issue), true)?;
         Ok((self.issue.issue.id.clone(), changed))
     }
 }

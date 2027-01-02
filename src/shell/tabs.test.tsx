@@ -49,6 +49,18 @@ test("opens an issue in a tab of its own, which stays with that issue", async ()
   expect(selected()).toContain("DEMO-2");
 });
 
+test("a tab has the name of the issue that is open in its list", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}t{/Meta}{Enter}");
+  expect(activeTab()).toContain("DEMO-2");
+  await user.keyboard("j");
+  expect(activeTab()).toContain("DEMO-4");
+  await user.keyboard("{Meta>}2{/Meta}{Meta>}{ArrowLeft}{/Meta}");
+  expect(activeTab()).toContain("DEMO-4");
+  await user.keyboard("{Escape}");
+  expect(tabs()).toEqual(["My issues", "My issues"]);
+});
+
 test("holding a key opens or closes only one tab", async () => {
   const user = await renderApp();
   await user.keyboard("{Meta>}{t>3/}{/Meta}");
@@ -81,7 +93,7 @@ test("Cmd+Enter belongs to the comment or the button that has the focus", async 
 
   screen.getByRole("button", { name: /Current sprint/ }).focus();
   await user.keyboard("{Meta>}{Enter}{/Meta}");
-  expect(tabs()).toEqual(["My issues", "Current sprint"]);
+  expect(tabs()).toEqual([expect.stringContaining("DEMO-2"), "Current sprint"]);
 });
 
 test("a tab opens in the background without disturbing the user, and keeps the focus for later", async () => {
@@ -97,7 +109,7 @@ test("a tab opens in the background without disturbing the user, and keeps the f
 
   await user.click(screen.getByRole("tab", { name: "Current sprint" }));
   expect(screen.queryByRole("article")).toBeNull();
-  await user.click(screen.getByRole("tab", { name: "My issues" }));
+  await user.click(screen.getByRole("tab", { name: /DEMO-2/ }));
   expect(document.activeElement).toBe(page());
 });
 
@@ -170,6 +182,25 @@ test("every tab has its own way back", async () => {
   expect(screen.getByRole("button", { name: "Go back" })).toHaveProperty("disabled", true);
   await user.keyboard("{Control>}{Tab}{/Control}{Meta>}{ArrowLeft}{/Meta}");
   expect(tabs()).toEqual(["My issues", "My issues"]);
+});
+
+test("the buttons at the side of the mouse go back and forward", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Meta>}2{/Meta}");
+  const press = (button: number) => {
+    fireEvent.mouseDown(document.body, { button });
+    // Otherwise, the web view would go through its own history.
+    expect(fireEvent.mouseUp(document.body, { button })).toBe(false);
+  };
+  press(3);
+  screen.getByRole("heading", { name: "My issues" });
+  press(3);
+  press(4);
+  screen.getByRole("heading", { name: "Current sprint" });
+
+  await user.keyboard("{Meta>}k{/Meta}");
+  press(3);
+  screen.getByRole("heading", { name: "Current sprint" });
 });
 
 test("brings the tabs back after a restart, except for a single one", async () => {

@@ -19,9 +19,12 @@ import {
   finishSync,
   issue,
   ISSUES,
+  pause,
+  plain,
   renderApp,
   SAM,
   selected,
+  transfer,
   useBackend,
 } from "../testing";
 
@@ -42,6 +45,7 @@ const FORM: CreateForm = {
   defaults: {},
   unsupported: [],
   needsReporter: false,
+  hasCustomers: false,
 };
 const forms = (changes: Record<string, Partial<CreateForm>> = {}) =>
   Object.fromEntries(TYPES.map(({ id }) => [id, { ...FORM, ...changes[id] }]));
@@ -51,6 +55,7 @@ const project = (id: string, name: string, isChosen = true): ProjectChoice => ({
   name,
   isChosen,
   boards: [],
+  releases: [],
 });
 const field = (id: string, name: string, type: FieldType, isRequired = false): FormField => ({
   id,
@@ -100,6 +105,14 @@ async function openDialog(keys = "n") {
   await screen.findByRole("button", { name: "Kitchen" });
   await user.keyboard(keys);
   await isReady();
+  return user;
+}
+
+async function openDialogAgain() {
+  const user = await renderApp();
+  await screen.findByRole("button", { name: "Kitchen" });
+  await user.keyboard("n");
+  await screen.findByRole("dialog", { name: "New issue" });
   return user;
 }
 
@@ -985,4 +998,262 @@ test("an issue that could not be loaded still counts as created", async () => {
 
   await screen.findByText("Created DEMO-9. Fettle could not load it yet.");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const image = () => new File(["tea"], "image.png", { type: "image/png" });
+const pasteImage = () => fireEvent.paste(description(), { clipboardData: transfer([image()]) });
+const descriptions = () =>
+  backend.requests.filter((request) => Array.isArray(request) && request[0] === "9");
+
+/** Writes an issue with a picture between two lines. */
+async function writeWithPicture(user: UserEvent) {
+  await user.keyboard("Kettle leaks{Enter}First");
+  pasteImage();
+  await user.keyboard("Then");
+  within(description()).getByRole("img");
+}
+
+test("puts a picture into the description as soon as the issue exists", async () => {
+  const user = await openDialog();
+  await writeWithPicture(user);
+  expect(backend.attached).toEqual([]);
+  await press(user);
+
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  const sent = backend.requests[0] as NewIssue;
+  expect(JSON.stringify(sent.description)).toContain("First");
+  expect(JSON.stringify(sent.description)).not.toContain("fettlePicture");
+  const [[issueId, name]] = backend.attached;
+  expect(issueId).toBe("9");
+  expect(descriptions()).toMatchObject([
+    [
+      "9",
+      {
+        field: "description",
+        value: {
+          content: [
+            { content: [{ text: "First" }] },
+            {
+              type: "mediaSingle",
+              content: [{ attrs: { id: "media new 0", alt: name, width: 640 } }],
+            },
+            { content: [{ text: "Then" }] },
+          ],
+        },
+      },
+    ],
+  ]);
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+  expect(screen.queryByText(/Not saved:/)).toBeNull();
+});
+
+test("keeps the picture of a new issue as an unfinished description when the upload fails", async () => {
+  backend.onSend = () => {
+    throw "Could not reach Jira.";
+  };
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await screen.findByText(/DEMO-9 has no pictures in its description yet\./);
+  expect(descriptions()).toEqual([]);
+  backend.onSend = () => undefined;
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  const report = await screen.findByText(/is not in the text yet: Could not reach Jira\./);
+  await user.click(within(report).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByText(/is not in the text yet/)).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  expect(JSON.stringify(descriptions())).toContain("media new 0");
+});
+
+test("also finishes the description while it is open", async () => {
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await screen.findByText("You can send this text when its picture is attached");
+  await resume();
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+  within(description()).getByRole("button", { name: /^Show image-/ });
+  await user.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  expect(descriptions()).toHaveLength(1);
+});
+
+test("leaves the description to the user who has gone on with it", async () => {
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("textbox", { name: "Description" }));
+  await user.keyboard("More");
+  await resume();
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toContain("media new 0"));
+  expect(descriptions()).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(JSON.stringify(descriptions())).toContain("More"));
+});
+
+test("keeps the pictures while the new issue is lost", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  expect(backend.attached).toHaveLength(1);
+  // Someone else can have changed the description in the meantime.
+  const { description: value } = backend.requests[0] as NewIssue;
+  expect(backend.before).toEqual([{ field: "description", value }]);
+});
+
+test("attaches no picture when its text cannot become an unfinished description", async () => {
+  backend.onCreate = () => {
+    backend.draftError = "The disk is full.";
+    return { result: "created", key: "DEMO-9", id: "9" };
+  };
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByText(/Created DEMO-9, but without its pictures\./);
+  expect(backend.attached).toEqual([]);
+});
+
+test("keeps the pictures of a lost issue when its form has no description any more", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByRole("button", { name: "Look for it" });
+  escape(dialog());
+
+  backend.offered = { types: TYPES, forms: forms({ Task: { fields: ["summary"] } }) };
+  await user.keyboard("n");
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(screen.getByRole("button", { name: "Look for it" }));
+  await waitFor(() => expect(descriptions()).toHaveLength(1));
+  expect(backend.attached).toHaveLength(1);
+});
+
+test("adds the pictures to the description that the user is writing for a lost issue", async () => {
+  backend.onCreate = () => LOST;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByRole("button", { name: "Look for it" });
+  const draft = { text: "Newer", document: plain("Newer"), before: null };
+  backend.drafts["description 9"] = draft;
+
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  await user.click(screen.getByRole("button", { name: "Look for it" }));
+  await waitFor(() => expect(JSON.stringify(backend.drafts)).toMatch(/Newer.*fettlePicture/));
+  await waitFor(() => expect(backend.attached).toHaveLength(1));
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  await user.click(await screen.findByRole("button", { name: "Save ⌘↵" }));
+  await waitFor(() => expect(JSON.stringify(descriptions())).toMatch(/Newer.*media new 0/));
+  expect(descriptions()).toHaveLength(1);
+});
+
+test("attaches no picture when the new issue turns out to have customers", async () => {
+  backend.isCreatedPublic = true;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByText(/Created DEMO-9, but without its pictures\./);
+  expect(backend.attached).toEqual([]);
+});
+
+test("does not send the description with its pictures when the user has discarded it", async () => {
+  const { promise, resume } = pause();
+  backend.onSend = () => promise;
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+
+  await user.click(await screen.findByRole("button", { name: "Discard" }));
+  await resume();
+  await waitFor(() => expect(backend.contents["9"]?.attachments).toHaveLength(1));
+  await waitFor(() => expect(backend.drafts).toEqual({}));
+  expect(descriptions()).toEqual([]);
+  expect(screen.queryByText(/has no pictures/)).toBeNull();
+});
+
+test.each([true, null])(
+  "takes no pictures when the project has or may have customers: %s",
+  async (hasCustomers) => {
+    backend.offered = { types: TYPES, forms: forms({ Task: { hasCustomers } }) };
+    const user = await openDialog();
+    await user.keyboard("Kettle leaks{Enter}");
+    pasteImage();
+    expect(within(description()).queryByRole("img")).toBeNull();
+
+    // A picture from another type or project has to go first.
+    await user.click(button("Task"));
+    await user.click(await screen.findByRole("option", { name: "Bug" }));
+    await isReady();
+    pasteImage();
+    await user.click(button("Bug"));
+    await user.click(await screen.findByRole("option", { name: "Task" }));
+    await screen.findByText(/Customers may be able to see this project/);
+    await press(user);
+    expect(backend.requests).toEqual([]);
+    await user.click(button("Remove picture"));
+    await press(user);
+    await screen.findByText("Created DEMO-9");
+    expect(backend.attached).toEqual([]);
+  },
+);
+
+test("says that a picture is gone after a restart", async () => {
+  const user = await openDialog();
+  await writeWithPicture(user);
+  await waitFor(() => expect(JSON.stringify(backend.unfinished)).toContain("Then"));
+  cleanup();
+
+  await openDialogAgain();
+  await screen.findByText(/Fettle does not have the file any more\./);
+  await press(user);
+  expect(backend.requests).toEqual([]);
+  await user.click(button("Remove picture"));
+  await press(user);
+  await screen.findByText("Created DEMO-9");
+});
+
+test("finds a lost issue after a restart, whose picture is gone", async () => {
+  backend.onCreate = () => LOST;
+  let user = await openDialog();
+  await writeWithPicture(user);
+  await press(user);
+  await screen.findByRole("button", { name: "Look for it" });
+  cleanup();
+
+  backend.onFindCreated = () => ({ result: "created", key: "DEMO-9", id: "9" });
+  user = await openDialogAgain();
+  await user.click(await screen.findByRole("button", { name: "Look for it" }));
+  await screen.findByText(/DEMO-9 has no pictures in its description yet\./);
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByText(/Jira does not have the file\./);
+});
+
+test("asks for text when Jira requires a description, because a picture only follows later", async () => {
+  backend.offered = {
+    types: TYPES,
+    forms: forms({ Task: { required: ["summary", "description"] } }),
+  };
+  const user = await openDialog();
+  await user.keyboard("Kettle leaks{Enter}");
+  pasteImage();
+  await press(user);
+  await screen.findByText(/Jira requires some text here/);
+  expect(backend.requests).toEqual([]);
 });

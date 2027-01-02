@@ -1,5 +1,6 @@
+import { useSyncExternalStore } from "react";
 import type { Changes, SyncStatus } from "../backend";
-import { ACTIONS, actionKey, type ActionId } from "../shared/actions";
+import { ACTIONS, actionKey, useActions, type ActionId } from "../shared/actions";
 import { shortDate } from "../shared/dates";
 import { LostUploads } from "./LostUploads";
 import { RejectedChanges } from "./RejectedChanges";
@@ -19,6 +20,9 @@ interface Props {
 }
 
 export function Footer({ notice, hints, sync, changes, onLogin }: Props) {
+  const { subscribe, current } = useActions();
+  const { several } = useSyncExternalStore(subscribe, current);
+  const useful = hints.filter((id) => !several || ACTIONS[id].scope !== "one");
   const waiting = changes?.waiting;
   const state = [
     waiting && (waiting === 1 ? "1 change waiting." : `${waiting} changes waiting.`),
@@ -34,7 +38,7 @@ export function Footer({ notice, hints, sync, changes, onLogin }: Props) {
       <footer className="footer">
         {notice === undefined ? (
           <div className="hints">
-            {[...hints, ...ALWAYS].map((id) => (
+            {[...useful, ...ALWAYS].map((id) => (
               <span key={id}>
                 <kbd>{actionKey(ACTIONS[id])}</kbd> {ACTIONS[id].name}
               </span>

@@ -6,7 +6,8 @@ if (start) {
   const Real = Date;
   const shift = new Real(start).getTime() - Real.now();
   window.Date = new Proxy(Real, {
-    construct: (_, values: []) => (values.length > 0 ? new Real(...values) : new Real(Real.now() + shift)),
+    construct: (_, values: []) =>
+      values.length > 0 ? new Real(...values) : new Real(Real.now() + shift),
     get: (_, name) => (name === "now" ? () => Real.now() + shift : Reflect.get(Real, name)),
   });
 }

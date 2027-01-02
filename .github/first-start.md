@@ -1,5 +1,5 @@
 
-## Install
+## Install on a Mac
 
 Fettle needs macOS 26 or later.
 

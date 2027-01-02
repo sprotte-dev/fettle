@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex" />
     <title>Fettle with made-up data</title>
+    <!-- The demo always shows Fettle on a Mac, with its window buttons and keys, whatever system the
+         browser runs on. Not a module, because the build may run those in another order. -->
+    <script>
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+      });
+      // ProseMirror asks for this one.
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    </script>
   </head>
   <body>
     <div id="root"></div>

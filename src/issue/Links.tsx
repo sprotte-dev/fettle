@@ -9,6 +9,7 @@ import { useChoosing } from "../shared/pickers";
 import { Popover, type Anchor } from "../shared/Popover";
 import { announce, useAccount } from "../shared/saved";
 import { StatusIcon } from "../shared/StatusIcon";
+import { branchName } from "../shared/text";
 import { tip } from "../shared/Tooltip";
 import "./Links.css";
 
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved }: Props) {
+  const account = useAccount();
   const { shell } = useActions();
   const [menu, setMenu] = useState<{ issue: LinkedIssue; linkId?: string; anchor: Anchor }>();
   const [removing, setRemoving] = useState<{ linkId: string; anchor: Anchor }>();
@@ -91,6 +93,13 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
               name: "Copy key",
               run: () => shell.tell(copy(menu.issue.key), `Copied ${menu.issue.key}`),
             },
+            {
+              name: ACTIONS.copyBranch.name,
+              run: () => {
+                const name = branchName(menu.issue);
+                shell.tell(copy(name), `Copied ${name}`);
+              },
+            },
             ...(marked
               ? [
                   {
@@ -106,18 +115,21 @@ export function Links({ issueId, content: { links, subtasks }, onOpen, onRemoved
       {removing && removed && (
         <RemoveLink
           key={removed.id}
-          issueId={issueId}
-          link={removed}
           anchor={removing.anchor}
+          issueIds={[issueId, removed.issue.id]}
+          onRemove={() => removeLink(account, issueId, removed)}
           onClose={() => setRemoving(undefined)}
           onRemoved={onRemoved}
-        />
+        >
+          {removed.relation} <strong>{removed.issue.key}</strong>
+        </RemoveLink>
       )}
     </>
   );
 }
 
-function Section(props: { title: string; note?: string; children: ReactNode }) {
+/** A titled part of the page. */
+export function Section(props: { title: string; note?: string; children: ReactNode }) {
   const { title, note, children } = props;
   return (
     <section className="content-section links" aria-label={title}>
@@ -130,22 +142,26 @@ function Section(props: { title: string; note?: string; children: ReactNode }) {
 }
 
 interface RemoveProps {
-  issueId: string;
-  link: Link;
+  /** Says which link it is. */
+  children: ReactNode;
   anchor: Anchor;
+  /** The issues whose pages show the link. */
+  issueIds: string[];
+  onRemove: () => Promise<void>;
   onClose: () => void;
   onRemoved: () => void;
 }
 
-function RemoveLink({ issueId, link, anchor, onClose, onRemoved }: RemoveProps) {
-  const account = useAccount();
+/** Asks before it removes a link. */
+export function RemoveLink(props: RemoveProps) {
+  const { children, anchor, issueIds, onRemove, onClose, onRemoved } = props;
   const { error, isBusy, run } = useChoosing(onClose);
 
   async function remove(isOpen: () => boolean) {
-    await removeLink(account, issueId, link);
+    await onRemove();
     // The row disappears with this, and it cannot take the focus back.
     const wasOpen = isOpen();
-    await announce({ issues: [issueId, link.issue.id], lists: [], projects: false });
+    await announce({ issues: issueIds, lists: [], projects: false });
     if (wasOpen) onRemoved();
   }
 
@@ -157,9 +173,7 @@ function RemoveLink({ issueId, link, anchor, onClose, onRemoved }: RemoveProps) 
       size={{ width: 280, height: 160 }}
       onClose={onClose}
     >
-      <p>
-        {link.relation} <strong>{link.issue.key}</strong>
-      </p>
+      <p>{children}</p>
       {error !== undefined && <p role="alert">{error}</p>}
       <button type="button" aria-busy={isBusy} onClick={() => run(remove)}>
         {isBusy ? "Removing" : "Remove link"}

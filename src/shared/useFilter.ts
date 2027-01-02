@@ -1,6 +1,7 @@
 import { use } from "react";
 import type { FilterView, ListId, SavedFilter, Source } from "../backend";
 import { isSameArrangement, type Arrangement } from "../lists/arrange";
+import { isBlankQuery } from "../lists/names";
 import {
   FILTER_FIELDS,
   fieldNameKey,
@@ -23,18 +24,26 @@ export const pageKey = (list: ListId, filterId: number | undefined) =>
 /** What the user filters a list or board by. It is missing while the filter bar is closed. */
 export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {
   const { names } = use(MemoryContext);
-  const saved = savedFilter?.view.filter;
-  const [filter, setFilter] = useRemembered<Filter | undefined>(
+  const savedView = savedFilter?.view;
+  // A query can be saved without one.
+  const saved = savedView && isFiltering(savedView.filter) ? savedView.filter : undefined;
+  const [current, setFilter] = useRemembered<Filter | undefined>(
     `filter:${pageKey(list, savedFilter?.id)}`,
     saved,
   );
-  const isChanged = saved ? !isSameFilter(filter ?? NO_FILTER, saved) : filter !== undefined;
+  const isChanged = saved ? !isSameFilter(current ?? NO_FILTER, saved) : current !== undefined;
 
   /** What saving would keep, unless exactly that is saved already. */
   function unsaved(arrangement?: Arrangement): FilterView | undefined {
+    const filter = current ?? NO_FILTER;
     const isSaved =
-      saved && !isChanged && isSameArrangement(arrangement, savedFilter?.view.arrangement);
-    if (!filter || !isFiltering(filter) || isSaved) return;
+      savedView &&
+      // The user can have changed the query.
+      listKey(list) === listKey(savedView.list) &&
+      isSameFilter(filter, savedView.filter) &&
+      isSameArrangement(arrangement, savedView.arrangement);
+    const isWorthSaving = isFiltering(filter) || list.kind === "query";
+    if (isSaved || !isWorthSaving || isBlankQuery(list)) return;
     const chosen = [
       ...FILTER_FIELDS.map((field) => [field, filter[field]] as const),
       ...Object.entries(filter.others),
@@ -48,7 +57,7 @@ export function useFilter(list: ListId, savedFilter: SavedFilter | undefined) {
   }
 
   return {
-    filter,
+    filter: current,
     setFilter,
     /** Goes back to the saved filter, or closes the filter bar. */
     reset: () => setFilter(saved),

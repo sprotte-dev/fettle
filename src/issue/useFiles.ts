@@ -1,10 +1,18 @@
 import { useState } from "react";
-import { imageUrl, openAttachment, openInJira, saveAttachment, type Attachment } from "../backend";
-import { useAccount } from "../shared/saved";
+import {
+  deleteAttachment,
+  imageUrl,
+  openAttachment,
+  openInJira,
+  saveAttachment,
+  type Attachment,
+} from "../backend";
+import { announce, useAccount } from "../shared/saved";
 import { useActions } from "../shared/actions";
 import type { ShownImage } from "../shared/Media";
+import { FILE_MANAGER } from "../shared/system";
 
-export function useFiles(issueId: string, showImage: (image: ShownImage) => void) {
+export function useFiles(issueId: string, show: (file: ShownImage | Attachment) => void) {
   const account = useAccount();
   const { shell } = useActions();
   /** The IDs of files that are on their way to this Mac. A second click must not open them twice. */
@@ -22,15 +30,18 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
     }
   }
 
-  function openFile(attachment: Attachment) {
+  function showFile(attachment: Attachment) {
     const { id, name, isImage } = attachment;
-    if (isImage) {
-      return showImage({ url: imageUrl(account, issueId, { attachment: id }), name, attachment });
-    }
+    if (!isImage) return show(attachment);
+    show({ url: imageUrl(account, issueId, { attachment: id }), name, attachment });
+  }
+
+  function openFile(attachment: Attachment) {
+    const { id, name } = attachment;
     const opening = run(attachment, async () =>
       (await openAttachment(account, issueId, id))
         ? undefined
-        : `${name} could be a program, so Fettle only shows it in the Finder`,
+        : `${name} could be a program, so Fettle only shows it in ${FILE_MANAGER}`,
     );
     shell.tell(opening);
   }
@@ -43,10 +54,20 @@ export function useFiles(issueId: string, showImage: (image: ShownImage) => void
       ),
     );
 
+  async function deleteFile({ id, name }: Attachment) {
+    const isGone = await deleteAttachment(account, issueId, id);
+    await announce({ issues: [issueId], lists: [], projects: false });
+    if (isGone) return;
+    const rest = "Its copy on this computer goes once no other app has it open";
+    shell.tell(Promise.resolve(), `Deleted ${name} in Jira. ${rest}`);
+  }
+
   return {
     loading,
+    showFile,
     openFile,
     saveFile,
+    deleteFile,
     openInJira: () => shell.tell(openInJira(issueId)),
   };
 }

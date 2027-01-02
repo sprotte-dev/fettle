@@ -11,7 +11,8 @@ import {
 import type { Issue, Person, StatusCategory } from "../backend";
 import { Avatar, PersonName } from "../shared/Avatar";
 import { shortDate, shortDay } from "../shared/dates";
-import { ChevronIcon } from "../shared/icons";
+import { FlagIcon } from "../shared/FlagIcon";
+import { ChevronIcon, TickIcon } from "../shared/icons";
 import { isForTab } from "../shared/keys";
 import { ListValues } from "../shared/ListValues";
 import { rowId } from "../shared/Palette";
@@ -43,6 +44,10 @@ interface Props {
   /** Collapses or expands a group. Without it, the titles are no buttons. */
   onToggle?: (key: string) => void;
   selected: Issue | undefined;
+  /** The issues with a tick, by ID. */
+  ticked?: ReadonlyMap<string, Issue>;
+  /** Ticks an issue or takes the tick away, or ticks everything up to it. */
+  onTick?: (issue: Issue, isRange: boolean) => void;
   /** Where the selected issue stands. Whenever this changes, it scrolls into sight. */
   place?: string;
   /** Shown as the one a menu belongs to. */
@@ -67,7 +72,7 @@ interface Props {
 export function IssueList(props: Props) {
   const { id, label, groups, collapsed, onToggle, selected, marked, onOpen, onPick, onMenu } =
     props;
-  const { showsAssignee, showsDue } = props;
+  const { ticked, onTick, showsAssignee, showsDue } = props;
   const ownScroller = useRef<HTMLDivElement>(null);
   const scroller = props.scroller ?? ownScroller;
   const rows = useMemo(
@@ -120,6 +125,11 @@ export function IssueList(props: Props) {
     const issue = find(event);
     if (!issue) return;
     if (isForTab(event)) return onOpen(issue, true);
+    const isTick = (event.target as Element).closest(".tick") !== null;
+    if (onTick && (isTick || event.shiftKey)) {
+      scroller.current?.focus();
+      return onTick(issue, event.shiftKey);
+    }
     const field = (event.target as Element).closest("[data-field]");
     if (field && onPick) onPick(field.getAttribute("data-field")!, issue, field);
     else onOpen(issue, false);
@@ -139,8 +149,12 @@ export function IssueList(props: Props) {
       className={showsAssignee ? "list with-assignee" : "list"}
       role="listbox"
       aria-label={label}
+      aria-multiselectable={onTick && true}
+      data-ticking={!!ticked?.size || undefined}
       aria-activedescendant={selected && rowId(id, selected.id)}
       tabIndex={0}
+      // Otherwise, a click with Shift selects text.
+      onMouseDown={(event) => onTick && event.shiftKey && event.preventDefault()}
       onClick={onClick}
       onContextMenu={onContextMenu}
       onScroll={(event) => props.onScroll?.(event.currentTarget.scrollTop)}
@@ -179,6 +193,7 @@ export function IssueList(props: Props) {
               start={start}
               isSelected={row.id === selected?.id}
               isMarked={row.id === marked?.id}
+              isTicked={onTick && !!ticked?.has(row.id)}
               showsAssignee={showsAssignee}
               showsDue={showsDue}
             />
@@ -200,13 +215,7 @@ interface GroupTitleProps extends Pick<IssueGroup, "category" | "person"> {
 function GroupTitle({ title, count, category, person, start, ...props }: GroupTitleProps) {
   const { isCollapsed, onToggle } = props;
   const style = { transform: `translateY(${start}px)`, height: ROW_HEIGHT };
-  const content = (
-    <>
-      {category && <StatusIcon status={{ name: title, category }} />}
-      {person !== undefined && <Avatar person={person} />}
-      {title} <span className="muted">{count}</span>
-    </>
-  );
+  const content = <GroupName {...{ title, count, category, person }} />;
   if (!onToggle) {
     return (
       <div className="row group" role="presentation" style={style}>
@@ -230,17 +239,34 @@ function GroupTitle({ title, count, category, person, start, ...props }: GroupTi
   );
 }
 
+export function GroupName({
+  title,
+  count,
+  category,
+  person,
+}: Pick<GroupTitleProps, "title" | "count" | "category" | "person">) {
+  return (
+    <>
+      {category && <StatusIcon status={{ name: title, category }} />}
+      {person !== undefined && <Avatar person={person} />}
+      {title} <span className="muted">{count}</span>
+    </>
+  );
+}
+
 interface RowProps {
   id: string;
   issue: Issue;
   start: number;
   isSelected: boolean;
   isMarked: boolean;
+  /** Missing in a list without ticks. */
+  isTicked?: boolean;
   showsAssignee?: boolean;
   showsDue?: boolean;
 }
 
-/** Moving the selection renders only the two rows that it concerns. */
+/** Moving the selection or ticking an issue renders only the rows that it concerns. */
 const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
   const { status, assignee, priority } = issue;
   return (
@@ -249,15 +275,24 @@ const Row = memo(function Row({ id, issue, start, ...props }: RowProps) {
       className="row"
       role="option"
       aria-selected={props.isSelected}
+      aria-checked={props.isTicked}
       data-issue={issue.id}
       data-marked={props.isMarked || undefined}
       style={{ transform: `translateY(${start}px)`, height: ROW_HEIGHT }}
     >
+      {props.isTicked !== undefined && (
+        <span className="tick" aria-hidden="true">
+          <TickIcon />
+        </span>
+      )}
       <span className="status" data-field="status" {...tip(status.name, "status")}>
         <StatusIcon status={status} isNamed />
       </span>
       <span className="key muted">{issue.key}</span>
-      <span className="summary">{issue.summary}</span>
+      <span className="summary">
+        {issue.isFlagged && <FlagIcon />}
+        {issue.summary}
+      </span>
       <span className="others muted">
         <ListValues issue={issue} />
       </span>

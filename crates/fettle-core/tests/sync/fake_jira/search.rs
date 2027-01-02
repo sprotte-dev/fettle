@@ -5,6 +5,9 @@ use super::{
     FakeIssue, FakeJira, ME, PROJECT, SPRINT_FIELD, expands, issue::full, ok, param, refused,
 };
 
+/// How many comments the search sends with an issue.
+const LATEST_COMMENTS: usize = 20;
+
 impl FakeJira {
     pub(super) fn answer_search(&mut self, request: &Request) -> ResponseTemplate {
         if self.fails_to_search {
@@ -55,8 +58,19 @@ impl FakeJira {
                 let mut ids = ids.trim_end_matches(')').split(',');
                 return ids.any(|id| id == issue.id.to_string());
             }
+            let is_mentioned = || {
+                let texts = json!([issue.comments, issue.fields["description"]]);
+                texts.to_string().contains("mention")
+            };
+            if jql.starts_with("text ~ currentUser()") {
+                return issue.changed && is_mentioned();
+            }
             if jql.starts_with("text ~") {
-                return true;
+                let is_in = |project| jql.contains(&format!("project = {project} "));
+                return !jql.contains("project = ") || is_in(issue.project);
+            }
+            if let Some(is_in_release) = self.search_release(issue, jql) {
+                return is_in_release;
             }
             // The inbox.
             if jql.starts_with("project in (") {
@@ -71,15 +85,11 @@ impl FakeJira {
                 return issue.changed && issue.fields.as_object().unwrap().iter().any(names_user);
             }
             if jql.contains("reporter = currentUser()") {
-                let is_mentioned = || {
-                    let texts = json!([issue.comments, issue.fields["description"]]);
-                    jql.contains("text ~") && texts.to_string().contains("mention")
-                };
                 return issue.changed
                     && (issue.assignee.as_deref() == Some(user)
                         || issue.fields["reporter"]["accountId"] == user
                         || (issue.is_watched && jql.contains("watcher"))
-                        || is_mentioned());
+                        || (jql.contains("text ~") && is_mentioned()));
             }
             // Boards and projects.
             if jql.contains("project = ") || jql.contains("filter = ") {
@@ -120,7 +130,13 @@ impl FakeJira {
                     { "id": issue.sprint, "state": "active" },
                     { "id": 1, "state": "closed" },
                 ] } }),
-                _ => for_list(issue, with_transitions, &self.form_of_done()),
+                _ => {
+                    let mut body = for_list(issue, with_transitions, &self.form_of_done());
+                    let comments = body["fields"]["comment"]["comments"].as_array_mut();
+                    let comments = comments.unwrap();
+                    comments.drain(..comments.len().saturating_sub(LATEST_COMMENTS));
+                    body
+                }
             })
             .collect();
         let next = matches.next().map(|_| (start + most).to_string());
@@ -146,8 +162,8 @@ impl FakeJira {
     /// One change on every page.
     pub(super) fn history(&mut self, request: &Request) -> Value {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
-        let fields = body["fieldIds"].as_array().unwrap();
-        assert!((1..=10).contains(&fields.len()));
+        let fields = body["fieldIds"].as_array();
+        assert!(fields.is_none_or(|fields| (1..=10).contains(&fields.len())));
         let ids = body["issueIdsOrKeys"].as_array().unwrap();
         let changes: Vec<_> = self
             .issues
@@ -161,7 +177,7 @@ impl FakeJira {
             })
             .filter_map(|(id, mut change)| {
                 let items = change["items"].as_array_mut().unwrap();
-                items.retain(|item| fields.contains(&item["fieldId"]));
+                items.retain(|item| fields.is_none_or(|fields| fields.contains(&item["fieldId"])));
                 (!items.is_empty()).then_some((id, change))
             })
             .collect();
@@ -176,7 +192,7 @@ impl FakeJira {
     }
 
     /// The fields of a list for single issues, which are never outdated.
-    pub(super) fn bulk(&mut self, request: &Request) -> Value {
+    pub(super) fn bulk(&mut self, request: &Request) -> ResponseTemplate {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
         let ids = body["issueIdsOrKeys"].as_array().unwrap();
         assert!(ids.len() <= 100);
@@ -188,6 +204,8 @@ impl FakeJira {
         let with_transitions = expands("transitions");
         let issues = self.issues.iter();
         let found: Vec<_> = issues
+            .filter(|issue| !self.is_logged_out && self.missing_details != Some(issue.id))
+            .filter(|issue| self.breaks_at != Some(issue.id))
             .filter(|issue| ids.contains(&json!(issue.id.to_string())))
             .map(|issue| {
                 let mut body = for_list(issue, with_transitions, &self.form_of_done());
@@ -196,9 +214,18 @@ impl FakeJira {
                 body
             })
             .collect();
-        let mut answer = json!({ "issues": found });
+        let broken = self.breaks_at.map(|id| id.to_string());
+        if self.fails_to_retry && broken.as_ref().is_some_and(|id| *ids == [json!(id)]) {
+            return ResponseTemplate::new(503);
+        }
+        let errors: Vec<_> = broken
+            .filter(|id| ids.contains(&json!(id)))
+            .map(|id| json!({ "id": id, "errorMessage": "Try again." }))
+            .into_iter()
+            .collect();
+        let mut answer = json!({ "issues": found, "issueErrors": errors });
         self.describe_fields(expands, &mut answer);
-        answer
+        ok(answer)
     }
 }
 

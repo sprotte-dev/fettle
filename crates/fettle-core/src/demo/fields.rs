@@ -8,22 +8,23 @@ use jiff::{
 };
 use serde_json::json;
 
-use super::{me, paragraph, people, project_of};
+use super::{me, paragraph, people, project_of, status};
 use crate::{
     fields::{
-        Choice, DUE, Field, FieldOption, FieldType, FieldValue, FilledField, Form, FormField,
-        Options, REPORTER, SiteField, sort,
+        Choice, DUE, Field, FieldOption, FieldTab, FieldType, FieldValue, FilledField, Form,
+        FormField, Options, REPORTER, SiteField, sort,
     },
-    issue::{Person, Project},
+    issue::{Person, Project, StatusCategory},
 };
 
 /// The ID, name and type of every field, by name. Both reviewers exist at once: Jira allows it, and
 /// only the ID tells them apart.
-const KITCHEN: [(&str, &str, FieldType); 12] = [
+const KITCHEN: [(&str, &str, FieldType); 13] = [
     ("versions", "Affects versions", FieldType::Versions),
     ("components", "Components", FieldType::Components),
     ("environment", "Environment", FieldType::LongText),
     ("fixVersions", "Fix versions", FieldType::Versions),
+    (FLAG, "Flagged", FieldType::Choices),
     ("customfield_101", "QA engineer", FieldType::Person),
     ("customfield_102", "Reviewer", FieldType::People),
     ("customfield_103", "Rooms", FieldType::Choices),
@@ -33,8 +34,9 @@ const KITCHEN: [(&str, &str, FieldType); 12] = [
     ("customfield_106", "Test notes", FieldType::LongText),
     ("customfield_107", "Tested on", FieldType::DateTime),
 ];
-const TEA: [(&str, &str, FieldType); 11] = [
+const TEA: [(&str, &str, FieldType); 12] = [
     ("customfield_201", "Approver groups", FieldType::Groups),
+    (FLAG, "Flagged", FieldType::Choices),
     ("customfield_202", "Kind of tea", FieldType::Cascade),
     ("customfield_203", "Manual", FieldType::Url),
     ("customfield_204", "Order number", FieldType::Text),
@@ -46,6 +48,9 @@ const TEA: [(&str, &str, FieldType); 11] = [
     ("customfield_207", "Tags", FieldType::Labels),
     ("customfield_208", "Target start", FieldType::Date),
 ];
+
+/// Marks an impediment.
+pub(super) const FLAG: &str = "customfield_303";
 
 /// Reviewer and story points.
 pub(super) const CHOSEN: [&str; 2] = ["customfield_102", "customfield_105"];
@@ -101,6 +106,7 @@ pub(super) fn form(project: &Project) -> Form {
     let fields = all(project).chain([reporter]).map(|field| FormField {
         // Some projects also need a reporter.
         is_required: field.name == "Severity" || field.id == REPORTER && project.key == "TEA",
+        has_retired_options: false,
         field,
     });
     let options = all(project).filter_map(|field| Some((field.id.clone(), options(&field)?)));
@@ -112,12 +118,28 @@ pub(super) fn form(project: &Project) -> Form {
     }
 }
 
+/// Only the kitchen has more than one.
+pub(super) fn tabs(project: &Project) -> Vec<FieldTab> {
+    let tab = |name: &str, fields: &[&str]| FieldTab {
+        name: name.into(),
+        fields: fields.iter().map(|&id| id.into()).collect(),
+    };
+    let mut tabs = vec![tab("General", &["description"])];
+    if project.key != "TEA" {
+        let in_qa = ["customfield_101", "customfield_107", "customfield_106"];
+        tabs.push(tab("QA", &in_qa));
+        tabs.push(tab("Release", &["fixVersions", "versions"]));
+    }
+    tabs
+}
+
 /// What a new issue of this type can have. Only bugs need a severity.
 pub(super) fn for_new(project: &Project, kind: &str) -> (Vec<FormField>, Options) {
     let form = form(project);
     let due = FormField {
         field: Field::due("Due date".into()),
         is_required: false,
+        has_retired_options: false,
     };
     let fields = form.fields.into_iter().chain([due]);
     // Whoever creates an issue is its reporter.
@@ -164,11 +186,25 @@ pub(super) fn for_review(number: usize) -> Vec<FormField> {
         fields.push(FormField {
             field,
             is_required: false,
+            has_retired_options: false,
         });
     }
     for field in &mut fields {
         field.is_required = true;
     }
+    fields
+}
+
+/// What someone can fill in for a status, but does not have to.
+pub(super) fn optional(number: usize, status_id: &str) -> Vec<FormField> {
+    let names: &[&str] = match status_id {
+        "2" => &["Story points", "Target start"],
+        "3" => &["Environment", "QA engineer", "Tested on"],
+        "4" => &["Fix versions", "Tags"],
+        _ => &[],
+    };
+    let mut fields = form(&project_of(number)).fields;
+    fields.retain(|form| names.contains(&form.field.name.as_str()));
     fields
 }
 
@@ -188,9 +224,10 @@ pub(super) fn split_due(fields: Vec<FilledField>) -> (Option<Date>, Vec<FilledFi
 /// Also those that Jira would only find in a search.
 fn options(field: &Field) -> Option<Vec<FieldOption>> {
     let names: &[&str] = match field.name.as_str() {
-        "Affects versions" | "Fix versions" => &["Autumn", "Winter 2027", "Spring 2027"],
+        "Affects versions" | "Fix versions" => &["Autumn", "Hotfix", "Winter 2027", "Spring 2027"],
         "Components" => &["Cupboard", "Fridge", "Sink", "Stove", "Table"],
         "Rooms" => &["Kitchen", "Living room", "Tea room"],
+        "Flagged" => &["Impediment"],
         "Severity" => &["Harmless", "Annoying", "Critical"],
         "Approver groups" => &["Kitchen team", "Tea tasters"],
         "Kind of tea" => &["Black tea", "Green tea", "Herbal tea"],
@@ -264,6 +301,7 @@ fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue>
             index => people()[index].clone(),
         }
     };
+    let is_done = status(number).category == StatusCategory::Done;
     let value = match (field.id.as_str(), field.kind) {
         ("customfield_101", _) => FieldValue::People(vec![person(number / 2)]),
         ("customfield_102", _) if number.is_multiple_of(4) || number == 1 => {
@@ -273,7 +311,12 @@ fn value(field: &Field, number: usize, updated: Timestamp) -> Option<FieldValue>
         ("customfield_205", _) if is_filled(0) => FieldValue::Text("Whoever has time".into()),
         ("components", _) if is_filled(1) => choices(&["Cupboard", "Stove"]),
         ("versions", _) if number == 1 => choices(&["Autumn"]),
-        ("fixVersions", _) if is_filled(2) => choices(&["Winter 2027"]),
+        ("fixVersions", _) if number % 3 == 2 && is_done => {
+            choices(&[["Summer", "Autumn"][number / 6 % 2]])
+        }
+        ("fixVersions", _) if number % 37 == 21 => choices(&["Hotfix"]),
+        ("fixVersions", _) if number < 160 && is_filled(2) => choices(&["Winter 2027"]),
+        (FLAG, _) if number % 9 == 4 => choices(&["Impediment"]),
         ("customfield_103", _) if is_filled(0) => choices(&["Kitchen", "Tea room"]),
         ("customfield_104", _) => choices(&[["Harmless", "Annoying", "Critical"][number % 3]]),
         (_, FieldType::Number) if is_filled(1) => {

@@ -1,6 +1,10 @@
 //! Changes the user makes in Fettle, from the key press until Jira has them.
 
-use std::{collections::BTreeSet, mem::discriminant, ops::Deref};
+use std::{
+    collections::BTreeSet,
+    mem::{self, discriminant},
+    ops::Deref,
+};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -12,6 +16,25 @@ use crate::{
     issue::{Issue, IssueDetails, Parent, Person, Priority, Resolution, Status},
 };
 
+/// Stands for a picture in an unfinished text until Jira has the file, see `src/editor/pictures.ts`.
+const UNFINISHED_PICTURE: &str = "fettlePicture";
+
+/// Whether a text in it still waits for a picture, so that Jira must not get it.
+pub fn has_unfinished_picture(value: &impl Serialize) -> bool {
+    fn is_in(value: &Value) -> bool {
+        match value {
+            Value::Object(node) => {
+                node.get("type")
+                    .is_some_and(|kind| kind == UNFINISHED_PICTURE)
+                    || node.values().any(is_in)
+            }
+            Value::Array(nodes) => nodes.iter().any(is_in),
+            _ => false,
+        }
+    }
+    serde_json::to_value(value).is_ok_and(|value| is_in(&value))
+}
+
 /// What the user wants an issue to look like.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", content = "value", rename_all = "camelCase")]
@@ -20,6 +43,7 @@ pub enum Edit {
     /// `None` removes the assignee.
     Assignee(Option<Person>),
     Comment(NewComment),
+    CommentText(CommentText),
     Summary(String),
     /// Rich text in the Atlassian Document Format.
     Description(Option<Value>),
@@ -27,6 +51,9 @@ pub enum Edit {
     Labels(LabelChange),
     Due(Option<Date>),
     Parent(Option<Parent>),
+    /// Whether the user watches the issue. Jira also decides this on its own, for example after a
+    /// comment, so the latest choice always gets sent and nothing counts as a conflict.
+    Watching(bool),
     /// A field that Fettle only knows by its type, or the reporter.
     Field(FieldEdit),
     /// The same for a field that can contain several values.
@@ -57,7 +84,7 @@ pub struct NewStatus {
     /// Needed when the transition lists resolutions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<Resolution>,
-    /// What the user has filled in because a transition requires it. It reaches Jira even if the
+    /// What the user has filled in because a transition asks for it. It reaches Jira even if the
     /// status is reached without it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<FilledField>,
@@ -79,6 +106,82 @@ impl NewStatus {
             .iter()
             .find(|filled| filled.field.id == field_id)?;
         Some(&filled.value)
+    }
+
+    fn set(&mut self, field: &Field, value: Option<FieldValue>) {
+        self.fields.retain(|filled| filled.field.id != field.id);
+        self.fields.extend(value.map(|value| FilledField {
+            field: field.clone(),
+            value,
+        }));
+    }
+
+    pub(crate) fn has_resolution(&self, resolution: &Resolution) -> bool {
+        self.resolution
+            .as_ref()
+            .is_some_and(|own| own.id == resolution.id)
+    }
+
+    /// What the user knows about the issue once this change is in Jira.
+    pub(crate) fn add_to(&self, before: &mut Self) {
+        before.status = self.status.clone();
+        before.resolution = self.resolution.clone();
+        for FilledField { field, value } in &self.fields {
+            before.set(field, Some(value.clone()));
+        }
+    }
+
+    /// What the user knows about the issue once Jira has refused this change. That includes what
+    /// has arrived nevertheless and the one change of someone else that a conflict names, but
+    /// no others, so that trying again does not silently replace them.
+    pub(crate) fn after_refusal(
+        &self,
+        before: &mut Self,
+        in_jira: &IssueDetails,
+        is_conflict: bool,
+    ) {
+        let status = &in_jira.issue.status;
+        let mut is_unnamed = is_conflict;
+        if status.id == self.id {
+            before.status = status.clone();
+        } else if is_unnamed && status.id != before.id {
+            before.status = status.clone();
+            is_unnamed = false;
+        }
+        if let Some(now) = &in_jira.resolution
+            && self.resolution.is_some()
+            && (status.id == self.id || before.resolution.is_some())
+            && !before.has_resolution(now)
+            && (self.has_resolution(now) || mem::take(&mut is_unnamed))
+        {
+            before.resolution = Some(now.clone());
+        }
+        for FilledField { field, value } in &self.fields {
+            let now = in_jira.value_of(&field.id);
+            let is_known = is_same_content(now.as_ref(), before.value_of(&field.id));
+            if is_same_content(now.as_ref(), Some(value))
+                || (!is_known && mem::take(&mut is_unnamed))
+            {
+                before.set(field, now);
+            }
+        }
+    }
+
+    /// What Jira had before this change and a later one, by what each of them started with. The
+    /// later one can have started with the values of this one, which are not from Jira.
+    pub(crate) fn before_both(&self, own: Option<Edit>, later: Option<Edit>) -> Option<Edit> {
+        match (own, later) {
+            (Some(Edit::Status(mut before)), Some(Edit::Status(mut later))) => {
+                let is_own = |filled: &FilledField| self.value_of(&filled.field.id).is_some();
+                // What the user has seen first is only about the fields that this one replaces.
+                before.fields.retain(is_own);
+                later.fields.retain(|filled| !is_own(filled));
+                before.keep(later.fields);
+                before.resolution = before.resolution.or(later.resolution);
+                Some(Edit::Status(before))
+            }
+            (own, _) => own,
+        }
     }
 }
 
@@ -110,6 +213,21 @@ pub struct NewComment {
     /// project. If it does, only the team gets to see the comment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audience: Option<Audience>,
+    /// The first comment of the thread that this one replies to.
+    #[serde(rename = "parentId", skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+/// What becomes of a comment that Jira has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentText {
+    pub id: String,
+    /// Rich text in the Atlassian Document Format. `None` deletes the comment.
+    pub body: Option<Value>,
+    /// Whether the text was written for the team. It never changes who can read the comment, but
+    /// must not go into one that has become public.
+    pub is_internal: bool,
 }
 
 /// Who can read a comment in a service project.
@@ -127,6 +245,8 @@ enum SavedComment {
     Document {
         body: Value,
         audience: Option<Audience>,
+        #[serde(rename = "parentId")]
+        parent_id: Option<String>,
     },
 }
 
@@ -134,7 +254,15 @@ impl From<SavedComment> for NewComment {
     fn from(saved: SavedComment) -> Self {
         match saved {
             SavedComment::PlainText(text) => text.as_str().into(),
-            SavedComment::Document { body, audience } => Self { body, audience },
+            SavedComment::Document {
+                body,
+                audience,
+                parent_id,
+            } => Self {
+                body,
+                audience,
+                parent_id,
+            },
         }
     }
 }
@@ -144,6 +272,7 @@ impl From<&str> for NewComment {
         Self {
             body: document(text),
             audience: None,
+            parent_id: None,
         }
     }
 }
@@ -194,8 +323,9 @@ impl Edit {
                     })
                 });
                 Self::Status(NewStatus {
+                    status: issue.status.clone(),
+                    resolution: details.resolution.clone(),
                     fields: fields.collect(),
-                    ..issue.status.clone().into()
                 })
             }
             Self::Assignee(_) => Self::Assignee(issue.assignee.clone()),
@@ -208,19 +338,33 @@ impl Edit {
                 field: field.clone(),
                 value: details.value_of(&field.id),
             }),
-            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => return None,
+            // The saved issue does not have all comments, so only a request for this one can tell.
+            Self::CommentText(_) => return None,
+            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) | Self::Watching(_) => {
+                return None;
+            }
         })
     }
 
     fn is_same_field(&self, other: &Self) -> bool {
         match self {
             // Every one of them stands for itself.
-            Self::Comment(_) | Self::Labels(_) | Self::Entries(_) => false,
+            Self::Comment(_) | Self::Labels(_) => false,
+            Self::Entries(edit) => {
+                matches!(other, Self::Entries(other) if edit.is_about_the_same(other))
+            }
             Self::Field(edit) => {
                 matches!(other, Self::Field(other) if edit.field.id == other.field.id)
             }
+            Self::CommentText(text) => {
+                matches!(other, Self::CommentText(other) if text.id == other.id)
+            }
             _ => discriminant(self) == discriminant(other),
         }
+    }
+
+    pub(crate) fn has_entries_of_same_field(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Entries(a), Self::Entries(b)) if a.field.id == b.field.id)
     }
 
     /// Compares by ID, because names can be renamed at any time.
@@ -229,6 +373,9 @@ impl Edit {
             (Self::Status(a), Some(Self::Status(b))) => {
                 let mut fields = a.fields.iter();
                 a.id == b.id
+                    && a.resolution
+                        .as_ref()
+                        .is_none_or(|own| b.has_resolution(own))
                     && fields.all(|FilledField { field, value }| {
                         is_same_content(Some(value), b.value_of(&field.id))
                     })
@@ -246,7 +393,11 @@ impl Edit {
             (Self::Description(a), Some(Self::Description(b))) => {
                 a.as_ref().map(essence) == b.as_ref().map(essence)
             }
+            (Self::CommentText(a), Some(Self::CommentText(b))) => {
+                a.id == b.id && a.body.as_ref().map(essence) == b.body.as_ref().map(essence)
+            }
             (Self::Due(a), Some(Self::Due(b))) => a == b,
+            (Self::Watching(a), Some(Self::Watching(b))) => a == b,
             (Self::Field(a), Some(Self::Field(b))) => {
                 a.field.id == b.field.id && is_same_content(a.value.as_ref(), b.value.as_ref())
             }
@@ -271,17 +422,55 @@ impl Edit {
                 added.iter().all(|entry| contains(&entries, entry))
                     && !removed.iter().any(|entry| contains(&entries, entry))
             }
+            Self::Watching(is_watching) => {
+                let watching = details.issue.fields.watching;
+                watching.is_some_and(|now| now.is_watching == *is_watching)
+            }
             _ => self.is_same_value(self.current(details).as_ref()),
         }
     }
 
-    /// Whether the user wrote it. Such an edit is only thrown away when the user says so.
-    pub(crate) fn is_text(&self) -> bool {
-        match self {
-            Self::Summary(_) | Self::Description(_) | Self::Comment(_) => true,
-            Self::Field(edit) => edit.value.as_ref().is_some_and(FieldValue::is_text),
-            Self::Status(new) => new.fields.iter().any(|filled| filled.value.is_text()),
+    /// Whether a rejected edit contains something that neither the issue in Jira nor the `newer`
+    /// edit of the same field has. Such an edit is only thrown away when the user says so.
+    /// `in_jira` is `None` when nobody knows what Jira has. Outdated details do not count either.
+    pub(crate) fn would_get_lost(&self, newer: &Self, in_jira: Option<&IssueDetails>) -> bool {
+        match (self, newer) {
+            (Self::Summary(_) | Self::Description(_) | Self::Comment(_), _) => true,
+            (Self::CommentText(text), _) => text.body.is_some(),
+            (Self::Field(edit), _) => edit.value.as_ref().is_some_and(FieldValue::is_text),
+            (Self::Status(old), Self::Status(new)) => {
+                old.fields.iter().any(|FilledField { field, value }| {
+                    let is_known = |issue: &&IssueDetails| {
+                        let is_in_details =
+                            field.id == "description" || issue.other_value(&field.id).is_some();
+                        issue.is_current() || !is_in_details
+                    };
+                    let saved = in_jira
+                        .filter(is_known)
+                        .and_then(|issue| issue.value_of(&field.id));
+                    let has_arrived = is_same_content(saved.as_ref(), Some(value));
+                    let is_replaced = !value.is_text() && new.value_of(&field.id).is_some();
+                    !has_arrived && !is_replaced
+                })
+            }
             _ => false,
+        }
+    }
+
+    /// Whether one of them would replace a text of the other with something else, or empty or delete
+    /// it. Both can also be filled in for a status.
+    pub(crate) fn is_about_the_same_text(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Status(new), _) => {
+                let mut fields = new.fields.iter().map(Self::from);
+                fields.any(|field| field.is_about_the_same_text(other))
+            }
+            (_, Self::Status(_)) => other.is_about_the_same_text(self),
+            _ => {
+                self.is_same_field(other)
+                    && !self.is_same_value(Some(other))
+                    && (self.would_get_lost(other, None) || other.would_get_lost(self, None))
+            }
         }
     }
 
@@ -318,7 +507,16 @@ impl Edit {
                     *known = edit.apply_to(known.as_ref());
                 }
             }
-            Self::Comment(_) | Self::Description(_) => {}
+            Self::Watching(is_watching) => {
+                if let Some(now) = &mut issue.fields.watching
+                    && now.is_watching != *is_watching
+                {
+                    now.is_watching = *is_watching;
+                    let change = if *is_watching { 1 } else { -1 };
+                    now.count = now.count.saturating_add_signed(change);
+                }
+            }
+            Self::Comment(_) | Self::CommentText(_) | Self::Description(_) => {}
         }
     }
 
@@ -346,7 +544,16 @@ impl Edit {
 }
 
 impl EntriesEdit {
-    fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
+    /// Whether both add or remove exactly the same entries.
+    fn is_about_the_same(&self, other: &Self) -> bool {
+        let ids = |edit: &Self| -> BTreeSet<String> {
+            let entries = edit.added.iter().chain(&edit.removed);
+            entries.map(|entry| entry.id.clone()).collect()
+        };
+        self.field.id == other.field.id && ids(self) == ids(other)
+    }
+
+    pub(crate) fn apply_to(&self, value: Option<&FieldValue>) -> Option<FieldValue> {
         let mut entries = value.map_or_else(Vec::new, FieldValue::entries);
         entries.retain(|entry| !contains(&self.removed, entry) && !contains(&self.added, entry));
         entries.extend(self.added.iter().cloned());
@@ -360,7 +567,7 @@ fn entries_in(details: &IssueDetails, field: &Field) -> Vec<Choice> {
         .map_or_else(Vec::new, FieldValue::entries)
 }
 
-fn contains(entries: &[Choice], entry: &Choice) -> bool {
+pub(crate) fn contains(entries: &[Choice], entry: &Choice) -> bool {
     entries.iter().any(|other| other.id == entry.id)
 }
 
@@ -413,6 +620,15 @@ pub(crate) fn is_same_content(a: Option<&FieldValue>, b: Option<&FieldValue>) ->
     }
 }
 
+/// An edit of one of several issues that change together.
+#[derive(Debug, Clone, Deserialize)]
+pub struct IssueEdit {
+    pub id: String,
+    pub edit: Edit,
+    /// What the field contained when the user began to edit it.
+    pub before: Option<Edit>,
+}
+
 /// An edit that Jira does not have yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -431,6 +647,8 @@ pub struct Change {
     pub attempts: u32,
     /// A write has started and Jira may have it already.
     pub may_have_arrived: bool,
+    /// Jira has the comment for certain, but not its formatting.
+    pub has_arrived: bool,
     pub created: Timestamp,
 }
 
@@ -456,9 +674,14 @@ pub struct Rejection {
     /// Jira requires more for this status than the user has filled in.
     #[serde(default, alias = "needsResolution")]
     pub is_incomplete: bool,
-    /// Jira has the comment already, but without its formatting. Another one would repeat it.
+    /// Jira has the comment already, but without its formatting, or may have it. Another one could
+    /// repeat it.
     #[serde(default)]
     pub has_arrived: bool,
+    /// What Jira had instead when someone else changed or deleted a comment. The saved issue does
+    /// not have all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_jira: Option<Box<Edit>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -501,6 +724,10 @@ pub struct Draft {
     /// Only for the form of a status, which has no text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<NewStatus>,
+    /// What the issue had in the fields of this form when the user first opened it. `None` when an
+    /// older version of Fettle has saved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Vec<FilledField>>,
     /// What the field contained when the user began to write. `None` for a comment. For the form of
     /// a status, the rejected change that it started with.
     pub before: Option<Edit>,
@@ -639,12 +866,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn finds_a_picture_that_is_not_attached_yet_anywhere_in_a_text() {
+        let text = |kind: &str| {
+            let item = json!({ "type": "listItem", "content": [{ "type": kind }] });
+            let list = json!({ "type": "bulletList", "content": [item] });
+            json!({ "type": "doc", "version": 1, "content": [list] })
+        };
+        let description = |kind: &str| Edit::Description(Some(text(kind)));
+        assert!(has_unfinished_picture(&description("fettlePicture")));
+        assert!(!has_unfinished_picture(&description("mediaSingle")));
+        let named = Edit::Summary(r#""type": "fettlePicture""#.into());
+        assert!(!has_unfinished_picture(&named));
+    }
+
+    #[test]
     fn names_the_field_of_a_draft_by_key_or_id() {
         let read = |json: &str| serde_json::from_str::<DraftField>(json).unwrap();
         assert_eq!(read(r#""summary""#), DraftField::Summary);
         let field = DraftField::Field("customfield_106".into());
         assert_eq!(read(r#""customfield_106""#), field);
         assert_eq!(serde_json::to_value(field).unwrap(), "customfield_106");
+    }
+
+    #[test]
+    fn an_earlier_change_only_knows_the_fields_that_it_replaces() {
+        let status = |fields: Value| -> NewStatus {
+            let status = json!({ "id": "3", "name": "Done", "category": "done", "fields": fields });
+            serde_json::from_value(status).unwrap()
+        };
+        let filled = |id: &str, text: &str| {
+            let value = json!({ "kind": "text", "content": text });
+            json!({ "id": id, "name": id, "type": "text", "value": value })
+        };
+        let earlier = status(json!([filled("notes", "Works")]));
+        let own = status(json!([filled("notes", "Old"), filled("reviewer", "Sam")]));
+        // The newer form has shown an empty reviewer.
+        let both = earlier.before_both(
+            Some(Edit::Status(own)),
+            Some(Edit::Status(status(json!([])))),
+        );
+        let expected = status(json!([filled("notes", "Old")]));
+        assert_eq!(both, Some(Edit::Status(expected)));
     }
 
     #[test]
@@ -665,13 +927,11 @@ mod tests {
     fn reads_comments_and_drafts_of_older_versions() {
         let edit = |json: &str| serde_json::from_str::<Edit>(json).unwrap();
         let old = r#"{"field":"comment","value":"Order tea.\nAnd milk.\n\nThanks"}"#;
-        let comment = NewComment {
-            body: document("Order tea.\nAnd milk.\n\nThanks"),
-            audience: None,
-        };
+        let comment = NewComment::from("Order tea.\nAnd milk.\n\nThanks");
         assert_eq!(edit(old), Edit::Comment(comment));
         let new = Edit::Comment(NewComment {
             audience: Some(Audience::Customers),
+            parent_id: Some("7".into()),
             ..NewComment::from("Hello")
         });
         assert_eq!(edit(&serde_json::to_string(&new).unwrap()), new);

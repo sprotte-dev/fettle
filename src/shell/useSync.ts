@@ -23,7 +23,7 @@ export function useSync() {
     const listening = onSync(async ({ status, changed }) => {
       if (!active) return;
       const event = ++latest;
-      await announce(changed);
+      await announce(changed ?? "all");
       if (!active || event !== latest) return;
       setSync(status);
       if (!status.error) retryPictures();

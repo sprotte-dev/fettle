@@ -1,10 +1,10 @@
 import { use, useMemo, useState } from "react";
 import { changeIssue, type Audience, type Draft, type DraftField, type Edit } from "../backend";
 import { after, isSame } from "../editor/document";
-import { DraftsContext, useDraft } from "../shared/drafts";
+import { DraftsContext, isReply, useDraft } from "../shared/drafts";
 import { toDocument, toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
-import { announce, useAccount } from "../shared/saved";
+import { announce, saveAndShow, useAccount } from "../shared/saved";
 
 interface Written {
   text: string;
@@ -34,6 +34,7 @@ export function useText(
   const drafts = use(DraftsContext);
   const { draft, error: draftError } = useDraft(issueId, field);
   const [saveError, setSaveError] = useState<string>();
+  const isComment = field === "comment" || isReply(field);
   const written = useMemo(() => (draft ? complete(field, draft) : draft), [field, draft]);
   const { text, document, audience } = written ?? current;
 
@@ -48,7 +49,7 @@ export function useText(
   function settle(sent: Edit) {
     const left = drafts.state(issueId, field).draft;
     const rest = left && whatIsNew({ text, document }, complete(field, left));
-    const before = field === "comment" ? null : sent;
+    const before = isComment ? null : sent;
     drafts.change(issueId, field, rest ? { ...rest, before } : null);
     return !rest;
   }
@@ -60,15 +61,18 @@ export function useText(
   const save = (edit: Edit) =>
     drafts.send(issueId, field, async () => {
       try {
-        await changeIssue(account, issueId, edit, draft?.before ?? undefined);
-        setSaveError(undefined);
-        if (field === "comment") {
+        const send = () => changeIssue(account, issueId, edit, draft?.before ?? undefined);
+        if (isComment) {
+          await send();
+          setSaveError(undefined);
           // The field is free for the next one at once.
           void announce("all");
           return settle(edit);
         }
         // Before the page shows the new text, the old one would flash up.
-        await announce("all");
+        await saveAndShow([issueId], send);
+        setSaveError(undefined);
+        void drafts.follow(issueId, edit);
         return settle(edit);
       } catch (error) {
         setSaveError(String(error));
@@ -79,7 +83,7 @@ export function useText(
   /** What follows a comment is the next comment. */
   function whatIsNew(sent: Written, left: Written): Written | null {
     if (isEqual(sent, left)) return null;
-    if (field !== "comment") return left;
+    if (!isComment) return left;
     const rest = after(sent.document ?? null, left.document ?? null);
     return rest && withText(rest);
   }

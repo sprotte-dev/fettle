@@ -35,6 +35,20 @@ export const ColumnsIcon = () => (
   </svg>
 );
 
+export const WatchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4Z" />
+    <circle cx="8" cy="8" r="1.8" />
+  </svg>
+);
+
+export const EmptyFlagIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M4 2.5v11" />
+    <path d="M4 3h8.5l-1.8 3 1.8 3H4Z" />
+  </svg>
+);
+
 export const HideIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4ZM3 13 13 3" />
@@ -50,6 +64,14 @@ export const BackIcon = () => (
 export const ChevronIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="m6 4 4 4-4 4" />
+  </svg>
+);
+
+/** A box. The styles decide whether its tick is visible. */
+export const TickIcon = () => (
+  <svg viewBox="0 0 12 12" aria-hidden>
+    <rect x="0.5" y="0.5" width="11" height="11" rx="2.5" />
+    <path d="m3.2 6.2 2 2 3.6-4.2" />
   </svg>
 );
 
@@ -125,6 +147,15 @@ export const LinkIcon = () => (
   </svg>
 );
 
+export const BranchIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <path d="M4.5 5.2v5.6M11.5 6.7v.3a2 2 0 0 1-2 2h-3a2 2 0 0 0-2 1.8" />
+    <circle cx="4.5" cy="3.7" r="1.5" />
+    <circle cx="4.5" cy="12.3" r="1.5" />
+    <circle cx="11.5" cy="5.2" r="1.5" />
+  </svg>
+);
+
 export const ExternalIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden>
     <path d="M9.5 3h3.5v3.5M13 3 7.5 8.5M11.5 9.5V12A1.5 1.5 0 0 1 10 13.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h2.5" />
@@ -173,3 +204,10 @@ export function StateIcon({ state }: { state: ListState | undefined }) {
   }
   return state?.isLoading ? <LoadingIcon /> : null;
 }
+
+export const KeyIcon = () => (
+  <svg viewBox="0 0 16 16" aria-hidden>
+    <circle cx="5.2" cy="10.8" r="2.7" />
+    <path d="m7.2 8.8 6-6M10.6 5.4l2 2" />
+  </svg>
+);

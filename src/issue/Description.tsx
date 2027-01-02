@@ -5,6 +5,7 @@ import { Editor, type EditorHandle, type People } from "../editor/Editor";
 import { ACTIONS, actionKey, useActions } from "../shared/actions";
 import { RichText, type AdfNode } from "../shared/RichText";
 import { hasSelection, Unsaved } from "./TextField";
+import { usePictures } from "./usePictures";
 import { useText, withText } from "./useText";
 
 interface Props {
@@ -23,7 +24,12 @@ interface LongTextProps extends Props {
   draft: DraftField;
   text: AdfNode | null;
   toEdit: (text: AdfNode | null) => Edit;
+  /** Whether a click on the text opens the editor. */
   canEdit: boolean;
+  /** Set when it must not become empty. */
+  isRequired?: boolean;
+  /** Whether the user can put pictures into it. */
+  takesPictures?: boolean;
   /** Shown instead of an empty text. */
   empty?: ReactNode;
 }
@@ -42,6 +48,7 @@ export function Description({ isLoading, ...props }: Props & { isLoading: boolea
       text={details.description}
       toEdit={(value) => ({ field: "description", value })}
       canEdit={canEdit}
+      takesPictures
       empty={
         canEdit ? (
           <button type="button" className="add-text" onClick={onEdit}>
@@ -65,6 +72,7 @@ export function Description({ isLoading, ...props }: Props & { isLoading: boolea
 export function LongText(props: LongTextProps) {
   const { details, people, isEditing, onEdit, onLeave, field, label, draft, toEdit, canEdit } =
     props;
+  const { isRequired, takesPictures } = props;
   const actions = useActions();
   const [clicked, setClicked] = useState<{ x: number; y: number }>();
   const written = useText(details.id, draft, {
@@ -77,7 +85,12 @@ export function LongText(props: LongTextProps) {
     onLeave();
   }
 
+  const hasPictures = takesPictures && isEditing;
+  const { pictures, isWaiting } = usePictures(details, hasPictures ? written.document : null);
+  const isRefused = isWaiting || (isRequired && isBlank(written.document));
+
   async function save() {
+    if (isRefused) return;
     const editor = field.current;
     if (written.isChanged && !(await written.save(toEdit(written.document)))) return;
     if (field.current === editor) leave();
@@ -92,6 +105,7 @@ export function LongText(props: LongTextProps) {
           value={written.document}
           onChange={(document) => written.change(withText(document))}
           people={people}
+          pictures={hasPictures ? pictures : undefined}
           onSend={save}
           onCancel={leave}
           onBlur={written.flush}
@@ -107,7 +121,7 @@ export function LongText(props: LongTextProps) {
           }
         >
           {written.error !== undefined && <p role="alert">{written.error}</p>}
-          <button type="button" onClick={save}>
+          <button type="button" disabled={isRefused} onClick={save}>
             Save <kbd>{actionKey(ACTIONS.send)}</kbd>
           </button>
           <button type="button" onClick={leave}>

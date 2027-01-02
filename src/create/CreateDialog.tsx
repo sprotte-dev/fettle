@@ -25,6 +25,7 @@ import {
   type FormField,
   type Issue,
   type ProjectChoice,
+  type Release,
 } from "../backend";
 import { isBlank } from "../editor/document";
 import { Editor, type EditorHandle, type People } from "../editor/Editor";
@@ -45,14 +46,16 @@ import { isComposing } from "../shared/keys";
 import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
+import type { AdfNode } from "../shared/RichText";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
-import { check, emptiedIn, hasField, withDefaults } from "./check";
+import { check, defaultsOf, emptiedIn, hasField, withDefaults } from "./check";
 import type { Start } from "./Create";
 import { lastUsed, remember } from "./lastUsed";
 import { blank, hasContent, NewIssueContext, type Draft } from "./newIssue";
 import { AssigneePicker, PriorityPicker, ProjectPicker, TypePicker } from "./pickers";
 import { fittingTypes, parentTypes, pickType } from "./types";
+import { useNewPictures } from "./useNewPictures";
 import { useOffer } from "./useOffer";
 
 const NAMES: Record<Choosable, string> = {
@@ -75,12 +78,17 @@ interface Props {
   start: Start;
   projects: ProjectChoice[];
   current: ProjectChoice | undefined;
-  /** Follows what becomes of the issue, also after the dialog is closed. */
-  onSent: (work: Promise<Creation | undefined>) => void;
+  /** The release on the screen. */
+  release: Release | undefined;
+  /**
+   * Follows what becomes of the issue, also after the dialog is closed. `description` still has the
+   * pictures, which Jira does not get with the issue.
+   */
+  onSent: (work: Promise<Creation | undefined>, description: AdfNode | null) => void;
   onClose: () => void;
 }
 
-export function CreateDialog({ start, projects, current, onSent, onClose }: Props) {
+export function CreateDialog({ start, projects, current, release, onSent, onClose }: Props) {
   const newIssue = use(NewIssueContext);
   const { shell } = useActions();
   const state = useSyncExternalStore(newIssue.subscribe, newIssue.read);
@@ -100,11 +108,15 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
 
   const { parent: startParent } = start;
   const fresh = () => {
-    if (startParent) {
-      return blank(startParent.project, toParent(startParent));
-    }
     const [first] = ordered;
-    return blank(first ? { id: first.id, key: first.key, name: first.name } : null);
+    const project = startParent ? startParent.project : first && toProject(first);
+    // The parent can belong to another project than the page behind it.
+    const isOffered = release && !release.isArchived && release.projectId === project?.id;
+    return blank(
+      project ?? null,
+      startParent && toParent(startParent),
+      isOffered ? { id: release.id, name: release.name } : null,
+    );
   };
   const begin = useEffectEvent(() => newIssue.begin(fresh()));
   useEffect(() => {
@@ -141,9 +153,9 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
       ? hasField(form.value, type!, field)
       : field === "summary" || field === "description";
 
-  /** With the default values of Jira, which are not part of the draft. */
+  /** With the default values, which are not part of the draft. */
   const filled = draft && form.value ? withDefaults(draft, form.value) : draft;
-  const defaults = form.value?.defaults ?? {};
+  const defaults = draft && form.value ? defaultsOf(draft, form.value) : {};
   const fields = filled?.fields ?? [];
   const others = form.value?.others ?? [];
   const isShown = ({ id, isRequired }: FormField) =>
@@ -160,7 +172,14 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
   const unsupported = form.value?.unsupported ?? [];
   const isAsking =
     project && (!types.value || (type && !form.value)) && !types.error && !form.error;
-  const canCreate = Boolean(form.value) && unsupported.length === 0;
+  /** Nothing when the type has none, and then its pictures do not count either. */
+  const description = (has("description") && filled?.description) || null;
+  const { pictures, isMissing: lacksPictures } = useNewPictures(
+    description,
+    form.value?.hasCustomers,
+    isLocked,
+  );
+  const canCreate = Boolean(form.value) && unsupported.length === 0 && !lacksPictures;
   const leftOut =
     form.value && draft
       ? [
@@ -196,12 +215,15 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
     if (problems.summary) summaryField.current?.focus();
   }
 
+  const sentText = () => (newIssue.sentText === undefined ? description : newIssue.sentText);
+
   function send(isAgain = false) {
     if (phase !== (isAgain ? "unknown" : "editing")) return;
     const issue = complete();
     if (!issue) return;
     remember(issue);
-    onSent(newIssue.create(issue, isAgain));
+    newIssue.sentText = (isAgain && newIssue.sentText) || description;
+    onSent(newIssue.create(issue, isAgain), sentText());
   }
 
   async function discard() {
@@ -318,11 +340,12 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 ref={descriptionField}
                 label="Description"
                 placeholder="Description"
-                value={filled?.description ?? null}
+                value={description}
                 onChange={(description) =>
                   newIssue.changeDescription(description, defaults.description)
                 }
                 people={people}
+                pictures={pictures}
                 onSend={() => send()}
                 onCancel={onClose}
                 isReadOnly={isLocked}
@@ -465,7 +488,11 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                   : "Fettle does not know whether Jira has created this issue, because the answer got lost."}
                 {problem && <span className="muted"> {problem}</span>}
               </p>
-              <button type="button" className="main" onClick={() => onSent(newIssue.look())}>
+              <button
+                type="button"
+                className="main"
+                onClick={() => onSent(newIssue.look(), sentText())}
+              >
                 {phase === "looking" ? "Looking" : state.isMissing ? "Look again" : "Look for it"}
               </button>
               {state.isMissing && (
@@ -514,6 +541,7 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
                 : {
                     project,
                     parent: null,
+                    release: null,
                     priority: null,
                     assignee: null,
                     // Another project can have other defaults.
@@ -592,6 +620,8 @@ export function CreateDialog({ start, projects, current, onSent, onClose }: Prop
     </>
   );
 }
+
+const toProject = ({ id, key, name }: ProjectChoice) => ({ id, key, name });
 
 const toParent = ({ id, key, summary, kind }: Issue) => ({ id, key, summary, kind });
 

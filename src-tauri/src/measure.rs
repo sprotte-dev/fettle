@@ -86,6 +86,7 @@ fn add_project(store: &mut Store) -> Result<(), StoreError> {
                 .collect(),
         ),
         sprints: Vec::new(),
+        swimlanes: None,
     };
     store.save_board(&board)?;
 
@@ -172,6 +173,8 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             updated,
             is_mine: number <= MINE,
             in_sprint: false,
+            is_flagged: false,
+            impediment: None,
             fields: Fields::default(),
             is_complete: true,
         },
@@ -186,14 +189,17 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
                     needs_input: false,
                     resolutions: Vec::new(),
                     fields: Vec::new(),
+                    optional: Some(Vec::new()),
                     options: Default::default(),
                     has_unknown_form: false,
                 })
                 .collect(),
         ),
+        resolution: None,
         comments: (0..20)
             .map(|index| Comment {
                 id: index.to_string(),
+                parent_id: None,
                 updated: None,
                 author: Some(demo_person()),
                 created: Timestamp::now(),
@@ -204,6 +210,8 @@ fn made_up_issue(number: usize, round: usize) -> IssueDetails {
             .collect(),
         comment_count: 20,
         content: Some(Content::default()),
+        tabs: None,
+        own_comments: Default::default(),
     }
 }
 

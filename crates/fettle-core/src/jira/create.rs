@@ -6,10 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{
-    ErrorBody, JiraClient, JiraError,
+    ErrorBody, JiraClient, JiraError, execute,
     fields::{FieldMeta, sort_form, write},
     hint,
-    raw::RawKind,
+    raw::{RawKind, RawProject},
     search,
 };
 use crate::{
@@ -91,7 +91,7 @@ impl JiraClient {
                 "fields": fields(new, user_id),
                 "properties": [{ "key": ISSUE_MARK, "value": { "id": attempt.mark } }],
             }));
-        let response = match request.send().await {
+        let response = match execute(request, true).await {
             Ok(response) => response,
             Err(error) if error.is_connect() => return Err(self.network_error(error)),
             Err(error) => return Ok(Sent::Unknown(self.network_error(error))),
@@ -221,7 +221,14 @@ fn form(raw: Vec<RawField>) -> CreateForm {
             "labels" => CreateField::Labels,
             "parent" => CreateField::Parent,
             // These are always sent.
-            "project" | "issuetype" => continue,
+            "issuetype" => continue,
+            "project" => {
+                let project = meta.allowed_values.into_iter().next();
+                form.has_customers = project
+                    .and_then(|value| serde_json::from_value::<RawProject>(value).ok())
+                    .and_then(|project| project.has_customers());
+                continue;
+            }
             "reporter" => {
                 form.needs_reporter = is_required;
                 continue;
@@ -233,6 +240,7 @@ fn form(raw: Vec<RawField>) -> CreateForm {
                     Some(FormField {
                         field: Field::due(meta.name),
                         is_required,
+                        has_retired_options: false,
                     })
                 } else {
                     meta.read(id.clone(), &["set"], &mut form.options)

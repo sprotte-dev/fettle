@@ -7,11 +7,11 @@ use std::{
 };
 
 use fettle_core::{
-    change::{Draft, DraftField, Edit},
+    change::{Draft, DraftField, Edit, NewStatus},
     fields::{Field, FieldType, FieldValue, Form, FormField},
     issue::{
-        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue, Parent,
-        Person, Priority, Project, Status, StatusCategory,
+        Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkedIssue,
+        OwnComments, Parent, Person, Priority, Project, Status, StatusCategory,
     },
     list::{Board, BoardKind, Column, ListId, ListState},
     store::{Changed, Store, StoreError, SyncState, Update},
@@ -34,13 +34,21 @@ fn issue(id: &str, key: &str, summary: &str, updated: &str) -> IssueDetails {
             updated: updated.parse().unwrap(),
             is_mine: true,
             in_sprint: false,
+            is_flagged: false,
+            impediment: None,
         },
         details_from: Some(updated.parse().unwrap()),
         description: None,
         transitions: Some(Vec::new()),
+        resolution: None,
         comments: Vec::new(),
         comment_count: 0,
         content: None,
+        tabs: None,
+        own_comments: OwnComments {
+            user_id: "me".into(),
+            ..OwnComments::default()
+        },
     }
 }
 
@@ -110,6 +118,7 @@ fn keeps_everything_after_closing_and_sorts_issues_by_last_update() {
     kettle.comment_count = 21;
     kettle.comments.push(Comment {
         id: "7".into(),
+        parent_id: Some("6".into()),
         updated: None,
         author: None,
         created: "2026-12-01T10:00:00Z".parse().unwrap(),
@@ -220,6 +229,7 @@ fn pictures_follow_the_issue_version_including_equal_updates() {
         details.issue.assignee.as_mut().unwrap().picture = Some(address.into());
         details.comments.push(Comment {
             id: "7".into(),
+            parent_id: None,
             author: Some(Person {
                 id: "sam".into(),
                 name: "Sam".into(),
@@ -326,6 +336,7 @@ fn an_issue_stays_as_long_as_something_needs_it() {
         document: None,
         audience: None,
         status: None,
+        base: None,
         before: None,
     };
     store
@@ -355,9 +366,11 @@ fn an_issue_stays_as_long_as_something_needs_it() {
     let form = DraftField::Field("status:3".into());
     let status = json!({ "id": "3", "name": "Done", "category": "done",
         "resolution": { "id": "10", "name": "Fixed" } });
+    let status: NewStatus = serde_json::from_value(status).unwrap();
     let filled = Draft {
         text: String::new(),
-        status: Some(serde_json::from_value(status).unwrap()),
+        base: Some(status.fields.clone()),
+        status: Some(status),
         ..draft.clone()
     };
     store.save_draft("2", form.clone(), Some(&filled)).unwrap();
@@ -511,6 +524,7 @@ fn another_account_starts_empty_but_keeps_what_the_user_made() {
         kind: BoardKind::Kanban,
         columns: None,
         sprints: Vec::new(),
+        swimlanes: None,
     };
     store.save_board(&board).unwrap();
     store
@@ -645,6 +659,7 @@ fn statuses_follow_the_columns_of_the_boards_and_then_their_age() {
             kind: BoardKind::Kanban,
             columns: Some(columns.into()),
             sprints: Vec::new(),
+            swimlanes: None,
         })
         .unwrap();
 
@@ -808,21 +823,23 @@ fn the_sync_and_the_window_can_save_at_the_same_time() {
 
     let leaking = issue("1", "DEMO-1", "Kettle leaks", "2026-12-03T10:00:00Z");
     let stronger = issue("2", "DEMO-2", "Order stronger tea", "2026-12-03T11:00:00Z");
-    let writers = [(open(&folder), &leaking), (open(&folder), &stronger)];
-    let start = &Barrier::new(writers.len());
-    thread::scope(|scope| {
-        for (mut store, latest) in writers {
-            scope.spawn(move || {
-                start.wait();
-                for _ in 0..100 {
+    let mut writers = [(open(&folder), &leaking), (open(&folder), &stronger)];
+    // SQLite has no queue for the lock. A writer that never pauses can keep the other one out until
+    // that gives up, but the sync only writes a few times in a row between its requests to Jira.
+    for _ in 0..50 {
+        let start = &Barrier::new(writers.len());
+        thread::scope(|scope| {
+            for (store, latest) in &mut writers {
+                scope.spawn(move || {
+                    start.wait();
                     store.keep_issue("1").unwrap();
                     store.keep_issue("2").unwrap();
                     store.save_issues(&[kettle(), tea()]).unwrap();
-                }
-                store.save_issues(std::slice::from_ref(latest)).unwrap();
-            });
-        }
-    });
+                    store.save_issues(std::slice::from_ref(latest)).unwrap();
+                });
+            }
+        });
+    }
 
     let store = open(&folder);
     assert_eq!(store.issue("1").unwrap(), Some(leaking));
@@ -835,6 +852,7 @@ fn attachment(id: &str) -> Attachment {
         name: "kettle.png".into(),
         size: 3,
         author: None,
+        author_id: None,
         created: "2026-12-01T10:00:00Z".parse().unwrap(),
         is_image: true,
         media_id: None,
@@ -863,6 +881,12 @@ fn keeps_how_texts_refer_to_attachments() {
     let known: Vec<_> = attachments.iter().map(|a| a.media_id.as_deref()).collect();
     assert_eq!(known, [Some("media-7"), None]);
     assert!(store.save_media_ids("other", "1", &media_ids).is_err());
+
+    assert!(store.remove_attachment("other", "1", "7").is_err());
+    let changed = store.remove_attachment("demo", "1", "7").unwrap();
+    assert!(changed.issues.contains("1"));
+    let (_, attachments) = store.attachments("1").unwrap();
+    assert_eq!(attachments, [attachment("8")]);
 }
 
 #[test]
@@ -884,6 +908,7 @@ fn remembers_what_can_be_changed_until_the_issue_changes() {
                 kind: FieldType::Person,
             },
             is_required: false,
+            has_retired_options: false,
         }],
         can_edit: true,
     };

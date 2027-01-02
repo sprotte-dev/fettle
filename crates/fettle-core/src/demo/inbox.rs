@@ -125,6 +125,7 @@ pub(super) fn fill(
                 .map(|(number, event)| (number.to_string(), event))
                 .collect(),
             answered: HashMap::new(),
+            failed: Default::default(),
             checked: now,
             oldest: Timestamp::MIN,
             oldest_unread: Timestamp::MIN,

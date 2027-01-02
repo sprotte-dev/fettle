@@ -7,7 +7,7 @@ use fettle_core::{
     fields::{Choice, FieldValue, FilledField},
     issue::Resolution,
     jira::JiraError,
-    list::{BoardKind, ListId, ListState},
+    list::{BoardKind, ListId, ListState, Swimlanes},
     store::Changed,
     sync::{SyncError, Syncer, lookup},
 };
@@ -15,7 +15,9 @@ use fettle_core::{
 use serde_json::json;
 
 use crate::{
-    fake_jira::{FakeIssue, FakeJira, PROJECT, SAM, Setup, me, mine, status},
+    fake_jira::{
+        FakeFilter, FakeIssue, FakeJira, PROJECT, SAM, SWIMLANES, Setup, me, mine, status,
+    },
     in_sprint, sync,
 };
 
@@ -174,7 +176,7 @@ async fn a_list_issue_keeps_sent_comments_when_loading_details_fails() {
             .store()
             .change("2", Edit::Comment(text.into()))
             .unwrap();
-        assert!(syncer.sync().await.is_err());
+        syncer.sync().await.unwrap();
 
         assert_eq!(setup.store().changes().unwrap().waiting, 0);
         let details = setup.details("2");
@@ -283,6 +285,69 @@ async fn a_kanban_board_keeps_the_order_and_has_the_status_changes() {
 }
 
 #[tokio::test]
+async fn a_board_has_the_swimlanes_of_jira() {
+    let lane = |id: u64, name: &str, issue_ids: &[u64], position: u64| {
+        json!({
+            "id": id, "name": name, "issueIds": issue_ids, "position": position,
+            "defaultSwimlane": name == "Everything Else",
+        })
+    };
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(3),
+        boards: vec![(5, "kanban")],
+        swimlanes: json!({
+            "swimlaneStrategy": "custom",
+            "customSwimlanesData": {
+                "swimlanes": [
+                    lane(9, "Everything Else", &[3], 2),
+                    lane(8, "Later", &[], 1),
+                    lane(7, "Urgent", &[2, 1], 0),
+                ],
+            },
+        }),
+        ..Default::default()
+    })
+    .await;
+    let mut load = async |setup: &Setup| {
+        syncer.begin_round();
+        load_all(&mut syncer, Some(&board(5))).await;
+        assert_eq!(state(setup, &board(5)).error, None);
+        setup.store().board("5").unwrap().unwrap().swimlanes
+    };
+
+    let lanes = load(&setup).await;
+    let Some(Swimlanes::Queries { lanes: found, rest }) = &lanes else {
+        panic!("{lanes:?}");
+    };
+    assert_eq!(rest, "Everything Else");
+    let found: Vec<_> = found
+        .iter()
+        .map(|lane| (lane.name.as_str(), lane.issue_ids.join(",")))
+        .collect();
+    let expected = [("Urgent", "2,1"), ("Later", "")];
+    assert_eq!(found, expected.map(|(name, ids)| (name, ids.into())));
+
+    // They stay during an outage.
+    setup.change(|jira| jira.failing = Some((SWIMLANES, 503)));
+    assert_eq!(load(&setup).await, lanes);
+
+    setup.change(|jira| {
+        jira.failing = None;
+        jira.swimlanes = json!({ "swimlaneStrategy": "assigneeUnassignedFirst" });
+    });
+    let unassigned_first = true;
+    assert_eq!(
+        load(&setup).await,
+        Some(Swimlanes::Assignee { unassigned_first })
+    );
+    // Jira can change this answer or refuse it, and the board still works.
+    setup.change(|jira| jira.swimlanes = json!("new"));
+    assert_eq!(load(&setup).await, None);
+    setup.change(|jira| jira.failing = Some((SWIMLANES, 401)));
+    assert_eq!(load(&setup).await, None);
+}
+
+#[tokio::test]
 async fn every_list_on_the_screen_is_checked_in_every_round() {
     let (setup, mut syncer) = chosen(FakeJira {
         issues: issues(3),
@@ -305,6 +370,137 @@ async fn every_list_on_the_screen_is_checked_in_every_round() {
     assert_eq!(ids(&setup, &board(5)), ["1", "2"]);
     // Nobody has opened this one.
     assert_eq!(setup.store().board("6").unwrap().unwrap().columns, None);
+}
+
+/// Every round is over after a few parts, like on a slow site.
+async fn short_rounds(syncer: &mut Syncer, visible: &[ListId], rounds: usize, parts: usize) {
+    for _ in 0..rounds {
+        sync(syncer).await;
+        for _ in 0..parts {
+            match syncer.load_next(visible).await {
+                Ok(_) | Err(SyncError::Jira(JiraError::RateLimited { .. })) => {}
+                Err(error) => panic!("{error}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn everything_gets_its_turn_when_every_round_is_too_short() {
+    // Nothing that fails again and again may hold up the rest.
+    everything_gets_its_turn(("priority/search", 503)).await;
+    everything_gets_its_turn(("priority/search", 429)).await;
+    everything_gets_its_turn(("/rest/agile/1.0/board/5/configuration", 429)).await;
+}
+
+async fn everything_gets_its_turn(failing: (&'static str, u16)) {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(2),
+        boards: vec![(5, "kanban"), (6, "kanban"), (7, "kanban")],
+        filters: vec![FakeFilter {
+            id: 100,
+            name: "All",
+            is_favourite: false,
+            jql: "",
+            issues: vec![1, 2, 3],
+        }],
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let visible = [board(5), board(6), board(7)];
+    let hidden = ListId::Filter("100".into());
+    setup.store().choose_filter("100", "All", true).unwrap();
+
+    setup.change(|jira| {
+        jira.failing = Some(failing);
+        jira.issues.push(FakeIssue {
+            changed: true,
+            is_watched: true,
+            comments: vec![json!({
+                "id": "5", "by": SAM, "created": jiff::Timestamp::now().to_string(),
+                "body": { "type": "doc", "content": [] },
+            })],
+            ..someone_elses(3)
+        });
+    });
+    let mut syncer = setup.syncer();
+    short_rounds(&mut syncer, &visible, 80, 1).await;
+
+    for list in visible[1..].iter().chain([&hidden]) {
+        let is_loaded = state(&setup, list).synced.is_some();
+        assert!(is_loaded, "{list:?} despite {failing:?}");
+    }
+    assert_eq!(setup.store().inbox().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn lists_on_the_screen_take_turns_and_come_first() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(2),
+        boards: vec![(5, "kanban"), (6, "kanban"), (7, "kanban")],
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+    let visible = [board(5), board(6), board(7)];
+    // Too short for all three of them.
+    short_rounds(&mut syncer, &visible, 12, 2).await;
+    for list in &visible {
+        assert!(state(&setup, list).synced.is_some(), "{list:?}");
+    }
+
+    // With enough time, nothing comes before them.
+    while syncer.load_next(&visible).await.unwrap() {}
+    let synced = || visible.each_ref().map(|list| state(&setup, list).synced);
+    let before = synced();
+    sync(&mut syncer).await;
+    let inbox = state(&setup, &ListId::Inbox).synced;
+    while synced().iter().zip(&before).any(|(now, old)| now == old) {
+        assert!(syncer.load_next(&visible).await.unwrap());
+        assert_eq!(state(&setup, &ListId::Inbox).synced, inbox);
+    }
+}
+
+#[tokio::test]
+async fn an_issue_that_jira_cannot_send_is_tried_again_and_holds_nothing_up() {
+    let (setup, mut syncer) = chosen(FakeJira {
+        issues: issues(3),
+        ..Default::default()
+    })
+    .await;
+    load_all(&mut syncer, None).await;
+
+    setup.change(|jira| {
+        for issue in &mut jira.issues[1..] {
+            issue.summary = "Order more tea";
+            issue.version += 1;
+            issue.changed = true;
+        }
+        jira.breaks_at = Some(2);
+        jira.fails_to_retry = true;
+    });
+    sync(&mut syncer).await;
+    load_all(&mut syncer, Some(&project())).await;
+    let summaries = || {
+        let saved = setup.saved().into_iter();
+        saved.map(|issue| issue.summary).collect::<Vec<_>>()
+    };
+    let (old, new) = ("Kettle does not whistle", "Order more tea");
+    assert_eq!(summaries(), [old, old, new]);
+    let incomplete = state(&setup, &project());
+    assert!(incomplete.synced.is_some() && !incomplete.is_loading);
+    assert!(incomplete.error.unwrap().contains("complete"));
+
+    // By now, a search for the latest changes does not find it any more.
+    setup.change(|jira| jira.breaks_at = None);
+    let mut restarted = setup.syncer();
+    sync(&mut restarted).await;
+    load_all(&mut restarted, Some(&project())).await;
+    assert_eq!(summaries(), [old, new, new]);
+    // Once for the inbox and once for the project.
+    assert_eq!(setup.jira().loaded, ["2", "2"]);
+    assert_eq!(state(&setup, &project()).error, None);
 }
 
 #[tokio::test]
@@ -694,20 +890,28 @@ async fn an_issue_of_a_project_gets_its_details_when_it_joins_the_sprint() {
 async fn finds_and_opens_issues_that_are_not_saved() {
     let mut tea = someone_elses(3);
     tea.summary = "Order more tea";
-    let setup = Setup::with_issues(vec![mine(1), someone_elses(2), tea]).await;
+    let elsewhere = FakeIssue {
+        project: 11,
+        ..someone_elses(2)
+    };
+    let setup = Setup::with_issues(vec![mine(1), elsewhere, tea]).await;
     let mut syncer = setup.syncer();
     assert!(syncer.login().is_none());
     sync(&mut syncer).await;
     let login = syncer.login().unwrap();
 
-    let found = async |query: &str| -> Vec<String> {
-        let found = login.find(query).await.unwrap();
+    let found_in = async |query: &str, project_id: Option<&str>| -> Vec<String> {
+        let found = login.find(query, project_id).await.unwrap();
         let found = setup.store().show_found(found).unwrap();
         found.into_iter().map(|issue| issue.id).collect()
     };
+    let found = async |query: &str| found_in(query, None).await;
     // Text search finds everything, including the direct match for DEMO-2.
     assert_eq!(found("tea").await, ["3", "1", "2"]);
     assert_eq!(found("demo-2").await, ["2", "1", "3"]);
+    // Issue 2 is in another project, and only its key finds it.
+    assert_eq!(found_in("tea", Some("10")).await, ["3", "1"]);
+    assert_eq!(found_in("demo-2", Some("10")).await, ["2", "1", "3"]);
 
     let link = "https://example.atlassian.net/browse/DEMO-3?focusedCommentId=1";
     let key = lookup::key_of(link).unwrap();
@@ -763,7 +967,12 @@ async fn an_interrupted_project_continues_where_it_stopped() {
     load_first_part(&setup, &mut syncer).await;
 
     setup.change(|jira| jira.failing = Some(("issue/bulkfetch", 429)));
-    let error = syncer.load_next(&[]).await.unwrap_err();
+    let error = loop {
+        match syncer.load_next(&[]).await {
+            Ok(is_busy) => assert!(is_busy),
+            Err(error) => break error,
+        }
+    };
     assert!(matches!(
         error,
         SyncError::Jira(JiraError::RateLimited { .. })
@@ -845,9 +1054,14 @@ async fn a_deleted_issue_leaves_the_opened_ones() {
         opened.save_as_opened(&mut setup.store()).unwrap();
     }
 
-    setup.change(|jira| _ = jira.issues.remove(1));
+    // Jira cannot send the other one, which does not mean that it is gone.
+    setup.change(|jira| {
+        jira.issues.remove(1);
+        jira.breaks_at = Some(3);
+    });
     let changed = load_all(&mut syncer, None).await;
 
     assert!(changed.issues.contains("2") && changed.lists.contains(&ListId::Recent));
     assert_eq!(ids(&setup, &ListId::Recent), ["3"]);
+    assert_eq!(setup.jira().loaded, ["3", "2", "3"]);
 }

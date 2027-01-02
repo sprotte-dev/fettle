@@ -1,8 +1,14 @@
 use jiff::{Timestamp, civil::Date};
+use reqwest::Url;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::fields::{FieldValue, FilledField, Form, FormField, ListValues, Options, read_values};
+use crate::{
+    change::CommentText,
+    fields::{
+        FieldTab, FieldValue, FilledField, Form, FormField, ListValues, Options, read_values,
+    },
+};
 
 /// A Jira issue, reduced to the fields Fettle shows in a list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,6 +28,11 @@ pub struct Issue {
     pub is_mine: bool,
     /// Part of a running sprint that also contains an issue of the user.
     pub in_sprint: bool,
+    /// Someone has marked it as an impediment.
+    pub is_flagged: bool,
+    /// Whether the option for an impediment is chosen, which the user can change. `None` when Jira
+    /// does not allow that, or when Fettle does not know for certain.
+    pub impediment: Option<bool>,
     #[serde(flatten)]
     pub fields: Fields,
     /// Whether `fields` and the ID of the priority are known. Issues saved by an older version of
@@ -55,9 +66,26 @@ pub struct Fields {
     pub project: Option<Project>,
     /// Whether customers can see the issue and its comments. `None` when Jira has not said so yet.
     pub has_customers: Option<bool>,
+    /// `None` when Jira does not say so, or when nobody can watch issues on this site.
+    pub watching: Option<Watching>,
+    /// Jira lets the user change nothing in this version of the issue, for example because it is
+    /// closed. Only known once Fettle has asked for the issue itself.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_locked: bool,
     /// The fields without a place of their own that the user has chosen for lists.
     #[serde(deserialize_with = "read_values")]
     pub others: ListValues,
+}
+
+/// Jira tells everyone who watches an issue about its changes, and the inbox follows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watching {
+    /// Whether the user does.
+    pub is_watching: bool,
+    /// How many people do, including the user.
+    #[serde(alias = "watchCount")]
+    pub count: u32,
 }
 
 /// The type of an issue, such as bug or story.
@@ -103,20 +131,81 @@ pub struct IssueDetails {
     pub description: Option<Value>,
     /// The status changes Jira allows. `None` when they are not loaded.
     pub transitions: Option<Vec<Transition>>,
+    /// What Jira has for a finished issue, to compare it with changes. `None` in saved issues.
+    #[serde(skip)]
+    pub resolution: Option<Resolution>,
     /// The latest comments, oldest first. Jira's search sends at most 20.
     pub comments: Vec<Comment>,
     /// The number of all comments, including those that are not in `comments`.
     pub comment_count: u32,
+    /// Only filled when the store shows the issue.
+    pub own_comments: OwnComments,
     /// `None` when it is not loaded, which is not the same as empty.
     pub content: Option<Content>,
+    /// The first one also has all fields that are in none of them. `None` when they are not loaded.
+    pub tabs: Option<Vec<FieldTab>>,
+}
+
+impl IssueDetails {
+    pub(crate) fn change_comment(
+        &mut self,
+        CommentText { id, body, .. }: &CommentText,
+        now: Timestamp,
+    ) {
+        match body {
+            Some(body) => {
+                if let Some(comment) = self.comments.iter_mut().find(|comment| comment.id == *id) {
+                    comment.body.clone_from(body);
+                    comment.updated = Some(now);
+                }
+            }
+            None => {
+                self.comments.retain(|comment| comment.id != *id);
+                self.comment_count = self.comment_count.saturating_sub(1);
+            }
+        }
+    }
+}
+
+/// What the user can do with their own comments, and what they have already done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnComments {
+    /// The author to look for.
+    pub user_id: String,
+    #[serde(flatten)]
+    pub rights: CommentRights,
+    /// What Jira does not have yet. `comments` has it already, but those that are not in there do
+    /// not.
+    pub edits: Vec<CommentText>,
+}
+
+/// What Jira allows the user to do with their own comments.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentRights {
+    pub can_edit: bool,
+    pub can_delete: bool,
+}
+
+/// Which attachments of an issue Jira allows the user to delete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Deletable {
+    All,
+    /// Those that the user has added.
+    Own,
+    None,
 }
 
 /// Everything on the page of an issue that is not text.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Content {
     pub attachments: Vec<Attachment>,
     pub links: Vec<Link>,
+    /// `None` until someone has opened the issue, because they take a request of their own.
+    pub web_links: Option<Vec<WebLink>>,
     pub subtasks: Vec<LinkedIssue>,
     /// All fields that are filled and have no place of their own, see `fields`. `None` when they
     /// are not loaded.
@@ -124,6 +213,10 @@ pub struct Content {
     /// What the user can change of these fields, and whether of the reporter. `None` when it is not
     /// loaded, because Jira only says so about single issues.
     pub form: Option<Form>,
+    /// `None` when they are not loaded, because that takes a request of its own.
+    pub rights: Option<CommentRights>,
+    /// `None` when it is not loaded. It comes with `rights`, but older versions have not saved it.
+    pub deletable: Option<Deletable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +227,9 @@ pub struct Attachment {
     pub name: String,
     pub size: u64,
     pub author: Option<String>,
+    /// `None` when Jira does not tell, or when an older version has saved it.
+    #[serde(default)]
+    pub author_id: Option<String>,
     pub created: Timestamp,
     /// Whether the window can show it.
     pub is_image: bool,
@@ -157,6 +253,45 @@ pub struct LinkedIssue {
     pub key: String,
     pub summary: String,
     pub status: Status,
+}
+
+/// A link to a page outside of Jira, such as a document or a design.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebLink {
+    pub id: String,
+    /// Always `http` or `https`.
+    pub url: String,
+    /// The website that it really leads to, whatever the texts say.
+    pub host: String,
+    pub title: String,
+    pub summary: Option<String>,
+    /// What the page has to do with the issue, such as "mentioned in". Only apps say so.
+    pub relation: Option<String>,
+    /// The name of the app that has added it, such as "Confluence". `None` for a person.
+    pub app: Option<String>,
+}
+
+impl WebLink {
+    /// `None` when the address is not one of a website.
+    pub(crate) fn new(id: String, url: &str, title: String) -> Option<Self> {
+        let url = Url::parse(url).ok()?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return None;
+        }
+        let host = url.host_str()?;
+        Some(Self {
+            id,
+            host: match url.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host.to_owned(),
+            },
+            url: url.to_string(),
+            title,
+            summary: None,
+            relation: None,
+            app: None,
+        })
+    }
 }
 
 /// A way to link two issues.
@@ -201,7 +336,11 @@ pub struct Transition {
     /// that.
     #[serde(default)]
     pub fields: Vec<FormField>,
-    /// What the user can choose for them. Not part of the transition when it is saved, because all
+    /// What the user can fill in as well, without those that Fettle cannot fill in. The store leaves
+    /// out what the issue has already. `None` when an older version has saved the transition.
+    #[serde(default)]
+    pub optional: Option<Vec<FormField>>,
+    /// What the user can choose for all of them. Not part of the transition when it is saved, because all
     /// issues of a type share it.
     #[serde(skip)]
     pub options: Options,
@@ -209,6 +348,20 @@ pub struct Transition {
     /// issue.
     #[serde(default)]
     pub has_unknown_form: bool,
+}
+
+impl Transition {
+    /// An older version has not saved the optional fields, so its forms are loaded again.
+    pub(crate) fn has_known_form(&self) -> bool {
+        !self.has_unknown_form && self.optional.is_some()
+    }
+
+    pub(crate) fn take_form_of(&mut self, known: &Self) {
+        *self = Self {
+            to: self.to.clone(),
+            ..known.clone()
+        };
+    }
 }
 
 /// Why an issue is finished, such as "Fixed" or "Won't do".
@@ -222,6 +375,9 @@ pub struct Resolution {
 #[serde(rename_all = "camelCase")]
 pub struct Comment {
     pub id: String,
+    /// The comment that this one replies to. For a reply to a reply, this is still the first
+    /// comment of the thread.
+    pub parent_id: Option<String>,
     /// `None` when Jira does not tell, for example for a deleted account. The ID is empty in
     /// comments that an older version has saved.
     #[serde(deserialize_with = "read_author")]
@@ -236,6 +392,32 @@ pub struct Comment {
     /// Hidden from the customers of a service project.
     #[serde(default)]
     pub is_internal: bool,
+}
+
+/// Everything that someone has changed at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryEntry {
+    pub id: String,
+    /// `None` when Jira does not tell.
+    pub author: Option<Person>,
+    pub created: Timestamp,
+    pub items: Vec<HistoryItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryItem {
+    /// The name in Jira's history, which can differ from the one of the field, such as "duedate".
+    pub field: String,
+    /// `None` when the field had no value.
+    pub from: Option<HistoryValue>,
+    pub to: Option<HistoryValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryValue {
+    /// `None` for texts and numbers. A day or a time is only here in a format of its own.
+    pub id: Option<String>,
+    pub text: String,
 }
 
 /// Older versions saved only the name.
@@ -307,7 +489,11 @@ pub fn find_key(text: &str) -> Option<String> {
         key = key.or_else(|| key_in(plain));
         for link in parts {
             let path = link.trim_start_matches(|c| !matches!(c, '/' | '?' | '#'));
-            if let Some(linked) = key_in(path) {
+            // A query can contain keys, but leads to none of them.
+            let mut parts = path.split(['?', '&', '#']);
+            if let Some(linked) =
+                parts.find_map(|part| key_in(part).filter(|_| !part.starts_with("jql=")))
+            {
                 return Some(linked);
             }
         }
@@ -375,6 +561,15 @@ mod tests {
         assert_eq!(
             find_key("https://team-2.atlassian.net?selectedIssue=TEA-12"),
             Some("TEA-12".into())
+        );
+        let site = "https://a.atlassian.net";
+        assert_eq!(
+            find_key(&format!("{site}/issues/?jql=key%20in%20(TEA-12)")),
+            None
+        );
+        assert_eq!(
+            find_key(&format!("{site}/browse/TEA-7?jql=key%20in%20(TEA-12)")),
+            Some("TEA-7".into())
         );
         assert_eq!(find_key("order tea"), None);
         assert_eq!(find_key("well-known 12-3"), None);

@@ -1,0 +1,19 @@
+---
+interface Props {
+  label: string;
+  /** Where the name leads. */
+  home: string;
+}
+const { label, home } = Astro.props;
+---
+
+<nav class="bar" aria-label={label}>
+  <a class="bar-name" href={home}>
+    <img src="/logo.svg" alt="" width="19" height="20" />
+    Fettle
+  </a>
+  <slot />
+  <a class="bar-code" href="https://github.com/sprotte-dev/fettle">
+    View on GitHub
+  </a>
+</nav>

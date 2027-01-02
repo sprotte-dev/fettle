@@ -41,6 +41,10 @@
   background: var(--selected);
 }
 
+.message button + button {
+  margin-left: 6px;
+}
+
 .message button:hover {
   background: var(--line);
 }

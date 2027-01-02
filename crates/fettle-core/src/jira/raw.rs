@@ -12,8 +12,8 @@ use crate::{
     files::is_image,
     issue::{
         Attachment, Comment, Content, Fields, Issue, IssueDetails, Kind, Link, LinkType,
-        LinkedIssue, Parent, Person, Priority, Project, Resolution, Status, StatusCategory,
-        Transition,
+        LinkedIssue, OwnComments, Parent, Person, Priority, Project, Resolution, Status,
+        StatusCategory, Transition, Watching,
     },
 };
 
@@ -44,6 +44,7 @@ struct RawFields {
     creator: Option<RawUser>,
     created: Option<Timestamp>,
     project: Option<RawProject>,
+    watches: Option<Watching>,
     description: Option<Value>,
     comment: Option<RawComments>,
     #[serde(default)]
@@ -63,7 +64,7 @@ struct RawAttachment {
     filename: String,
     #[serde(default)]
     size: u64,
-    author: Option<Named>,
+    author: Option<RawUser>,
     created: Timestamp,
     #[serde(default)]
     mime_type: String,
@@ -102,7 +103,7 @@ pub(super) struct RawKind {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RawProject {
+pub(super) struct RawProject {
     #[serde(flatten)]
     project: Project,
     project_type_key: Option<String>,
@@ -146,10 +147,19 @@ pub(super) struct RawComments<T = RawComment> {
     pub(super) total: u32,
 }
 
+/// Comments that were asked for by their IDs.
+#[derive(Deserialize)]
+pub(super) struct RawCommentList {
+    pub(super) values: Vec<RawComment>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct RawComment {
     id: String,
+    /// Only in replies, and never in comments that come with their issue. Jira sends this one as
+    /// a number and does not document it.
+    parent_id: Option<Value>,
     author: Option<RawUser>,
     created: Timestamp,
     updated: Option<Timestamp>,
@@ -193,12 +203,6 @@ struct RawPictures {
     largest: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Named {
-    #[serde(alias = "displayName")]
-    name: String,
-}
-
 impl From<RawUser> for Person {
     fn from(raw: RawUser) -> Self {
         Self {
@@ -236,7 +240,7 @@ pub(super) fn has_customers(project_type: &str) -> bool {
 }
 
 impl RawProject {
-    fn has_customers(&self) -> Option<bool> {
+    pub(super) fn has_customers(&self) -> Option<bool> {
         let kind = self.project_type_key.as_ref()?;
         Some(has_customers(kind))
     }
@@ -246,6 +250,11 @@ impl From<RawComment> for Comment {
     fn from(raw: RawComment) -> Self {
         Self {
             id: raw.id,
+            parent_id: match raw.parent_id {
+                Some(Value::Number(id)) => Some(id.to_string()),
+                Some(Value::String(id)) => Some(id),
+                _ => None,
+            },
             author: raw.author.map(Person::from),
             created: raw.created,
             updated: raw.updated,
@@ -258,12 +267,17 @@ impl From<RawComment> for Comment {
 
 impl From<RawAttachment> for Attachment {
     fn from(raw: RawAttachment) -> Self {
+        let (author, author_id) = raw
+            .author
+            .map(|by| (by.display_name, by.account_id))
+            .unzip();
         Self {
             is_image: is_image(&raw.mime_type, &raw.filename),
             id: raw.id,
             name: raw.filename,
             size: raw.size,
-            author: raw.author.map(|author| author.name),
+            author,
+            author_id: author_id.filter(|id| !id.is_empty()),
             created: raw.created,
             media_id: None,
         }
@@ -298,10 +312,11 @@ impl RawLink {
 impl From<RawTransition> for Transition {
     fn from(raw: RawTransition) -> Self {
         let has_unknown_form = raw.has_screen && raw.fields.is_none();
-        let mut required = raw.fields.unwrap_or_default();
-        required.retain(|id, field| {
-            field.meta.required && !field.has_default_value && !ALWAYS_THERE.contains(&&**id)
-        });
+        let mut asked = raw.fields.unwrap_or_default();
+        asked.retain(|id, _| !ALWAYS_THERE.contains(&&**id));
+        let (mut required, optional): (HashMap<_, _>, HashMap<_, _>) = asked
+            .into_iter()
+            .partition(|(_, field)| field.meta.required && !field.has_default_value);
         let resolutions: Vec<_> = required
             .get("resolution")
             .into_iter()
@@ -318,12 +333,18 @@ impl From<RawTransition> for Transition {
             .map(|(id, field)| field.meta.read_required(id, &mut options))
             .collect();
         sort_form(&mut fields);
+        let mut optional: Vec<_> = optional
+            .into_iter()
+            .filter_map(|(id, field)| field.meta.read_optional(id, &mut options))
+            .collect();
+        sort_form(&mut optional);
         Self {
             id: raw.id,
             to: raw.to.into(),
             needs_input: needs_browser(&fields),
             resolutions,
             fields,
+            optional: Some(optional),
             options,
             has_unknown_form,
         }
@@ -361,16 +382,23 @@ impl RawIssue {
     /// For an answer that was asked for everything. What is missing in it is empty.
     pub(super) fn with_details(mut self, names: &FieldNames) -> IssueDetails {
         let fields = &mut self.fields;
+        // It stays with the others, because the page of the issue shows it there.
+        let resolution = fields.others.get("resolution");
+        let resolution = resolution.and_then(|value| Resolution::deserialize(value).ok());
         let links = mem::take(&mut fields.issuelinks).into_iter();
         let content = Content {
             attachments: convert(mem::take(&mut fields.attachment)),
             links: links.filter_map(RawLink::read).collect(),
+            web_links: None,
             subtasks: convert(mem::take(&mut fields.subtasks)),
             fields: Some(names.read(mem::take(&mut fields.others))),
             form: self.editmeta.take().map(EditMeta::read),
+            rights: None,
+            deletable: None,
         };
         let mut details = IssueDetails::from(self);
         details.content = Some(content);
+        details.resolution = resolution;
         details.details_from = Some(details.issue.updated);
         details.transitions.get_or_insert_default();
         details
@@ -395,7 +423,8 @@ fn convert<A, B: From<A>>(raw: Vec<A>) -> Vec<B> {
     raw.into_iter().map(B::from).collect()
 }
 
-/// `is_mine` and `in_sprint` depend on more than the issue itself, so the store fills them in.
+/// `is_mine`, `in_sprint`, `is_flagged` and `impediment` depend on more than the issue itself, so
+/// the store fills them in.
 impl From<RawIssue> for IssueDetails {
     fn from(raw: RawIssue) -> Self {
         let fields = raw.fields;
@@ -410,6 +439,8 @@ impl From<RawIssue> for IssueDetails {
                 updated: fields.updated,
                 is_mine: false,
                 in_sprint: false,
+                is_flagged: false,
+                impediment: None,
                 fields: Fields {
                     kind: fields.issuetype.map(Kind::from),
                     labels: fields.labels,
@@ -424,6 +455,8 @@ impl From<RawIssue> for IssueDetails {
                     created: fields.created,
                     has_customers: fields.project.as_ref().and_then(RawProject::has_customers),
                     project: fields.project.map(|raw| raw.project),
+                    watching: fields.watches,
+                    is_locked: false,
                     others: ListValues::new(),
                 },
                 is_complete: true,
@@ -431,6 +464,7 @@ impl From<RawIssue> for IssueDetails {
             details_from: None,
             description: fields.description,
             transitions: raw.transitions.map(transitions),
+            resolution: None,
             comment_count: fields.comment.as_ref().map_or(0, |page| page.total),
             comments: fields
                 .comment
@@ -439,6 +473,8 @@ impl From<RawIssue> for IssueDetails {
                 .map(Comment::from)
                 .collect(),
             content: None,
+            tabs: None,
+            own_comments: OwnComments::default(),
         }
     }
 }

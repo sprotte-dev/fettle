@@ -25,6 +25,9 @@ use crate::{
 
 const JIRA: &str = "com.atlassian.jira.plugin.system.customfieldtypes:";
 pub(super) const SPRINT: &str = "com.pyxis.greenhopper.jira:gh-sprint";
+pub(super) const CHECKBOXES: &str =
+    "com.atlassian.jira.plugin.system.customfieldtypes:multicheckboxes";
+pub(super) const FLAG: &str = "com.atlassian.jira.plugin.system.customfieldtypes:flagged";
 const SLA: &str = "com.atlassian.servicedesk:sd-sla-field";
 const REQUEST_TYPE: &str = "com.atlassian.servicedesk:vp-origin";
 /// Counts the forms of an issue. Every issue of a service project has four of these fields.
@@ -116,6 +119,17 @@ impl FieldMeta {
         self.read_as(kind.unwrap_or(FieldType::Other), id, &["set"], options)
     }
 
+    /// Like `read_required`, for a field that can stay empty. `None` for one that Fettle cannot fill
+    /// in. Jira fills in the default value of a field that it requires.
+    pub(super) fn read_optional(self, id: String, options: &mut Options) -> Option<FormField> {
+        let kind = own_kind(&id).or_else(|| self.schema.kind())?;
+        let field = self.read_as(kind, id, &["set"], options);
+        (field.field.kind != FieldType::Other).then_some(FormField {
+            is_required: false,
+            ..field
+        })
+    }
+
     /// What Jira fills in by default, if Fettle can show and send it like a value from the user.
     pub(super) fn read_default(&self, id: &str, value: Value) -> Option<FieldValue> {
         let kind = own_kind(id).or_else(|| self.schema.kind())?;
@@ -152,13 +166,15 @@ impl FieldMeta {
         if !needed.iter().all(can) {
             field.kind = FieldType::Other;
         }
+        let allowed: Vec<_> = self.allowed_values.iter().filter_map(option).collect();
+        let has_retired_options = allowed.len() < self.allowed_values.len();
         if field.kind != FieldType::Other && !self.allowed_values.is_empty() {
-            let allowed = self.allowed_values.iter().filter_map(option).collect();
             options.insert(field.id.clone(), allowed);
         }
         FormField {
             field,
             is_required: self.required,
+            has_retired_options,
         }
     }
 }
@@ -230,13 +246,18 @@ pub(super) fn write(kind: FieldType, value: Option<&FieldValue>) -> Value {
     }
 }
 
+/// Jira sends and expects some IDs as numbers. It refuses anything else on its own.
+pub(super) fn number(id: &str) -> Value {
+    id.parse::<u64>().map_or_else(|_| json!(id), Value::from)
+}
+
 pub(super) fn write_entry(kind: FieldType, entry: &Choice) -> Value {
     let id = &entry.id;
     match kind {
         FieldType::Person | FieldType::People => json!({ "accountId": id }),
         FieldType::Group | FieldType::Groups => json!({ "groupId": id }),
         FieldType::Labels | FieldType::Team => json!(id),
-        FieldType::Sprint => id.parse::<u64>().map_or_else(|_| json!(id), Value::from),
+        FieldType::Sprint => number(id),
         _ => json!({ "id": id }),
     }
 }
@@ -976,6 +997,8 @@ mod tests {
             ]
         );
         assert!(form.fields[0].is_required);
+        let retired: Vec<_> = form.fields.iter().map(|f| f.has_retired_options).collect();
+        assert_eq!(retired, [false, true, false, false]);
         let options = form.options.unwrap();
         assert_eq!(options["customfield_1"].len(), 1);
         assert_eq!(options["customfield_3"][0].below[0].name, "Sencha");

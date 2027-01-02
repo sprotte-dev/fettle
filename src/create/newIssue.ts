@@ -7,6 +7,7 @@ import {
   forgetAttempt,
   saveNewIssue,
   unfinishedIssue,
+  type Choice,
   type Creation,
   type Field,
   type FieldValue,
@@ -19,6 +20,8 @@ import {
   type Project,
 } from "../backend";
 import { isBlank } from "../editor/document";
+import { waitingPictures } from "../editor/pictures";
+import { uniqueName } from "../issue/uploads";
 import { valueOf, withValue } from "../shared/filled";
 import { createListeners } from "../shared/listeners";
 import { toDocument } from "../shared/plainText";
@@ -38,6 +41,8 @@ export interface Draft {
   labels: string[];
   /** Its type decides which types the new issue can have. */
   parent: (Parent & { kind: Kind | null }) | null;
+  /** The one that Fettle proposes as fix version, like a default value of Jira. */
+  release: Choice | null;
   /** Everything else, also what the chosen type does not have. */
   fields: FilledField[];
   /** Those whose default value the user has removed. */
@@ -75,7 +80,11 @@ export const hasContent = (draft: Draft | null | undefined) =>
       draft.emptied.length),
   );
 
-export const blank = (project: Project | null, parent: Draft["parent"] = null): Draft => ({
+export const blank = (
+  project: Project | null,
+  parent: Draft["parent"] = null,
+  release: Draft["release"] = null,
+): Draft => ({
   project,
   kind: null,
   summary: "",
@@ -84,6 +93,7 @@ export const blank = (project: Project | null, parent: Draft["parent"] = null): 
   priority: null,
   labels: [],
   parent,
+  release,
   fields: [],
   emptied: [],
 });
@@ -97,14 +107,15 @@ const withEmptied = (emptied: Field[], { id, name, type }: Field, isEmptied: boo
   ...(isEmptied ? [{ id, name, type }] : []),
 ];
 
-/** Older versions saved the description as plain text and knew neither other fields nor defaults. */
+/** Older versions saved the description as plain text and knew less about an issue. */
 function restore(saved: unknown): Draft | null {
   if (!saved) return null;
   // oxlint-disable-next-line typescript/no-useless-default-assignment
-  const { description, fields = [], emptied = [], ...draft } = saved as Draft;
+  const { description, release = null, fields = [], emptied = [], ...draft } = saved as Draft;
   return {
     ...draft,
     description: typeof description === "string" ? toDocument(description) : description,
+    release,
     fields,
     emptied,
   };
@@ -123,6 +134,16 @@ export class NewIssueStore {
   private reading?: Promise<void>;
   private saving = Promise.resolve();
   private sending?: Promise<unknown>;
+  /**
+   * The pictures of the description by their name in it, until there is an issue that they can be
+   * attached to. They are only here, so they do not outlive the app.
+   */
+  readonly pictures = new Map<string, File>();
+  /**
+   * The description of the issue that Jira may have, with its pictures. `null` when it was left out.
+   * The form can have changed by the time the issue is found. Missing after a restart.
+   */
+  sentText?: Draft["description"];
 
   readonly subscribe = this.listeners.subscribe;
 
@@ -196,6 +217,13 @@ export class NewIssueStore {
     this.change({ description, emptied: withEmptied(emptied, DESCRIPTION, isEmptied) });
   }
 
+  /** Keeps a picture and returns its name, by which the description finds it again. */
+  addPicture(file: File) {
+    const name = uniqueName(file);
+    this.pictures.set(name, file);
+    return name;
+  }
+
   /** What has to be different before the issue can be sent. */
   complain(problems: Record<string, string>) {
     this.show({ problem: undefined, problems });
@@ -259,10 +287,16 @@ export class NewIssueStore {
     if (!this.isSaved) {
       throw `The unfinished issue could not be saved: ${this.state.storageError}`;
     }
+    const names = waitingPictures(this.state.draft?.description ?? null);
+    if (names.some((name) => this.pictures.has(name))) {
+      throw "The pictures of your unfinished issue would get lost. Create or discard it first.";
+    }
   }
 
   private empty() {
     this.isSaved = false;
+    this.pictures.clear();
+    this.sentText = undefined;
     this.show({
       draft: null,
       phase: "editing",

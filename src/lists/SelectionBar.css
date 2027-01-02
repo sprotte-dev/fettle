@@ -1,0 +1,41 @@
+.selection {
+  flex-shrink: 0;
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  padding: 4px 8px 4px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  background: var(--chrome);
+}
+
+.selection > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-height: 24px;
+}
+
+.selection .changes {
+  flex: 1;
+}
+
+/* "Clear" stays at the right edge, also when there is not enough space for one row. */
+.selection .others {
+  justify-content: flex-end;
+}
+
+.selection strong {
+  margin-right: 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.selection kbd {
+  color: var(--muted);
+}
+
+.selection button {
+  color: var(--text);
+}

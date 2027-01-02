@@ -4,10 +4,18 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, onTestFinished, test, vi } from "vitest";
 import * as commands from "../backend";
 import * as pictures from "../shared/Avatar";
-import type { Edit, FilledField, Issue, ProjectChoice, RejectedChange } from "../backend";
+import type {
+  Edit,
+  FilledField,
+  Issue,
+  ProjectChoice,
+  RejectedChange,
+  Transition,
+} from "../backend";
 import { App } from "./App";
 import {
   backend,
+  EMPTY_CONTENT,
   finishSync,
   issue,
   ISSUES,
@@ -34,8 +42,17 @@ const project = (id: string, name: string, isChosen: boolean): ProjectChoice => 
   name,
   isChosen,
   boards: [
-    { id, name: `${name} board`, projectId: id, kind: "kanban", columns: null, sprints: [] },
+    {
+      id,
+      name: `${name} board`,
+      projectId: id,
+      kind: "kanban",
+      columns: null,
+      sprints: [],
+      swimlanes: null,
+    },
   ],
+  releases: [],
 });
 
 test("shows the chosen projects with their boards and opens them", async () => {
@@ -302,7 +319,7 @@ test("shows when the last sync was and why the latest one failed", async () => {
 test("leaves Enter to a focused button", async () => {
   const user = await renderApp();
 
-  screen.getByRole("button", { name: /Search/ }).focus();
+  screen.getByRole("button", { name: "Search" }).focus();
   await user.keyboard("{Enter}");
 
   screen.getByRole("dialog");
@@ -351,6 +368,41 @@ test("explains rejected changes one after another", async () => {
     ["retry_change", 7],
     ["discard_change", 8],
   ]);
+});
+
+test("explains the same rejected change of several issues together", async () => {
+  const value = { id: "2", name: "Winter" };
+  const edit: Edit = {
+    field: "entries",
+    value: {
+      id: "fixVersions",
+      name: "Fix versions",
+      type: "versions",
+      added: [value],
+      removed: [],
+    },
+  };
+  const ids = [1, 2, 3, 4, 5, 6, 7, 8];
+  const changes = ids.map((id) => ({
+    ...rejection(edit, id === 3 ? "The issue is locked." : "The release is archived."),
+    id,
+    issueId: String(id),
+    issueKey: `DEMO-${id}`,
+  }));
+  const other = {
+    ...rejection({ field: "labels", value: { added: ["hot"], removed: [] } }, "No"),
+    id: 9,
+  };
+  backend.changes = { waiting: 0, rejected: [...changes, other] };
+  const user = await renderApp();
+  const alert = within(await screen.findByRole("alert"));
+  alert.getByText("DEMO-1, DEMO-2, DEMO-3, DEMO-4, DEMO-5 and 3 more: Fix versions not changed.");
+  alert.getByText("DEMO-3: The issue is locked.");
+  alert.getByText("1 of 2");
+
+  await user.click(alert.getByRole("button", { name: "Try again" }));
+  await screen.findByText(/Labels not changed/);
+  expect(backend.requests).toEqual([["retry_changes", ids]]);
 });
 
 test("names every kind of rejected change", async () => {
@@ -433,6 +485,51 @@ const NEEDS_RESOLUTION = rejection(
   true,
 );
 
+test("lets the user fill in one by one what several issues need", async () => {
+  const edit: Edit = { field: "status", value: STATUSES[2] };
+  const rejected = ["1", "2"].map((issueId, index) => ({
+    ...rejection(edit, "Jira needs a resolution for this.", true),
+    id: index + 1,
+    issueId,
+    issueKey: `DEMO-${issueId}`,
+  }));
+  backend.changes = { waiting: 0, rejected };
+  const user = await renderApp();
+  const alert = () => within(screen.getByRole("alert"));
+  alert().getByText(/^DEMO-1, DEMO-2: /);
+  expect(alert().queryByRole("button", { name: "Try again" })).toBeNull();
+  await user.click(alert().getByRole("button", { name: "Fill in one by one" }));
+  alert().getByText(/^DEMO-1: /);
+  alert().getByText("1 of 2");
+  alert().getByRole("button", { name: "Fill in" });
+
+  // The next time, it is one message again.
+  const again = rejected.map((change) => ({ ...change, id: change.id + 2 }));
+  backend.changes = { waiting: 0, rejected: again };
+  await finishSync({});
+  await screen.findByText(/^DEMO-1, DEMO-2: /);
+});
+
+test("lets the user decide one by one when others have changed several issues", async () => {
+  const edit: Edit = { field: "status", value: STATUSES[2] };
+  const rejected = ["1", "2"].map((issueId, index) => ({
+    ...rejection(edit, "Someone else changed the status to To Do."),
+    isConflict: true,
+    id: index + 1,
+    issueId,
+    issueKey: `DEMO-${issueId}`,
+  }));
+  backend.changes = { waiting: 0, rejected };
+  const user = await renderApp();
+  const alert = () => within(screen.getByRole("alert"));
+  alert().getByRole("button", { name: "Change anyway" });
+  await user.click(alert().getByRole("button", { name: "Decide one by one" }));
+  alert().getByText(/^DEMO-1: /);
+  await user.click(alert().getByRole("button", { name: "Dismiss" }));
+  await screen.findByText(/^DEMO-2: /);
+  expect(backend.requests).toEqual([["discard_change", 1]]);
+});
+
 test("counts rejected changes at logout and explains that they need attention", async () => {
   backend.changes = { waiting: 0, rejected: [NEEDS_RESOLUTION] };
   const user = await renderApp();
@@ -449,7 +546,14 @@ test("asks for a resolution when Jira has refused a status without one", async (
   backend.onLoad = () => {
     const resolutions = [{ id: "10", name: "Fixed" }];
     backend.transitions = [
-      { to: STATUSES[2], needsInput: false, resolutions, fields: [], hasUnknownForm: false },
+      {
+        to: STATUSES[2],
+        needsInput: false,
+        resolutions,
+        fields: [],
+        optional: [],
+        hasUnknownForm: false,
+      },
     ];
   };
   const user = await renderApp();
@@ -485,6 +589,7 @@ test("asks again for what Jira still misses and keeps what was filled in", async
       needsInput: false,
       resolutions: [],
       fields: [reviewer, severity].map((field) => ({ ...field, isRequired: true })),
+      optional: [],
       hasUnknownForm: false,
     },
   ];
@@ -503,16 +608,39 @@ test("asks again for what Jira still misses and keeps what was filled in", async
   ]);
 });
 
-test("lets the user change what was filled in for a status that Jira has refused", async () => {
+/** Like the ones that some workflows have from every status. */
+const ASKS_FOR_NOTHING: Transition = {
+  to: STATUSES[2],
+  needsInput: false,
+  resolutions: [],
+  fields: [],
+  optional: [],
+  hasUnknownForm: false,
+};
+
+test.each([
+  ["no way", []],
+  ["a way without a resolution", [ASKS_FOR_NOTHING]],
+])("a finished issue with %s to its status keeps what was filled in", async (_, transitions) => {
   const notes = { id: "11", name: "Notes", type: "text" } as const;
   const given: FilledField = { ...notes, value: { kind: "text", content: "Ok" } };
-  const edit: Edit = { field: "status", value: { ...STATUSES[2], fields: [given] } };
+  const resolution = { id: "12", name: "Duplicate" };
+  const edit: Edit = { field: "status", value: { ...STATUSES[2], resolution, fields: [given] } };
   backend.changes = { waiting: 0, rejected: [rejection(edit, "The notes are too short.")] };
-  // Someone else has finished the issue already.
-  backend.transitions = [];
+  // The user has not heard of what is in Jira now.
+  const before: Edit = { field: "status", value: STATUSES[0] };
+  backend.changes.rejected[0].before = before;
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: [given] };
+  // Someone else has finished the issue already, which only the next answer tells.
+  backend.onLoad = () => {
+    backend.issues = ISSUES.map((issue) =>
+      issue.id === "2" ? { ...issue, status: STATUSES[2] } : issue,
+    );
+  };
+  backend.transitions = transitions;
   const user = await renderApp();
 
-  await screen.findByText(/Status Done with Notes not saved/);
+  await screen.findByText(/Status Done with resolution Duplicate, Notes not saved/);
   await user.click(screen.getByRole("button", { name: "Edit" }));
   await user.click(await screen.findByRole("button", { name: "Notes: Ok" }));
   await user.keyboard("Tested{Enter}");
@@ -520,9 +648,13 @@ test("lets the user change what was filled in for a status that Jira has refused
 
   await waitFor(() => expect(backend.requests).toHaveLength(2));
   expect(backend.requests).toMatchObject([
-    ["2", { value: { id: STATUSES[2].id, fields: [{ value: { content: "Tested" } }] } }],
+    [
+      "2",
+      { value: { id: STATUSES[2].id, resolution, fields: [{ value: { content: "Tested" } }] } },
+    ],
     ["discard_change", 7],
   ]);
+  expect(backend.before).toEqual([{ ...before, value: { ...STATUSES[0], fields: [] } }]);
 });
 
 test("keeps what a rejected status contains when there is an unfinished form as well", async () => {
@@ -553,6 +685,38 @@ test("keeps what a rejected status contains when there is an unfinished form as 
   screen.getByRole("button", { name: "Reviewer: Robin" });
 });
 
+test.each([
+  ["only the form has", false],
+  ["both have", true],
+])("an unfinished form knows a field better that %s", async (_, isInBoth) => {
+  const text = (id: string, name: string, content: string): FilledField => ({
+    id,
+    name,
+    type: "text",
+    value: { kind: "text", content },
+  });
+  const status = (...fields: FilledField[]) => ({ ...STATUSES[2], fields });
+  const given = [text("11", "Notes", "Ok")];
+  if (isInBoth) given.push(text("12", "Remark", "Old"));
+  const edit: Edit = { field: "status", value: status(...given) };
+  const before: Edit = { field: "status", value: status(text("12", "Remark", "Older")) };
+  backend.changes = { waiting: 0, rejected: [{ ...rejection(edit, "No"), before }] };
+  backend.transitions = [];
+  const base = [text("12", "Remark", "Newer")];
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: base };
+  backend.drafts[`status:${STATUSES[2].id} 2`] = {
+    text: "",
+    status: status(text("12", "Remark", "Mine")),
+    before: null,
+    base,
+  };
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+  await screen.findByRole("button", { name: "Remark: Mine" });
+  await user.click(screen.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.before).toEqual([{ ...before, value: status(...base) }]));
+});
+
 test("leaves out what Jira does not ask for any more after a rejected status", async () => {
   const text = (id: string, name: string): FilledField => ({
     id,
@@ -570,6 +734,7 @@ test("leaves out what Jira does not ask for any more after a rejected status", a
     {
       to: STATUSES[2],
       needsInput: false,
+      optional: [],
       hasUnknownForm: false,
       resolutions: [{ id: "11", name: "Won't do" }],
       // It has got another type since then.
@@ -625,6 +790,7 @@ test("offers Jira when a rejected status now needs more than a resolution", asyn
         needsInput: true,
         resolutions: [{ id: "10", name: "Fixed" }],
         fields: [],
+        optional: [],
         hasUnknownForm: false,
       },
     ];
@@ -656,6 +822,34 @@ test("turns a rejected text into a draft again instead of losing it", async () =
   });
 });
 
+test.each<[string, Edit]>([
+  ["text", { field: "summary", value: "Older" }],
+  [
+    "status",
+    {
+      field: "status",
+      value: {
+        ...STATUSES[2],
+        fields: [
+          { id: "11", name: "Notes", type: "text", value: { kind: "text", content: "Older" } },
+        ],
+      },
+    },
+  ],
+])("does not edit a rejected %s while a newer text waits", async (_, edit) => {
+  backend.changes = { waiting: 1, rejected: [rejection(edit, "No")] };
+  backend.transitions = [];
+  backend.textWaiting = "Another change to this text is still waiting to be sent.";
+  const user = await renderApp();
+
+  await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+  await screen.findByText(backend.textWaiting);
+  expect(screen.queryByRole("button", { name: /^Change status/ })).toBeNull();
+  expect(backend.drafts).toEqual({});
+  expect(backend.requests).toEqual([]);
+});
+
 test("keeps a rejected text while there is another unsent one", async () => {
   backend.drafts["comment 2"] = { text: "Newer", before: null };
   backend.changes = {
@@ -667,6 +861,8 @@ test("keeps a rejected text while there is another unsent one", async () => {
   await user.click(await screen.findByRole("button", { name: "Edit" }));
 
   await screen.findByText("Finish the other unsent comment first.");
+  // The reason still counts for the other buttons.
+  screen.getByText("No");
   expect(backend.drafts["comment 2"].text).toBe("Newer");
   expect(backend.requests).toEqual([]);
 });

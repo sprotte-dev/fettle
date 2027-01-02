@@ -1,8 +1,26 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import type { Edit, FieldType, FieldValue, FormField } from "../backend";
-import { backend, ISSUES, renderApp, SAM, selected, STATUSES, useBackend } from "../testing";
+import type {
+  Edit,
+  FieldType,
+  FieldValue,
+  FilledField,
+  FormField,
+  Issue,
+  Status,
+} from "../backend";
+import {
+  backend,
+  EMPTY_CONTENT,
+  ISSUES,
+  renderApp,
+  SAM,
+  selected,
+  STATUSES,
+  useBackend,
+} from "../testing";
 
 useBackend();
 
@@ -31,6 +49,7 @@ test("asks for the resolution when Jira requires one", async () => {
       to: STATUSES[2],
       needsInput: false,
       fields: [],
+      optional: [],
       hasUnknownForm: false,
       resolutions: [DONE, { id: "11", name: "Won't do" }],
     },
@@ -64,6 +83,7 @@ test("asks for all fields that Jira requires", async () => {
     {
       to: STATUSES[2],
       needsInput: false,
+      optional: [],
       hasUnknownForm: false,
       resolutions: [DONE],
       fields: [REVIEWER, SEVERITY, NOTES],
@@ -113,6 +133,7 @@ test("asks for all fields that Jira requires", async () => {
 const FORM = {
   to: STATUSES[2],
   needsInput: false,
+  optional: [],
   hasUnknownForm: false,
   resolutions: [DONE],
   fields: [SEVERITY, NOTES],
@@ -156,6 +177,99 @@ test("brings back an unfinished form until the status has changed", async () => 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.requests).toHaveLength(1);
   await waitFor(() => expect(backend.drafts).toEqual({}));
+});
+
+const REASON: FormField = { ...field("14", "Reason", "text"), isRequired: false };
+
+test("changes a status with only optional fields at once", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.requests).toEqual([["2", { field: "status", value: STATUSES[2] }]]);
+});
+
+test("asks for optional fields on request", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  expect(form.queryByText("Jira needs this for the new status.")).toBeNull();
+  const optional = within(form.getByRole("region", { name: "Optional" }));
+  await user.click(optional.getByRole("button", { name: "Reason: not set" }));
+  await user.keyboard("Rain{Enter}");
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests[0]).toMatchObject([
+    "2",
+    { value: { fields: [{ id: "14", value: { kind: "text", content: "Rain" } }] } },
+  ]);
+});
+
+test("looks for optional fields that an older version has not saved", async () => {
+  backend.transitions = [{ ...FORM, optional: null }];
+  backend.onLoad = () => {
+    backend.transitions = [{ ...FORM, optional: [REASON] }];
+  };
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  await screen.findByRole("button", { name: "Reason: not set" });
+});
+
+test("offers optional fields below the required ones without insisting on them", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [NOTES], optional: [REASON] }];
+  const user = await renderApp();
+  const form = await openForm(user);
+  const optional = within(form.getByRole("region", { name: "Optional" }));
+  expect(optional.queryByRole("textbox", { name: "Test notes" })).toBeNull();
+  await user.click(form.getByRole("textbox", { name: "Test notes" }));
+  await user.keyboard("Works{Meta>}{Enter}{/Meta}");
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+});
+
+test("keeps the resolution that was chosen before asking for more", async () => {
+  backend.transitions = [{ ...FORM, fields: [], optional: [REASON] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Enter}");
+  const picker = await screen.findByRole("dialog", { name: "Resolution for Done" });
+  await user.click(within(picker).getByText(/^More fields/));
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  form.getByRole("button", { name: "Resolution: Fixed" });
+  form.getByRole("button", { name: "Reason: not set" });
+  expect(backend.requests).toEqual([]);
+});
+
+test("opens an unfinished form although nothing in it is required", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+  const { id, name, type } = REASON;
+  const value: FieldValue = { kind: "text", content: "Rain" };
+  const status = { ...STATUSES[2], fields: [{ id, name, type, value }] };
+  backend.drafts["status:3 2"] = { text: "", status, before: null };
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Enter}");
+  await screen.findByRole("button", { name: "Reason: Rain" });
+  expect(backend.requests).toEqual([]);
+});
+
+test("does not lose an unfinished form with optional fields that cannot be read", async () => {
+  backend.transitions = [{ ...FORM, resolutions: [], fields: [], optional: [REASON] }];
+  const user = await renderApp();
+  backend.draftError = "The disk is busy";
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Enter}");
+  await screen.findByText(/cannot save this form until you change the status/);
+  expect(backend.requests).toEqual([]);
 });
 
 test("brings back a form from an earlier start of the app", async () => {
@@ -237,9 +351,156 @@ test("leaves out what Jira does not ask for any more", async () => {
   expect(edit.value.fields).toMatchObject([{ id: "13", type: "longText" }]);
 });
 
+const REMARK: FormField = { ...field("15", "Remark", "text"), isRequired: false };
+const remark = (content: string): FilledField => {
+  const { id, name, type } = REMARK;
+  return { id, name, type, value: { kind: "text", content } };
+};
+const optionalOnly = { ...FORM, resolutions: [], fields: [], optional: [REMARK] };
+
+const REVIEW: Status = { id: "4", name: "Review", category: "inProgress" };
+
+/** Someone else changes the issue, and a sync brings it. */
+async function changeMeanwhile(change: Partial<Issue>) {
+  backend.issues = (backend.issues as Issue[]).map((issue) =>
+    issue.id === "2" ? { ...issue, ...change } : issue,
+  );
+  await act(() =>
+    emit("sync", {
+      status: backend.status,
+      changed: { issues: ["2"], lists: [{ kind: "mine" }], projects: false },
+    }),
+  );
+}
+
+/** Someone else fills in the field and changes the status. */
+async function fillInMeanwhile(fields: FilledField[]) {
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  await changeMeanwhile({ status: REVIEW });
+}
+
+async function openOptional(user: Awaited<ReturnType<typeof renderApp>>) {
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: /^DoneMore fields/ });
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  return within(await screen.findByRole("dialog", { name: /to Done$/ }));
+}
+
+test("a form tells what the issue had when it was opened, also after a restart", async () => {
+  backend.transitions = [optionalOnly];
+  let user = await renderApp();
+  let form = await openOptional(user);
+  await fillInMeanwhile([remark("From Sam")]);
+  await user.click(form.getByRole("button", { name: "Remark: not set" }));
+  await user.keyboard("Mine{Enter}");
+  closeForm();
+  await waitFor(() => expect(backend.drafts["status:3 2"]).toBeDefined());
+  expect(await screen.findAllByRole("img", { name: "Review" })).not.toHaveLength(0);
+
+  cleanup();
+  user = await renderApp();
+  await user.click(await screen.findByText("DEMO-2"));
+  // Jira does not ask for the field any more, because it has a value.
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  form.getByRole("button", { name: "Remark: Mine" });
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toMatchObject([["2", { value: { fields: [remark("Mine")] } }]]);
+  expect(backend.before).toEqual([{ field: "status", value: { ...REVIEW, fields: [] } }]);
+});
+
+test("a form of an older version does not replace what someone else has filled in", async () => {
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: { ...STATUSES[2], fields: [remark("Mine")] },
+    before: null,
+  };
+  backend.contents["2"] = { ...EMPTY_CONTENT, fields: [remark("From Sam")] };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await user.click(await screen.findByRole("option", { name: "Done" }));
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.requests).toHaveLength(1));
+  expect(backend.requests).toMatchObject([["2", { value: { fields: [remark("Mine")] } }]]);
+  expect(backend.before).toEqual([{ field: "status", value: { ...STATUSES[1], fields: [] } }]);
+});
+
+test.each([
+  ["details", () => backend.notLoaded.add("2")],
+  ["fields", () => (backend.contents["2"] = { ...EMPTY_CONTENT, fields: null })],
+])("a form keeps what is filled in while the %s are not loaded", async (_, unload) => {
+  backend.drafts["status:3 2"] = {
+    text: "",
+    status: { ...STATUSES[2], fields: [remark("Mine")] },
+    before: null,
+    base: [],
+  };
+  backend.transitions = [{ ...optionalOnly, optional: [] }];
+  const user = await renderApp();
+  await user.keyboard("s");
+  await screen.findByRole("option", { name: "Done" });
+  unload();
+  await user.click(screen.getByRole("option", { name: "Done" }));
+  const form = within(await screen.findByRole("dialog", { name: /to Done$/ }));
+  form.getByRole("button", { name: "Remark: Mine" });
+});
+
+test("what the user changes elsewhere is nothing that someone else has done", async () => {
+  const priority: FormField = { ...field("priority", "Priority", "choice"), isRequired: false };
+  backend.transitions = [{ ...optionalOnly, optional: [priority] }];
+  backend.options = { priority: [{ id: "1", name: "Highest" }] };
+  const user = await renderApp();
+  let form = await openOptional(user);
+  await user.click(form.getByRole("button", { name: "Priority: not set" }));
+  await user.click(await screen.findByRole("option", { name: "Highest" }));
+  closeForm();
+  await user.keyboard("p");
+  await user.click(await screen.findByRole("option", { name: "Low" }));
+  await waitFor(() => expect(backend.drafts["status:3 2"].base).toHaveLength(1));
+
+  form = await openOptional(user);
+  await user.click(form.getByRole("button", { name: /^Change status/ }));
+  await waitFor(() => expect(backend.requests).toHaveLength(2));
+  const value = { kind: "choices", content: [{ id: "3", name: "Low" }] };
+  expect(backend.before[1]).toMatchObject({ value: { fields: [{ id: "priority", value }] } });
+});
+
+test("every picker tells what the field contained when it was opened", async () => {
+  const user = await renderApp();
+  const { status, assignee, priority } = ISSUES.find(({ id }) => id === "2")!;
+  const choose = async (keys: string, option: string | RegExp, meanwhile: Partial<Issue>) => {
+    await user.keyboard(keys);
+    await screen.findByRole("option", { name: option });
+    await changeMeanwhile(meanwhile);
+    await user.click(screen.getByRole("option", { name: option }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  };
+  await choose("s", "To Do", { status: REVIEW });
+  await choose("p", "Low", { priority: backend.priorities[0] });
+  await choose("a", SAM.name, { assignee: { id: "kim", name: "Kim Lee" } });
+  expect(backend.before).toEqual([
+    { field: "status", value: status },
+    { field: "priority", value: priority },
+    { field: "assignee", value: assignee },
+  ]);
+});
+
 test("opens Jira for a status that needs more information", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: true, resolutions: [], fields: [], hasUnknownForm: false },
+    {
+      to: STATUSES[2],
+      needsInput: true,
+      resolutions: [],
+      fields: [],
+      optional: [],
+      hasUnknownForm: false,
+    },
   ];
   const user = await renderApp();
 
@@ -264,14 +525,28 @@ test("loads the possible statuses of an issue that is only saved in part", async
 
 test("finds out what an unknown form requires before it changes the status", async () => {
   backend.transitions = [
-    { to: STATUSES[2], needsInput: false, resolutions: [], fields: [], hasUnknownForm: true },
-    { to: STATUSES[0], needsInput: false, resolutions: [], fields: [], hasUnknownForm: false },
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      resolutions: [],
+      fields: [],
+      optional: [],
+      hasUnknownForm: true,
+    },
+    {
+      to: STATUSES[0],
+      needsInput: false,
+      resolutions: [],
+      fields: [],
+      optional: [],
+      hasUnknownForm: false,
+    },
   ];
   backend.loadError = "Could not reach Jira.";
   const user = await renderApp();
 
   await user.keyboard("s");
-  await user.click(await screen.findByRole("option", { name: "Done" }));
+  await user.click(await screen.findByRole("option", { name: /^DoneMore fields/ }));
   await screen.findByText("Could not reach Jira.");
   await user.keyboard("{ArrowDown}{Enter}");
   expect(backend.requests).toEqual([]);
@@ -285,20 +560,35 @@ test("finds out what an unknown form requires before it changes the status", asy
         needsInput: false,
         resolutions: [DONE],
         fields: [],
+        optional: [],
         hasUnknownForm: false,
       },
     ];
   };
   await user.keyboard("done");
   expect(screen.queryByRole("alert")).toBeNull();
-  await user.click(screen.getByRole("option", { name: "Done" }));
+  await user.click(screen.getByRole("option", { name: /^DoneMore fields/ }));
   await screen.findByRole("dialog", { name: "Resolution for Done" });
 });
 
 test("forgets a choice that still waits for Jira when the picker closes", async () => {
   backend.transitions = [
-    { to: STATUSES[0], needsInput: false, resolutions: [], fields: [], hasUnknownForm: false },
-    { to: STATUSES[2], needsInput: false, resolutions: [], fields: [], hasUnknownForm: true },
+    {
+      to: STATUSES[0],
+      needsInput: false,
+      resolutions: [],
+      fields: [],
+      optional: [],
+      hasUnknownForm: false,
+    },
+    {
+      to: STATUSES[2],
+      needsInput: false,
+      resolutions: [],
+      fields: [],
+      optional: [],
+      hasUnknownForm: true,
+    },
   ];
   let answer = () => {};
   backend.onLoad = () => new Promise<void>((resolve) => (answer = resolve));

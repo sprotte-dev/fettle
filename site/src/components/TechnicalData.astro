@@ -1,0 +1,118 @@
+---
+/** From `docs/development.md`, in milliseconds: median and slowest. */
+const TIMES = [
+  ["Move the selection", 11, 13],
+  ["Open an issue", 15, 16],
+  ["Switch to the next issue", 14, 16],
+  ["Back to the list", 14, 15],
+  ["Open the search", 41, 43],
+  ["Search", 14, 15],
+  ["Open the status choices", 14, 15],
+  ["Change the status", 31, 32],
+  ["Filter a list", 14, 15],
+  ["Open a board", 14, 14],
+  ["Move to the next column", 13, 14],
+  ["Move a card", 15, 16],
+  ["Open a project", 14, 16],
+];
+---
+
+<section class="data" id="data" aria-labelledby="data-title">
+  <h2 id="data-title">Technical data</h2>
+  <div class="times">
+    <table>
+      <caption>
+        Response times on a Mac <span>The limit for every action is 50 ms.</span>
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Action</th>
+          <th scope="col">Median</th>
+          <th scope="col">Slowest</th>
+        </tr>
+      </thead>
+      <tbody>
+        {TIMES.map(([action, median, slowest]) => (
+          <tr>
+            <th scope="row">{action}</th>
+            <td>{median} ms</td>
+            <td>{slowest} ms</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="small">
+      Measured on 28 December 2026 on an Apple M5 Pro: the optimized app, 10,000 made-up issues,
+      each action 30 times. The time macOS needs to deliver a real key press is not included. On the
+      144 Hz screen used, the app draws at every second refresh, which is every 14 ms. So 14 ms
+      means that the result was ready for the next frame. While the list scrolled and all 10,000
+      issues changed 10 times in a row, no frame was dropped.
+    </p>
+  </div>
+  <table class="specs">
+    <caption>Specification</caption>
+    <tr>
+      <th scope="row">Type</th>
+      <td>App for Jira Cloud on Mac and Windows</td>
+    </tr>
+    <tr>
+      <th scope="row">Built with</th>
+      <td>Tauri, Rust and React</td>
+    </tr>
+    <tr>
+      <th scope="row">Sync</th>
+      <td>
+        Every 60 seconds, and when you return to the window. Projects and Jira filters that are not
+        on the screen: every 10 minutes
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Works offline</th>
+      <td>Reading, searching, changing fields, moving cards, commenting</td>
+    </tr>
+    <tr>
+      <th scope="row">Needs a connection</th>
+      <td>New issues, attachments, links, older comments</td>
+    </tr>
+    <tr>
+      <th scope="row">Filters from Jira</th>
+      <td>Up to 5,000 issues each, in the order of Jira</td>
+    </tr>
+    <tr>
+      <th scope="row">Recently opened</th>
+      <td>The last 50 issues</td>
+    </tr>
+    <tr>
+      <th scope="row">News in the inbox</th>
+      <td>Kept for 30 days once read, for 90 days if not</td>
+    </tr>
+    <tr>
+      <th scope="row">Files kept</th>
+      <td>Up to 500 MB</td>
+    </tr>
+    <tr>
+      <th scope="row">Finish</th>
+      <td>Light or dark</td>
+    </tr>
+    <tr>
+      <th scope="row">Accessories</th>
+      <td>
+        <code>fettle-cli</code>, which lists and searches your issues in the terminal
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Price</th>
+      <td>None</td>
+    </tr>
+    <tr>
+      <th scope="row">License</th>
+      <td>
+        MIT, with all of the code <a href="https://github.com/sprotte-dev/fettle">on GitHub</a>
+      </td>
+    </tr>
+    <tr>
+      <th scope="row">Condition</th>
+      <td>In early development</td>
+    </tr>
+  </table>
+</section>

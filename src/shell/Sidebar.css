@@ -68,7 +68,7 @@
   padding: 8px;
 }
 
-.setup .new-version {
+.setup .notable {
   color: var(--patina);
   font-weight: 500;
 }
@@ -86,7 +86,7 @@
   font-weight: 600;
 }
 
-.sidebar button.board {
+.sidebar :is(button.board, button.releases) {
   padding-left: 18px;
 }
 

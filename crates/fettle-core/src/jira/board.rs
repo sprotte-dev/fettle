@@ -1,15 +1,19 @@
 //! What the user can choose from: projects, boards, priorities and labels.
 
+use std::time::Duration;
+
 use serde::{Deserialize, de::DeserializeOwned};
 
 use super::{JiraClient, JiraError, raw::RawStatus, unless_refused};
 use crate::{
     issue::{Priority, Project, Status},
-    list::{BoardKind, Column},
+    list::{BoardKind, Column, Swimlane, Swimlanes},
 };
 
+/// The cards of the board and all other lists wait for them.
+const SWIMLANES_TIMEOUT: Duration = Duration::from_secs(10);
 /// Most of these lists do not allow larger pages.
-const PAGE_SIZE: usize = 50;
+pub(super) const PAGE_SIZE: usize = 50;
 
 /// A board as Jira lists it.
 pub(crate) struct BoardEntry {
@@ -129,6 +133,60 @@ impl JiraClient {
         })
     }
 
+    /// How the board is divided into swimlanes. The documented API leaves this out, so this asks for
+    /// what the page of the board in Jira shows.
+    pub(crate) async fn swimlanes(&self, board_id: &str) -> Result<Option<Swimlanes>, JiraError> {
+        let request = self
+            .get("/rest/greenhopper/1.0/xboard/work/allData.json")
+            .query(&[("rapidViewId", board_id)])
+            .timeout(SWIMLANES_TIMEOUT);
+        let page: RawBoardPage = match unless_refused(self.send(request).await) {
+            Ok(Some(page)) => page,
+            // Jira can change or remove this at any time. It says nothing about the login either,
+            // and the board also works without swimlanes.
+            Ok(None)
+            | Err(
+                JiraError::LoginRejected
+                | JiraError::SiteNotFound(_)
+                | JiraError::UnexpectedResponse(_),
+            ) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let RawSwimlanes {
+            swimlane_strategy,
+            custom_swimlanes_data,
+        } = page.swimlanes_data;
+        Ok(match swimlane_strategy.as_str() {
+            "custom" => custom_swimlanes_data.map(|RawQueryLanes { mut swimlanes }| {
+                swimlanes.sort_by_key(|lane| lane.position);
+                let (rest, lanes): (Vec<_>, Vec<_>) = swimlanes
+                    .into_iter()
+                    .partition(|lane| lane.default_swimlane);
+                let lane = |lane: RawSwimlane| Swimlane {
+                    id: lane.id.to_string(),
+                    name: lane.name,
+                    issue_ids: lane.issue_ids.iter().map(u64::to_string).collect(),
+                };
+                let rest = rest.into_iter().next().map(|lane| lane.name);
+                Swimlanes::Queries {
+                    lanes: lanes.into_iter().map(lane).collect(),
+                    rest: rest.unwrap_or_else(|| "Everything Else".into()),
+                }
+            }),
+            "assignee" => Some(Swimlanes::Assignee {
+                unassigned_first: false,
+            }),
+            "assigneeUnassignedFirst" => Some(Swimlanes::Assignee {
+                unassigned_first: true,
+            }),
+            "parentChild" | "issuechildren" => Some(Swimlanes::Story),
+            "epic" | "issueparent" => Some(Swimlanes::Epic),
+            "project" => Some(Swimlanes::Project),
+            // "none", and what Fettle does not know.
+            _ => None,
+        })
+    }
+
     /// The running sprints of a board. Jira refuses this for boards without sprints.
     pub(crate) async fn active_sprints_of(
         &self,
@@ -230,6 +288,35 @@ struct RawColumn {
     name: String,
     #[serde(default)]
     statuses: Vec<super::RawId>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawBoardPage {
+    swimlanes_data: RawSwimlanes,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSwimlanes {
+    swimlane_strategy: String,
+    /// Only for lanes with queries.
+    custom_swimlanes_data: Option<RawQueryLanes>,
+}
+
+#[derive(Deserialize)]
+struct RawQueryLanes {
+    swimlanes: Vec<RawSwimlane>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSwimlane {
+    id: u64,
+    name: String,
+    issue_ids: Vec<u64>,
+    default_swimlane: bool,
+    position: usize,
 }
 
 #[derive(Deserialize)]

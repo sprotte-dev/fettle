@@ -1,27 +1,40 @@
 //! Lists of issues, and what the user can choose from.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{
     Changed, Store, StoreError, choice, issues::read_issues, json, queue, read_ids, read_json,
-    save_choices, save_setting, statuses::by_name, sync_state,
+    releases::moved_by, save_choices, save_setting, statuses::by_name, sync_state,
 };
 use crate::{
     change::{Draft, DraftField},
     issue::{Priority, Project, Status},
-    list::{Board, BoardKind, Column, IssueList, ListId, ListState, ProjectChoice},
+    list::{Board, BoardKind, Column, IssueList, ListId, ListState, ProjectChoice, Release},
 };
 
+/// How long the issues of a release stay after it was last on the screen.
+const RELEASES_KEPT: SignedDuration = SignedDuration::from_hours(30 * 24);
+/// The same for a query that the user has not saved.
+const QUERIES_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24);
+/// How many of these Fettle keeps. Each can have thousands of issues.
+const MOST_QUERIES: usize = 10;
 /// How many opened issues Fettle keeps.
 const MOST_RECENT: usize = 50;
 /// The issues in open tabs, among the settings.
 const IN_TABS: &str = "issuesInTabs";
+/// The setting with the issues that the user has selected and changed.
+pub(super) const SELECTED: &str = "selectedIssues";
+
+/// The JQL of every query that the user has saved.
+const SAVED_QUERIES: &str = "SELECT view ->> '$.list.id' FROM views
+     WHERE account = ?1 AND view ->> '$.list.kind' = 'query'";
 
 impl Store {
-    /// The issues of a list with the user's changes. Boards and filters keep the order of Jira, and
-    /// the others start with the issue that was opened or updated last.
+    /// The issues of a list with the user's changes. Boards, filters and queries keep the order of
+    /// Jira, and the others start with the issue that was opened or updated last.
     pub fn list(&self, id: &ListId) -> Result<IssueList, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
         let Some(state) = sync_state(&snapshot)? else {
@@ -32,13 +45,14 @@ impl Store {
         };
         let (list_id, list_state) = find_list(&snapshot, id)?.unzip();
         let unsent = queue::unsent(&snapshot, &state.account)?;
-        // Assigning an issue adds it to the user's list before Jira knows about it.
-        let changed: Vec<&str> = match id {
-            ListId::Mine => unsent
-                .iter()
-                .map(|change| change.issue_id.as_str())
-                .collect(),
-            _ => Vec::new(),
+        // An issue can join the user's list or a release before Jira knows about it.
+        let (added, removed): (Vec<&str>, Vec<&str>) = match id {
+            ListId::Mine => {
+                let changed = unsent.iter().map(|change| change.issue_id.as_str());
+                (changed.collect(), Vec::new())
+            }
+            ListId::Release(id) => moved_by(&unsent, id),
+            _ => Default::default(),
         };
         let order = if has_order(id) {
             "position"
@@ -53,9 +67,10 @@ impl Store {
                 "FROM issues LEFT JOIN list_issues ON issue_id = issues.id AND list_id = ?1
                  WHERE issues.id IN (SELECT issue_id FROM list_issues WHERE list_id = ?1
  UNION ALL SELECT value FROM json_each(?2))
+                    AND issues.id NOT IN (SELECT value FROM json_each(?3))
                  ORDER BY {order}"
             ),
-            params![list_id, json(&changed)],
+            params![list_id, json(&added), json(&removed)],
         )?;
         if *id == ListId::Mine {
             issues.retain(|issue| issue.is_mine);
@@ -70,11 +85,17 @@ impl Store {
     /// no list any more are removed.
     pub fn save_list(&mut self, id: &ListId, issue_ids: &[String]) -> Result<Changed, StoreError> {
         let transaction = self.write()?;
+        let is_changed = set_list(&transaction, id, issue_ids)?;
+        let account = account(&transaction)?;
         let mut changed = Changed::default();
-        if set_list(&transaction, id, issue_ids)? {
+        if let ListId::Query(_) = id {
+            // It can be one too many.
+            changed.lists = remove_unused_queries(&transaction, &account)?;
+        }
+        changed.issues = remove_unused_issues(&transaction, &account)?;
+        if is_changed {
             changed.lists.insert(id.clone());
         }
-        changed.issues = remove_unused_issues(&transaction, &account(&transaction)?)?;
         transaction.commit()?;
         Ok(changed)
     }
@@ -109,7 +130,8 @@ impl Store {
     }
 
     /// The lists that Fettle keeps up to date besides those of the user: the chosen projects, and
-    /// their boards once they have been opened, and the chosen filters.
+    /// their releases, their boards once they have been opened, the chosen filters and the saved
+    /// queries. The issues of a release or another query only load while it is on the screen.
     pub(crate) fn other_lists(&self) -> Result<Vec<ListId>, StoreError> {
         let projects = self
             .projects()?
@@ -117,7 +139,8 @@ impl Store {
             .filter(|choice| choice.is_chosen);
         let mut lists = vec![ListId::Recent];
         for choice in projects {
-            lists.push(ListId::Project(choice.project.id));
+            lists.push(ListId::Project(choice.project.id.clone()));
+            lists.push(ListId::Releases(choice.project.id));
             let opened = choice
                 .boards
                 .into_iter()
@@ -130,6 +153,8 @@ impl Store {
                 .filter(|filter| filter.is_chosen)
                 .map(|filter| ListId::Filter(filter.id)),
         );
+        let queries: BTreeSet<String> = read_ids(&self.db, SAVED_QUERIES, [account(&self.db)?])?;
+        lists.extend(queries.into_iter().map(ListId::Query));
         Ok(lists)
     }
 
@@ -212,7 +237,7 @@ impl Store {
         )
     }
 
-    /// All projects of the site with their boards, by name.
+    /// All projects of the site with their boards and releases, by name.
     pub fn projects(&self) -> Result<Vec<ProjectChoice>, StoreError> {
         let Some(state) = self.sync_state()? else {
             return Ok(Vec::new());
@@ -221,6 +246,15 @@ impl Store {
         let boards: Vec<Board> = boards
             .query_map([], read_board)?
             .collect::<Result<_, _>>()?;
+        let mut releases = HashMap::<_, Vec<Release>>::new();
+        let mut query = self
+            .db
+            .prepare("SELECT release FROM releases ORDER BY position")?;
+        for release in query.query_map([], |row| read_json::<Release>(row, "release"))? {
+            let release = release?;
+            let project_id = release.project_id.clone();
+            releases.entry(project_id).or_default().push(release);
+        }
         let mut projects = self
             .db
             .prepare("SELECT * FROM projects WHERE account = ?1 ORDER BY name COLLATE NOCASE")?;
@@ -228,6 +262,7 @@ impl Store {
             .query_map([&state.account], |row| {
                 let id: String = row.get("id")?;
                 Ok(ProjectChoice {
+                    releases: releases.remove(&id).unwrap_or_default(),
                     boards: boards
                         .iter()
                         .filter(|board| board.project_id == id)
@@ -333,8 +368,8 @@ impl Store {
             return Ok(Changed::default());
         }
         self.db.execute(
-            "INSERT OR REPLACE INTO boards (id, name, project_id, kind, columns, sprints)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT OR REPLACE INTO boards (id, name, project_id, kind, columns, sprints, swimlanes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 board.id,
                 board.name,
@@ -342,6 +377,7 @@ impl Store {
                 json(&board.kind),
                 board.columns.as_ref().map(json),
                 json(&board.sprints),
+                board.swimlanes.as_ref().map(json),
             ],
         )?;
         Ok(Changed::list(&ListId::Board(board.id.clone())))
@@ -389,6 +425,7 @@ impl Store {
             kind: BoardKind::Kanban,
             columns: is_loaded.then(|| status_columns(statuses)),
             sprints: Vec::new(),
+            swimlanes: None,
         }))
     }
 
@@ -550,7 +587,7 @@ fn add_list(db: &Connection, id: &ListId) -> Result<i64, StoreError> {
     Ok(db.last_insert_rowid())
 }
 
-/// Returns whether the window shows anything different now. The time alone does not count.
+/// Returns whether the window shows anything different now. What only the sync needs does not count.
 pub(super) fn set_list_state(
     db: &Connection,
     id: &ListId,
@@ -561,6 +598,8 @@ pub(super) fn set_list_state(
             && ListState {
                 synced: state.synced,
                 fully_synced: state.fully_synced,
+                touched: state.touched,
+                outdated: state.outdated.clone(),
                 ..previous
             } == *state
     });
@@ -582,6 +621,19 @@ pub(super) fn add_to_list(
         params![add_list(db, id)?, issue_id],
     )?;
     Ok(inserted > 0)
+}
+
+pub(super) fn remove_from_list(
+    db: &Connection,
+    id: &ListId,
+    issue_id: &str,
+) -> Result<(), StoreError> {
+    db.execute(
+        "DELETE FROM list_issues
+         WHERE list_id = (SELECT id FROM lists WHERE name = ?1) AND issue_id = ?2",
+        [&json(id), issue_id],
+    )?;
+    Ok(())
 }
 
 /// Returns whether issues were added, moved or removed.
@@ -652,13 +704,15 @@ pub(super) fn remove_unused_issues(
          WHERE id NOT IN (SELECT issue_id FROM list_issues)
            AND id NOT IN (SELECT issue_id FROM changes WHERE account = ?1)
            AND id NOT IN (SELECT issue_id FROM drafts WHERE account = ?1)
+           AND id NOT IN (SELECT value FROM json_each(
+                (SELECT value FROM settings WHERE account = ?1 AND name = ?2)))
          RETURNING id",
-        [account],
+        [account, SELECTED],
     )
 }
 
-/// Removes the lists of projects and filters that are not chosen any more, with their boards and
-/// issues.
+/// Removes the lists of projects and filters that are not chosen any more, with their boards,
+/// releases and issues, and of releases and unsaved queries that nobody has looked at for a while.
 pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreError> {
     db.execute(
         "DELETE FROM boards WHERE project_id NOT IN (
@@ -666,20 +720,33 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
          )",
         [account],
     )?;
+    db.execute(
+        "DELETE FROM releases WHERE project_id NOT IN (
+            SELECT id FROM projects WHERE account = ?1 AND is_chosen
+         )",
+        [account],
+    )?;
     let mut query = db.prepare(
         "DELETE FROM lists
-         WHERE name ->> 'kind' = 'project' AND name ->> 'id' NOT IN (
+         WHERE name ->> 'kind' IN ('project', 'releases') AND name ->> 'id' NOT IN (
                 SELECT id FROM projects WHERE account = ?1 AND is_chosen
             )
             OR name ->> 'kind' = 'board' AND name ->> 'id' NOT IN (SELECT id FROM boards)
+            OR name ->> 'kind' = 'release' AND (
+                name ->> 'id' NOT IN (SELECT id FROM releases) OR coalesce(state ->> 'synced', state ->> 'touched') < ?2
+            )
             OR name ->> 'kind' = 'filter' AND name ->> 'id' NOT IN (
                 SELECT id FROM filters WHERE account = ?1 AND is_chosen
             )
          RETURNING name",
     )?;
-    let lists = query
-        .query_map([account], |row| read_json(row, "name"))?
+    let mut lists: BTreeSet<ListId> = query
+        .query_map(
+            [account, &(Timestamp::now() - RELEASES_KEPT).to_string()],
+            |row| read_json(row, "name"),
+        )?
         .collect::<Result<_, _>>()?;
+    lists.extend(remove_unused_queries(db, account)?);
     Ok(Changed {
         issues: remove_unused_issues(db, account)?,
         lists,
@@ -687,9 +754,39 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
     })
 }
 
+/// Removes the queries that the user has neither saved nor looked at for a while, and all but the
+/// latest ones. One that Fettle has only loaded in the background has no `touched`. Their issues stay
+/// until `remove_unused_issues`.
+pub(super) fn remove_unused_queries(
+    db: &Connection,
+    account: &str,
+) -> Result<BTreeSet<ListId>, StoreError> {
+    let mut query = db.prepare(&format!(
+        "WITH unsaved AS (
+            SELECT name, state ->> 'touched' AS touched, state ->> 'synced' AS synced
+            FROM lists
+            WHERE name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
+         )
+         DELETE FROM lists
+         WHERE name IN (SELECT name FROM unsaved WHERE coalesce(touched, synced) < ?2)
+            OR name IN (
+                SELECT name FROM unsaved ORDER BY touched DESC LIMIT -1 OFFSET {MOST_QUERIES}
+            )
+         RETURNING name",
+    ))?;
+    let oldest = (Timestamp::now() - QUERIES_KEPT).to_string();
+    let removed = query
+        .query_map([account, &oldest], |row| read_json(row, "name"))?
+        .collect::<Result<_, _>>()?;
+    Ok(removed)
+}
+
 /// Whether the list has an order of its own. The others sort by time.
 fn has_order(id: &ListId) -> bool {
-    matches!(id, ListId::Board(_) | ListId::Filter(_) | ListId::Recent)
+    matches!(
+        id,
+        ListId::Board(_) | ListId::Filter(_) | ListId::Query(_) | ListId::Recent
+    )
 }
 
 fn read_board(row: &Row) -> rusqlite::Result<Board> {
@@ -700,5 +797,6 @@ fn read_board(row: &Row) -> rusqlite::Result<Board> {
         kind: read_json(row, "kind")?,
         columns: read_json(row, "columns")?,
         sprints: read_json(row, "sprints")?,
+        swimlanes: read_json(row, "swimlanes")?,
     })
 }

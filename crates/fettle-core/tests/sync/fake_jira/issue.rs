@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use wiremock::{Request, ResponseTemplate};
 
 use super::{FakeIssue, FakeJira, ME, STATUSES, TIME, expands, ok, param, status_json, user};
+
+const RESOLUTIONS: [(&str, &str); 2] = [("7", "Fixed"), ("8", "Duplicate")];
 
 enum Write {
     Edit,
@@ -9,7 +13,10 @@ enum Write {
     Transition,
     Comment,
     InternalComment,
+    /// Also changes only the text.
     Format(usize),
+    Delete(usize),
+    Watch(bool),
 }
 
 impl FakeJira {
@@ -23,23 +30,36 @@ impl FakeJira {
         let method = request.method.as_str();
         let has_customers = self.has_customers;
         let form_of_done = self.form_of_done();
-        let Some(issue) = self.issues.iter_mut().find(|i| i.id.to_string() == id) else {
+        let is_visible = !self.is_logged_out;
+        let mut issues = self.issues.iter_mut().filter(|_| is_visible);
+        let Some(issue) = issues.find(|i| i.id.to_string() == id) else {
             return ResponseTemplate::new(404)
                 .set_body_json(json!({ "errorMessages": ["Issue does not exist"], "errors": {} }));
         };
-        if self.breaks_at == Some(issue.id) {
+        if self.breaks_at == Some(issue.id) || issue.id < self.breaks_below {
             return ResponseTemplate::new(500);
         }
         if method == "GET" {
             if suffix == "/comment" {
                 let newest_first = param(request, "orderBy").as_deref() == Some("-created");
-                let page = one_page(issue, request, newest_first);
+                let mut page = one_page(issue, request, newest_first);
+                let total = page["total"].as_u64().unwrap() as usize;
+                page["total"] = (total + self.hidden_comments).into();
                 if self.loses_comments && !newest_first {
                     issue.comments.drain(..issue.comments.len().min(5));
                 }
                 return ok(page);
             }
+            if let Some(id) = suffix.strip_prefix("/comment/") {
+                return match place(issue, id) {
+                    Some(index) => ok(comments(issue, false)["comments"][index].clone()),
+                    None => no_comment(),
+                };
+            }
             assert_eq!(suffix, "");
+            if param(request, "fields").as_deref() == Some("attachment") {
+                return ok(json!({ "fields": { "attachment": issue.fields["attachment"] } }));
+            }
             assert!(expands(request, "transitions"));
             assert!(expands(request, "transitions.fields"));
             let mut body = full(issue, &form_of_done);
@@ -64,18 +84,46 @@ impl FakeJira {
             }
             return ok(body);
         }
+        if let Some((_, seconds)) = self.busy.filter(|(busy, _)| *busy == issue.id) {
+            return ResponseTemplate::new(429)
+                .insert_header("Retry-After", seconds.to_string())
+                .insert_header("RateLimit-Reason", "jira-per-issue-on-write");
+        }
+        if let Some(body) = self.intercepts_changes {
+            return ResponseTemplate::new(200).set_body_string(body);
+        }
         let write = match (method, suffix) {
             ("PUT", "") => Write::Edit,
             ("PUT", "/assignee") => Write::Assign,
             ("POST", "/transitions") => Write::Transition,
             ("POST", "/comment") => Write::Comment,
             ("POST", "internal comment") => Write::InternalComment,
-            ("PUT", path) if let Some(index) = path.strip_prefix("/comment/c") => {
-                Write::Format(index.parse().unwrap())
+            ("POST", "/watchers") => {
+                let user: Value = serde_json::from_slice(&request.body).unwrap();
+                assert_eq!(user, self.user.unwrap_or(ME));
+                Write::Watch(true)
+            }
+            ("DELETE", "/watchers") => {
+                let user = param(request, "accountId");
+                assert_eq!(user.as_deref(), Some(self.user.unwrap_or(ME)));
+                Write::Watch(false)
+            }
+            (_, path) if let Some(id) = path.strip_prefix("/comment/") => {
+                let Some(index) = place(issue, id) else {
+                    return no_comment();
+                };
+                match method {
+                    "PUT" => Write::Format(index),
+                    "DELETE" => Write::Delete(index),
+                    _ => panic!("unexpected {method}"),
+                }
             }
             _ => panic!("unexpected {method} issue/{id}{suffix}"),
         };
-        let mut body: Value = serde_json::from_slice(&request.body).unwrap();
+        let mut body: Value = match write {
+            Write::Delete(_) | Write::Watch(_) => json!({}),
+            _ => serde_json::from_slice(&request.body).unwrap(),
+        };
         assert!(body.is_object());
         let internal_comment = matches!(write, Write::InternalComment);
         if let Some(refusal) = self.refusal {
@@ -98,6 +146,8 @@ impl FakeJira {
                 assert!(STATUSES.iter().any(|(id, ..)| *id == status));
                 issue.status = status.into();
                 let fields = issue.fields.as_object_mut().unwrap();
+                // An issue that is open again has no resolution.
+                fields.remove("resolution");
                 fields.extend(body["fields"].as_object().cloned().unwrap_or_default());
             }
             Write::Assign => {
@@ -108,8 +158,24 @@ impl FakeJira {
                 };
             }
             Write::Comment => {
+                if let Some(parent) = body["parentId"].as_str() {
+                    let index: usize = parent.strip_prefix('c').unwrap().parse().unwrap();
+                    let first = issue.comments.get(index);
+                    if first.is_none_or(|first| first.get("parentId").is_some()) {
+                        return ResponseTemplate::new(400)
+                            .set_body_json(json!({ "errors": { "comment": "Parent not found" } }));
+                    }
+                    if self.publishes_replies {
+                        body["properties"]
+                            .as_array_mut()
+                            .unwrap()
+                            .retain(|p| *p != internal());
+                    }
+                }
                 body["by"] = self.user.unwrap_or(ME).into();
                 issue.comments.push(body);
+                // Jira lets people watch what they comment on.
+                issue.is_watched = true;
                 let comment = comments(issue, false)["comments"]
                     .as_array()
                     .unwrap()
@@ -132,15 +198,34 @@ impl FakeJira {
                     ResponseTemplate::new(201).set_body_json(json!({ "id": id, "public": false }));
             }
             Write::Format(index) => {
+                if std::mem::take(&mut self.hangs_at_formatting) {
+                    return ResponseTemplate::new(500).set_delay(Duration::from_secs(60));
+                }
                 if let Some(status) = self.formatting_error {
                     return ResponseTemplate::new(status)
                         .set_body_json(json!({ "errorMessages": ["Not allowed"] }));
                 }
                 let comment = &mut issue.comments[index];
                 comment["body"] = body["body"].take();
-                comment["properties"] = body["properties"].take();
+                let mut properties = comment["properties"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default();
+                if self.publishes_before_edits {
+                    properties.retain(|property| *property != internal());
+                }
+                // Jira keeps those that are not in the request.
+                for new in body["properties"].as_array().into_iter().flatten() {
+                    properties.retain(|property| property["key"] != new["key"]);
+                    properties.push(new.clone());
+                }
+                comment["properties"] = properties.into();
                 answer = ok(comments(issue, false)["comments"][index].clone());
             }
+            Write::Delete(index) => {
+                issue.delete_comment(index);
+            }
+            Write::Watch(is_watched) => issue.is_watched = is_watched,
             Write::Edit => {
                 assert!(body["fields"].is_object() || body["update"].is_object());
                 let fields = issue.fields.as_object_mut().unwrap();
@@ -181,13 +266,22 @@ impl FakeJira {
                 None => {}
             }
         }
+        if let Some(resolution) = issue.fields.get_mut("resolution") {
+            let name = RESOLUTIONS.iter().find(|(id, _)| resolution["id"] == *id);
+            resolution["name"] = name.expect("a resolution of this site").1.into();
+        }
         issue.changed = true;
         issue.version += 1;
+        if let Some((left, _)) = &mut self.stops_after {
+            *left -= 1;
+        }
         if self.breaks_after_change {
             self.breaks_at = Some(issue.id);
         }
         if self.loses_responses {
             ResponseTemplate::new(504)
+        } else if self.replaces_answers {
+            ok(json!({}))
         } else {
             answer
         }
@@ -210,7 +304,7 @@ impl FakeJira {
         if self.asks_for_resolution {
             form["resolution"] = json!({
                 "required": true,
-                "allowedValues": [{ "id": "7", "name": "Fixed" }],
+                "allowedValues": RESOLUTIONS.map(|(id, name)| json!({ "id": id, "name": name })),
             });
             form["comment"] = json!({ "required": false });
         }
@@ -219,6 +313,10 @@ impl FakeJira {
 }
 
 pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
+    let mut comments = comments(issue, false);
+    for comment in comments["comments"].as_array_mut().unwrap() {
+        comment.as_object_mut().unwrap().remove("parentId");
+    }
     let transitions: Vec<_> = STATUSES
         .iter()
         .map(|(id, ..)| {
@@ -241,7 +339,9 @@ pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
         "status": status_json(&issue.status),
         "assignee": issue.assignee.as_deref().map(user),
         "updated": format!("2026-12-01T10:00:{:02}.000+0100", issue.version),
-        "comment": comments(issue, false),
+        "comment": comments,
+        // Someone else always does.
+        "watches": { "watchCount": 1 + u32::from(issue.is_watched), "isWatching": issue.is_watched },
     });
     let others = issue.fields.as_object().unwrap().clone();
     fields.as_object_mut().unwrap().extend(others);
@@ -251,6 +351,22 @@ pub(super) fn full(issue: &FakeIssue, form_of_done: &Value) -> Value {
         "fields": fields,
         "transitions": transitions,
     })
+}
+
+/// The comments with these IDs. Unlike those that come with an issue, they say what they reply to.
+pub(super) fn listed_comments(issues: &[FakeIssue], request: &Request) -> Value {
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    let ids = body["ids"].as_array().unwrap();
+    let mut found = Vec::new();
+    for issue in issues {
+        let mut comments = comments(issue, false);
+        found.append(comments["comments"].as_array_mut().unwrap());
+    }
+    found.retain(|comment| {
+        let id = comment["id"].as_str().unwrap();
+        ids.iter().any(|wanted| wanted.as_u64() == id.parse().ok())
+    });
+    json!({ "values": found })
 }
 
 fn one_page(issue: &FakeIssue, request: &Request, newest_first: bool) -> Value {
@@ -283,6 +399,9 @@ fn comments(issue: &FakeIssue, with_properties: bool) -> Value {
                 "body": comment["body"],
                 "jsdPublic": !is_internal,
             });
+            if let Some(parent) = comment.get("parentId") {
+                result["parentId"] = parent.clone();
+            }
             if with_properties {
                 result["properties"] = json!(properties.map_or(&[][..], Vec::as_slice));
             }
@@ -290,6 +409,30 @@ fn comments(issue: &FakeIssue, with_properties: bool) -> Value {
         })
         .collect();
     json!({ "total": comments.len(), "comments": comments })
+}
+
+/// Where the comment is in the issue.
+fn place(issue: &FakeIssue, id: &str) -> Option<usize> {
+    let comments = comments(issue, false);
+    let mut comments = comments["comments"].as_array().unwrap().iter();
+    comments.position(|comment| comment["id"] == id)
+}
+
+fn no_comment() -> ResponseTemplate {
+    ResponseTemplate::new(404)
+        .set_body_json(json!({ "errorMessages": ["No such comment"], "errors": {} }))
+}
+
+impl FakeIssue {
+    pub fn delete_comment(&mut self, index: usize) {
+        for (index, comment) in self.comments.iter_mut().enumerate() {
+            // The others keep the ID that they got from their place.
+            if comment.get("id").is_none() {
+                comment["id"] = format!("c{index}").into();
+            }
+        }
+        self.comments.remove(index);
+    }
 }
 
 fn internal() -> Value {
