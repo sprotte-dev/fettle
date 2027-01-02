@@ -107,22 +107,26 @@ impl CheckedLogin {
         })
     }
 
-    /// Saves the login and switches to its account. This waits for other Fettle processes.
-    pub fn log_in(&self, store: &mut Store, vault: &impl Vault) -> Result<(), SyncError> {
+    /// Saves the login and switches to its account. This waits for other Fettle processes. Returns
+    /// the other account that this has left, whose files the caller has to remove.
+    pub fn log_in(
+        &self,
+        store: &mut Store,
+        vault: &impl Vault,
+    ) -> Result<Option<String>, SyncError> {
         let _lock = store.lock_sync()().map_err(StoreError::from)?;
         // In this order, a failure in between is harmless: the next sync switches the account.
         vault.save(&self.credentials)?;
-        store.enter_account(&self.account, &self.credentials.site, &self.user)?;
-        Ok(())
+        Ok(store.enter_account(&self.account, &self.credentials.site, &self.user)?)
     }
 }
 
-/// Forgets the login and everything that was loaded with it.
-pub fn log_out(store: &mut Store, vault: &impl Vault) -> Result<(), SyncError> {
+/// Forgets the login and everything that was loaded with it. Returns the account that this has left,
+/// whose files the caller has to remove.
+pub fn log_out(store: &mut Store, vault: &impl Vault) -> Result<Option<String>, SyncError> {
     let _lock = store.lock_sync()().map_err(StoreError::from)?;
     vault.clear()?;
-    store.leave_account()?;
-    Ok(())
+    Ok(store.leave_account()?)
 }
 
 impl From<JiraError> for LoginProblem {

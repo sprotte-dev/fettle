@@ -76,11 +76,16 @@ async fn login() -> Result<(), Box<dyn Error>> {
         .await
         .map_err(|problem| problem.message)?;
     let mut store = open_store()?;
-    login.log_in(&mut store, &Keychain)?;
-    let account = store.sync_state()?.map(|state| state.account);
-    Cache::new(app::files()).forget_others(account.as_deref());
+    remove_files(login.log_in(&mut store, &Keychain)?);
     eprintln!("Logged in. Run `fettle-cli fetch` to load your issues.");
     Ok(())
+}
+
+/// Of an account that is not in use any more. What another program has open goes when Fettle starts.
+fn remove_files(left_account: Option<String>) {
+    if let Some(account) = left_account {
+        Cache::new(app::files()).forget(&account);
+    }
 }
 
 async fn fetch() -> Result<(), Box<dyn Error>> {
@@ -89,7 +94,9 @@ async fn fetch() -> Result<(), Box<dyn Error>> {
             eprintln!("Log in with Fettle or with `fettle-cli login` first.");
         }
     })?;
-    syncer.sync().await?;
+    let result = syncer.sync().await;
+    remove_files(syncer.take_left_account());
+    result?;
     let store = open_store()?;
     eprintln!("Issues saved: {}", store.issues()?.len());
     let waiting = store.changes()?.waiting;

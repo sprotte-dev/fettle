@@ -29,7 +29,11 @@ use tokio::{
     time::{sleep, sleep_until},
 };
 
-use crate::{LocalStore, UNEXPECTED, commands::files::Files, notifications};
+use crate::{
+    LocalStore, UNEXPECTED,
+    commands::files::{forget_account, forget_unknown_accounts},
+    notifications,
+};
 
 /// Switching back and forth between windows must not flood Jira with requests.
 const SHORTEST_WAIT: Duration = Duration::from_secs(5);
@@ -217,6 +221,7 @@ pub fn start(app: AppHandle) {
                 .status
                 .send_modify(|status| status.last_sync = last_sync);
         }
+        forget_unknown_accounts(&app);
 
         let mut panics = 0;
         loop {
@@ -305,17 +310,18 @@ async fn switch_login(app: &AppHandle, login: Option<CheckedLogin>) -> Result<()
             ..Default::default()
         },
     };
-    let files = app.state::<Files>().cache();
+    let window = app.clone();
     // Other Fettle processes and the Keychain can take their time.
     let switched = tauri::async_runtime::spawn_blocking(move || {
         let mut store = crate::open_store()?;
-        match login {
+        let left = match login {
             Some(login) => login.log_in(&mut store, &Keychain)?,
             None => log_out(&mut store, &Keychain)?,
-        }
+        };
         // Files belong to the issues, which are gone after a switch.
-        let account = store.sync_state()?.map(|state| state.account);
-        files.forget_others(account.as_deref());
+        if let Some(account) = left {
+            forget_account(&window, &account);
+        }
         Ok::<_, SyncError>(store.last_sync()?)
     });
     let last_sync = switched
@@ -357,6 +363,8 @@ async fn keep_in_sync(app: &AppHandle, signals: &mut Signals) -> Infallible {
                     background
                         .status
                         .send_modify(|status| status.last_sync = None);
+                    // The other process may not have got everything, for example an open file.
+                    forget_unknown_accounts(app);
                     change_session(app, |session| *session = Session::default());
                     notifications::remove_all();
                     notifications::update_badge(app);
@@ -519,15 +527,14 @@ async fn sync(app: &AppHandle, syncer: &mut Syncer) -> Result<(), SyncError> {
     let started = Instant::now();
     let result = syncer.sync().await;
     log::ended("A sync", started.elapsed(), result.as_ref().err());
+    // The first sync with a login can have switched the account, also when it failed after that.
+    if let Some(account) = syncer.take_left_account() {
+        forget_account(app, &account);
+    }
     if result.is_ok() {
         let background = app.state::<Background>();
-        // The first sync with a login can have switched the account. The window has to know before
-        // it shows the lists of the other one.
-        let login = syncer.login();
-        let account = login.as_ref().map(|login| login.account().to_owned());
-        if background.login.send_replace(login).is_none() {
-            let files = app.state::<Files>().cache();
-            files.forget_others(account.as_deref());
+        // The window has to know about another account before it shows its lists.
+        if background.login.send_replace(syncer.login()).is_none() {
             background
                 .session
                 .send_modify(|session| session.is_rejected = false);

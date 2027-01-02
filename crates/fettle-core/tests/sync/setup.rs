@@ -200,7 +200,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     let setup = Setup::with_issues(vec![mine(1)]).await;
     let vault = TestVault::default();
     let first = check(&setup).await.unwrap();
-    first.log_in(&mut setup.store(), &vault).unwrap();
+    assert_eq!(first.log_in(&mut setup.store(), &vault).unwrap(), None);
     sync(&mut setup.syncer()).await;
     let mut store = setup.store();
     let account = store.sync_state().unwrap().unwrap().account;
@@ -220,7 +220,8 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     setup.change(|jira| jira.user = Some(SAM));
     let second = check(&setup).await.unwrap();
     assert_eq!(second.changes_left_behind(&store).unwrap(), 1);
-    second.log_in(&mut store, &vault).unwrap();
+    let left = second.log_in(&mut store, &vault).unwrap();
+    assert_eq!(left.as_ref(), Some(&account));
 
     // Before the first sync as well as after it.
     for _ in 0..2 {
@@ -264,10 +265,9 @@ async fn logging_in_again_keeps_the_saved_issues() {
     let last_sync = setup.store().last_sync().unwrap();
 
     let login = check(&setup).await.unwrap();
-    login
-        .log_in(&mut setup.store(), &TestVault::default())
-        .unwrap();
+    let left = login.log_in(&mut setup.store(), &TestVault::default());
 
+    assert_eq!(left.unwrap(), None);
     assert_eq!(setup.saved_ids(), ["1"]);
     assert_eq!(setup.store().last_sync().unwrap(), last_sync);
 }
@@ -329,8 +329,10 @@ async fn logging_out_clears_what_came_from_jira_and_keeps_what_the_user_made() {
     sync(&mut desktop).await;
     let edit = Edit::Comment("Later".into());
     setup.store().change("1", edit).unwrap();
+    let account = setup.store().sync_state().unwrap().unwrap().account;
 
-    log_out(&mut setup.store(), &vault).unwrap();
+    let left = log_out(&mut setup.store(), &vault).unwrap();
+    assert_eq!(left, Some(account));
     assert!(matches!(desktop.sync().await, Err(SyncError::LoginChanged)));
     assert!(desktop.login().is_none());
     assert!(setup.jira().issues[0].comments.is_empty());
