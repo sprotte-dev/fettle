@@ -68,7 +68,6 @@ export function Summary({ issue, isEditing, onEdit, onClose, onLeave, field }: P
       <TextField
         ref={field}
         className="summary-field"
-        rows={1}
         aria-label="Summary"
         value={summary.text}
         onChange={({ target }) => summary.change({ text: target.value.replace(/\s*\n\s*/g, " ") })}

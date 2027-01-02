@@ -42,7 +42,7 @@
     "targets": "all",
     "publisher": "Tony David Sprotte",
     "copyright": "© 2026 Tony David Sprotte",
-    "macOS": { "minimumSystemVersion": "26.0", "signingIdentity": "-" },
+    "macOS": { "minimumSystemVersion": "15.0", "signingIdentity": "-" },
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",
