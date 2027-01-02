@@ -15,7 +15,7 @@ import { actionKey, useActions, type Action } from "../shared/actions";
 import { isForTab } from "../shared/keys";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
-import { findQuery, findTarget, leadsTo } from "../shared/urls";
+import { asOtherSite, findQuery, findTarget, leadsTo } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
 
 /** More would push the issues out of sight. */
@@ -46,8 +46,11 @@ export function SearchDialog({ actions, projects = [], site, onClose }: Props) {
   const [shown, setShown] = useState<{ query: string; issues: Issue[] }>();
   const { opening, openWhenReady, cancelOpening } = useOpening(run);
 
-  const { key, elsewhere } = findTarget(query, projects, site);
-  const jql = elsewhere ? undefined : findQuery(query, site);
+  const { key, ...target } = findTarget(query, projects, site);
+  const pasted = findQuery(query, site);
+  // The query of a link to this site can contain a link to another one.
+  const elsewhere = pasted && !asOtherSite(query, site) ? undefined : target.elsewhere;
+  const jql = elsewhere ? undefined : pasted;
   // Nothing contains a whole link.
   const isOnlyLink = elsewhere !== undefined || (jql !== undefined && !key);
   const text = key && query.includes("://") ? key : isOnlyLink ? "" : query.trim();

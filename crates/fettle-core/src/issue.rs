@@ -504,7 +504,12 @@ pub fn find_key(text: &str, site: &str) -> Result<Option<String>, OtherSite> {
             match (key_in(path), other) {
                 (Some(_), Some(other)) => return Err(OtherSite(other)),
                 (Some(linked), None) => return Ok(Some(linked)),
-                (None, other) => elsewhere = elsewhere.or(other),
+                (None, Some(other)) => {
+                    elsewhere.get_or_insert(other);
+                    // The rest is a part of that link, such as a page to return to.
+                    break;
+                }
+                (None, None) => {}
             }
             before = link;
         }

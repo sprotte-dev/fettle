@@ -57,8 +57,7 @@ export function QueryBar({
     awaited.current = request;
     setChecking(request !== undefined);
   }
-  const pasted = findQuery(text, props.site);
-  const other = pasted ? undefined : asOtherSite(text, props.site);
+  const other = asOtherSite(text, props.site);
   const elsewhere = tried === text ? other : undefined;
   const error = elsewhere ? leadsTo(elsewhere) : (refusal ?? syncError);
 
@@ -81,7 +80,7 @@ export function QueryBar({
   async function run() {
     setTried(text);
     if (other) return;
-    const query = pasted ?? text.trim();
+    const query = findQuery(text, props.site) ?? text.trim();
     if (!query || awaited.current?.query === query) return;
     onChange(query);
     const request = { query };

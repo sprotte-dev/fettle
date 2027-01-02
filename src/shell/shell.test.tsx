@@ -1030,6 +1030,10 @@ test.each([
   ["https://example.atlassian.net/browse/DEMO-2", "Open DEMO-2"],
   ["https://example.atlassian.net.example.com/browse/DEMO-2", "Open DEMO-2"],
   ["https://example.atlassian.net/issues/?filter=10001", "Search with JQL: filter = 10001"],
+  [
+    'https://example.atlassian.net/issues/?jql=text ~ "see https://pot.atlassian.net/browse/DEMO-2"',
+    'Search with JQL: text ~ "see https://pot.atlassian.net/browse/DEMO-2"',
+  ],
 ])("the search still opens %s here", async (text, name) => {
   const user = await renderApp();
   const dialog = await search(user, text);

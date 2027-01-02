@@ -62,11 +62,12 @@ export function issueLink(url: string, site: string): IssueLink | undefined {
   return { key: key.toUpperCase(), commentId };
 }
 
+/** Not in quotes, where it belongs to the query of the link before. */
+const NEXT_LINK = /\s+(?=https?:\/\/(?:[^"]*"[^"]*")*[^"]*$)/i;
+
 /** The links in a text that starts with one. Any other text can be a query that contains links. */
 const typedLinks = (text: string) =>
-  /^\s*https?:/i.test(text)
-    ? text.split(/\s+(?=https?:\/\/)/i).flatMap((link) => URL.parse(link) ?? [])
-    : [];
+  /^\s*https?:/i.test(text) ? text.split(NEXT_LINK).flatMap((link) => URL.parse(link) ?? []) : [];
 
 /** The first link to another site, unless the text is something else than links. */
 export function asOtherSite(text: string, site: string | null): OtherSite | undefined {
@@ -97,8 +98,9 @@ interface Target {
 
 /**
  * The issue that the user has typed or pasted, also as a link. A link to another site leads to none
- * here, even if there is one with the same key. A key next to it is probably one of that site. Rust reads it in the same way when it opens the
- * issue, see `find_key`. A word like "utf-8" only counts when there is such a project.
+ * here, even if there is one with the same key. A key next to it is probably one of that site. Rust
+ * reads it in the same way when it opens the issue, see `find_key`. A word like "utf-8" only counts
+ * when there is such a project.
  */
 export function findTarget(query: string, projects: ProjectChoice[], site: string | null): Target {
   const keyIn = (text: string) =>
@@ -113,13 +115,16 @@ export function findTarget(query: string, projects: ProjectChoice[], site: strin
     const [plain, ...links] = token.replace(JQL, hideLinks).split("://");
     key ??= keyIn(plain);
     let before = plain;
-    for (const link of links) {
+    for (const [index, link] of links.entries()) {
       const name = /https$/i.test(before) ? otherSite(`https://${link}`, site) : undefined;
-      const other = name ? { name, url: `https://${withoutEnd(link)}` } : undefined;
+      const url = withoutEnd(links.slice(index).join("://"));
+      const other = name ? { name, url: `https://${url}` } : undefined;
       // A query can contain keys, but leads to none of them.
       const linked = keyIn(link.replace(/^[^/?#]*/, "").replace(JQL, "$1"));
       if (linked) return other ? { elsewhere: other } : { key: linked };
       elsewhere ??= other;
+      // The rest is a part of that link, such as a page to return to.
+      if (other) break;
       before = link;
     }
   }

@@ -156,5 +156,9 @@
   {
     "text": "[TEA-7](https://pot.atlassian.net/browse/TEA-12)",
     "elsewhere": "pot.atlassian.net"
+  },
+  {
+    "text": "https://pot.atlassian.net/issues/?filter=10001&returnUrl=https://tea.atlassian.net/browse/TEA-12",
+    "elsewhere": "pot.atlassian.net"
   }
 ]
