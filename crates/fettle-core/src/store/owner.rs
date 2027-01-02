@@ -46,6 +46,11 @@ impl Store {
     pub(crate) fn save_owner(&self, owner: &Owner) -> Result<(), StoreError> {
         save_setting(&self.db, &owner.account, OWNER, owner)
     }
+
+    /// Whose database it stays. None for `fettle.db`.
+    pub(crate) fn owner(&self) -> Result<Option<Owner>, StoreError> {
+        owner(&self.db)
+    }
 }
 
 /// Reads a database without creating or upgrading it. None if there is no such file.
@@ -67,13 +72,18 @@ pub(crate) fn read_claims(path: &Path) -> Result<Option<Claims>, StoreError> {
         claims.in_use = sync_state(&snapshot)?.map(Owner::from);
     }
     if version >= 6 {
-        claims.owner = snapshot
-            .query_row(
-                "SELECT value FROM settings WHERE name = ?1",
-                [OWNER],
-                |row| read_json(row, "value"),
-            )
-            .optional()?;
+        claims.owner = owner(&snapshot)?;
     }
     Ok(Some(claims))
+}
+
+fn owner(db: &Connection) -> Result<Option<Owner>, StoreError> {
+    let owner = db
+        .query_row(
+            "SELECT value FROM settings WHERE name = ?1",
+            [OWNER],
+            |row| read_json(row, "value"),
+        )
+        .optional()?;
+    Ok(owner)
 }

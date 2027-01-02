@@ -10,7 +10,6 @@ use std::{
 
 use fettle_core::{
     accounts::{AccountList, Accounts},
-    credentials::{Credentials, CredentialsError, Vault},
     issue::Person,
     store::{Owner, Store, StoreError, SyncState, Update},
     sync::{SyncError, Syncer, account::log_out},
@@ -19,27 +18,15 @@ use jiff::Timestamp;
 use rusqlite::{Connection, types::Value};
 use tempfile::TempDir;
 
+use vault::{TestVault, logins};
+
+mod vault;
+
 /// Made by the code of Fettle 0.8.0, which does not know the list.
 const OLD_DATABASE: &str = include_str!("fixtures/fettle-0.8.0.sql");
 /// The account in it, and the one that has left unsent work there.
 const SAM: &str = "sam example.atlassian.net";
 const ME: &str = "me example.atlassian.net";
-
-struct NoLogin;
-
-impl Vault for NoLogin {
-    fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
-        Ok(None)
-    }
-
-    fn save(&self, _: &Credentials) -> Result<(), CredentialsError> {
-        Ok(())
-    }
-
-    fn clear(&self) -> Result<(), CredentialsError> {
-        Ok(())
-    }
-}
 
 fn accounts(folder: &TempDir) -> Accounts {
     Accounts::new(folder.path(), "fettle", "accounts")
@@ -82,7 +69,8 @@ fn use_database(path: &Path, name: &str) {
 }
 
 fn leave_database(path: &Path) {
-    log_out(&mut Store::open(path).unwrap(), &NoLogin).unwrap();
+    let logins = logins(path.parent().unwrap(), &TestVault::default());
+    log_out(&mut Store::open(path).unwrap(), &logins).unwrap();
 }
 
 fn log_in(accounts: &Accounts, name: &str) {
@@ -245,7 +233,11 @@ fn the_account_that_was_shown_last_stays_until_it_is_gone() {
         Err(StoreError::UnknownAccount)
     ));
     // Whoever still waits to sync the other one has to start again.
-    let waited = Syncer::from_saved(&accounts.first_database(), &accounts);
+    let waited = Syncer::from_saved(
+        &accounts.first_database(),
+        &logins(folder.path(), &TestVault::default()),
+        None,
+    );
     assert!(matches!(waited.err(), Some(SyncError::LoginChanged)));
 
     fs::remove_file(second).unwrap();

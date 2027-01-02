@@ -268,7 +268,7 @@ For scripts, `fetch` and the app use `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_T
 
 On the Mac, a downloaded Fettle asks GitHub once a day whether there is a new version, and shows it at the bottom of the sidebar. A click on it shows what is new. "Update and restart" installs it, and nothing is installed without that. In the settings, you can look for a new version at any time or turn the daily check off.
 
-The login is in the macOS Keychain, which only lets known programs read it. Fettle has no certificate from Apple yet, so every update is a new program for macOS. It asks for the password of your Mac before Fettle may use the login: choose "Always Allow".
+The login is in the macOS Keychain, which only lets known programs read it. Fettle has no certificate from Apple yet, so every update is a new program for macOS. It asks for the password of your Mac before Fettle may use the login: choose "Always Allow". Versions up to 0.8.0 only know one login. If you go back to one of them and log in or out there, the logins of your other accounts are gone. A newer Fettle then asks for them again. Your unsent changes stay.
 
 On Windows, the Microsoft Store installs new versions, so Fettle has no settings for that. The Store shows a higher number than Fettle: 1.6.0 there is 0.6.0. The login is in the Credential Manager, which does not ask.
 

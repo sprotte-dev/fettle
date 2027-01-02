@@ -20,6 +20,7 @@ use crate::{
 };
 
 /// The databases in one folder and the list of their accounts.
+#[derive(Clone)]
 pub struct Accounts {
     folder: PathBuf,
     /// What the names of all databases begin with.
@@ -125,10 +126,7 @@ impl Accounts {
             Err(error) => {
                 let list = self.compare(None)?;
                 // There is no second database that the file could know more about.
-                let has_one = list
-                    .accounts
-                    .iter()
-                    .all(|known| known.database == self.first());
+                let has_one = list.accounts.iter().all(|known| self.is_first(known));
                 return if has_one { Ok(list) } else { Err(error) };
             }
         };
@@ -176,6 +174,28 @@ impl Accounts {
         Ok(())
     }
 
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Whether this account has the database that every Fettle knows.
+    pub(crate) fn is_first(&self, account: &Account) -> bool {
+        account.database == self.first()
+    }
+
+    pub(crate) fn has_numbered(&self, name: &str) -> Result<bool, StoreError> {
+        let list = self.read()?;
+        Ok(list
+            .find(name)
+            .is_some_and(|account| !self.is_first(account)))
+    }
+
+    /// Whether there can be an account with a numbered database. Only looks for the files, which are
+    /// there before anybody logs in to one. When in doubt, there is one.
+    pub(crate) fn may_have_others(&self) -> bool {
+        !matches!(self.numbered_files(), Ok(files) if files.is_empty())
+    }
+
     fn first(&self) -> String {
         format!("{}.db", self.database)
     }
@@ -189,8 +209,8 @@ impl Accounts {
     }
 
     /// The only way to change the file. Everything that other processes have done until now is in
-    /// the list that `change` gets. The lock is never held while waiting for a sync, for Jira or for
-    /// the Keychain.
+    /// the list that `change` gets. The lock is never held while waiting for a sync, for Jira, for
+    /// the Keychain or for the lock of the logins.
     fn change(
         &self,
         change: impl FnOnce(&mut AccountList) -> Result<(), StoreError>,

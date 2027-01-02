@@ -13,7 +13,6 @@ use serde_json::{Value, json};
 use crate::{
     fake_jira::{FakeIssue, FakeJira, ME, PROJECT, SAM, Setup, mine},
     lists::{load_all, someone_elses, state},
-    setup::TestVault,
     sync,
 };
 
@@ -1155,7 +1154,7 @@ async fn logging_out_removes_the_news() {
     .await;
     assert_eq!(inbox(&setup).len(), 1);
 
-    log_out(&mut setup.store(), &TestVault::default()).unwrap();
+    log_out(&mut setup.store(), &setup.logins()).unwrap();
     let rows = setup
         .connection()
         .query_row("SELECT count(*) FROM events", [], |row| row.get(0));

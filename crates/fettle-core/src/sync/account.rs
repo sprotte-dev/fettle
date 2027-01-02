@@ -11,6 +11,7 @@ use crate::{
     credentials::{Credentials, Vault},
     issue::Person,
     jira::{JiraClient, JiraError},
+    logins::{Logins, Place},
     store::{Store, StoreError},
 };
 
@@ -42,6 +43,12 @@ pub enum LoginField {
 /// Names an account. The email address can change, the user ID cannot.
 pub(super) fn name(user: &Person, jira: &JiraClient) -> String {
     format!("{} {}", user.id, jira.host())
+}
+
+/// Where the login for this database is saved.
+pub(super) fn login_place(store: &Store) -> Result<Place, StoreError> {
+    let owner = store.owner()?;
+    Ok(owner.map_or(Place::First, |owner| Place::Other(owner.account)))
 }
 
 /// Looks for the site before there is a token for it. Returns its address.
@@ -107,25 +114,38 @@ impl CheckedLogin {
         })
     }
 
-    /// Saves the login and switches to its account. This waits for other Fettle processes. Returns
-    /// the other account that this has left, whose files the caller has to remove.
+    /// Saves the login and switches to its account. The logins for other databases stay. This waits
+    /// for other Fettle processes. Returns the other account that this has left, whose files the
+    /// caller has to remove.
     pub fn log_in(
         &self,
         store: &mut Store,
-        vault: &impl Vault,
+        logins: &Logins<impl Vault>,
     ) -> Result<Option<String>, SyncError> {
         let _lock = store.lock_sync()().map_err(StoreError::from)?;
+        let place = login_place(store)?;
+        // A numbered database never changes its owner, and who has one never gets `fettle.db`.
+        let is_wrong = match &place {
+            Place::First => logins.accounts().has_numbered(&self.account)?,
+            Place::Other(owner) => *owner != self.account,
+        };
+        if is_wrong {
+            return Err(StoreError::OtherAccount.into());
+        }
         // In this order, a failure in between is harmless: the next sync switches the account.
-        vault.save(&self.credentials)?;
+        logins.save(&place, &self.account, &self.credentials)?;
         Ok(store.enter_account(&self.account, &self.credentials.site, &self.user)?)
     }
 }
 
-/// Forgets the login and everything that was loaded with it. Returns the account that this has left,
-/// whose files the caller has to remove.
-pub fn log_out(store: &mut Store, vault: &impl Vault) -> Result<Option<String>, SyncError> {
+/// Forgets the login for this database and everything that was loaded with it. Returns the account
+/// that this has left, whose files the caller has to remove.
+pub fn log_out(
+    store: &mut Store,
+    logins: &Logins<impl Vault>,
+) -> Result<Option<String>, SyncError> {
     let _lock = store.lock_sync()().map_err(StoreError::from)?;
-    vault.clear()?;
+    logins.remove(&login_place(store)?)?;
     Ok(store.leave_account()?)
 }
 

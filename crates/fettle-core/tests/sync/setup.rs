@@ -1,14 +1,14 @@
 //! Logging in and out with a simulated Jira. The login goes into a variable, never into the
 //! Keychain.
 
-use std::cell::RefCell;
-
 use fettle_core::{
     change::{Draft, DraftField, Edit},
-    credentials::{Credentials, CredentialsError, Vault},
+    credentials::CredentialsError,
     list::ListId,
+    logins::Place,
+    store::{Owner, Store, StoreError},
     sync::{
-        SyncError,
+        SyncError, Syncer,
         account::{CheckedLogin, LoginField, LoginProblem, check_site, log_out},
     },
 };
@@ -19,32 +19,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 use crate::{
     fake_jira::{ME, SAM, Setup, mine},
     sync,
+    vault::{TestVault, logins},
 };
-
-#[derive(Default)]
-pub struct TestVault {
-    saved: RefCell<Option<Credentials>>,
-    is_locked: bool,
-}
-
-impl Vault for TestVault {
-    fn load(&self) -> Result<Option<Credentials>, CredentialsError> {
-        Ok(self.saved.borrow().clone())
-    }
-
-    fn save(&self, credentials: &Credentials) -> Result<(), CredentialsError> {
-        if self.is_locked {
-            return Err(CredentialsError::Damaged);
-        }
-        self.saved.replace(Some(credentials.clone()));
-        Ok(())
-    }
-
-    fn clear(&self) -> Result<(), CredentialsError> {
-        self.saved.take();
-        Ok(())
-    }
-}
 
 async fn check(setup: &Setup) -> Result<CheckedLogin, LoginProblem> {
     let link = format!("{}/browse/DEMO-1", setup.site());
@@ -55,6 +31,11 @@ async fn check(setup: &Setup) -> Result<CheckedLogin, LoginProblem> {
 async fn problem(site: &str) -> LoginProblem {
     let result = CheckedLogin::check(site, "demo@example.com", "secret-token", None).await;
     result.err().expect("this login does not work")
+}
+
+fn account_of(setup: &Setup) -> Option<String> {
+    let state = setup.store().sync_state().unwrap();
+    state.map(|state| state.account)
 }
 
 pub(super) fn draft() -> Draft {
@@ -71,12 +52,14 @@ pub(super) fn draft() -> Draft {
 #[tokio::test]
 async fn a_working_login_is_saved_without_spaces_and_with_the_address_of_the_site() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
-    let vault = TestVault::default();
+    let logins = setup.logins();
 
     let login = check(&setup).await.unwrap();
-    login.log_in(&mut setup.store(), &vault).unwrap();
+    login.log_in(&mut setup.store(), &logins).unwrap();
 
-    let saved = vault.load().unwrap().unwrap();
+    let saved = logins.load().unwrap().take(&Place::First).ok().unwrap();
+    assert_eq!(saved.account, account_of(&setup));
+    let saved = saved.credentials;
     assert_eq!(saved.site, setup.site());
     assert_eq!(saved.email, "demo@example.com");
     assert_eq!(saved.token, "secret-token");
@@ -198,9 +181,9 @@ async fn switching_accounts_counts_each_change_once_while_sync_rejects_it() {
 #[tokio::test]
 async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
-    let vault = TestVault::default();
+    let logins = setup.logins();
     let first = check(&setup).await.unwrap();
-    assert_eq!(first.log_in(&mut setup.store(), &vault).unwrap(), None);
+    assert_eq!(first.log_in(&mut setup.store(), &logins).unwrap(), None);
     sync(&mut setup.syncer()).await;
     let mut store = setup.store();
     let account = store.sync_state().unwrap().unwrap().account;
@@ -220,7 +203,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     setup.change(|jira| jira.user = Some(SAM));
     let second = check(&setup).await.unwrap();
     assert_eq!(second.changes_left_behind(&store).unwrap(), 1);
-    let left = second.log_in(&mut store, &vault).unwrap();
+    let left = second.log_in(&mut store, &logins).unwrap();
     assert_eq!(left.as_ref(), Some(&account));
 
     // Before the first sync as well as after it.
@@ -245,7 +228,7 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
     assert_eq!(store.draft("1", DraftField::Comment).unwrap(), None);
 
     setup.change(|jira| jira.user = None);
-    first.log_in(&mut store, &vault).unwrap();
+    first.log_in(&mut store, &logins).unwrap();
     assert_eq!(store.changes().unwrap().waiting, 1);
     assert_eq!(store.views().unwrap()[0].name, "Late");
     assert_eq!(store.dashboards().unwrap(), Some(dashboards));
@@ -259,13 +242,64 @@ async fn another_account_finds_nothing_of_the_first_one_and_sends_nothing_for_it
 }
 
 #[tokio::test]
+async fn a_numbered_database_has_its_own_login_and_keeps_its_owner() {
+    let setup = Setup::with_issues(vec![mine(1)]).await;
+    let logins = setup.logins();
+    let first = check(&setup).await.unwrap();
+    first.log_in(&mut setup.store(), &logins).unwrap();
+    setup.change(|jira| jira.user = Some(SAM));
+    let second = check(&setup).await.unwrap();
+    let mut owner = Owner::from(setup.store().sync_state().unwrap().unwrap());
+    owner.account = owner.account.replacen(ME, SAM, 1);
+    owner.user.id = SAM.into();
+    let sams = logins.accounts().add(&owner).unwrap();
+    let mut store = Store::open(&sams).unwrap();
+
+    assert!(matches!(
+        first.log_in(&mut store, &logins).err(),
+        Some(SyncError::Store(StoreError::OtherAccount))
+    ));
+    assert_eq!(store.sync_state().unwrap(), None);
+    assert_eq!(second.log_in(&mut store, &logins).unwrap(), None);
+    assert!(matches!(
+        second.log_in(&mut setup.store(), &logins).err(),
+        Some(SyncError::Store(StoreError::OtherAccount))
+    ));
+
+    let mut saved = logins.load().unwrap();
+    let first = saved.take(&Place::First).ok().unwrap();
+    assert_eq!(first.account, account_of(&setup));
+    let second = saved.take(&Place::Other(owner.account.clone()));
+    assert_eq!(second.ok().unwrap().account, Some(owner.account));
+
+    // Such as a login from the environment.
+    setup.change(|jira| jira.user = None);
+    let mut wrong = Syncer::new(&first.credentials, store).unwrap();
+    assert!(matches!(
+        wrong.sync().await,
+        Err(SyncError::Store(StoreError::OtherAccount))
+    ));
+    assert!(wrong.login().is_none());
+
+    // An older Fettle has saved the login and stopped before it switched the database.
+    setup.change(|jira| jira.user = Some(SAM));
+    let wrong = Syncer::from_saved(&setup.database(), &logins, None);
+    let (_, mut wrong) = wrong.ok().unwrap();
+    assert!(matches!(
+        wrong.sync().await,
+        Err(SyncError::Store(StoreError::OtherAccount))
+    ));
+    assert_eq!(account_of(&setup), first.account);
+}
+
+#[tokio::test]
 async fn logging_in_again_keeps_the_saved_issues() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
     sync(&mut setup.syncer()).await;
     let last_sync = setup.store().last_sync().unwrap();
 
     let login = check(&setup).await.unwrap();
-    let left = login.log_in(&mut setup.store(), &TestVault::default());
+    let left = login.log_in(&mut setup.store(), &setup.logins());
 
     assert_eq!(left.unwrap(), None);
     assert_eq!(setup.saved_ids(), ["1"]);
@@ -284,7 +318,7 @@ async fn two_processes_can_start_with_the_same_login_and_an_empty_store() {
 #[tokio::test]
 async fn a_running_sync_cannot_restore_an_account_changed_by_another_process() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
-    let vault = TestVault::default();
+    let logins = setup.logins();
     let mut before_first_sync = setup.syncer();
     let mut desktop = setup.syncer();
     sync(&mut desktop).await;
@@ -296,7 +330,7 @@ async fn a_running_sync_cannot_restore_an_account_changed_by_another_process() {
 
     setup.change(|jira| jira.user = Some(SAM));
     let second = check(&setup).await.unwrap();
-    second.log_in(&mut store, &vault).unwrap();
+    second.log_in(&mut store, &logins).unwrap();
     // The credentials the desktop still holds continue to work for the first user.
     setup.change(|jira| jira.user = None);
     let requests = setup.requests_to("/rest/api/3/myself").await;
@@ -327,25 +361,28 @@ async fn a_running_sync_cannot_restore_an_account_changed_by_another_process() {
 #[tokio::test]
 async fn logging_out_clears_what_came_from_jira_and_keeps_what_the_user_made() {
     let setup = Setup::with_issues(vec![mine(1)]).await;
-    let vault = TestVault::default();
+    let logins = setup.logins();
     let login = check(&setup).await.unwrap();
-    login.log_in(&mut setup.store(), &vault).unwrap();
+    login.log_in(&mut setup.store(), &logins).unwrap();
     let mut desktop = setup.syncer();
     sync(&mut desktop).await;
     let edit = Edit::Comment("Later".into());
     setup.store().change("1", edit).unwrap();
     let account = setup.store().sync_state().unwrap().unwrap().account;
 
-    let left = log_out(&mut setup.store(), &vault).unwrap();
+    let left = log_out(&mut setup.store(), &logins).unwrap();
     assert_eq!(left, Some(account));
     assert!(matches!(desktop.sync().await, Err(SyncError::LoginChanged)));
     assert!(desktop.login().is_none());
     assert!(setup.jira().issues[0].comments.is_empty());
-    assert!(vault.load().unwrap().is_none());
+    assert!(matches!(
+        logins.load().unwrap().take(&Place::First).err(),
+        Some(CredentialsError::NotLoggedIn)
+    ));
     assert_eq!(setup.store().sync_state().unwrap(), None);
     assert!(setup.saved_ids().is_empty());
 
-    login.log_in(&mut setup.store(), &vault).unwrap();
+    login.log_in(&mut setup.store(), &logins).unwrap();
     sync(&mut setup.syncer()).await;
     assert_eq!(setup.jira().issues[0].comments.len(), 1);
 }
@@ -357,11 +394,12 @@ async fn a_login_that_cannot_be_saved_changes_nothing() {
     setup.change(|jira| jira.user = Some(SAM));
     let login = check(&setup).await.unwrap();
     let vault = TestVault {
-        is_locked: true,
+        room: Some(10),
         ..Default::default()
     };
+    let logins = logins(setup.folder(), &vault);
 
-    assert!(login.log_in(&mut setup.store(), &vault).is_err());
+    assert!(login.log_in(&mut setup.store(), &logins).is_err());
 
     assert_eq!(setup.saved_ids(), ["1"]);
 }

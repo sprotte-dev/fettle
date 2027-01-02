@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     Storage::Packaging::Appx::{GetCurrentPackageFamilyName, PACKAGE_FAMILY_NAME_MAX_LENGTH},
 };
 
-use crate::accounts::Accounts;
+use crate::{accounts::Accounts, credentials::Keychain, logins::Logins};
 
 /// Names the database folder and the saved login. Only `bun run install-app` sets the ID of the
 /// installed app. Every other build is a version in development and must not touch its data.
@@ -125,6 +125,11 @@ use data_folder as cache_folder;
 /// The databases of all accounts, and the list that says whose they are.
 pub fn accounts() -> Accounts {
     Accounts::new(&data_folder(), "fettle", "accounts")
+}
+
+/// The saved logins of these accounts.
+pub fn logins() -> Logins<Keychain> {
+    Logins::new(Keychain, accounts())
 }
 
 /// The first database. Only `accounts` knows which one an account has.

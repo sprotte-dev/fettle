@@ -12,9 +12,10 @@ use tokio::{task::spawn_blocking, time::Instant};
 use self::{lists::Lists, lookup::Login};
 use crate::{
     accounts::Accounts,
-    credentials::{Credentials, CredentialsError},
+    credentials::{Credentials, CredentialsError, Vault},
     inbox::Alert,
     jira::{JiraClient, JiraError},
+    logins::Logins,
     store::{Changed, Store, StoreError},
 };
 
@@ -54,6 +55,8 @@ pub struct Syncer {
     /// Whose data was saved when we loaded the login or last applied a sync.
     saved_account: Option<String>,
     left_account: Option<String>,
+    /// None if the database is not one of several.
+    accounts: Option<Accounts>,
     store: Store,
     changed: Changed,
     /// Hears what is different while more changes still have to be sent.
@@ -72,19 +75,28 @@ pub struct Syncer {
 
 impl Syncer {
     /// Read the login and the saved account together, even if another process is logging in.
-    /// The Keychain and the sync lock can both block. `database` is the one that is shown.
+    /// The Keychain and the sync lock can both block. `database` is the one that is shown. A login
+    /// from the environment takes precedence over the saved one.
     pub fn from_saved(
         database: &Path,
-        accounts: &Accounts,
+        logins: &Logins<impl Vault>,
+        environment: Option<Credentials>,
     ) -> Result<(Credentials, Self), SyncError> {
         let store = Store::open(database)?;
         let _lock = store.lock_sync()().map_err(StoreError::from)?;
         // Until now, an older Fettle could still put an account into it that has another database.
-        if accounts.shown_database()? != database {
+        if logins.accounts().shown_database()? != database {
             return Err(SyncError::LoginChanged);
         }
-        let credentials = Credentials::load()?;
-        let syncer = Self::new(&credentials, store)?;
+        let credentials = match environment {
+            Some(credentials) => credentials,
+            None => {
+                let place = account::login_place(&store)?;
+                logins.load()?.take(&place)?.credentials
+            }
+        };
+        let mut syncer = Self::new(&credentials, store)?;
+        syncer.accounts = Some(logins.accounts().clone());
         Ok((credentials, syncer))
     }
 
@@ -93,6 +105,7 @@ impl Syncer {
             jira: JiraClient::new(credentials)?,
             saved_account: store.sync_state()?.map(|state| state.account),
             left_account: None,
+            accounts: None,
             store,
             changed: Changed::default(),
             on_progress: None,
@@ -115,6 +128,9 @@ impl Syncer {
         let saved = self.check_saved_account()?;
         let user = self.jira.current_user().await?;
         let account = account::name(&user, &self.jira);
+        if saved.as_ref() != Some(&account) {
+            self.check_owner(&account)?;
+        }
         // Two processes may have started with an empty database. The first one to sync
         // chose the account, so the second one may only continue with that same login.
         if self.saved_account.is_none() && saved.is_some_and(|id| id != account) {
@@ -140,6 +156,20 @@ impl Syncer {
             return Err(SyncError::LoginChanged);
         }
         Ok(saved)
+    }
+
+    /// A login from the environment or from before a crash can be for another account. A numbered
+    /// database never gets one, and `fettle.db` none that has a numbered one.
+    fn check_owner(&self, account: &str) -> Result<(), StoreError> {
+        let is_wrong = match (self.store.owner()?, &self.accounts) {
+            (Some(owner), _) => owner.account != account,
+            (None, Some(accounts)) => accounts.has_numbered(account)?,
+            (None, None) => false,
+        };
+        if is_wrong {
+            return Err(StoreError::OtherAccount);
+        }
+        Ok(())
     }
 
     /// The Jira client and the account it belongs to, for requests that cannot wait for the sync.
