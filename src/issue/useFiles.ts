@@ -56,7 +56,7 @@ export function useFiles(issueId: string, show: (file: ShownImage | Attachment) 
 
   async function deleteFile({ id, name }: Attachment) {
     const isGone = await deleteAttachment(account, issueId, id);
-    await announce({ issues: [issueId], lists: [], projects: false });
+    await announce(account, { issues: [issueId], lists: [], projects: false });
     if (isGone) return;
     const rest = "Its copy on this computer goes once no other app has it open";
     shell.tell(Promise.resolve(), `Deleted ${name} in Jira. ${rest}`);

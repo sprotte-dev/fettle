@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import type { Attrs } from "prosemirror-model";
 import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { AdfNode } from "../shared/RichText";
 import { open, write } from "./adf";
 import { linkAddress, setLink } from "./commands";
@@ -11,7 +12,11 @@ import { newState } from "./state";
 import { doc, text } from "./testing";
 
 let view: EditorView;
-afterEach(() => view.destroy());
+let account = "";
+afterEach(() => {
+  view.destroy();
+  account = "";
+});
 
 const p = (...content: (AdfNode | string)[]): AdfNode => ({
   type: "paragraph",
@@ -27,7 +32,7 @@ const ID = expect.any(String);
 
 function start(...content: AdfNode[]) {
   view = new EditorView(document.body.appendChild(document.createElement("div")), {
-    state: newState(open(content.length > 0 ? doc(...content) : null)!),
+    state: newState(open(content.length > 0 ? doc(...content) : null)!, account),
   });
 }
 
@@ -490,6 +495,105 @@ test("rendering a link does not register its private attributes for paste", () =
   start();
   view.pasteHTML(html, PASTE);
   expect(content()).toEqual([p({ ...text("tea"), marks: [{ type: "link", attrs: { href } }] })]);
+});
+
+test("what only one Jira site knows stays there, but not the text", () => {
+  const href = "https://a.example/";
+  const simple = { type: "link", attrs: { href } };
+  const link = { type: "link", attrs: { href, title: "Private" } };
+  const picture = placeholder("tea.png");
+  const centered = { marks: [{ type: "alignment", attrs: { align: "center" } }] };
+  const linked = (link: AdfNode) => p({ ...text("tea"), marks: [link] });
+  account = "here";
+  start({ ...linked(link), ...centered }, picture, p());
+  const all = content();
+  const html = view.serializeForClipboard(view.state.doc.slice(0)).dom.innerHTML;
+  select("tea");
+  const dragged = startDrag();
+  view.destroy();
+
+  account = "there";
+  for (const pasted of [html, dragged]) {
+    start();
+    view.pasteHTML(pasted, PASTE);
+    expect(content()![0]).toEqual(linked(simple));
+    expect(JSON.stringify(content())).not.toMatch(/fettlePicture|tea\.png/);
+    view.destroy();
+  }
+
+  account = "here";
+  start();
+  view.pasteHTML(html, PASTE);
+  expect(content()).toEqual(all);
+});
+
+test("another Jira site gets the text of a table, and the formatting that it knows", () => {
+  const cell = (words: string) => node("tableCell", p(words));
+  const table = node("table", node("tableRow", cell("green"), cell("black")));
+  const red = { type: "textColor", attrs: { color: "#ff0000" } };
+  const sub = { type: "subsup", attrs: { type: "sub" } };
+  const note = { type: "annotation", attrs: { id: "only-here", annotationType: "inlineComment" } };
+  const marked = (...marks: AdfNode["marks"] & object) => p("H", { ...text("2"), marks }, "O");
+  account = "here";
+  const file = node("mediaGroup", { type: "media", attrs: { type: "file", id: "only-here" } });
+  start(table, file, marked(red, sub, note));
+  const all = content();
+  const html = view.serializeForClipboard(view.state.doc.slice(0)).dom.innerHTML;
+  view.destroy();
+  start();
+  view.pasteHTML(html, PASTE);
+  expect(content()).toEqual(all);
+  view.destroy();
+
+  account = "there";
+  start();
+  view.pasteHTML(html, PASTE);
+  const words = ["green", "black", "Content from Jira"];
+  expect(content()).toEqual([...words.map((word) => p(word)), marked(red, sub)]);
+});
+
+test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes", (words) => {
+  const attrs = { localId: "only-here" };
+  const task = node("taskItem", text("Boil water"));
+  account = "here";
+  start(
+    { ...node("taskList", { ...task, attrs: { ...attrs, state: "DONE" } }), attrs },
+    { ...node("bulletList", item(p("tea"))), attrs },
+  );
+  select(words);
+  const html = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML;
+  expect(html).not.toContain("only-here");
+  view.destroy();
+
+  const paste = () => {
+    start();
+    view.pasteHTML(html, PASTE);
+    return JSON.stringify(content());
+  };
+  expect(paste()).toContain("only-here");
+  view.destroy();
+  account = "there";
+  const other = paste();
+  expect(other).toMatch(new RegExp(`List".*${words}`));
+  expect(other).not.toContain("only-here");
+  view.destroy();
+  // After another copy, no name is known any more, and each new list gets its own ID.
+  start();
+  view.serializeForClipboard(view.state.doc.slice(0));
+  view.destroy();
+  const names: string[] = html.match(/[\da-f-]{36}/g)!;
+  expect(names.filter((name) => paste().includes(name))).toEqual([]);
+});
+
+test("parts of two items keep the hidden attributes of their list", () => {
+  const attrs = { localId: "x" };
+  start({ ...node("bulletList", item(p("green")), item(p("black"))), attrs });
+  const { doc } = view.state;
+  const html = view.serializeForClipboard(doc.slice(5, doc.content.size - 5, true)).dom.innerHTML;
+  const pasted = vi.fn((_: Attrs) => true);
+  view.setProps({ handlePaste: (...[, , slice]) => pasted(slice.content.firstChild!.attrs) });
+  view.pasteHTML(html, PASTE);
+  expect(pasted).toHaveBeenCalledExactlyOnceWith({ extra: { attrs } });
 });
 
 test("only the latest copy carries private Jira attributes between views", () => {

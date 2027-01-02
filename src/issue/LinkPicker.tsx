@@ -84,7 +84,7 @@ function OtherIssuePicker(props: Props & { relation: Relation }) {
     if (otherId === issue.id) throw "An issue cannot be linked to itself.";
     const [from, to] = isInward ? [otherId, issue.id] : [issue.id, otherId];
     await addLink(account, typeId, from, to);
-    await announce({ issues: [issue.id, otherId], lists: [], projects: false });
+    await announce(account, { issues: [issue.id, otherId], lists: [], projects: false });
   }
 
   return (

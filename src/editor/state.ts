@@ -24,8 +24,6 @@ const linking = new Plugin({
 });
 
 const plugins = [
-  linking,
-  inserting,
   dropLine,
   typing,
   keymap(KEYS),
@@ -35,9 +33,9 @@ const plugins = [
   numbering,
 ];
 
-/** `fromEnd` is how far the cursor is away from the end. */
-export function newState(doc: EditorNode, fromEnd = 0) {
+/** `account` is whose text it is. `fromEnd` is how far the cursor is away from the end. */
+export function newState(doc: EditorNode, account: string, fromEnd = 0) {
   const position = Math.max(doc.content.size - fromEnd, 0);
   const selection = TextSelection.near(doc.resolve(position), -1);
-  return EditorState.create({ doc, selection, plugins });
+  return EditorState.create({ doc, selection, plugins: [linking, inserting(account), ...plugins] });
 }

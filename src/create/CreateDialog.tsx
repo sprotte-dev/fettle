@@ -48,7 +48,7 @@ import { LabelChoices, ParentChoices } from "../shared/pickers";
 import { Popover } from "../shared/Popover";
 import { Problem } from "../shared/Problem";
 import type { AdfNode } from "../shared/RichText";
-import { useAccount } from "../shared/saved";
+import { MemoryContext } from "../shared/saved";
 import { tip } from "../shared/Tooltip";
 import type { OptionSource } from "../shared/ValueInput";
 import { check, defaultsOf, emptiedIn, hasField, withDefaults } from "./check";
@@ -91,12 +91,13 @@ interface Props {
 }
 
 export function CreateDialog({ start, projects, current, release, onSent, onClose }: Props) {
-  const account = useAccount();
+  const memory = use(MemoryContext);
+  const { account } = memory;
   const newIssue = use(NewIssueContext);
   const { shell } = useActions();
   const state = useSyncExternalStore(newIssue.subscribe, newIssue.read);
   const { draft, phase, problem, problems, storageError } = state;
-  const [last] = useState(lastUsed);
+  const [last] = useState(() => lastUsed(memory));
   const [picker, setPicker] = useState<{ what: What; anchor: Element }>();
   /** The long texts that stay in sight although they are empty. */
   const [opened, setOpened] = useState<string[]>([]);
@@ -224,7 +225,7 @@ export function CreateDialog({ start, projects, current, release, onSent, onClos
     if (phase !== (isAgain ? "unknown" : "editing")) return;
     const issue = complete();
     if (!issue) return;
-    remember(issue);
+    remember(memory, issue);
     newIssue.sentText = (isAgain && newIssue.sentText) || description;
     onSent(newIssue.create(issue, isAgain), sentText());
   }

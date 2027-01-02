@@ -316,7 +316,7 @@ test.each(["Test notes", "Description"])("keeps the open %s when the tabs arrive
   const editor = await screen.findByRole("textbox", { name });
 
   backend.tabs = QA_TABS;
-  await act(() => announce("all"));
+  await act(() => announce(null, "all"));
 
   await screen.findByRole("group", { name: "Tabs of fields" });
   expect(screen.getByRole("textbox", { name })).toBe(editor);

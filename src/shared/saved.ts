@@ -26,27 +26,41 @@ type KnownChange = SyncEvent["changed"] & { local?: Local };
 /** "all" when nobody knows what exactly. */
 export type Changed = KnownChange | "all";
 
-const listeners = new Set<(changed: Changed) => unknown>();
+/**
+ * Whether something is about another account than this one, whose issues can have the same IDs.
+ * `null` is about every account. Before the window knows its account, everything is about it.
+ */
+export const isOther = (about: string | null, account: string) =>
+  about !== null && account !== "" && about !== account;
 
-/** Everything on the screen that shows changed data reads it again. Resolves once it has. */
-export async function announce(changed: Changed) {
-  await Promise.all([...listeners].map((listener) => listener(changed)));
-}
-
-export const announceLocal = (local: Local) =>
-  announce({ issues: [], lists: [], projects: false, local });
-
-type Handler = (issueIds: string[]) => (isSaved: boolean) => void;
-const startListeners = new Set<Handler>();
+const listeners = new Set<(about: string | null, changed: Changed) => unknown>();
 
 /**
- * Runs before an edit anywhere in the window is saved, while everything still looks as before. What
- * it returns runs once the edit is on the screen, or has failed.
+ * Everything on the screen that shows changed data of the account reads it again. Resolves once it
+ * has. What is announced can end after the window has switched to another account.
+ */
+export async function announce(account: string | null, changed: Changed) {
+  await Promise.all([...listeners].map((listener) => listener(account, changed)));
+}
+
+export const announceLocal = (account: string | null, local: Local) =>
+  announce(account, { issues: [], lists: [], projects: false, local });
+
+type Handler = (issueIds: string[]) => (isSaved: boolean) => void;
+type StartListener = (account: string, issueIds: string[]) => ReturnType<Handler> | undefined;
+const startListeners = new Set<StartListener>();
+
+/**
+ * Runs before an edit of the account on the screen is saved, while everything still looks as
+ * before. What it returns runs once the edit is on the screen, or has failed.
  */
 export function useEditing(handle: Handler) {
-  const listener = useEffectEvent(handle);
+  const account = useAccount();
+  const listener = useEffectEvent((edited: string, issueIds: string[]) =>
+    edited === account ? handle(issueIds) : undefined,
+  );
   useEffect(() => {
-    const listen: Handler = (issueIds) => listener(issueIds);
+    const listen: StartListener = (edited, issueIds) => listener(edited, issueIds);
     startListeners.add(listen);
     return () => {
       startListeners.delete(listen);
@@ -54,17 +68,21 @@ export function useEditing(handle: Handler) {
   }, []);
 }
 
-/** `save` edits these issues. Resolves once everything shows it. */
-export async function saveAndShow(issueIds: string[], save: () => Promise<unknown>) {
-  const ends = [...startListeners].map((listener) => listener(issueIds));
+/** `save` edits these issues of the account. Resolves once everything shows it. */
+export async function saveAndShow(
+  account: string,
+  issueIds: string[],
+  save: () => Promise<unknown>,
+) {
+  const ends = [...startListeners].map((listener) => listener(account, issueIds));
   try {
     await save();
-    await announce("all");
+    await announce(account, "all");
   } catch (error) {
-    for (const end of ends) end(false);
+    for (const end of ends) end?.(false);
     throw error;
   }
-  for (const end of ends) end(true);
+  for (const end of ends) end?.(true);
 }
 
 const editListeners = new Set<(account: string, issueId: string, edit: Edit) => void>();
@@ -91,7 +109,7 @@ export function useEdited(account: string, handle: (issueId: string, edit: Edit)
  * field contained when the user began to change it, for fields that take a while.
  */
 export async function saveEdit(account: string, issueId: string, edit: Edit, before?: Edit) {
-  await saveAndShow([issueId], () => changeIssue(account, issueId, edit, before));
+  await saveAndShow(account, [issueId], () => changeIssue(account, issueId, edit, before));
   for (const listener of editListeners) listener(account, issueId, edit);
 }
 
@@ -99,16 +117,20 @@ export async function saveEdit(account: string, issueId: string, edit: Edit, bef
 export async function saveEdits(account: string, edits: IssueEdit[]) {
   if (edits.length === 0) return;
   const ids = edits.map(({ id }) => id);
-  await saveAndShow(ids, () => changeSeveralIssues(account, edits));
+  await saveAndShow(account, ids, () => changeSeveralIssues(account, edits));
   for (const { id, edit } of edits) {
     for (const listener of editListeners) listener(account, id, edit);
   }
 }
 
+/** Runs when data of the account on the screen has changed. Outside of `MemoryContext`, of any. */
 export function useChanged(handle: (changed: Changed) => unknown) {
-  const listener = useEffectEvent(handle);
+  const account = useAccount();
+  const listener = useEffectEvent((about: string | null, changed: Changed) =>
+    isOther(about, account) ? undefined : handle(changed),
+  );
   useEffect(() => {
-    const listen = (changed: Changed) => listener(changed);
+    const listen = (about: string | null, changed: Changed) => listener(about, changed);
     listeners.add(listen);
     return () => {
       listeners.delete(listen);
@@ -148,7 +170,7 @@ export class Memory {
     if (!account) return;
     // Older versions saved these without the account.
     for (const key of Object.keys(localStorage)) {
-      if (!/^(arrangement|sprint):/.test(key)) continue;
+      if (!/^(arrangement:|sprint:|create$)/.test(key)) continue;
       if (this.stored(key) === null) this.store(key, localStorage.getItem(key)!);
       localStorage.removeItem(key);
     }

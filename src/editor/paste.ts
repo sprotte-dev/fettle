@@ -9,50 +9,53 @@ import { safeUrl } from "../shared/urls";
 import { open, writePart } from "./adf";
 import { linkText } from "./commands";
 import { waitingPictures } from "./pictures";
-import { rememberCopy, schema } from "./schema";
+import { rememberCopy, restoreAround, schema, withoutOthers } from "./schema";
 
 const { keptNested, keptTop, paragraph, picture } = schema.nodes;
 // ProseMirror serializes drags through transformCopied before it sets view.dragging.
 const startingDrag = new WeakSet<EditorView>();
 
-export const inserting = new Plugin({
-  props: {
-    transformCopied(slice, view) {
-      return rememberCopy(slice, startingDrag.delete(view) ? "drag" : "clipboard");
-    },
-    transformPastedHTML: withLists,
-    clipboardTextParser: (text) =>
-      Slice.maxOpen(open(fromLines(text.replace(/\r\n?/g, "\n")))!.content),
-    clipboardTextSerializer: ({ content }) => toText(writePart(content)),
-    handlePaste(view, _, { content }) {
-      leaveKept(view);
-      if (content.childCount !== 1) return false;
-      let node = content.firstChild!;
-      if (node.type === schema.nodes.paragraph && !node.attrs.extra && node.childCount === 1) {
-        node = node.firstChild!;
-      }
-      if (!node.text || node.marks.length) return false;
-      return pasteAddress(view, node.text.trim());
-    },
-    handleTextInput(view) {
-      leaveKept(view);
-      return false;
-    },
-    handleDOMEvents: {
-      dragstart(view, event) {
-        if (event.dataTransfer && !event.defaultPrevented) startingDrag.add(view);
+/** `account` is whose text it is. */
+export const inserting = (account: string) =>
+  new Plugin({
+    props: {
+      transformCopied(slice, view) {
+        return rememberCopy(slice, startingDrag.delete(view) ? "drag" : "clipboard", account);
       },
-      dragend() {
-        rememberCopy(Slice.empty, "drag");
+      transformPastedHTML: (html) => withLists(withoutOthers(html, account)),
+      transformPasted: restoreAround,
+      clipboardTextParser: (text) =>
+        Slice.maxOpen(open(fromLines(text.replace(/\r\n?/g, "\n")))!.content),
+      clipboardTextSerializer: ({ content }) => toText(writePart(content)),
+      handlePaste(view, _, { content }) {
+        leaveKept(view);
+        if (content.childCount !== 1) return false;
+        let node = content.firstChild!;
+        if (node.type === schema.nodes.paragraph && !node.attrs.extra && node.childCount === 1) {
+          node = node.firstChild!;
+        }
+        if (!node.text || node.marks.length) return false;
+        return pasteAddress(view, node.text.trim());
       },
-      // Input methods and dictation write without a key.
-      compositionstart: leaveKept,
-      beforeinput(view, { inputType }) {
-        if (inputType.startsWith("insert")) leaveKept(view);
+      handleTextInput(view) {
+        leaveKept(view);
+        return false;
+      },
+      handleDOMEvents: {
+        dragstart(view, event) {
+          if (event.dataTransfer && !event.defaultPrevented) startingDrag.add(view);
+        },
+        dragend() {
+          rememberCopy(Slice.empty, "drag", account);
+        },
+        // Input methods and dictation write without a key.
+        compositionstart: leaveKept,
+        beforeinput(view, { inputType }) {
+          if (inputType.startsWith("insert")) leaveKept(view);
+        },
       },
     },
-  },
-});
+  });
 
 /** Writing must not replace a selected block that only Jira can restore. */
 function leaveKept({ state, dispatch }: EditorView) {

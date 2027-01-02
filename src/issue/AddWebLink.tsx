@@ -39,7 +39,7 @@ export function AddWebLink({ issue, onClose }: Props) {
     setIsSent(true);
     void run(async () => {
       await addWebLink(account, issue.id, link);
-      await announce({ issues: [issue.id], lists: [], projects: false });
+      await announce(account, { issues: [issue.id], lists: [], projects: false });
     });
   }
 

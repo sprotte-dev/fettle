@@ -1,11 +1,13 @@
 // What the editor can edit. Everything else stays in the document as a `kept` node or mark.
 import {
+  Fragment,
   Schema,
+  Slice,
   type AttributeSpec,
   type DOMOutputSpec,
   type MarkSpec,
+  type Attrs,
   type NodeSpec,
-  type Slice,
 } from "prosemirror-model";
 import { toText } from "../shared/plainText";
 import type { AdfNode } from "../shared/RichText";
@@ -27,12 +29,14 @@ export const newId = () =>
     (+digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (+digit / 4)))).toString(16),
   );
 
+/** `account` is where it was copied. Other accounts do not know its attachments, for example. */
+const newCopy = (account: string) => ({ account, values: new Map<string, unknown>() });
+
 /**
  * What was copied in this window, by a name that no website can know. A pasted page could smuggle
  * in anything otherwise.
  */
-const copied = new Map<string, unknown>();
-const dragged = new Map<string, unknown>();
+const copies = { clipboard: newCopy(""), drag: newCopy("") };
 const names = new WeakMap<object, string>();
 
 function nameOf(value: object) {
@@ -42,23 +46,74 @@ function nameOf(value: object) {
 }
 
 /** Rendering also calls nameOf. Retain only the latest clipboard slice and the active drag. */
-export function rememberCopy(slice: Slice, source: "clipboard" | "drag") {
-  const values = source === "drag" ? dragged : copied;
-  values.clear();
+export function rememberCopy(slice: Slice, source: keyof typeof copies, account: string) {
+  const copy = newCopy(account);
+  copies[source] = copy;
   function remember(value: object | undefined) {
-    if (value) values.set(nameOf(value), value);
+    if (value) copy.values.set(nameOf(value), value);
   }
   slice.content.descendants(({ attrs, marks }) => {
     remember(attrs.extra);
     remember(attrs.node);
     for (const mark of marks) remember(mark.attrs.attrs ?? mark.attrs.mark);
   });
-  return slice;
+  const { content, openStart, openEnd } = slice;
+  const hide = ({ extra, localId, ...attrs }: Attrs) => {
+    const named = extra && { copied: nameOf(extra) };
+    // ProseMirror can also render the block, which then asks for the name.
+    if (named) names.set(named, named.copied);
+    const id = localId && { copied: newId() };
+    if (id) copy.values.set(id.copied, localId);
+    return { ...attrs, extra: named, localId: id };
+  };
+  const hidden = changeAround(content, hide, Math.min(openStart, openEnd) - 1);
+  return new Slice(hidden, openStart, openEnd);
 }
 
+/**
+ * Changes the blocks around a copied part. ProseMirror itself writes all of their attributes into
+ * the HTML, so these must be names as well.
+ */
+function changeAround(content: Fragment, change: (attrs: Attrs) => Attrs, depth: number): Fragment {
+  const [node, second] = content.content;
+  if (depth <= 0 || !node || second) return content;
+  const inside = changeAround(node.content, change, depth - 1);
+  const { attrs, marks, type } = node;
+  return Fragment.from(
+    attrs.extra || attrs.localId ? type.create(change(attrs), inside, marks) : node.copy(inside),
+  );
+}
+
+/** Gives the blocks around a pasted part their attributes back, if their names are known here. */
+export function restoreAround({ content, openStart, openEnd }: Slice) {
+  const known = (value: { copied?: string } | null | undefined, empty: unknown) =>
+    value?.copied === undefined ? value : (valueOf(value.copied) ?? empty);
+  const restore = ({ extra, localId, ...attrs }: Attrs) => ({
+    ...attrs,
+    extra: known(extra, null),
+    localId: known(localId, ""),
+  });
+  return new Slice(changeAround(content, restore, openStart), openStart, openEnd);
+}
+
+/** Kept marks that mean the same on every site. */
+const EVERYWHERE = ["subsup", "textColor", "backgroundColor"];
+
+/** What is pasted for this account, without the names of what only another one knows. */
+export function withoutOthers(html: string, account: string) {
+  const others = Object.values(copies).filter((copy) => copy.account !== account);
+  const isOther = (name: string) =>
+    others.some(({ values }) => {
+      const value = values.get(name);
+      return value && !EVERYWHERE.includes((value as AdfNode).type);
+    });
+  return html.replace(/[\da-f-]{36}/g, (name) => (isOther(name) ? "" : name));
+}
+
+const valueOf = (name: string) => copies.clipboard.values.get(name) ?? copies.drag.values.get(name);
+
 const readCopied = (attribute: string, key: string) => (element: HTMLElement) => {
-  const name = element.getAttribute(attribute) ?? "";
-  const value = copied.get(name) ?? dragged.get(name);
+  const value = valueOf(element.getAttribute(attribute) ?? "");
   return value ? { [key]: value } : false;
 };
 
@@ -89,12 +144,16 @@ function withExtra({ toDOM, parseDOM, ...spec }: NodeSpec): NodeSpec {
 const kept = (group: string, isInline: boolean): NodeSpec => ({
   inline: isInline,
   attrs: { node: {} },
-  toDOM: (node) => [
-    isInline ? "span" : "div",
-    { [`data-${group}`]: nameOf(node.attrs.node as AdfNode) },
-    // Other programs show this when it is pasted there.
-    isInline ? toText(node.attrs.node as AdfNode) : group,
-  ],
+  toDOM({ attrs }) {
+    const name = { [`data-${group}`]: nameOf(attrs.node as AdfNode) };
+    // Other programs and accounts show this when it is pasted there.
+    const text = group === "picture" ? group : toText(attrs.node as AdfNode);
+    if (isInline) return ["span", name, text];
+    const lines = text.split("\n").filter((line) => line.trim());
+    // Pasting nothing would only remove what is selected there.
+    if (lines.length === 0) lines.push("Content from Jira");
+    return ["div", name, ...lines.map((line) => ["p", line])];
+  },
   parseDOM: [{ tag: `[data-${group}]`, getAttrs: readCopied(`data-${group}`, "node") }],
 });
 

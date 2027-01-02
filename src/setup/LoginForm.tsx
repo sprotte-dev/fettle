@@ -179,7 +179,7 @@ function LoginForm({
     await unfinished.flushAll();
     if (!isOpen.current) return;
     await logIn();
-    await announceLocal("session");
+    await announceLocal(null, "session");
     onClose?.();
   }
 

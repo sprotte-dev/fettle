@@ -1140,7 +1140,7 @@ function Window({ savers, session, isNew }: Props) {
           onConfirm={async () => {
             await unfinished.flushAll();
             await logOut();
-            await announceLocal("session");
+            await announceLocal(null, "session");
           }}
           onClose={closeDialog}
         />

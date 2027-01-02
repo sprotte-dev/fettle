@@ -37,7 +37,7 @@ export function useIssue(id: string, { withForm = false } = {}) {
     let error: string | undefined;
     try {
       await loadIssue(account, id);
-      await announce({ issues: [id], lists: [], projects: false });
+      await announce(account, { issues: [id], lists: [], projects: false });
     } catch (reason) {
       error = String(reason);
     }
@@ -63,7 +63,7 @@ export function useIssue(id: string, { withForm = false } = {}) {
     const timer = setTimeout(async () => {
       try {
         await loadIssue(account, id);
-        await announce({ issues: [id], lists: [], projects: false });
+        await announce(account, { issues: [id], lists: [], projects: false });
       } catch {
         // It is asked for again when the issue is opened the next time.
       }
