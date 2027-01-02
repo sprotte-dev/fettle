@@ -9,7 +9,7 @@ import { safeUrl } from "../shared/urls";
 import { open, writePart } from "./adf";
 import { linkText } from "./commands";
 import { waitingPictures } from "./pictures";
-import { rememberCopy, schema, withoutOtherBlocks, withoutOthers } from "./schema";
+import { rememberCopy, restoreAround, schema, withoutOthers } from "./schema";
 
 const { keptNested, keptTop, paragraph, picture } = schema.nodes;
 // ProseMirror serializes drags through transformCopied before it sets view.dragging.
@@ -23,7 +23,7 @@ export const inserting = (account: string) =>
         return rememberCopy(slice, startingDrag.delete(view) ? "drag" : "clipboard", account);
       },
       transformPastedHTML: (html) => withLists(withoutOthers(html, account)),
-      transformPasted: (slice) => withoutOtherBlocks(slice, account),
+      transformPasted: restoreAround,
       clipboardTextParser: (text) =>
         Slice.maxOpen(open(fromLines(text.replace(/\r\n?/g, "\n")))!.content),
       clipboardTextSerializer: ({ content }) => toText(writePart(content)),

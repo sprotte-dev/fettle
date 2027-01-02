@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import type { Attrs } from "prosemirror-model";
 import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { AdfNode } from "../shared/RichText";
 import { open, write } from "./adf";
 import { linkAddress, setLink } from "./commands";
@@ -536,6 +537,7 @@ test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes"
   );
   select(words);
   const html = view.serializeForClipboard(view.state.selection.content()).dom.innerHTML;
+  expect(html).not.toContain("only-here");
   view.destroy();
 
   const paste = () => {
@@ -548,6 +550,17 @@ test.each(["water", "tea"])("a part of a list (%s) leaves its hidden attributes"
   account = "there";
   expect(paste()).toMatch(new RegExp(`List".*${words}`));
   expect(JSON.stringify(content())).not.toContain("only-here");
+});
+
+test("parts of two items keep the hidden attributes of their list", () => {
+  const attrs = { localId: "x" };
+  start({ ...node("bulletList", item(p("green")), item(p("black"))), attrs });
+  const { doc } = view.state;
+  const html = view.serializeForClipboard(doc.slice(5, doc.content.size - 5, true)).dom.innerHTML;
+  const pasted = vi.fn((_: Attrs) => true);
+  view.setProps({ handlePaste: (...[, , slice]) => pasted(slice.content.firstChild!.attrs) });
+  view.pasteHTML(html, PASTE);
+  expect(pasted).toHaveBeenCalledExactlyOnceWith({ extra: { attrs } });
 });
 
 test("only the latest copy carries private Jira attributes between views", () => {

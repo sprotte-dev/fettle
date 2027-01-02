@@ -30,16 +30,7 @@ export const newId = () =>
   );
 
 /** `account` is where it was copied. Other accounts do not know its attachments, for example. */
-const newCopy = (account: string) => ({
-  account,
-  values: new Map<string, unknown>(),
-  /** By `hiddenIn`. */
-  blocks: new Set<string>(),
-});
-
-/** What Fettle only passes on of a block. */
-const hiddenIn = ({ extra, localId }: Attrs) =>
-  extra || localId ? JSON.stringify([extra, localId]) : undefined;
+const newCopy = (account: string) => ({ account, values: new Map<string, unknown>() });
 
 /**
  * What was copied in this window, by a name that no website can know. A pasted page could smuggle
@@ -62,50 +53,58 @@ export function rememberCopy(slice: Slice, source: keyof typeof copies, account:
     if (value) copy.values.set(nameOf(value), value);
   }
   slice.content.descendants(({ attrs, marks }) => {
-    const hidden = hiddenIn(attrs);
-    if (hidden) copy.blocks.add(hidden);
     remember(attrs.extra);
     remember(attrs.node);
     for (const mark of marks) remember(mark.attrs.attrs ?? mark.attrs.mark);
   });
-  return slice;
+  const { content, openStart, openEnd } = slice;
+  const hide = ({ extra, localId, ...attrs }: Attrs) => {
+    const named = extra && { copied: nameOf(extra) };
+    // ProseMirror can also render the block, which then asks for the name.
+    if (named) names.set(named, named.copied);
+    const name = localId && newId();
+    if (name) copy.values.set(name, localId);
+    return { ...attrs, extra: named, localId: name };
+  };
+  const hidden = changeAround(content, hide, Math.min(openStart, openEnd) - 1);
+  return new Slice(hidden, openStart, openEnd);
 }
 
-const copiesElsewhere = (account: string) =>
-  Object.values(copies).filter((copy) => copy.account !== account);
+/**
+ * Changes the blocks around a copied part. ProseMirror itself writes all of their attributes into
+ * the HTML, so these must be names as well.
+ */
+function changeAround(content: Fragment, change: (attrs: Attrs) => Attrs, depth: number): Fragment {
+  const [node, second] = content.content;
+  if (depth <= 0 || !node || second) return content;
+  const inside = changeAround(node.content, change, depth - 1);
+  const { attrs, marks, type } = node;
+  return Fragment.from(
+    attrs.extra || attrs.localId ? type.create(change(attrs), inside, marks) : node.copy(inside),
+  );
+}
+
+/** Gives the blocks around a pasted part their attributes back, if their names are known here. */
+export function restoreAround({ content, openStart, openEnd }: Slice) {
+  const restore = ({ extra, localId, ...attrs }: Attrs) => ({
+    ...attrs,
+    extra: extra?.copied === undefined ? extra : (valueOf(extra.copied) ?? null),
+    localId: valueOf(localId) ?? localId,
+  });
+  return new Slice(changeAround(content, restore, openStart), openStart, openEnd);
+}
 
 /** What is pasted for this account, without the names of what was copied in another one. */
 export function withoutOthers(html: string, account: string) {
-  const others = copiesElsewhere(account);
+  const others = Object.values(copies).filter((copy) => copy.account !== account);
   const isOther = (name: string) => others.some(({ values }) => values.has(name));
   return html.replace(/[\da-f-]{36}/g, (name) => (isOther(name) ? "" : name));
 }
 
-/**
- * The same for the blocks around a copied part. They have no names, because ProseMirror itself
- * writes all of their attributes into the HTML.
- */
-export function withoutOtherBlocks(slice: Slice, account: string) {
-  const others = copiesElsewhere(account).filter(({ blocks }) => blocks.size > 0);
-  if (others.length === 0) return slice;
-  const clean = (part: Fragment): Fragment =>
-    Fragment.from(
-      part.content.map((node) => {
-        const { attrs, marks, type } = node;
-        const hidden = hiddenIn(attrs);
-        const isOther = hidden && others.some(({ blocks }) => blocks.has(hidden));
-        const inside = clean(node.content);
-        return isOther
-          ? type.create({ ...attrs, extra: null, localId: "" }, inside, marks)
-          : node.copy(inside);
-      }),
-    );
-  return new Slice(clean(slice.content), slice.openStart, slice.openEnd);
-}
+const valueOf = (name: string) => copies.clipboard.values.get(name) ?? copies.drag.values.get(name);
 
 const readCopied = (attribute: string, key: string) => (element: HTMLElement) => {
-  const name = element.getAttribute(attribute) ?? "";
-  const value = copies.clipboard.values.get(name) ?? copies.drag.values.get(name);
+  const value = valueOf(element.getAttribute(attribute) ?? "");
   return value ? { [key]: value } : false;
 };
 
