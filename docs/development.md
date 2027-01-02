@@ -53,6 +53,8 @@ cargo test -p fettle-core -p fettle-cli
 
 The data is in `~/.local/share` and `~/.cache`, or where `XDG_DATA_HOME` and `XDG_CACHE_HOME` say. Only the user can read it. The login needs a desktop with a keyring, such as GNOME Keyring or KWallet. Without one, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`. What is missing is in the [plan](../PLAN.md#linux).
 
+WebKitGTK draws the window in one of two ways, and they differ in details such as what lies on top of what. Check changes to scrolling, dialogs and menus in both: the second one is `WEBKIT_DISABLE_DMABUF_RENDERER=1 bun run demo`, which people use when their graphics driver causes problems.
+
 ## Updates
 
 Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config src-tauri/release.conf.json`. The window has no permission for the updater itself.

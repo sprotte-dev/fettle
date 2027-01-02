@@ -465,7 +465,7 @@ The same three steps as for Windows. The second and the third one start after th
 - [ ] Keep running in the tray after the window is closed. Tauri only reports clicks on the icon with its feature `linux-ksni`. GNOME shows no tray without an extension, so a second start has to bring the window back.
 - [ ] Notifications that open an issue, and the number of unread issues where the desktop can show it
 - [ ] Open Fettle after the login to the computer
-- [ ] The scroll bar of a list shines through dialogs on top of it
+- [x] The scroll bar of a list shines through dialogs on top of it
 - [ ] Check layout, rich text, scrolling and the 50 ms target on real PCs, at least with GNOME and KDE, because Linux renders with WebKitGTK. Attached PDF files open on Ubuntu 24.04, but not every distribution may include the viewer.
 
 **It ships**
