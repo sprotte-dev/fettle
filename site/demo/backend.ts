@@ -12,6 +12,7 @@ import type {
   Draft,
   Edit,
   Field,
+  FilterChoice,
   FilterView,
   InboxItem,
   Issue,
@@ -36,6 +37,7 @@ import { valueAfter, withValue } from "../../src/shared/filled";
 import {
   COMPONENT_OPTIONS,
   FIX_VERSIONS,
+  FLAG,
   formOf,
   BOARDS,
   DASHBOARDS,
@@ -44,6 +46,7 @@ import {
   ISSUES,
   KINDS,
   LABELS,
+  LINK_TYPES,
   LIST_FIELDS,
   LISTS,
   ME,
@@ -99,6 +102,7 @@ const savedFilters: SavedFilter[] = [
 let releases = RELEASES;
 let news = NEWS;
 let dashboards = DASHBOARDS;
+let jiraFilters: FilterChoice[] = [{ id: "1", name: "Most urgent", isChosen: true }];
 let statusOrder: KnownStatus[] | null = null;
 let unfinished: unknown = null;
 let status: SyncStatus = { lastSync: new Date().toISOString(), error: null };
@@ -107,6 +111,36 @@ let rejected: RejectedChange[] = [];
 let isOffline = false;
 
 const byId = (id: string) => issues.find((issue) => issue.id === id);
+
+/** With the other issues on its page as they are now. */
+function readIssue(id: string): IssueDetails | null {
+  const issue = byId(id);
+  if (!issue?.content) return issue ?? null;
+  const links = issue.content.links.map((link) => ({ ...link, issue: byId(link.issue.id)! }));
+  const subtasks = issues.filter(({ parent, kind }) => parent?.id === id && kind?.isSubtask);
+  return { ...issue, content: { ...issue.content, links, subtasks } };
+}
+
+/** Both issues show the link, each from its own side. */
+function link(typeId: string, from: string, to: string) {
+  const type = LINK_TYPES.find(({ id }) => id === typeId)!;
+  const id = `link ${Date.now()}`;
+  const add = (own: string, relation: string, other: string) => {
+    const { content } = byId(own)!;
+    const links = [...content!.links, { id, relation, issue: byId(other)! }];
+    change(own, { content: { ...content!, links } });
+  };
+  add(from, type.outward, to);
+  add(to, type.inward, from);
+}
+
+function unlink(linkId: string, ids: string[]) {
+  for (const id of ids) {
+    const content = byId(id)?.content;
+    const links = content?.links.filter((link) => link.id !== linkId);
+    if (content && links) change(id, { content: { ...content, links } });
+  }
+}
 
 function change(id: string, update: Partial<IssueDetails>) {
   issues = issues.map((issue) => (issue.id === id ? { ...issue, ...update } : issue));
@@ -138,7 +172,10 @@ const stateOf = (): ListState => ({
 function read(list: ListId) {
   const byUpdate = (a: Issue, b: Issue) => b.updated.localeCompare(a.updated);
   if (list.kind === "mine") return issues.filter(({ isMine }) => isMine).sort(byUpdate);
-  const found = (lists[listKey(list)] ?? []).flatMap((id) => byId(id) ?? []);
+  const ids = lists[listKey(list)];
+  // The issues may have changed since `check_query` allowed the query.
+  if (list.kind === "query") return ids ? findByQuery(list.id).sort(byUpdate) : [];
+  const found = (ids ?? []).flatMap((id) => byId(id) ?? []);
   return list.kind === "board" || list.kind === "recent" ? found : found.sort(byUpdate);
 }
 
@@ -161,11 +198,12 @@ function send() {
     if (isOffline || waiting === 0) return;
     waiting = 0;
     status = { lastSync: new Date().toISOString(), error: null };
+    const sent = issues.filter(({ comments }) => comments.some(({ isWaiting }) => isWaiting));
     issues = issues.map((issue) => ({
       ...issue,
       comments: issue.comments.map((comment) => ({ ...comment, isWaiting: false })),
     }));
-    void tellAbout([]);
+    void tellAbout(sent.map(({ id }) => id));
   }, SENDING);
 }
 
@@ -196,6 +234,12 @@ function save(id: string, edit: Edit) {
     const { added, removed } = edit.value;
     const labels = issue.labels.filter((label) => !removed.includes(label));
     change(id, { labels: [...labels, ...added] });
+  } else if (edit.field === "watching") {
+    const { count } = issue.watching!;
+    change(id, { watching: { isWatching: edit.value, count: count + (edit.value ? 1 : -1) } });
+  } else if (edit.field === "entries" && edit.value.id === FLAG.id) {
+    const isFlagged = edit.value.added.length > 0;
+    change(id, { isFlagged, impediment: isFlagged });
   } else if (edit.field === "entries") {
     changeEntries(issue, edit.value);
   } else if (edit.field === "field") {
@@ -246,6 +290,7 @@ const VALUES: Record<string, (issue: Issue) => string | undefined> = {
   type: ({ kind }) => kind?.name,
   status: ({ status }) => status.name,
   priority: ({ priority }) => priority?.name,
+  assignee: ({ assignee }) => assignee?.name,
 };
 
 /** Only knows conditions like `project = KTL AND type = Bug`, and no order. */
@@ -253,10 +298,11 @@ function findByQuery(jql: string) {
   const [found, order] = jql.split(/\s+ORDER\s+BY\s/i);
   const conditions = found.split(/\s+AND\s+/i).map((condition) => {
     const [, field = "", value = ""] = /^\s*(\w+)\s*=\s*"?([^"]+?)"?\s*$/.exec(condition) ?? [];
+    const wanted = (value === "currentUser()" ? ME.name : value).toLowerCase();
     const valueOf = VALUES[field.toLowerCase()];
     if (!valueOf || order)
       throw 'This demo only understands queries like "project = KTL AND type = Bug".';
-    return (issue: Issue) => valueOf(issue)?.toLowerCase() === value.toLowerCase();
+    return (issue: Issue) => valueOf(issue)?.toLowerCase() === wanted;
   });
   return issues.filter((issue) => conditions.every((matches) => matches(issue)));
 }
@@ -302,7 +348,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       created: now,
       isMine: fields.assignee?.id === ME.id,
       isFlagged: false,
-      impediment: null,
+      impediment: false,
       kind,
       due: null,
       reporter: ME,
@@ -310,7 +356,7 @@ function create({ project, kind, ...fields }: NewIssue) {
       project,
       isComplete: true,
       hasCustomers: false,
-      watching: null,
+      watching: { isWatching: true, count: 1 },
       others: {},
       detailsFrom: now,
       transitions: issues[0].transitions,
@@ -349,6 +395,8 @@ function moveIssues(from: string, to: string | undefined, isMoved: (id: string) 
   for (const id of (lists[`release:${from}`] ?? []).filter(isMoved)) changeEntries(byId(id)!, edit);
 }
 
+const IMPEDIMENT: Choice = { id: "1", name: "Impediment" };
+
 const optionsOf = (fieldId: string) =>
   fieldId === FIX_VERSIONS.id
     ? releases.map(({ id, name, isReleased }) => ({ id, name, isReleased }))
@@ -380,8 +428,27 @@ const FORM: CreateForm = {
 };
 const LEVELS: Record<string, number> = { Epic: 1, Subtask: -1 };
 const TYPES = KINDS.map((kind) => ({ ...kind, level: LEVELS[kind.name] ?? 0 }));
+let explaining: ReturnType<typeof setTimeout> | undefined;
+
+/** Says it for a moment in the line above the app. */
+function explain(text: string) {
+  const line = document.querySelector<HTMLElement>(".about-demo")!;
+  line.dataset.notice = "";
+  line.querySelector("[role=status]")!.textContent = text;
+  clearTimeout(explaining);
+  explaining = setTimeout(() => {
+    delete line.dataset.notice;
+    line.querySelector("[role=status]")!.textContent = "";
+  }, 6000);
+}
+
+const NO_FILES = "The demo cannot open, save or attach files. Fettle can.";
+const NO_LOGIN = "The demo has no login.";
 const NEEDS_CONNECTION =
   "Could not reach example.atlassian.net. Check your internet connection and the site address.";
+
+/** From `Cargo.toml`, see the configuration of the build. */
+declare const VERSION: string;
 
 type Payload = Record<string, string> & {
   edit: Edit;
@@ -392,6 +459,7 @@ type Payload = Record<string, string> & {
   issue: NewIssue;
   ids: string[];
   isRead: boolean;
+  isFlagged: boolean;
   dashboards: Dashboard[];
   order: KnownStatus[];
   onProgress: Channel<number>;
@@ -487,9 +555,14 @@ function answer(command: string, payload: Payload): unknown {
       );
       return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
     case "list_filters":
-      return [{ id: "1", name: "Most urgent", isChosen: true }];
+      return jiraFilters;
     case "find_filters":
-      return [];
+      return jiraFilters.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));
+    case "choose_filter":
+      jiraFilters = jiraFilters.map((filter) =>
+        filter.id === id ? { ...filter, isChosen: payload.isChosen } : filter,
+      );
+      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
     case "check_query": {
       if (isOffline) throw NEEDS_CONNECTION;
       const { jql } = payload;
@@ -500,7 +573,7 @@ function answer(command: string, payload: Payload): unknown {
       return [...savedFilters];
     case "save_view": {
       const saved = {
-        id: Number(id ?? savedFilters.length + 1),
+        id: Number(id ?? Math.max(0, ...savedFilters.map(({ id }) => id)) + 1),
         name: payload.name,
         view: payload.view,
       };
@@ -518,6 +591,7 @@ function answer(command: string, payload: Payload): unknown {
     case "read_board":
       return list.kind === "project" ? projectBoard(list.id) : findBoard(list);
     case "read_issue":
+      return readIssue(id);
     case "read_issue_row":
       return byId(id) ?? null;
     case "read_issue_rows":
@@ -545,7 +619,7 @@ function answer(command: string, payload: Payload): unknown {
     case "open_issue": {
       const key = payload.keyOrLink.match(/[a-z]\w+-\d+/i)?.[0].toUpperCase();
       const found = issues.find((issue) => issue.key === key);
-      if (!found) throw `${key} does not exist in this demo.`;
+      if (!found) throw `${key ?? "This issue"} does not exist in this demo.`;
       return found.id;
     }
     case "all_comments":
@@ -576,10 +650,17 @@ function answer(command: string, payload: Payload): unknown {
     case "discard_change":
       rejected = rejected.filter((change) => change.id !== Number(id));
       return;
+    case "has_watching":
+      return true;
+    case "flag_edit": {
+      const [added, removed] = payload.isFlagged ? [[IMPEDIMENT], []] : [[], [IMPEDIMENT]];
+      return { field: "entries", value: { ...FLAG, added, removed } } satisfies Edit;
+    }
     case "assignable_people":
     case "people_in_project":
       return PEOPLE;
     case "find_people":
+    case "find_people_in_project":
       return PEOPLE.filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()));
     case "list_priorities":
       return PRIORITIES;
@@ -595,6 +676,10 @@ function answer(command: string, payload: Payload): unknown {
         query,
         issues.filter(({ project, kind }) => project?.id === payload.projectId && !kind?.isSubtask),
       );
+    case "unfinished_fields":
+      return Object.keys(drafts)
+        .filter((place) => place.endsWith(` ${id}`))
+        .map((place) => place.slice(0, -id.length - 1));
     case "read_draft":
       return drafts[`${field} ${id}`] ?? null;
     case "save_draft":
@@ -615,20 +700,44 @@ function answer(command: string, payload: Payload): unknown {
     case "create_issue":
       if (isOffline) throw NEEDS_CONNECTION;
       return create(payload.issue);
+    case "options_for_new":
+    case "find_options_for_new":
+      // The form of a new issue asks for no other fields.
+      return [];
     case "link_types":
-      return [
-        { id: "1", outward: "blocks", inward: "is blocked by" },
-        { id: "2", outward: "relates to", inward: "relates to" },
-      ];
+      return LINK_TYPES;
+    case "add_link":
+      if (isOffline) throw NEEDS_CONNECTION;
+      return link(payload.typeId, payload.from, payload.to);
+    case "remove_link":
+      if (isOffline) throw NEEDS_CONNECTION;
+      return unlink(payload.linkId, [payload.issueId, payload.otherId]);
     case "about":
       return {
-        version: "0.1.0",
-        database: "~/Library/Application Support/dev.sprotte.fettle/fettle.db",
+        version: VERSION,
+        // Comes after "Your data is in".
+        database: "this browser tab, and gone once you close it or load it again",
         canUpdate: false,
       };
+    case "read_diagnostics":
+      return `Fettle ${VERSION}, the demo in a browser\n${navigator.userAgent}`;
     case "issue_url":
+      return `${SESSION.site}/browse/${byId(id)?.key}`;
     case "project_url":
-      return "";
+      return `${SESSION.site}/browse/${PROJECTS.find((project) => project.id === id)?.key}`;
+    case "plugin:opener|open_url":
+      // The report of a problem. All other addresses are as made up as the data.
+      if (payload.url !== "https://github.com/sprotte-dev/fettle/issues/new?template=problem.yml") {
+        // A link in a text has no place for an error.
+        explain("The demo does not open links. Fettle opens them in your browser.");
+        return;
+      }
+      window.open(payload.url, "_blank", "noopener");
+      return;
+    case "begin_upload":
+    case "open_attachment":
+    case "save_attachment":
+      throw NO_FILES;
     case "preview_attachment":
       return { kind: "text", text: PAYMENT_LOG };
     case "delete_attachment": {
@@ -659,9 +768,48 @@ function answer(command: string, payload: Payload): unknown {
       void tellAbout([issueId]);
       return;
     }
-    // Everything that needs a real Mac or a real Jira does nothing here.
-    default:
+    case "keep_issue": {
+      const isNew = !lists.recent.includes(id);
+      lists.recent = [id, ...lists.recent.filter((other) => other !== id)];
+      if (isNew) void tellAbout([]);
       return;
+    }
+    // The settings then do not offer it.
+    case "read_autostart":
+    case "set_autostart":
+      return null;
+    // No page of the demo leads here. Nobody should ever enter a real login.
+    case "check_site":
+    case "uses_token":
+    case "check_login":
+    case "log_in":
+    case "log_out":
+    case "forget_login":
+      throw NO_LOGIN;
+    // Nothing has to be loaded, kept or updated.
+    case "add_to_upload":
+    case "cancel_upload":
+    case "finish_upload":
+    case "find_attached_picture":
+    case "show_lists":
+    case "take_click":
+    case "load_transitions":
+    case "load_issue":
+    case "load_tabs":
+    case "load_web_links":
+    case "save_issues_in_tabs":
+    case "save_selected_issues":
+    case "expect_editable":
+    case "find_created_issue":
+    case "forget_attempt":
+    case "find_update":
+    case "download_update":
+    case "install_update":
+    case "log_window_error":
+    case "plugin:window|set_theme":
+      return null;
+    default:
+      throw `The demo cannot do this yet (${command}).`;
   }
 }
 

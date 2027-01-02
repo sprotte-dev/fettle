@@ -1,27 +1,28 @@
 // The real window of Fettle in a browser. The address says what it shows, for example
 // ?theme=dark&list=Shop sprint&open=SHOP-142
+// With ?screenshot, it looks like the app on a Mac.
 import "./clock";
 import { createRoot } from "react-dom/client";
 import "../../src/styles.css";
 import { applyAppearance } from "../../src/setup/appearance";
 import { App } from "../../src/shell/App";
 import { controls, start } from "./backend";
+import { adaptKeys } from "./keys";
 import "./main.css";
 
 const options = new URLSearchParams(location.search);
 
-// Every visitor and every screenshot starts the same way.
-try {
-  localStorage.clear();
-  const theme = options.get("theme");
-  if (theme) localStorage.setItem("appearance", theme);
-} catch {
-  // A private window may not have any storage.
-}
+const theme = options.get("theme");
+if (theme) localStorage.setItem("appearance", theme);
+start();
 applyAppearance();
 document.documentElement.classList.toggle("framed", options.has("framed"));
+if (!options.has("screenshot")) adaptKeys();
+// Otherwise, the middle button would open a link without asking `backend.ts`.
+document.getElementById("root")!.addEventListener("auxclick", (event) => {
+  if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
+});
 
-start();
 createRoot(document.getElementById("root")!).render(<App />);
 
 const wait = (find: () => Element | null | undefined) =>

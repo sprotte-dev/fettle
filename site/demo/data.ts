@@ -13,6 +13,7 @@ import type {
   Issue,
   IssueDetails,
   Kind,
+  LinkType,
   ListField,
   NewsEvent,
   Person,
@@ -333,7 +334,7 @@ export const ISSUES: Issue[] = ROWS.map(
       updated: hoursAgo(hours),
       isMine: assignee === ME,
       isFlagged: more.isFlagged ?? false,
-      impediment: null,
+      impediment: more.isFlagged ?? false,
       kind: kind(type),
       labels: more.labels ?? [],
       parent: parent ? { id: idOf(parent[0]), key: parent[0], summary: parent[1] } : null,
@@ -344,7 +345,7 @@ export const ISSUES: Issue[] = ROWS.map(
       project: PROJECTS.find((project) => key.startsWith(`${project.key}-`))!,
       isComplete: true,
       hasCustomers: false,
-      watching: null,
+      watching: { isWatching: assignee === ME, count: 1 + (index % 3) },
       others: {},
     };
   },
@@ -649,6 +650,7 @@ const FORM_OF_ISSUE: Form = {
   isGeneral: false,
 };
 export const FIX_VERSIONS = { id: "fixVersions", name: "Fix versions", type: "versions" } as const;
+export const FLAG = { id: "flagged", name: "Flagged", type: "choices" } as const;
 const COMPONENTS = { id: "components", name: "Components", type: "components" } as const;
 /** The only project with releases has components as well. */
 const FORM_OF_KETTLE: Form = {
@@ -666,6 +668,11 @@ export const formOf = (projectId: string | undefined) =>
 export const COMPONENT_OPTIONS: FieldOption[] = ["App", "Base station", "Firmware", "Lid"].map(
   (name) => ({ id: name, name }),
 );
+
+export const LINK_TYPES: LinkType[] = [
+  { id: "1", outward: "blocks", inward: "is blocked by" },
+  { id: "2", outward: "relates to", inward: "relates to" },
+];
 
 const PICTURES: Record<string, Attachment[]> = {
   "SHOP-142": [

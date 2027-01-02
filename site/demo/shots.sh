@@ -12,7 +12,7 @@ shot() {
   trap 'browser close' EXIT
   browser set viewport 1200 760 2
   # Light, unless the address already has a theme: the first one counts.
-  browser open "$base/app/?now=2026-12-28T16:04$address&theme=light"
+  browser open "$base/demo/?screenshot&now=2026-12-28T16:04$address&theme=light"
   browser wait 700
   for key in "$@"; do
     case $key in

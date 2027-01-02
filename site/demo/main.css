@@ -1,5 +1,5 @@
 /* macOS draws these on top of the real window. */
-body::before {
+.screenshot body::before {
   content: "";
   position: fixed;
   z-index: 2;
@@ -31,4 +31,98 @@ body::before {
   border: 1px solid light-dark(#c9d1d0, #3b4543);
   border-radius: 12px;
   pointer-events: none;
+}
+
+/* Only for visitors. */
+.about-demo,
+.too-small {
+  display: none;
+}
+
+:root:not(.screenshot) {
+  /* Swiping through a board must not leave the demo. */
+  overscroll-behavior: none;
+
+  .about-demo {
+    position: fixed;
+    inset: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    height: 32px;
+    padding: 0 16px;
+    font-size: 12px;
+    white-space: nowrap;
+    color: #fff;
+    background: #23736e;
+  }
+
+  .about-demo p {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Screen readers only announce a text in an element that was there before. */
+  .about-demo p:empty {
+    flex: none;
+    margin-left: -16px;
+  }
+
+  .about-demo[data-notice] p:first-child {
+    display: none;
+  }
+
+  .about-demo[data-notice] {
+    background: #9a4a12;
+  }
+
+  .about-demo a {
+    color: inherit;
+  }
+
+  .too-small a {
+    color: var(--patina);
+  }
+
+  .app {
+    top: 32px;
+  }
+
+  /* The browser keeps the keys of these actions for itself, see `keys.ts`. */
+  .footer .hints span:has(kbd:empty) {
+    display: none;
+  }
+
+  .shortcuts dd:empty::after {
+    content: "only in the app";
+    color: var(--muted);
+  }
+}
+
+/* The smallest window of the app, and the line above it. */
+@media (max-width: 559px), (max-height: 391px) {
+  :root:not(.screenshot) {
+    .about-demo,
+    #root {
+      display: none;
+    }
+
+    .too-small {
+      display: grid;
+      align-content: center;
+      gap: 12px;
+      max-width: 400px;
+      min-height: 100vh;
+      margin: auto;
+      padding: 24px;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .too-small h1 {
+      font-size: 20px;
+    }
+  }
 }
