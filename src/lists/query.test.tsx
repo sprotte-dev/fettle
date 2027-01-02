@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { screen, waitFor, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { NO_FILTER } from "../shared/filter";
+import { backend, finishSync, pause, renderApp, selected, SYNCED, useBackend } from "../testing";
+
+useBackend();
+
+const field = () => screen.getByLabelText<HTMLTextAreaElement>("JQL query");
+const rows = () => screen.queryAllByRole("option").map(({ textContent }) => textContent);
+const DONE = "statusCategory = Done ORDER BY resolved";
+
+const savedQuery = (jql = DONE) => ({
+  id: 1,
+  name: "Finished",
+  view: {
+    list: { kind: "query" as const, id: jql },
+    filter: NO_FILTER,
+    arrangement: { sort: "jira" as const, group: "none" as const },
+    names: {},
+  },
+});
+
+test("shows what a query finds like any other list, in its own order", async () => {
+  backend.lists[`query:${DONE}`] = ["4", "1", "2"];
+  const user = await renderApp();
+  await user.keyboard("q");
+  await screen.findByText(/Type a query above/);
+  await user.keyboard(`${DONE}{Enter}`);
+
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  expect(rows()[0]).toContain("DEMO-4");
+  expect(backend.visible).toEqual([`query:${DONE}`]);
+  expect(field().value).toBe(DONE);
+  await user.keyboard("j");
+  expect(selected()).toContain("DEMO-1");
+
+  await user.keyboard("fkettle");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  await user.keyboard("{Escape}{Escape}v");
+  await user.click(await screen.findByRole("option", { name: "Key" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(rows()[0]).toContain("DEMO-1"));
+});
+
+test("keeps the last issues while Jira refuses a query, and says why", async () => {
+  backend.lists[`query:${DONE}`] = ["1", "2"];
+  backend.savedFilters = [savedQuery()];
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Finished" }));
+  await waitFor(() => expect(rows()).toHaveLength(2));
+
+  const answer = pause();
+  backend.onCheckQuery = async () => {
+    await answer.promise;
+    throw "Field 'colour' does not exist.";
+  };
+  await user.keyboard("qcolour = red{Enter}");
+  screen.getByText("Asking Jira");
+  await answer.resume();
+  expect(screen.getByRole("alert").textContent).toBe("Field 'colour' does not exist.");
+  expect(field().value).toBe("colour = red");
+  expect(rows()).toHaveLength(2);
+  // It would save a query that the user does not see.
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+  backend.onCheckQuery = () => undefined;
+  await user.clear(field());
+  await user.type(field(), `${DONE}{Enter}`);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+test("ignores the answer to a query that the user has changed meanwhile", async () => {
+  const answer = pause();
+  backend.onCheckQuery = () => answer.promise;
+  const user = await renderApp();
+  await user.keyboard("qproject = TEA{Enter} AND");
+  await answer.resume();
+
+  expect(field().value).toBe("project = TEA AND");
+  screen.getByText(/Type a query above/);
+});
+
+test("saves a query under a name and updates it with another one", async () => {
+  backend.lists[`query:${DONE}`] = ["1"];
+  backend.lists["query:type = Bug"] = ["2", "3"];
+  const user = await renderApp();
+  await user.keyboard(`q${DONE}{Enter}`);
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await user.type(await screen.findByLabelText("Name"), "Finished{Enter}");
+  await screen.findByRole("heading", { name: "Finished" });
+  expect(backend.savedFilters).toEqual([savedQuery()]);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+  await user.keyboard("qtype = Bug{Enter}");
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  screen.getByRole("heading", { name: "Finished" });
+  await user.keyboard("{Meta>}s{/Meta}");
+  await screen.findByText("This replaces the saved filter.");
+  await user.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.savedFilters).toEqual([savedQuery("type = Bug")]);
+
+  // A new one starts without the saved one.
+  const sidebar = within(screen.getByRole("navigation", { name: "Lists" }));
+  await user.click(sidebar.getByRole("button", { name: "Search with JQL" }));
+  expect(field().value).toBe("");
+  screen.getByRole("heading", { name: "JQL search" });
+});
+
+test("says when a query finds more than Fettle loads, or cannot load again", async () => {
+  backend.lists[`query:${DONE}`] = ["1", "2"];
+  backend.states[`query:${DONE}`] = { ...SYNCED, isShortened: true };
+  backend.savedFilters = [savedQuery()];
+  const user = await renderApp();
+  await user.click(await screen.findByRole("button", { name: "Finished" }));
+  await screen.findByText("Only the first 2 issues");
+
+  backend.states[`query:${DONE}`] = { ...SYNCED, error: "The project is gone." };
+  await finishSync({ changed: { lists: [{ kind: "query", id: DONE }] } });
+  expect((await screen.findByRole("alert")).textContent).toBe("The project is gone.");
+  expect(rows()).toHaveLength(2);
+});
+
+test("a pasted link to a search in Jira opens it, from the search and from its page", async () => {
+  const link = (jql: string) =>
+    `https://example.atlassian.net/issues/?jql=${encodeURIComponent(jql)}`;
+  backend.lists["query:parent = DEMO-2"] = ["3"];
+  backend.lists["query:type = Bug"] = ["2", "4"];
+  const user = await renderApp();
+  await user.keyboard("{Meta>}k{/Meta}");
+  await user.click(screen.getByRole("combobox"));
+  await user.paste(link("parent = DEMO-2"));
+  await screen.findByRole("option", { name: "Search with JQL: parent = DEMO-2", selected: true });
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(field().value).toBe("parent = DEMO-2");
+
+  await user.keyboard("q");
+  await user.paste(link("type = Bug"));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(rows()).toHaveLength(2));
+  expect(field().value).toBe("type = Bug");
+});

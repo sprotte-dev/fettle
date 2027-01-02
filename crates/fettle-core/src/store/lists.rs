@@ -17,6 +17,10 @@ use crate::{
 
 /// How long the issues of a release stay after it was last on the screen.
 const RELEASES_KEPT: SignedDuration = SignedDuration::from_hours(30 * 24);
+/// The same for a query that the user has not saved.
+const QUERIES_KEPT: SignedDuration = SignedDuration::from_hours(7 * 24);
+/// How many of these Fettle keeps. Each can have thousands of issues.
+const MOST_QUERIES: usize = 10;
 /// How many opened issues Fettle keeps.
 const MOST_RECENT: usize = 50;
 /// The issues in open tabs, among the settings.
@@ -24,9 +28,13 @@ const IN_TABS: &str = "issuesInTabs";
 /// The setting with the issues that the user has selected and changed.
 pub(super) const SELECTED: &str = "selectedIssues";
 
+/// The JQL of every query that the user has saved.
+const SAVED_QUERIES: &str = "SELECT view ->> '$.list.id' FROM views
+     WHERE account = ?1 AND view ->> '$.list.kind' = 'query'";
+
 impl Store {
-    /// The issues of a list with the user's changes. Boards and filters keep the order of Jira, and
-    /// the others start with the issue that was opened or updated last.
+    /// The issues of a list with the user's changes. Boards, filters and queries keep the order of
+    /// Jira, and the others start with the issue that was opened or updated last.
     pub fn list(&self, id: &ListId) -> Result<IssueList, StoreError> {
         let snapshot = self.db.unchecked_transaction()?;
         let Some(state) = sync_state(&snapshot)? else {
@@ -116,8 +124,8 @@ impl Store {
     }
 
     /// The lists that Fettle keeps up to date besides those of the user: the chosen projects, and
-    /// their releases, their boards once they have been opened, and the chosen filters. The issues of
-    /// a release only load while it is on the screen.
+    /// their releases, their boards once they have been opened, the chosen filters and the saved
+    /// queries. The issues of a release or another query only load while it is on the screen.
     pub(crate) fn other_lists(&self) -> Result<Vec<ListId>, StoreError> {
         let projects = self
             .projects()?
@@ -139,6 +147,8 @@ impl Store {
                 .filter(|filter| filter.is_chosen)
                 .map(|filter| ListId::Filter(filter.id)),
         );
+        let queries: BTreeSet<String> = read_ids(&self.db, SAVED_QUERIES, [account(&self.db)?])?;
+        lists.extend(queries.into_iter().map(ListId::Query));
         Ok(lists)
     }
 
@@ -696,7 +706,7 @@ pub(super) fn remove_unused_issues(
 }
 
 /// Removes the lists of projects and filters that are not chosen any more, with their boards,
-/// releases and issues, and of releases that nobody has looked at for a while.
+/// releases and issues, and of releases and unsaved queries that nobody has looked at for a while.
 pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Changed, StoreError> {
     db.execute(
         "DELETE FROM boards WHERE project_id NOT IN (
@@ -710,7 +720,7 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
          )",
         [account],
     )?;
-    let mut query = db.prepare(
+    let mut query = db.prepare(&format!(
         "DELETE FROM lists
          WHERE name ->> 'kind' IN ('project', 'releases') AND name ->> 'id' NOT IN (
                 SELECT id FROM projects WHERE account = ?1 AND is_chosen
@@ -722,11 +732,23 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
             OR name ->> 'kind' = 'filter' AND name ->> 'id' NOT IN (
                 SELECT id FROM filters WHERE account = ?1 AND is_chosen
             )
+            OR name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
+                AND (coalesce(state ->> 'synced', state ->> 'touched') < ?3 OR name NOT IN (
+                    SELECT name FROM lists
+                    WHERE name ->> 'kind' = 'query' AND name ->> 'id' NOT IN ({SAVED_QUERIES})
+                    ORDER BY coalesce(state ->> 'synced', state ->> 'touched') DESC
+                    LIMIT {MOST_QUERIES}
+                ))
          RETURNING name",
-    )?;
+    ))?;
+    let now = Timestamp::now();
     let lists = query
         .query_map(
-            [account, &(Timestamp::now() - RELEASES_KEPT).to_string()],
+            [
+                account,
+                &(now - RELEASES_KEPT).to_string(),
+                &(now - QUERIES_KEPT).to_string(),
+            ],
             |row| read_json(row, "name"),
         )?
         .collect::<Result<_, _>>()?;
@@ -739,7 +761,10 @@ pub(super) fn remove_unused_lists(db: &Connection, account: &str) -> Result<Chan
 
 /// Whether the list has an order of its own. The others sort by time.
 fn has_order(id: &ListId) -> bool {
-    matches!(id, ListId::Board(_) | ListId::Filter(_) | ListId::Recent)
+    matches!(
+        id,
+        ListId::Board(_) | ListId::Filter(_) | ListId::Query(_) | ListId::Recent
+    )
 }
 
 fn read_board(row: &Row) -> rusqlite::Result<Board> {

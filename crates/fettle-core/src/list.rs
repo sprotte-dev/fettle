@@ -25,6 +25,8 @@ pub enum ListId {
     Board(String),
     /// What a filter that is saved in Jira finds, in its own order.
     Filter(String),
+    /// What this JQL finds, in its own order.
+    Query(String),
     /// The releases of a project, by its ID. It contains no issues, see `ProjectChoice`.
     Releases(String),
     /// Every issue with this fix version, however long ago it was done.

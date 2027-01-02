@@ -16,6 +16,7 @@ import {
   type SavedFilter,
   type Source,
 } from "../backend";
+import { NEW_QUERY } from "../lists/names";
 import type { ReleaseTask } from "../releases/actions";
 import { copy } from "./clipboard";
 import type { Anchor } from "./Popover";
@@ -62,6 +63,8 @@ export interface Shell {
   showList: (list: ListId, inTab?: boolean) => void;
   /** Shows exactly what was saved, whatever the user has changed since then. */
   showFilter: (filter: SavedFilter, inTab?: boolean) => void;
+  /** Shows what the query finds instead of the last one. A saved filter stays and can be updated. */
+  runQuery: (jql: string) => void;
   /**
    * Without `takesFocus`, the arrow keys keep moving through the list. The page of the issue starts
    * at the comment, or else at the top, unless the issue is open already.
@@ -178,6 +181,8 @@ export interface View {
   chooseGroups?: () => void;
   preview?: () => void;
   filter?: () => void;
+  /** Goes to the query of the list. Only for a search with JQL. */
+  editQuery?: () => void;
   /** Asks how to sort and group. */
   arrange?: () => void;
   /** Changes between rows and columns. */
@@ -637,6 +642,14 @@ const ALL = {
     name: "Filter",
     keys: ["f"],
     prepare: ({ view, panel }) => (panel?.coversView ? undefined : view?.filter),
+  },
+  query: {
+    name: "Search with JQL",
+    keys: ["q"],
+    prepare: ({ shell, view, panel }) => {
+      const edit = panel?.coversView ? undefined : view?.editQuery;
+      return (inTab) => (edit && !inTab ? edit() : shell.showList(NEW_QUERY, inTab));
+    },
   },
   arrange: {
     name: "Sort and group",

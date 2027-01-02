@@ -609,3 +609,5 @@ The same three steps as for Windows. The second and the third one start after th
 | 2027-01-01 | An unfinished text refers to a new picture by the name of its file, which is unique, and Fettle looks for that name in Jira | This also works after a restart or a lost answer, without a second upload and without another queue |
 | 2027-01-01 | New pictures do not go into the texts of service projects, also when Fettle does not know whether it is one | Nobody has checked what customers would see |
 | 2027-01-02 | Fettle also runs on Linux, which was not planned before. It is not released there yet. | Windows has already separated the code of the systems, and the shared code can then be built and tested without a Mac |
+| 2027-01-02 | A saved JQL query is a saved filter on a list whose ID is the query | It needs no table and no name of its own, and filters, order, groups and dashboards work with it |
+| 2027-01-02 | Jira checks a query before its list opens | The last result stays when a query has a mistake. Suggestions while typing can come later. |

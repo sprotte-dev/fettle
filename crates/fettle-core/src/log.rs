@@ -418,6 +418,7 @@ impl From<&JiraError> for Cause {
             // Also when Jira itself says so.
             JiraError::TimedOut(_) => Self::new(TIMEOUT),
             JiraError::FilterGone => Self::new("filter gone"),
+            JiraError::InvalidQuery(_) => Self::new("invalid query"),
             JiraError::IncompleteResults => Self::new("incomplete list"),
             JiraError::Unconfirmed => Self::new("change not confirmed"),
             JiraError::AttachmentsOff => Self::new("attachments turned off"),

@@ -110,6 +110,12 @@ impl JiraClient {
         })
     }
 
+    /// Fails when Jira does not understand the JQL query, or the user may not use a part of it.
+    pub(crate) async fn check_query(&self, jql: &str) -> Result<(), JiraError> {
+        let found = self.first_issue_ids(jql, Some(1)).await;
+        found.map(|_| ()).map_err(in_query)
+    }
+
     /// Loads what a list shows of these issues, at most `IDS_PER_REQUEST` at once. Unlike the
     /// search, this never lags behind.
     /// `chosen` are the IDs of fields that the user wants to see as well.
@@ -289,6 +295,17 @@ impl JiraClient {
                 });
             }
         }
+    }
+}
+
+/// A query that the user has written can be wrong, and only Jira knows why.
+pub(crate) fn in_query(error: JiraError) -> JiraError {
+    match error {
+        JiraError::RequestFailed {
+            status: 400,
+            message,
+        } => JiraError::InvalidQuery(message),
+        error => error,
     }
 }
 

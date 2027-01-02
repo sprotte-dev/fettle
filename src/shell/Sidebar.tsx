@@ -8,7 +8,7 @@ import type {
   SavedFilter,
   SyncStatus,
 } from "../backend";
-import { OWN_LISTS, projectOf } from "../lists/names";
+import { NEW_QUERY, OWN_LISTS, projectOf } from "../lists/names";
 import { shownState } from "../lists/shownState";
 import { ACTIONS, useActions, useProvide, type ActionId, type Ways } from "../shared/actions";
 import {
@@ -150,25 +150,32 @@ export function Sidebar(props: Props) {
               </button>
             ))}
           </section>
-          {filters.length > 0 && (
-            <section aria-label="Saved filters">
-              <h2>Saved filters</h2>
-              {filters.map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  aria-current={filter.id === currentFilter?.id ? "page" : undefined}
-                  onClick={(event) => shell.showFilter(filter, isForTab(event))}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    setMenu({ filter, anchor: { x: event.clientX, y: event.clientY } });
-                  }}
-                >
-                  <span className="name">{filter.name}</span>
-                </button>
-              ))}
-            </section>
-          )}
+          <section aria-label="Saved filters">
+            <h2>
+              Saved filters
+              <ActionButton
+                action="query"
+                // The key would go to the query on the screen instead.
+                onClick={(event) => shell.showList(NEW_QUERY, isForTab(event))}
+              >
+                <PlusIcon />
+              </ActionButton>
+            </h2>
+            {filters.map((filter) => (
+              <button
+                key={filter.id}
+                type="button"
+                aria-current={filter.id === currentFilter?.id ? "page" : undefined}
+                onClick={(event) => shell.showFilter(filter, isForTab(event))}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setMenu({ filter, anchor: { x: event.clientX, y: event.clientY } });
+                }}
+              >
+                <span className="name">{filter.name}</span>
+              </button>
+            ))}
+          </section>
           {jiraFilters.length > 0 && (
             <section aria-label="Jira filters">
               <h2>Jira filters</h2>

@@ -26,7 +26,10 @@ const SORTS: [Sort, string][] = [
   ["due", "Due date"],
 ];
 /** Some lists have an order of their own. */
-const ONLY_IN: Partial<Record<Sort, ListId["kind"]>> = { opened: "recent", jira: "filter" };
+const ONLY_IN: Partial<Record<Sort, ListId["kind"][]>> = {
+  opened: ["recent"],
+  jira: ["filter", "query"],
+};
 /** For lists and for the lanes of a board. */
 const GROUPINGS: ["assignee" | "priority", string][] = [
   ["assignee", "Assignee"],
@@ -87,7 +90,7 @@ function ArrangementPicker({ list, anchor, arrangement, laning, onChange, onClos
   const isByStatus = arrangement?.isBoard || arrangement?.group === "status";
   const fields = useListFields();
   const sorts: [Sort, string][] = [
-    ...SORTS.filter(([sort]) => !(sort in ONLY_IN) || ONLY_IN[sort] === list.kind),
+    ...SORTS.filter(([sort]) => ONLY_IN[sort]?.includes(list.kind) ?? true),
     // Every list can be sorted by due date anyway.
     ...fields
       .filter(({ id }) => id !== "duedate")

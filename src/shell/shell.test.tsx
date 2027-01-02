@@ -319,7 +319,7 @@ test("shows when the last sync was and why the latest one failed", async () => {
 test("leaves Enter to a focused button", async () => {
   const user = await renderApp();
 
-  screen.getByRole("button", { name: /Search/ }).focus();
+  screen.getByRole("button", { name: "Search" }).focus();
   await user.keyboard("{Enter}");
 
   screen.getByRole("dialog");

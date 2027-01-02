@@ -22,6 +22,8 @@ import { arrange, placeOf, type Arranging, type Rank } from "./arrange";
 import { useArrangementPicker } from "./ArrangementPicker";
 import { GroupsPicker } from "./GroupsPicker";
 import { IssueList } from "./IssueList";
+import { isBlankQuery } from "./names";
+import { QueryBar } from "./QueryBar";
 import { shownState } from "./shownState";
 import { statusKey } from "./statusOrder";
 import { useCollapsed } from "./useCollapsed";
@@ -50,11 +52,17 @@ const EMPTY: Record<ListId["kind"], ComponentProps<typeof Message>> = {
   project: { title: "No issues" },
   board: { title: "No issues" },
   filter: { title: "No issues", text: "In Jira, this filter finds nothing at the moment." },
+  query: { title: "No issues", text: "This query finds nothing at the moment." },
   releases: { title: "No releases yet" },
   release: {
     title: "No issues",
     text: "An issue belongs to a release when it is one of its fix versions.",
   },
+};
+
+const BLANK_QUERY: ComponentProps<typeof Message> = {
+  title: "Search with JQL",
+  text: "Type a query above and press Enter. A link to a search in Jira works as well.",
 };
 
 /** Empty until something is assigned to the user. */
@@ -99,6 +107,10 @@ export function ListPage(props: Props) {
   const [isPreviewing, setPreviewing] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const filterField = useRef<HTMLInputElement>(null);
+  const queryField = useRef<HTMLTextAreaElement>(null);
+  const jql = list.kind === "query" ? list.id : undefined;
+  /** What the user is writing there. */
+  const [query, setQuery] = useState(jql ?? "");
 
   const matching = useMemo(
     () => filterIssues(saved?.issues ?? [], filter ?? NO_FILTER, fields),
@@ -125,7 +137,10 @@ export function ListPage(props: Props) {
   const isOpen = openId !== undefined;
   const isLoaded = saved !== undefined;
   const count = saved?.issues.length.toLocaleString("en");
-  const toSave = unsaved(arrangement);
+  // Nobody should save another query than the one they see.
+  const toSave = jql === undefined || query.trim() === jql ? unsaved(arrangement) : undefined;
+  // Only a saved query stays up to date.
+  const canAddToDashboard = jql === undefined || savedFilter !== undefined;
 
   // Also when the open issue closes, so that the arrow keys work again.
   useEffect(() => {
@@ -212,13 +227,21 @@ export function ListPage(props: Props) {
       flushSync(() => setFilter(filter ?? NO_FILTER));
       filterField.current?.focus();
     },
+    editQuery:
+      jql === undefined
+        ? undefined
+        : () => {
+            queryField.current?.focus();
+            queryField.current?.select();
+          },
     arrange: arrangementPicker.open,
     switchLayout: onSwitchLayout,
     chooseGroups: groups.some(({ title }) => title) ? () => setChoosingGroups(true) : undefined,
     savedFilter,
     unsaved: toSave,
-    addToDashboard: () =>
-      actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined),
+    addToDashboard: canAddToDashboard
+      ? () => actions.shell.addToDashboard(sourceOf(list, savedFilter?.id), toSave !== undefined)
+      : undefined,
     ...(release &&
       canMove && {
         addToRelease: () => actions.shell.manageRelease({ kind: "addIssues", release }),
@@ -226,7 +249,7 @@ export function ListPage(props: Props) {
         editRelease: () => actions.shell.manageRelease({ kind: "edit", release }),
       }),
     leave: isPreviewing || ticks.hasAny || isChanged ? leave : undefined,
-    focus: () => scroller.current?.focus(),
+    focus: () => (isBlankQuery(list) ? queryField : scroller).current?.focus(),
   });
 
   return (
@@ -241,13 +264,27 @@ export function ListPage(props: Props) {
             <FilterIcon />
           </ActionButton>
           {arrangementPicker.button}
-          <ActionButton action="addToDashboard">
-            <DashboardIcon />
-          </ActionButton>
+          {canAddToDashboard && (
+            <ActionButton action="addToDashboard">
+              <DashboardIcon />
+            </ActionButton>
+          )}
         </>
       }
     >
       {release && <ReleaseHeader release={release} list={saved} />}
+      {jql !== undefined && (
+        <QueryBar
+          jql={jql}
+          text={query}
+          onChange={setQuery}
+          // Without issues, the page says it in their place.
+          syncError={saved?.issues.length ? (saved.state.error ?? undefined) : undefined}
+          onLeave={() => scroller.current?.focus()}
+          onSave={toSave && (() => actions.run("saveFilter"))}
+          textField={queryField}
+        />
+      )}
       {filter && saved && (
         <FilterBar
           issues={saved.issues}
@@ -258,7 +295,7 @@ export function ListPage(props: Props) {
             if (!isFiltering(filter)) reset();
             scroller.current?.focus();
           }}
-          onSave={toSave && (() => actions.run("saveFilter"))}
+          onSave={toSave && jql === undefined ? () => actions.run("saveFilter") : undefined}
           textField={filterField}
         />
       )}
@@ -301,7 +338,7 @@ export function ListPage(props: Props) {
       )}
       {saved?.state.isShortened && (
         <p className="shortened muted">
-          {list.kind === "filter"
+          {list.kind === "filter" || list.kind === "query"
             ? `Only the first ${count} issues`
             : `Only the ${count} newest issues`}
         </p>
@@ -370,6 +407,7 @@ export function emptyMessage(
   state: ListState | undefined,
   sync: SyncStatus | undefined,
 ): ComponentProps<typeof Message> {
+  if (isBlankQuery(list)) return BLANK_QUERY;
   if (state?.error) return { title: "The issues could not be loaded", text: state.error };
   // Fettle fills the list of opened issues itself.
   if (state?.synced || list.kind === "recent") return EMPTY[list.kind];

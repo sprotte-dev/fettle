@@ -50,29 +50,34 @@ impl JiraClient {
 impl Filter {
     /// What the filter sorts by. A search for the issues of a filter has to say it again.
     pub(crate) fn order(&self) -> Option<&str> {
-        let mut quote = None;
-        let mut is_escaped = false;
-        let mut previous = ' ';
-        for (index, letter) in self.jql.char_indices() {
-            let starts_word = !previous.is_alphanumeric();
-            previous = letter;
-            if is_escaped {
-                is_escaped = false;
-            } else if letter == '\\' {
-                is_escaped = true;
-            } else if quote.is_some() {
-                quote = quote.filter(|quote| *quote != letter);
-            } else if matches!(letter, '"' | '\'') {
-                quote = Some(letter);
-            } else if starts_word
-                && let Some(order) =
-                    after_word(&self.jql[index..], "order").and_then(|rest| after_word(rest, "by"))
-            {
-                return Some(order);
-            }
-        }
-        None
+        split_order(&self.jql).1
     }
+}
+
+/// The conditions of a query, and what it sorts by.
+pub(crate) fn split_order(jql: &str) -> (&str, Option<&str>) {
+    let mut quote = None;
+    let mut is_escaped = false;
+    let mut previous = ' ';
+    for (index, letter) in jql.char_indices() {
+        let starts_word = !previous.is_alphanumeric();
+        previous = letter;
+        if is_escaped {
+            is_escaped = false;
+        } else if letter == '\\' {
+            is_escaped = true;
+        } else if quote.is_some() {
+            quote = quote.filter(|quote| *quote != letter);
+        } else if matches!(letter, '"' | '\'') {
+            quote = Some(letter);
+        } else if starts_word
+            && let Some(order) =
+                after_word(&jql[index..], "order").and_then(|rest| after_word(rest, "by"))
+        {
+            return (jql[..index].trim(), Some(order));
+        }
+    }
+    (jql.trim(), None)
 }
 
 /// What follows the word if the text starts with it.
@@ -113,5 +118,10 @@ mod tests {
             };
             assert_eq!(filter.order(), order, "{jql}");
         }
+        assert_eq!(
+            split_order("project = TEA\nORDER BY key"),
+            ("project = TEA", Some("key"))
+        );
+        assert_eq!(split_order(" project = TEA "), ("project = TEA", None));
     }
 }

@@ -1,4 +1,4 @@
-use fettle_core::list::{FilterChoice, View};
+use fettle_core::list::{FilterChoice, ListId, View};
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
@@ -37,6 +37,28 @@ pub fn choose_filter(
     let changed = store.with(|store| store.choose_filter(id, name, is_chosen))?;
     sync::notify(&app, changed);
     background.lists_chosen();
+    Ok(())
+}
+
+/// Fails when Jira cannot answer this JQL query, and says why.
+#[tauri::command]
+pub async fn check_query(
+    store: State<'_, LocalStore>,
+    background: State<'_, sync::Background>,
+    jql: String,
+) -> Result<(), String> {
+    let list = ListId::Query(jql.clone());
+    if is_demo() {
+        let saved = store.with(|store| store.list(&list))?;
+        let error = "The demo has no Jira that could answer another query.";
+        return saved.state.synced.map(|_| ()).ok_or(error.to_owned());
+    }
+    let checked = background.login()?.check_query(&jql).await;
+    checked.map_err(|error| error.to_string())?;
+    // Whoever asks the same again wants to see what is new.
+    if background.is_visible(&list) {
+        background.compare_lists();
+    }
     Ok(())
 }
 

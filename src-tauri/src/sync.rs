@@ -125,6 +125,10 @@ impl Background {
         });
     }
 
+    pub fn is_visible(&self, list: &ListId) -> bool {
+        self.visible.borrow().contains(list)
+    }
+
     /// Loads the lists soon that the user has just chosen.
     pub fn lists_chosen(&self) {
         self.visible.send_modify(|_| {});

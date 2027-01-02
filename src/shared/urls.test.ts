@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { attachmentLink, issueLink, typedUrl } from "./urls";
+import { attachmentLink, findQuery, issueLink, typedUrl } from "./urls";
 
 const SITE = "https://tea.atlassian.net";
 
@@ -56,4 +56,15 @@ test("completes what someone has typed, unless it has a scheme of its own", () =
     "javascript:alert(1)",
   ];
   expect(others.map(typedUrl)).toEqual(others.map(() => null));
+});
+
+test("finds the query that a link leads to", () => {
+  const jql = "project = TEA AND created >= -7d";
+  const query = new URLSearchParams({ filter: "10001", jql });
+  expect(findQuery(`${SITE}/issues/?${query}`)).toBe(jql);
+  expect(findQuery(`${SITE}/jira/software/projects/TEA/issues?filter=10001`)).toBe(
+    "filter = 10001",
+  );
+  expect(findQuery(`${SITE}/browse/TEA-12`)).toBeUndefined();
+  expect(findQuery(jql)).toBeUndefined();
 });

@@ -31,8 +31,11 @@ interface Props {
   children: ReactNode;
 }
 
-/** Lets the text field point screen readers to the selected row. */
-export const rowId = (listId: string, id: string) => `${listId}-${id}`;
+/**
+ * Lets the text field point screen readers to the selected row. A space would end the ID, and a query
+ * has some.
+ */
+export const rowId = (listId: string, id: string) => `${listId}-${id}`.replace(/\s/g, "_");
 
 /** A text field that stays focused while the arrow keys move through the results. */
 export function Palette(props: Props) {

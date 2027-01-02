@@ -42,6 +42,7 @@ Atlassian lets a token live for at most a year. In the last two weeks, "Renew yo
 | Cmd+B | Show or hide the sidebar |
 | ? | Show all keys |
 | Cmd+K | Find issues and actions. Saved issues come first, then those from all of Jira. A pasted key or link opens the issue. |
+| Q | Search with JQL, or change the query on the screen |
 | F | Filter the list by text, status, assignee, priority, type, label or one of your fields |
 | Cmd+S | Save the filter of a list or board under a name |
 | V | Sort the list by last update, priority, key or due date, and group it by status, assignee or priority. Every list remembers its own choice. On a board, it chooses the lanes, and on the board of a project also the order. |
@@ -144,6 +145,8 @@ Columns that you don't need can be hidden: press H, or rest on the header of a c
 If a board in Jira has swimlanes, Fettle shows the same ones as rows across the columns: by queries, assignees, stories, epics or projects. Press V to turn them off for this board with "None", to come back to "Swimlanes from Jira", or to group the cards by something else: by assignee, priority, epic or one of the fields that you have chosen for your lists. The boards of projects have no swimlanes in Jira, but can be grouped the same way. Click the title of a lane to collapse it, or press G. ↑ and ↓ go on to the next lane, ← and → go to the next column and stay in the lane if it has a card there. Dragging a card changes its status, wherever in the other column you drop it. Each board remembers its own choice, also for its saved filters, and it changes nothing in Jira. Lanes without a visible card are left out, and so are all lanes from Jira while their queries find no card. Only Jira knows which cards belong to a query, so a changed card can move to another lane with the next sync.
 
 A saved filter appears in the sidebar and opens from there as it was saved. Going back to it (Cmd+←) keeps what you have changed since. After changing it, Cmd+S with the same name updates it. Right-click it to rename or delete it. Filters from Jira load up to 5,000 issues, in the order of Jira.
+
+To search with JQL, press Q or click the plus next to "Saved filters" in the sidebar. Type a query and press Enter, or Shift+Enter for a new line. A pasted link to a search in Jira works as well, also in Cmd+K. The result is a list like every other, with up to 5,000 issues in the order of the query, or the last updated first. If Jira does not accept a query, its answer appears below it and the last issues stay. Cmd+S saves the query under a name together with its filter, order and groups. It then appears below "Saved filters", stays up to date and can be on a dashboard. To change it, press Q, run the new query and press Cmd+S again. A query that you do not save only loads while it is on the screen, and its issues leave your computer a week later. A new query needs a connection.
 
 ## Several issues at once
 

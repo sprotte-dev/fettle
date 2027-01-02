@@ -29,7 +29,8 @@ export function findKey(query: string, projects: ProjectChoice[]) {
     const [plain, ...links] = token.split("://");
     key ??= keyIn(plain);
     for (const link of links) {
-      const linked = keyIn(link.replace(/^[^/?#]*/, ""));
+      // A query can contain keys, but leads to none of them.
+      const linked = keyIn(link.replace(/^[^/?#]*/, "").replace(/([?&])jql=[^&#]*/, "$1"));
       if (linked) return linked;
     }
   }

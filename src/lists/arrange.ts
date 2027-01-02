@@ -8,8 +8,8 @@ const GROUPINGS = ["status", "assignee", "priority", "none"] as const;
 const LANE_GROUPINGS = ["assignee", "priority", "none", "epic", "jira"] as const;
 
 /**
- * "opened" is the order in which the user has opened the issues, "jira" the one of a board or of a
- * filter that is saved in Jira.
+ * "opened" is the order in which the user has opened the issues, "jira" the one of a board, a query or
+ * a filter that is saved in Jira.
  */
 export type Sort = (typeof SORTS)[number] | ByField;
 export type Grouping = (typeof GROUPINGS)[number] | ByField;
@@ -55,7 +55,7 @@ export interface Laning {
 
 export function defaultArrangement({ kind }: ListId): Arrangement {
   if (kind === "recent") return { sort: "opened", group: "none" };
-  if (kind === "filter") return { sort: "jira", group: "none" };
+  if (kind === "filter" || kind === "query") return { sort: "jira", group: "none" };
   // The page of a board has columns instead. This is for its rows on a dashboard.
   if (kind === "board") return { sort: "jira", group: "status" };
   return { sort: "updated", group: "status" };

@@ -1,4 +1,4 @@
-//! Keeps projects, boards, releases and filters up to date, in small steps so that the user's
+//! Keeps projects, boards, releases, filters and queries up to date, in small steps so that the user's
 //! changes go out in between.
 
 use std::{
@@ -19,8 +19,8 @@ use crate::{
     jira::{
         JiraClient, JiraError, REQUESTS_AT_ONCE,
         board::{BoardEntry, BoardSetup, SprintEntry},
-        filter::Filter,
-        search::{Found, IDS_PER_REQUEST, Loaded},
+        filter::{Filter, split_order},
+        search::{Found, IDS_PER_REQUEST, Loaded, in_query},
         unless_refused,
     },
     list::{Board, BoardKind, ListId, ListState, Sprint},
@@ -29,7 +29,7 @@ use crate::{
 
 /// How often lists are checked that the user is not looking at.
 pub(super) const HIDDEN_INTERVAL: Duration = Duration::from_secs(10 * 60);
-/// Of a project, filter or release.
+/// Of a project, filter, query or release.
 const MOST_IN_LIST: usize = 5000;
 const MOST_ON_BOARD: usize = 1000;
 
@@ -162,6 +162,8 @@ impl Syncer {
                 // It is not one of the others until it has been opened once.
                 ListId::Board(id) => self.store.board(id)?.is_some(),
                 ListId::Release(id) => self.store.release(id)?.is_some(),
+                // The others only have those that the user has saved.
+                ListId::Query(jql) => !jql.trim().is_empty(),
                 list => others.contains(list),
             };
             if is_known {
@@ -347,6 +349,7 @@ impl Syncer {
             ListId::Filter(id) => {
                 filter_contents(&self.jira, filter.insert(self.jira.filter(id).await?)).await?
             }
+            ListId::Query(jql) => query_contents(&self.jira, jql).await?,
             ListId::Releases(id) => {
                 releases = Some((id, self.jira.releases(id).await?));
                 Contents::default()
@@ -654,6 +657,13 @@ async fn filter_contents(jira: &JiraClient, filter: &Filter) -> Result<Contents,
     let jql = format!("filter = {}", filter.id);
     let order = filter.order().unwrap_or("updated DESC");
     ordered_list(jira, jql, order).await
+}
+
+async fn query_contents(jira: &JiraClient, jql: &str) -> Result<Contents, JiraError> {
+    let (conditions, order) = split_order(jql);
+    let order = order.unwrap_or("updated DESC");
+    let contents = ordered_list(jira, conditions.to_owned(), order).await;
+    contents.map_err(in_query)
 }
 
 async fn ordered_list(jira: &JiraClient, jql: String, order: &str) -> Result<Contents, JiraError> {

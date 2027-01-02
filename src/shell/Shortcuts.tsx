@@ -11,6 +11,7 @@ export const GROUPS: [string, ActionId[]][] = [
     "Everywhere",
     [
       "search",
+      "query",
       "create",
       "inbox",
       "mine",

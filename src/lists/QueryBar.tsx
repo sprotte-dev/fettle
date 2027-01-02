@@ -1,0 +1,122 @@
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
+import { checkQuery } from "../backend";
+import { ACTIONS, isActionKey, useActions } from "../shared/actions";
+import { isComposing } from "../shared/keys";
+import { tip } from "../shared/Tooltip";
+import { findQuery } from "../shared/urls";
+import "./QueryBar.css";
+
+interface Props {
+  /** The query whose issues are on the screen. Empty before the first one. */
+  jql: string;
+  /** What the user is writing. */
+  text: string;
+  onChange: (text: string) => void;
+  /** Why the last sync could not load the issues again. */
+  syncError: string | undefined;
+  /** Called when the user is done with the text field. */
+  onLeave: () => void;
+  /** Missing when there is nothing to save, or the user has changed the text. */
+  onSave: (() => void) | undefined;
+  textField: RefObject<HTMLTextAreaElement | null>;
+}
+
+/** Asks Jira before another query replaces the list, so that the last issues stay after an error. */
+export function QueryBar({ jql, text, onChange, syncError, onLeave, onSave, textField }: Props) {
+  const errorId = useId();
+  const { shell } = useActions();
+  const [refusal, setRefusal] = useState<string>();
+  const [isChecking, setChecking] = useState(false);
+  /** The query that Jira has not answered yet. An answer to any other one comes too late. */
+  const awaited = useRef<string>(undefined);
+  function wait(query: string | undefined) {
+    awaited.current = query;
+    setChecking(query !== undefined);
+  }
+  const error = refusal ?? syncError;
+
+  useEffect(
+    () => () => {
+      awaited.current = undefined;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    if (!jql && shell.isActive()) textField.current?.focus();
+  }, [jql, shell, textField]);
+
+  async function run() {
+    const query = findQuery(text) ?? text.trim();
+    if (!query || awaited.current === query) return;
+    onChange(query);
+    wait(query);
+    const refusal = await checkQuery(query).then(() => undefined, String);
+    if (awaited.current !== query) return;
+    wait(undefined);
+    setRefusal(refusal);
+    if (refusal !== undefined) return;
+    if (query === jql) onLeave();
+    else shell.runQuery(query);
+  }
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (isComposing(event.nativeEvent)) return;
+    const isEnter = event.key === "Enter" && !event.shiftKey;
+    if (!isEnter && !isActionKey(event, "close")) return;
+    event.preventDefault();
+    // Otherwise the window would handle the same key again.
+    event.stopPropagation();
+    if (isEnter) return void run();
+    // When there are no issues, there is no list to take the focus.
+    textField.current?.blur();
+    onLeave();
+  }
+
+  return (
+    <div className="query-bar">
+      <textarea
+        ref={textField}
+        rows={1}
+        aria-label="JQL query"
+        aria-invalid={error !== undefined}
+        aria-describedby={error === undefined ? undefined : errorId}
+        placeholder="project = TEA AND resolved >= -7d ORDER BY resolved"
+        spellCheck={false}
+        value={text}
+        onChange={(event) => {
+          wait(undefined);
+          onChange(event.target.value);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {isChecking ? (
+        <span className="muted" role="status">
+          Asking Jira
+        </span>
+      ) : onSave ? (
+        <button type="button" {...tip(ACTIONS.saveFilter.name, "saveFilter")} onClick={onSave}>
+          Save
+        </button>
+      ) : (
+        ![jql, ""].includes(text.trim()) && (
+          <button type="button" onClick={run}>
+            Run
+          </button>
+        )
+      )}
+      {error !== undefined && (
+        <p id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

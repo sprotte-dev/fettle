@@ -99,6 +99,9 @@ pub enum JiraError {
     TimedOut(#[source] reqwest::Error),
     #[error("This filter was deleted, or it is not shared with you any more.")]
     FilterGone,
+    /// In the words of Jira, which say what is wrong and often where.
+    #[error("{0}")]
+    InvalidQuery(String),
     #[error("Jira did not send a complete list. Try again in a moment.")]
     IncompleteResults,
     #[error("Jira did not confirm the change. Something in between may have answered instead.")]

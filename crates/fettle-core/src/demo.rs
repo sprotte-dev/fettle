@@ -280,6 +280,25 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             "names": {},
         }),
     )?;
+    let finished = "statusCategory = Done ORDER BY updated DESC";
+    let query = ListId::Query(finished.into());
+    store.save_list(
+        &query,
+        &ids(&|details| details.issue.status.category == StatusCategory::Done)[..40],
+    )?;
+    store.save_list_state(&query, &synced)?;
+    store.save_view(
+        None,
+        "Finished lately",
+        &json!({
+            "list": query,
+            "filter": {
+                "text": "", "status": [], "assignee": [], "priority": [], "type": [], "label": [],
+            },
+            "arrangement": { "sort": "jira", "group": "none" },
+            "names": {},
+        }),
+    )?;
     store.save_dashboards(
         "demo",
         &json!([{
@@ -870,7 +889,7 @@ mod tests {
         assert_eq!(releases.len(), 5);
         assert!(releases[..4].iter().all(|release| release.issues.done > 0));
         assert_eq!(releases[4].issues, Default::default());
-        assert_eq!(store.views().unwrap().len(), 1);
+        assert_eq!(store.views().unwrap().len(), 2);
         assert!(store.dashboards().unwrap().is_some());
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();

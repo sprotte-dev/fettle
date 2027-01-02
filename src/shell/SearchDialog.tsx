@@ -13,6 +13,7 @@ import { actionKey, useActions, type Action } from "../shared/actions";
 import { isForTab } from "../shared/keys";
 import { Palette, rowId } from "../shared/Palette";
 import { useSaved } from "../shared/saved";
+import { findQuery } from "../shared/urls";
 import { SHORTEST_QUERY, useJira } from "../shared/useJira";
 import { findKey } from "./jira";
 
@@ -45,11 +46,13 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
   );
 
   const key = findKey(query, projects);
+  const jql = findQuery(query);
   // Nothing contains a whole link.
-  const text = key && query.includes("://") ? key : query.trim();
+  const isOnlyQuery = jql !== undefined && !key;
+  const text = key && query.includes("://") ? key : isOnlyQuery ? "" : query.trim();
   const { value: found, error } = useSaved({
     key: query,
-    read: async () => ({ query, issues: await searchIssues(text) }),
+    read: async () => ({ query, issues: isOnlyQuery ? [] : await searchIssues(text) }),
     isAffected: ({ issues }) => issues.length > 0,
   });
   const jira = useJira(text, findInJira);
@@ -74,17 +77,23 @@ export function SearchDialog({ actions, projects = [], onClose }: Props) {
     // `run` does the same in every render.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [actions, context, query]);
-  const choices = key
-    ? [
-        {
-          id: "key",
-          name: `Open ${key}`,
-          key: undefined,
-          choose: (inTab: boolean) => openFromJira(key, inTab),
-        },
-        ...matches,
-      ]
-    : matches;
+  const choices = [...matches];
+  if (jql) {
+    choices.unshift({
+      id: "query",
+      name: `Search with JQL: ${jql}`,
+      key: undefined,
+      choose: (inTab) => run(() => window.shell.showList({ kind: "query", id: jql }, inTab)),
+    });
+  }
+  if (key) {
+    choices.unshift({
+      id: "key",
+      name: `Open ${key}`,
+      key: undefined,
+      choose: (inTab) => void openFromJira(key, inTab),
+    });
+  }
 
   const saved = error === undefined && shown ? shown.issues : NO_ISSUES;
   const more = useMemo(() => {

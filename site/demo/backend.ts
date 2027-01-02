@@ -123,7 +123,8 @@ const tellAbout = (ids: string[]) =>
   });
 
 function toList(key: string): ListId {
-  const [kind, id] = key.split(":");
+  // A query can contain more colons.
+  const [kind, id] = key.split(/:(.*)/s);
   return (id === undefined ? { kind } : { kind, id }) as ListId;
 }
 
@@ -239,6 +240,25 @@ const search = (query: string, among = issues) => {
     words.every((word) => `${key} ${summary}`.toLowerCase().includes(word)),
   );
 };
+
+const VALUES: Record<string, (issue: Issue) => string | undefined> = {
+  project: ({ project }) => project?.key,
+  type: ({ kind }) => kind?.name,
+  status: ({ status }) => status.name,
+  priority: ({ priority }) => priority?.name,
+};
+
+/** Only knows conditions like `project = KTL AND type = Bug`. */
+function findByQuery(jql: string) {
+  const [found] = jql.split(/\s+ORDER\s+BY\s/i);
+  const conditions = found.split(/\s+AND\s+/i).map((condition) => {
+    const [, field = "", value = ""] = /^\s*(\w+)\s*=\s*"?([^"]+?)"?\s*$/.exec(condition) ?? [];
+    const valueOf = VALUES[field.toLowerCase()];
+    if (!valueOf) throw 'This demo only understands queries like "project = KTL AND type = Bug".';
+    return (issue: Issue) => valueOf(issue)?.toLowerCase() === value.toLowerCase();
+  });
+  return issues.filter((issue) => conditions.every((matches) => matches(issue)));
+}
 
 const findBoard = (list: ListId) =>
   BOARDS.find((board) => list.kind === "board" && board.id === list.id) ?? null;
@@ -468,6 +488,12 @@ function answer(command: string, payload: Payload): unknown {
       return [{ id: "1", name: "Most urgent", isChosen: true }];
     case "find_filters":
       return [];
+    case "check_query": {
+      if (isOffline) throw NEEDS_CONNECTION;
+      const { jql } = payload;
+      lists[listKey({ kind: "query", id: jql })] = findByQuery(jql).map(({ id }) => id);
+      return tellAbout([]);
+    }
     case "list_views":
       return [...savedFilters];
     case "save_view": {
