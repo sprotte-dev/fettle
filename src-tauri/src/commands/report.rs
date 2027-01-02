@@ -177,8 +177,12 @@ pub fn system() -> System {
 /// Of a release such as `6.8.0-45-generic`.
 #[cfg(target_os = "linux")]
 fn kernel_version(release: &str) -> [u32; 3] {
-    let mut numbers = release
-        .split(|letter: char| !letter.is_ascii_digit())
+    let is_version = |letter: char| letter.is_ascii_digit() || letter == '.';
+    // What follows belongs to the distribution.
+    let version = release.split(|letter| !is_version(letter)).next();
+    let mut numbers = version
+        .unwrap_or_default()
+        .split('.')
         .map(|number| number.parse().unwrap_or_default());
     [(); 3].map(|()| numbers.next().unwrap_or_default())
 }
@@ -227,6 +231,7 @@ mod tests {
     fn reads_the_version_of_the_kernel() {
         assert_eq!(kernel_version("6.8.0-45-generic\n"), [6, 8, 0]);
         assert_eq!(kernel_version("7.1-rc2"), [7, 1, 0]);
+        assert_eq!(kernel_version("7.1-2-custom"), [7, 1, 0]);
         assert_eq!(kernel_version(""), [0, 0, 0]);
     }
 
