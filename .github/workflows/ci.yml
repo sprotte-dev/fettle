@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   # Skips checks a pull request cannot affect (inspired by T3 Code's `changes` job).
-  # Pushes to main run everything as a backstop, but the Mac job only after a change to Rust.
+  # Pushes to main run everything as a backstop, but the Mac job only after a change to Rust, and the
+  # job for macOS 15 only after a change to the app.
   # Pull requests only wait for a Mac when they change code that Windows does not compile.
   # Fails open: any diff error or unrecognized file runs all of them.
   changes:
@@ -27,6 +28,7 @@ jobs:
       frontend: ${{ steps.detect.outputs.frontend }}
       rust: ${{ steps.detect.outputs.rust }}
       macos: ${{ steps.detect.outputs.macos }}
+      window: ${{ steps.detect.outputs.window }}
       site: ${{ steps.detect.outputs.site }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,7 +45,7 @@ jobs:
           set -euo pipefail
           if ! files=$(git diff --name-only --no-renames HEAD^1 HEAD) || [[ -z "$files" ]]; then
             echo "Could not resolve changed files; running all checks."
-            printf '%s=true\n' frontend rust macos site >> "$GITHUB_OUTPUT"
+            printf '%s=true\n' frontend rust macos window site >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Changed files:"
@@ -52,6 +54,7 @@ jobs:
           frontend=false
           rust=false
           macos=false
+          window=false
           site=false
           while IFS= read -r file; do
             # The code for macOS. src-tauri/src/lib.rs also has a few lines of it, but changes with
@@ -70,6 +73,7 @@ jobs:
               crates/fettle-core/src/emojis.json|package.json|bun.lock|src-tauri/src/*)
                 frontend=true
                 rust=true
+                window=true
                 ;;
               # The checks of the interface include the demo. The others are not published.
               site/demo/*|site/drawing/*|site/serve.ts)
@@ -86,20 +90,25 @@ jobs:
                 ;;
               src/*|scripts/*|index.html|tsconfig.json|tsconfig.node.json|vite.config.ts|.oxlintrc.json|.oxfmtrc.json)
                 frontend=true
+                window=true
                 ;;
               crates/*|src-tauri/*|Cargo.toml|Cargo.lock)
                 rust=true
+                window=true
                 ;;
               *)
                 frontend=true
                 rust=true
                 macos=true
+                window=true
                 site=true
                 ;;
             esac
           done <<< "$files"
 
-          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            window=$macos
+          else
             frontend=true
             macos=$rust
             rust=true
@@ -109,6 +118,7 @@ jobs:
           echo "frontend=$frontend" | tee -a "$GITHUB_OUTPUT"
           echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
           echo "macos=$macos" | tee -a "$GITHUB_OUTPUT"
+          echo "window=$window" | tee -a "$GITHUB_OUTPUT"
           echo "site=$site" | tee -a "$GITHUB_OUTPUT"
 
   linux:
@@ -209,6 +219,26 @@ jobs:
       - run: cargo test --workspace --locked
       - run: cargo test -p fettle --lib --features measure --locked
       - run: bunx tauri build --debug --no-bundle
+
+  # The oldest macOS that Fettle supports. Its WebKit stays older than the one of every other job, and
+  # only the real window shows what is missing there.
+  # GitHub removes these Macs on 2027-11-29: https://github.com/actions/runner-images/issues/15456
+  macos_15:
+    name: Window on macOS 15
+    needs: changes
+    if: needs.changes.outputs.window == 'true'
+    runs-on: macos-15-intel
+    # A build without a cache takes long on the four cores of GitHub's Macs.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: bun install --frozen-lockfile
+      # Goes through the app and fails when something does not appear. Its times say nothing here.
+      - run: bun run measure
 
   # Nobody gets Fettle for Linux yet. This keeps it running there.
   linux_app:

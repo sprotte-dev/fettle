@@ -26,6 +26,7 @@ export async function measure() {
 
 async function run() {
   await shown(() => find('[aria-selected="true"]') !== null, STARTUP_TIMEOUT);
+  await checkStyles();
 
   const move: number[] = [];
   const open: number[] = [];
@@ -131,6 +132,9 @@ async function run() {
     const card = selectedRow();
     const back = () => press(right ? "ArrowLeft" : "ArrowRight", { shiftKey: true });
     moveCard.push(await time(back, () => selectedRow() === card && selectedColumn() === start));
+    // Until it is saved, the board would open with the card in its old column and then move it, and
+    // the selection with it.
+    await shown(() => find(".card[data-waiting]") === null);
     openProject.push(
       await time(
         () => goTo("Kettles"),
@@ -201,6 +205,28 @@ async function run() {
     return `${action.padEnd(13)} median ${median} ms, slowest ${slowest} ms`;
   });
   return lines.join("\n");
+}
+
+/** Both were broken before, and no other test sees it: they depend on the WebKit and on the build. */
+async function checkStyles() {
+  const root = document.documentElement;
+  const chosen = root.style.colorScheme;
+  const colors = ["light", "dark"].map((scheme) => {
+    root.style.colorScheme = scheme;
+    return getComputedStyle(root).backgroundColor;
+  });
+  root.style.colorScheme = chosen;
+  if (colors[0] === colors[1]) throw new Error("Light and dark have the same colors.");
+
+  press("q");
+  await shown(() => find(".query-bar textarea") !== null);
+  const field = find(".query-bar textarea")!;
+  const height = field.clientHeight;
+  type("project = DEMO AND ".repeat(50), ".query-bar textarea");
+  await shown(() => field.clientHeight > height);
+
+  goTo("My issues");
+  await shown(() => selectedRow() !== undefined);
 }
 
 /** The time between two frames while the list scrolls and syncs change every issue 10 times. */
@@ -278,9 +304,9 @@ function goTo(name: string) {
 }
 
 function type(text: string, selector = ".palette input") {
-  const input = document.querySelector<HTMLInputElement>(selector)!;
+  const input = find(selector)!;
   // React only notices the change through the native setter.
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, text);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
