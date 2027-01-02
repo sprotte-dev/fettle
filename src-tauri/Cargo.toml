@@ -47,6 +47,13 @@ objc2-user-notifications = "0.3"
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The version that Tauri uses.
+gtk = "0.19"
+# For the icon in the tray. Tauri can use it too, but drops the token of a click, and without it, Wayland
+# does not let the window come to the front.
+ksni = { version = "0.3.7", default-features = false, features = ["async-io"] }
+
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 # The version that Tauri uses.

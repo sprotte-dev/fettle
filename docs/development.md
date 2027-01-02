@@ -55,6 +55,10 @@ The data is in `~/.local/share` and `~/.cache`, or where `XDG_DATA_HOME` and `XD
 
 WebKitGTK draws the window in one of two ways, and they differ in details such as what lies on top of what. Check changes to scrolling, dialogs and menus in both: the second one is `WEBKIT_DISABLE_DMABUF_RENDERER=1 bun run demo`, which people use when their graphics driver causes problems.
 
+Closing the window keeps Fettle running if the desktop has a tray (`src-tauri/src/window/linux.rs`). KDE and Ubuntu have one, GNOME on its own does not, and closing the window quits Fettle there. On GNOME, the icon opens its menu with a click and Fettle with a double click. Ctrl+Q always quits.
+
+On Wayland, a window only comes to the front with a token from the desktop. Programs that the user starts from the desktop get one, those from a terminal often do not. When Fettle is already running, the second one hands over its token and ends.
+
 ## Updates
 
 Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config src-tauri/release.conf.json`. The window has no permission for the updater itself.
