@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import type { ProjectChoice, Session } from "../backend";
+import type { ListId, ProjectChoice, Session } from "../backend";
 import { App } from "../shell/App";
 import { moveDay, shortDay, toDay } from "../shared/dates";
 import {
@@ -419,13 +419,79 @@ test("shows nothing of another account that another process has just switched to
   // The window does not know about the switch yet.
   await finishSync({ changed: { lists: [{ kind: "mine" }] } });
   expect(screen.queryByText("Water the plants")).toBeNull();
-  await user.keyboard("{Enter}");
+  await user.click(screen.getByRole("button", { name: "Current sprint" }));
   await screen.findAllByText(OTHER_ACCOUNT);
   expect(screen.queryByText("Water the plants")).toBeNull();
 
   await changeSession({});
   await screen.findAllByText("Water the plants");
   expect(screen.queryByText(OTHER_ACCOUNT)).toBeNull();
+});
+
+test("ignores a sync of another account", async () => {
+  await renderApp();
+  const before = backend.read.length;
+  backend.issues = [issue(9, "Water the plants", "toDo"), ...ISSUES];
+  const error = "Could not reach other.atlassian.net.";
+  const lists: ListId[] = [{ kind: "mine" }];
+  await finishSync({ account: OTHER.account!, changed: { lists } });
+  await finishSync({ account: OTHER.account!, changed: null });
+  await finishSync({ account: OTHER.account!, status: { lastSync: null, error } });
+  expect(screen.queryByText(error)).toBeNull();
+  expect(screen.queryByText("Water the plants")).toBeNull();
+  expect(backend.read).toHaveLength(before);
+
+  await finishSync({ changed: { lists } });
+  await screen.findByText("Water the plants");
+});
+
+test("shows no status of a sync that still works with another account", async () => {
+  await renderApp();
+  const sync = (account: string, error: string) => {
+    const status = { account, lastSync: null, error };
+    return act(() => emit("sync", { account: SESSION.account, status, changed: null }));
+  };
+  await sync(OTHER.account!, "The old login failed.");
+  expect(screen.queryByText("The old login failed.")).toBeNull();
+  await sync(SESSION.account!, "Jira is offline.");
+  await screen.findByText("Jira is offline.");
+});
+
+test("follows a switch by another process while the user is writing", async () => {
+  const user = await renderApp();
+  await user.keyboard("{Enter}");
+  const comment = await screen.findByRole("textbox", { name: "Add a comment" });
+  await user.type(comment, "Only for the old one");
+
+  backend.issues = [issue(9, "Water the plants", "toDo"), ...ISSUES];
+  await changeSession(OTHER);
+  await screen.findByText("Water the plants");
+  expect(screen.queryByRole("textbox", { name: "Add a comment" })).toBeNull();
+  // It stays with the account it was written in.
+  await waitFor(() =>
+    expect(backend.drafts).toEqual({
+      [`${SESSION.account} comment 2`]: expect.objectContaining({ text: "Only for the old one" }),
+    }),
+  );
+});
+
+test("shows the first sync although the window does not know the account yet", async () => {
+  const { account, user: me } = SESSION;
+  backend.session = { ...SESSION, account: null, user: null };
+  backend.issues = [];
+  render(<App />);
+  await waitFor(() => expect(backend.visible).toEqual(["mine"]));
+  const status = { lastSync: null, error: "Could not reach Jira." };
+  await finishSync({ status });
+  await screen.findByText("Could not reach Jira.");
+
+  // The account is saved, but the window has not heard it yet.
+  await finishSync({ account: account!, status: { lastSync: null, error: "Almost there." } });
+  await screen.findByText("Almost there.");
+  backend.issues = ISSUES;
+  await changeSession({ account, user: me });
+  await screen.findAllByRole("option");
+  expect(screen.queryByText("Almost there.")).toBeNull();
 });
 
 test("asks before unsent changes stay behind", async () => {

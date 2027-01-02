@@ -224,7 +224,7 @@ async fn find_media(
             store.save_media_ids(account, issue_id, &found.learned)
         })
     {
-        sync::notify(app, changed);
+        sync::notify(app, account, changed);
     }
     found.attachment
 }
@@ -445,7 +445,7 @@ pub async fn delete_attachment(
     if let Ok(changed) = store.write(&account, |store| {
         store.remove_attachment(&account, &issue_id, &id)
     }) {
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
     }
     if let Some(login) = login {
         // An answer to an earlier request may have brought the file back. Nobody has to wait for that.
@@ -615,7 +615,7 @@ async fn send(
         let changed = store.write(&upload.account, |store| {
             demo::content::attach(store, &cache, &upload.issue_id, &upload.name, &upload.path)
         })?;
-        sync::notify(app, changed);
+        sync::notify(app, &upload.account, changed);
         return Ok(UploadOutcome::Attached);
     }
     let login = background.login_for_account(store, &upload.account)?;
@@ -684,7 +684,7 @@ pub async fn find_attached_picture(
             let changed = store.write(&account, |store| {
                 store.save_media_ids(&account, &issue_id, &learned)
             })?;
-            sync::notify(&app, changed);
+            sync::notify(&app, &account, changed);
         }
     }
     Ok(found.map(|Attachment { id, media_id, .. }| AttachedPicture { id, media_id }))

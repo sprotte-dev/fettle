@@ -102,7 +102,7 @@ pub async fn load_transitions(
     let loaded = login.transitions(&ids, &fields).await;
     let loaded = loaded.map_err(|error| error.to_string())?;
     let changed = store.write(&account, |store| loaded.save(store))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, &account, changed);
     Ok(())
 }
 
@@ -131,7 +131,7 @@ pub async fn load(
     let loaded = login.issue(id).await;
     let loaded = loaded.map_err(|error| error.to_string())?;
     let changed = store.write(login.account(), |store| loaded.save(store))?;
-    sync::notify(app, changed);
+    sync::notify(app, login.account(), changed);
     Ok(())
 }
 
@@ -154,7 +154,7 @@ pub async fn load_tabs(
     let tabs = login.tabs(&details.issue).await;
     if let Some(tabs) = tabs.map_err(|error| error.to_string())? {
         let save = |store: &mut Store| store.save_tabs(login.account(), &details.issue, &tabs);
-        sync::notify(&app, store.write(&account, save)?);
+        sync::notify(&app, &account, store.write(&account, save)?);
     }
     Ok(())
 }
@@ -215,7 +215,7 @@ pub fn keep_issue(
     id: &str,
 ) -> Result<(), String> {
     let changed = store.write(account, |store| store.keep_issue(id))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     Ok(())
 }
 
@@ -229,7 +229,7 @@ pub fn save_issues_in_tabs(
     let changed = store.own(account, |store, account| {
         store.save_issues_in_tabs(account, &ids)
     })?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     Ok(())
 }
 
@@ -257,7 +257,7 @@ pub async fn find_people(
     let Some(details) = store.read(&account, |store| store.issue(&id))? else {
         return Ok(Vec::new());
     };
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let found = login.people(&details.issue.key, &query).await;
     let people = found.map_err(|error| error.to_string())?;
     store.write(&account, |store| {

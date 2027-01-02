@@ -14,3 +14,6 @@ pub mod releases;
 pub mod report;
 pub mod setup;
 pub mod updates;
+
+#[cfg(test)]
+mod tests;

@@ -50,13 +50,15 @@ const functions = () =>
     text,
   }));
 
-/** The commands that reach the saved data, also through other functions. */
-function readers() {
+/** The commands that reach the saved data, the login or Jira, also through other functions. */
+function users() {
   const all = functions();
   const known = new Set<string>();
   for (let count = -1; count < known.size;) {
     count = known.size;
-    const uses = new RegExp(`LocalStore|(?<![\\w.]|fn )(?:${[...known].join("|") || "-"})\\(`);
+    const uses = new RegExp(
+      `LocalStore|(?<!Part::)Background|account::|(?<![\\w.]|fn )(?:${[...known].join("|") || "-"})\\(`,
+    );
     for (const { name, text } of all) if (uses.test(text)) known.add(name);
   }
   return [...offered().keys()].filter((name) => known.has(name));
@@ -112,19 +114,26 @@ test("listens only to events that Rust sends", () => {
   expect(sent).toEqual(expect.arrayContaining(heard));
 });
 
-/** What reaches the saved data without the account that the window shows, and why that is right. */
+/** What does so without the account that the window shows, and why that is right. */
 const WITHOUT_ACCOUNT = new Map([
   ["read_session", "The window learns from it which account is saved."],
   ["check_login", "Counts what stays behind with the saved account, whatever the window shows."],
+  ["check_site", "Nobody is logged in to the site yet."],
+  ["uses_token", "Compares with the login that Fettle has, whatever the window shows."],
+  ["log_in", "Changes the account."],
+  ["log_out", "Changes the account."],
+  ["sync_status", "The answer says which account it is about."],
   ["finish_upload", "The account came with `begin_upload`."],
   ["change_issues", "Only for measurements, which have a database of their own."],
 ]);
 
-test("every command that reaches the saved data names the account", () => {
+test("every command that reaches the saved data, the login or Jira names the account", () => {
   const commands = offered();
-  const all = readers();
+  const all = users();
   // It does so through two other functions.
   expect(all).toContain("open_attachment");
+  // It needs no saved data.
+  expect(all).toContain("show_lists");
   const unnamed = all.filter((name) => !commands.get(name)!.includes("account"));
   expect(unnamed.sort()).toEqual([...WITHOUT_ACCOUNT.keys()].sort());
 });

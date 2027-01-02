@@ -32,8 +32,11 @@ tempfile = { workspace = true, optional = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# Lets tests call commands.
+tauri = { version = "2", features = ["test"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+wiremock = { workspace = true }
 
 # The versions that Tauri uses, for notifications that open an issue.
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -14,6 +14,7 @@ export function useSession() {
     isAffected: ({ local }) => local === "session",
   });
   useEffect(() => {
+    // Whatever account it is about, because this is how the window hears of a switch.
     const listening = onSession(() => announceLocal("session"));
     // It may have changed unnoticed before.
     void listening.then(() => announceLocal("session"));

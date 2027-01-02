@@ -28,6 +28,7 @@ import type {
   ReleaseChange,
   SavedFilter,
   Session,
+  SyncEvent,
   SyncStatus,
   WebLink,
 } from "../../src/backend";
@@ -105,7 +106,11 @@ let dashboards = DASHBOARDS;
 let jiraFilters: FilterChoice[] = [{ id: "1", name: "Most urgent", isChosen: true }];
 let statusOrder: KnownStatus[] | null = null;
 let unfinished: unknown = null;
-let status: SyncStatus = { lastSync: new Date().toISOString(), error: null };
+let status: SyncStatus = {
+  account: SESSION.account,
+  lastSync: new Date().toISOString(),
+  error: null,
+};
 let waiting = 0;
 let rejected: RejectedChange[] = [];
 let isOffline = false;
@@ -146,14 +151,14 @@ function change(id: string, update: Partial<IssueDetails>) {
   issues = issues.map((issue) => (issue.id === id ? { ...issue, ...update } : issue));
 }
 
+const tell = (changed: SyncEvent["changed"]) =>
+  emit("sync", { account: SESSION.account, status, changed } satisfies SyncEvent);
+
 const tellAbout = (ids: string[]) =>
-  emit("sync", {
-    status,
-    changed: {
-      issues: ids,
-      lists: [{ kind: "mine" }, ...Object.keys(lists).map(toList)],
-      projects: false,
-    },
+  tell({
+    issues: ids,
+    lists: [{ kind: "mine" }, ...Object.keys(lists).map(toList)],
+    projects: false,
   });
 
 function toList(key: string): ListId {
@@ -197,7 +202,7 @@ function send() {
   setTimeout(() => {
     if (isOffline || waiting === 0) return;
     waiting = 0;
-    status = { lastSync: new Date().toISOString(), error: null };
+    status = { ...status, lastSync: new Date().toISOString(), error: null };
     const sent = issues.filter(({ comments }) => comments.some(({ isWaiting }) => isWaiting));
     issues = issues.map((issue) => ({
       ...issue,
@@ -403,10 +408,7 @@ const optionsOf = (fieldId: string) =>
     : COMPONENT_OPTIONS;
 
 const tellAboutReleases = () =>
-  emit("sync", {
-    status,
-    changed: { issues: [], lists: Object.keys(lists).map(toList), projects: true },
-  });
+  tell({ issues: [], lists: Object.keys(lists).map(toList), projects: true });
 
 const NEW_FIELDS: CreateField[] = [
   "summary",
@@ -487,10 +489,7 @@ function answer(command: string, payload: Payload): unknown {
         id,
         payload.ids.includes(event.id) ? { ...event, isRead: payload.isRead } : event,
       ]);
-      return emit("sync", {
-        status,
-        changed: { issues: [], lists: [{ kind: "inbox" }], projects: false },
-      });
+      return tell({ issues: [], lists: [{ kind: "inbox" }], projects: false });
     case "read_dashboards":
       return dashboards;
     case "save_dashboards":
@@ -549,14 +548,14 @@ function answer(command: string, payload: Payload): unknown {
     case "choose_project":
       if (payload.isChosen) chosen.add(id);
       else chosen.delete(id);
-      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
+      return tell({ issues: [], lists: [], projects: true });
     case "list_fields":
       return listFields;
     case "choose_field":
       listFields = listFields.map((field) =>
         field.id === id ? { ...field, isChosen: payload.isChosen } : field,
       );
-      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
+      return tell({ issues: [], lists: [], projects: true });
     case "list_filters":
       return jiraFilters;
     case "find_filters":
@@ -565,7 +564,7 @@ function answer(command: string, payload: Payload): unknown {
       jiraFilters = jiraFilters.map((filter) =>
         filter.id === id ? { ...filter, isChosen: payload.isChosen } : filter,
       );
-      return emit("sync", { status, changed: { issues: [], lists: [], projects: true } });
+      return tell({ issues: [], lists: [], projects: true });
     case "check_query": {
       if (isOffline) throw NEEDS_CONNECTION;
       const { jql } = payload;

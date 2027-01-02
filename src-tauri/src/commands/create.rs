@@ -49,7 +49,7 @@ pub async fn load_create_types(
             .read(&account, |store| store.create_types(&project_id))?
             .unwrap_or_default());
     }
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let types = login.create_types(&project_id).await;
     let types = types.map_err(|error| error.to_string())?;
     store.write(&account, |store| {
@@ -82,7 +82,7 @@ pub async fn load_create_form(
         let form = store.read(&account, |store| store.create_form(&project_id, &type_id))?;
         return Ok(without_options(form.unwrap_or_default()));
     }
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let form = login.create_form(&project_id, &type_id).await;
     let form = form.map_err(|error| error.to_string())?;
     store.write(&account, |store| {
@@ -130,7 +130,7 @@ pub async fn find_people_in_project(
     if is_demo() {
         return Ok(Vec::new());
     }
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let found = login.people_of_project(&project.key, &query).await;
     let people = found.map_err(|error| error.to_string())?;
     store.write(&account, |store| {
@@ -173,7 +173,7 @@ pub async fn find_options_for_new(
     if is_demo() {
         return saved();
     }
-    let login = background.login()?;
+    let login = background.login_for_account(&store, &account)?;
     let found = login.find_options(&project_id, &field, &query).await;
     let Some(options) = found.map_err(|error| error.to_string())? else {
         return saved();
@@ -215,7 +215,7 @@ pub async fn create_issue(
     #[cfg(debug_assertions)]
     if is_demo() {
         let (creation, changed) = store.write(&account, |store| demo::create(store, issue))?;
-        sync::notify(&app, changed);
+        sync::notify(&app, &account, changed);
         return Ok(creation);
     }
     let login = background.login_for_account(&store, &account)?;
@@ -277,7 +277,7 @@ fn finish(
     // Even if saving fails, the user has to know what became of the issue. The attempt stays then,
     // until the window says that it is over.
     if let Ok(changed) = store.own(account, |store, _| answer.save(store)) {
-        sync::notify(app, changed);
+        sync::notify(app, account, changed);
     }
     let creation = answer.into_creation();
     if matches!(creation, Creation::Created { .. }) {

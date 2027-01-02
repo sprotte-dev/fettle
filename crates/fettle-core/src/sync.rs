@@ -45,6 +45,9 @@ pub enum SyncError {
     Store(#[from] StoreError),
 }
 
+/// Gets the account that the change is about.
+type Tell = dyn Fn(&str, Changed) + Send + Sync;
+
 /// Keeps the saved issues in step with Jira, in both directions.
 pub struct Syncer {
     jira: JiraClient,
@@ -54,7 +57,7 @@ pub struct Syncer {
     store: Store,
     changed: Changed,
     /// Hears what is different while more changes still have to be sent.
-    on_progress: Option<Box<dyn Fn(Changed) + Send + Sync>>,
+    on_progress: Option<Box<Tell>>,
     alerts: Vec<Alert>,
     lists: Lists,
     /// Issues whose changes have failed, and when they can be tried again. A restart forgets it.
@@ -149,6 +152,12 @@ impl Syncer {
         })
     }
 
+    /// Whose data is saved, as far as this sync knows. Everything in `take_changed` is about this
+    /// account. `None` before the first sync.
+    pub fn saved_account(&self) -> Option<&str> {
+        self.saved_account.as_deref()
+    }
+
     /// When the first of the changes that did not get through can be tried again.
     pub fn next_attempt(&self) -> Option<time::Instant> {
         self.held.values().min().map(|until| until.into_std())
@@ -166,8 +175,8 @@ impl Syncer {
     }
 
     /// Sending many changes takes minutes. With this, the window does not have to wait for the last
-    /// one. What it has heard is not in `take_changed` any more.
-    pub fn on_progress(&mut self, tell: impl Fn(Changed) + Send + Sync + 'static) {
+    /// one. What it has heard, with the account it is about, is not in `take_changed` any more.
+    pub fn on_progress(&mut self, tell: impl Fn(&str, Changed) + Send + Sync + 'static) {
         self.on_progress = Some(Box::new(tell));
     }
 

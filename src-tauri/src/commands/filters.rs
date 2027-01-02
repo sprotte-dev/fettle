@@ -21,7 +21,10 @@ pub async fn find_filters(
     if is_demo() {
         return Ok(Vec::new());
     }
-    let found = background.login()?.find_filters(&query).await;
+    let found = background
+        .login_for_account(&store, &account)?
+        .find_filters(&query)
+        .await;
     let found = found.map_err(|error| error.to_string())?;
     store.read(&account, |store| store.show_found_filters(found))
 }
@@ -37,7 +40,7 @@ pub fn choose_filter(
     is_chosen: bool,
 ) -> Result<(), String> {
     let changed = store.write(account, |store| store.choose_filter(id, name, is_chosen))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     background.lists_chosen();
     Ok(())
 }
@@ -56,10 +59,13 @@ pub async fn check_query(
         let error = "The demo has no Jira that could answer another query.";
         return saved.state.synced.map(|_| ()).ok_or(error.to_owned());
     }
-    let checked = background.login()?.check_query(&jql).await;
+    let checked = background
+        .login_for_account(&store, &account)?
+        .check_query(&jql)
+        .await;
     checked.map_err(|error| error.to_string())?;
     // Whoever asks the same again wants to see what is new.
-    if background.is_visible(&list) {
+    if background.is_visible(&account, &list) {
         background.compare_lists();
     }
     Ok(())
@@ -81,7 +87,7 @@ pub fn save_view(
     view: Value,
 ) -> Result<i64, String> {
     let (id, changed) = store.write(account, |store| store.save_view(id, name, &view))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     Ok(id)
 }
 
@@ -93,7 +99,7 @@ pub fn delete_view(
     id: i64,
 ) -> Result<(), String> {
     let changed = store.write(account, |store| store.delete_view(id))?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     Ok(())
 }
 

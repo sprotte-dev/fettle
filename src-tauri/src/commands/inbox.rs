@@ -19,7 +19,7 @@ pub fn mark_events(
     let changed = store.write(account, |store| {
         store.mark_events_for(account, &ids, is_read)
     })?;
-    sync::notify(&app, changed);
+    sync::notify(&app, account, changed);
     if is_read {
         notifications::remove(account, &ids);
     }

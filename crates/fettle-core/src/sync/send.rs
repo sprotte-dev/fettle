@@ -136,7 +136,7 @@ impl Syncer {
                 && is_saved_account
                 && !self.changed.is_empty()
             {
-                tell(mem::take(&mut self.changed));
+                tell(account, mem::take(&mut self.changed));
             }
             let result = match &change.edit {
                 Edit::Comment(comment) => self.send_comment(&change, comment, user_id).await,
