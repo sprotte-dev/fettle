@@ -76,6 +76,9 @@ fn database() -> PathBuf {
 
 #[cfg(not(feature = "measure"))]
 fn open_store() -> Result<Store, StoreError> {
+    // Another user could read everything in a folder that is theirs.
+    #[cfg(target_os = "linux")]
+    fettle_core::app::protect_folders()?;
     Store::open(&database())
 }
 
@@ -108,19 +111,45 @@ fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
     is_app || dev_url.is_some_and(|dev_url| dev_url.origin() == url.origin())
 }
 
+/// The ID of the app as a name on D-Bus, where Linux finds out whether Fettle is already running. No
+/// part of it may start with a digit there, unlike the ID of a worktree, and Fettle would not start.
+#[cfg(any(test, all(not(target_os = "macos"), not(feature = "measure"))))]
+fn bus_name(id: &str) -> String {
+    let parts = id.split('.').map(|part| {
+        let mark = if part.starts_with(|letter: char| letter.is_ascii_digit()) {
+            "_"
+        } else {
+            ""
+        };
+        format!("{mark}{part}")
+    });
+    parts.collect::<Vec<_>>().join(".")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     if cfg!(not(feature = "measure")) {
-        report::start_log();
+        // Before the web view creates them. If it fails, `open_store` says why, and another user
+        // could read the log.
+        #[cfg(target_os = "linux")]
+        let is_private = fettle_core::app::protect_folders().is_ok();
+        #[cfg(not(target_os = "linux"))]
+        let is_private = true;
+        if is_private {
+            report::start_log();
+        }
     }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = mac_menu::add(builder);
     // macOS does this itself. It has to be the first plugin.
-    #[cfg(all(windows, not(feature = "measure")))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-        window::show(app);
-    }));
+    #[cfg(all(not(target_os = "macos"), not(feature = "measure")))]
+    let builder = builder.plugin(
+        tauri_plugin_single_instance::Builder::new()
+            .callback(|app, _, _| window::show(app))
+            .dbus_id(bus_name(fettle_core::app::ID))
+            .build(),
+    );
     let mut context = tauri::generate_context!();
     // Two versions with the same data are the same app, however they were built.
     context.config_mut().identifier = fettle_core::app::ID.into();
@@ -294,7 +323,7 @@ pub fn run() {
         .expect("error while building tauri application");
     #[cfg(feature = "measure")]
     measure::run(app);
-    #[cfg(all(not(feature = "measure"), windows))]
+    #[cfg(all(not(feature = "measure"), not(target_os = "macos")))]
     app.run(|_, event| {
         // A click on one that is left could not open anything.
         if let tauri::RunEvent::Exit = event {
@@ -323,6 +352,14 @@ mod tests {
         let result = store.with(|_| -> Result<(), _> { panic!("a query fails") });
         assert_eq!(result, Err(UNEXPECTED.to_owned()));
         assert_eq!(store.with(|store| store.last_sync()), Ok(None));
+    }
+
+    #[test]
+    fn a_worktree_has_a_valid_name_on_the_bus() {
+        let id = "dev.sprotte.fettle.dev";
+        assert_eq!(bus_name(id), id);
+        assert_eq!(bus_name(&format!("{id}.a1")), format!("{id}.a1"));
+        assert_eq!(bus_name(&format!("{id}.1a")), format!("{id}._1a"));
     }
 
     #[test]

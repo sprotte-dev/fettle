@@ -20,8 +20,8 @@ React UI  ->  Tauri commands  ->  fettle-core (Rust)  ->  SQLite
 
 - **Rust** owns Jira requests, SQLite, sync and the offline queue.
 - **TypeScript** only handles display and keyboard control. All backend calls go through one small interface (for example `listIssues()`, `updateStatus()`).
-- **The Jira login** (site, email and API token) lives in one item of the macOS Keychain or the Windows Credential Manager (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
-- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`, on Windows `%LOCALAPPDATA%\dev.sprotte.fettle\fettle.db`.
+- **The Jira login** (site, email and API token) lives in one item of the macOS Keychain, the Windows Credential Manager or the keyring of a Linux desktop (service `dev.sprotte.fettle`, versions in development use their own). The token never reaches the UI, the database, logs or git.
+- **The database** is `~/Library/Application Support/dev.sprotte.fettle/fettle.db`, on Windows `%LOCALAPPDATA%\dev.sprotte.fettle\fettle.db` and on Linux `~/.local/share/dev.sprotte.fettle/fettle.db`.
 
 Planned layout (a Cargo workspace):
 
@@ -394,7 +394,7 @@ The workflow builds with `FETTLE_APP_ID=dev.sprotte.fettle`, like `scripts/insta
 
 ## Windows
 
-Same codebase, in three steps. Code for only one of them lives in files named `mac.rs` or `windows.rs`, and in `mac_menu.rs`. Don't build Mac paths or key names into new features.
+Same codebase, in three steps. Code for only one system lives in files named `mac.rs`, `windows.rs` or `linux.rs`, and in `mac_menu.rs`. Don't build Mac paths or key names into new features.
 
 **It runs**
 
@@ -448,11 +448,35 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 
 **Done when:** all tests pass on both systems, and the "Done when" checks of steps 1 to 5 also pass on Windows.
 
+## Linux
+
+The same three steps as for Windows. The second and the third one start after the first release in the Microsoft Store.
+
+**It runs**
+
+- [x] Store the Jira login in the keyring of the desktop (Secret Service)
+- [x] Keep the database and files where the XDG Base Directory Specification puts them
+- [x] Start only once, and use Ctrl, the title bar and the words of the system
+- [x] Build and test on Linux with GitHub Actions
+- Until the next step, closing the window quits Fettle, and there are no notifications.
+
+**It feels right**
+
+- [ ] Keep running in the tray after the window is closed. Tauri only reports clicks on the icon with its feature `linux-ksni`. GNOME shows no tray without an extension, so a second start has to bring the window back.
+- [ ] Notifications that open an issue, and the number of unread issues where the desktop can show it
+- [ ] Open Fettle after the login to the computer
+- [ ] The scroll bar of a list shines through dialogs on top of it
+- [ ] Check layout, rich text, scrolling and the 50 ms target on real PCs, at least with GNOME and KDE, because Linux renders with WebKitGTK. Attached PDF files open on Ubuntu 24.04, but not every distribution may include the viewer.
+
+**It ships**
+
+- [ ] An AppImage with updates, built on an old distribution so that it also runs there
+- [ ] README, website and privacy policy
+
 ## Not planned
 
 - OAuth: it needs a small backend to protect the client secret, the admins of a site see it as a connected app and can block it, and all users would share one request limit
 - Managing Jira: workflows, boards, permissions
-- Linux
 
 ## Jira details to remember
 
@@ -584,3 +608,4 @@ The installer (`Fettle-Setup.exe`) and its updates work, but nobody gets them. T
 | 2027-01-01 | Attachments are deleted in Jira at once instead of through the queue, like uploads | Nobody can bring the file back, so the answer has to come while the user is looking |
 | 2027-01-01 | An unfinished text refers to a new picture by the name of its file, which is unique, and Fettle looks for that name in Jira | This also works after a restart or a lost answer, without a second upload and without another queue |
 | 2027-01-01 | New pictures do not go into the texts of service projects, also when Fettle does not know whether it is one | Nobody has checked what customers would see |
+| 2027-01-02 | Fettle also runs on Linux, which was not planned before. It is not released there yet. | Windows has already separated the code of the systems, and the shared code can then be built and tested without a Mac |

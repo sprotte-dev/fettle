@@ -3,10 +3,10 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { applyAppearance } from "./setup/appearance";
 import { logAllErrors } from "./shared/errors";
-import { IS_WINDOWS } from "./shared/system";
+import { IS_MAC, SYSTEM } from "./shared/system";
 import { App } from "./shell/App";
 
-if (IS_WINDOWS) document.documentElement.dataset.system = "windows";
+if (!IS_MAC) document.documentElement.dataset.system = SYSTEM;
 applyAppearance();
 logAllErrors();
 

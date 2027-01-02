@@ -43,6 +43,16 @@ The installer comes from Tauri's template for NSIS. It needs no administrator an
 
 Windows only installs a package with a signature. To try one without the Store, sign it with a certificate of your own for the `publisher` in `scripts/pack-msix.js` that this PC trusts, and use `--dev`, which gives the package a name of its own. Build Fettle without `FETTLE_APP_ID` for that, because this ID decides which login it uses.
 
+## Linux
+
+Nobody gets Fettle for Linux yet, but it builds and runs there, and CI keeps it that way. Besides Rust and Bun, it needs `build-essential`, `pkg-config`, `libwebkit2gtk-4.1-dev` and `lsof` (the names on Debian and Ubuntu). Then `bun run app` and `bun run demo` work as on the Mac. `fettle-core` and `fettle-cli` need none of these libraries:
+
+```sh
+cargo test -p fettle-core -p fettle-cli
+```
+
+The data is in `~/.local/share` and `~/.cache`, or where `XDG_DATA_HOME` and `XDG_CACHE_HOME` say. Only the user can read it. The login needs a desktop with a keyring, such as GNOME Keyring or KWallet. Without one, set `FETTLE_SITE`, `FETTLE_EMAIL` and `FETTLE_TOKEN`. What is missing is in the [plan](../PLAN.md#linux).
+
 ## Updates
 
 Fettle finds new versions through `latest.json` of the latest release on GitHub (`src-tauri/src/commands/updates.rs`, `src/setup/updates.ts`). It only looks when `plugins.updater.pubkey` has a key. `tauri.conf.json` has none, so versions in development and self-built ones never look. Only the build of a release adds the key, with `--config src-tauri/release.conf.json`. The window has no permission for the updater itself.

@@ -1,8 +1,6 @@
 // The only place that knows how keys are called and which modifier the system uses.
 
-import { IS_WINDOWS } from "./system";
-
-const IS_MAC = !IS_WINDOWS;
+import { IS_MAC } from "./system";
 
 /** Whoever is in one of these is writing. */
 export const TEXT_FIELDS = "input, textarea, select, [role=textbox]";

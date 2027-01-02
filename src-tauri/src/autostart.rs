@@ -6,12 +6,14 @@ use tauri::AppHandle;
 
 #[cfg_attr(target_os = "macos", path = "autostart/mac.rs")]
 #[cfg_attr(windows, path = "autostart/windows.rs")]
+#[cfg_attr(target_os = "linux", path = "autostart/linux.rs")]
 mod system;
 
 pub use system::was_used;
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(target_os = "linux", expect(dead_code, reason = "not there yet"))]
 pub enum Autostart {
     On,
     Off,

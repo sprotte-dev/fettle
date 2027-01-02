@@ -19,7 +19,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Check your Jira login and save it in the macOS Keychain or the Windows Credential Manager
+    /// Check your Jira login and save it in the macOS Keychain, the Windows Credential Manager or the
+    /// keyring of a Linux desktop
     Login,
     /// Load your issues and the current sprint from Jira and save them on this computer
     Fetch,
@@ -44,6 +45,8 @@ async fn main() -> ExitCode {
 }
 
 async fn run(command: Command) -> Result<(), Box<dyn Error>> {
+    #[cfg(target_os = "linux")]
+    app::protect_folders()?;
     match command {
         Command::Login => login().await,
         Command::Fetch => fetch().await,

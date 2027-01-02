@@ -40,7 +40,7 @@ mod system {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod system {
     use keyring::Entry;
     pub use keyring::Error;
@@ -48,7 +48,12 @@ mod system {
     use super::ACCOUNT;
     use crate::app;
 
-    pub const NAME: &str = "Windows Credential Manager";
+    pub const NAME: &str = if cfg!(windows) {
+        "Windows Credential Manager"
+    } else {
+        // Not every desktop has one.
+        "system keyring, such as GNOME Keyring or KWallet,"
+    };
 
     fn entry() -> Result<Entry, Error> {
         Entry::new(app::ID, ACCOUNT)
@@ -58,7 +63,7 @@ mod system {
         matches!(error, Error::NoEntry)
     }
 
-    /// Windows only gives a text.
+    /// Both systems only give a text.
     pub fn code(_: &Error) -> Option<i64> {
         None
     }
@@ -109,7 +114,7 @@ pub trait Vault {
     fn clear(&self) -> Result<(), CredentialsError>;
 }
 
-/// The macOS Keychain or, on Windows, the Credential Manager.
+/// The macOS Keychain, the Credential Manager of Windows or the Secret Service of a Linux desktop.
 pub struct Keychain;
 
 impl Vault for Keychain {

@@ -43,9 +43,12 @@ objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
 objc2-service-management = "0.3"
 objc2-user-notifications = "0.3"
 
+# A Mac does this itself.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(windows)'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-single-instance = "2"
 # The version that Tauri uses.
 windows = { version = "0.62", features = [
     "ApplicationModel",
