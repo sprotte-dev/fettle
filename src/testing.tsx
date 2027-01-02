@@ -149,6 +149,8 @@ const freshBackend = () => ({
   /** The issues of every list except "My issues", by `listKey`. */
   lists: {} as Record<string, string[]>,
   states: {} as Record<string, ListState>,
+  /** Runs before a list is read, which waits for a promise. */
+  onReadList: (): unknown => undefined,
   inbox: [] as InboxItem[],
   /** Runs before the inbox is read, which waits for a promise. */
   onReadInbox: (): unknown => undefined,
@@ -175,6 +177,8 @@ const freshBackend = () => ({
   /** What a search for filters in Jira finds, or why it fails. */
   foundFilters: [] as FilterChoice[] | Error,
   savedFilters: [] as SavedFilter[],
+  /** What Jira says about a query, which waits for a promise. */
+  onCheckQuery: (_jql: string): unknown => undefined,
   lastFilterId: 0,
   /** Saved by the account in `SESSION`. */
   dashboards: null as Dashboard[] | null,
@@ -319,7 +323,7 @@ function readList(list: ListId, issues: Issue[]) {
   const state = backend.states[key] ?? { ...SYNCED, synced: backend.status.lastSync };
   if (list.kind === "mine") return { issues: issues.filter(({ isMine }) => isMine), state };
   const ids = backend.lists[key] ?? [];
-  if (list.kind === "board" || list.kind === "filter" || list.kind === "recent") {
+  if (["board", "filter", "query", "recent"].includes(list.kind)) {
     const byId = new Map(issues.map((issue) => [issue.id, issue]));
     return { issues: ids.flatMap((id) => byId.get(id) ?? []), state };
   }
@@ -777,6 +781,7 @@ async function answer(command: string, payload: Payload) {
   }
   switch (command) {
     case "read_list":
+      await backend.onReadList();
       return readList(list, issues);
     case "list_states": {
       const chosen = backend.projects.filter(({ isChosen }) => isChosen);
@@ -787,7 +792,8 @@ async function answer(command: string, payload: Payload) {
       ];
       const synced = Object.fromEntries(keys.map((key) => [key, SYNCED]));
       return Object.entries({ ...synced, ...backend.states }).map(([key, state]) => {
-        const [kind, id] = key.split(":");
+        // A query can contain more colons.
+        const [kind, id] = key.split(/:(.*)/s);
         return [id === undefined ? { kind } : { kind, id }, state];
       });
     }
@@ -832,6 +838,9 @@ async function answer(command: string, payload: Payload) {
     case "find_filters":
       if (backend.foundFilters instanceof Error) throw backend.foundFilters.message;
       return backend.foundFilters;
+    case "check_query":
+      await backend.onCheckQuery(payload.jql);
+      return;
     case "choose_filter": {
       const others = backend.jiraFilters.filter((filter) => filter.id !== id);
       const filter = { id, name: payload.name, isChosen: payload.isChosen };

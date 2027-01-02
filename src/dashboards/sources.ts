@@ -26,7 +26,7 @@ export function findSource(source: Source, sources: Sources): SourceInfo | undef
     if (!savedFilter) return;
     const { list } = savedFilter.view;
     const name = titleOf(list, projects, jiraFilters);
-    const kind = name === undefined ? undefined : `Filter on ${name}`;
+    const kind = name === undefined || list.kind === "query" ? name : `Filter on ${name}`;
     return { source, list, savedFilter, title: savedFilter.name, kind };
   }
   const title = titleOf(source, projects, jiraFilters);

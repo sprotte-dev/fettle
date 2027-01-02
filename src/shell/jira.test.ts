@@ -36,3 +36,9 @@ test("keeps issue keys around bare links and prefers keys in the link itself", (
   expect(findKey(`TEA-12 ${site}/browse/POT-7`, [TEA])).toBe("POT-7");
   expect(findKey(`utf-8 ${site}`, [TEA])).toBeUndefined();
 });
+
+test("a link to a search leads to no issue of its query", () => {
+  const site = "https://team-2.atlassian.net";
+  expect(findKey(`${site}/issues/?jql=key%20in%20(TEA-12)`, [TEA])).toBeUndefined();
+  expect(findKey(`${site}/browse/TEA-7?jql=key%20in%20(TEA-12)`, [TEA])).toBe("TEA-7");
+});

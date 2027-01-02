@@ -291,6 +291,7 @@ pub fn run() {
             filters::list_filters,
             filters::find_filters,
             filters::choose_filter,
+            filters::check_query,
             filters::list_views,
             filters::save_view,
             filters::delete_view,

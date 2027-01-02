@@ -8,6 +8,7 @@ import {
   isSamePlace,
   MINE,
   replace,
+  rewrite,
   startAt,
   withoutIssue,
   type History,
@@ -150,6 +151,12 @@ export function cleanTabs(tabs: Tabs, settle: (route: Route) => Route): Tabs {
   });
   return all.every((tab, index) => tab === tabs.all[index]) ? tabs : { ...tabs, all };
 }
+
+/** Changes what the tabs show and have shown, see `rewrite`. */
+export const changeRoutes = (tabs: Tabs, change: (route: Route) => Route): Tabs => ({
+  ...tabs,
+  all: tabs.all.map((tab) => ({ ...tab, history: rewrite(tab.history, change) })),
+});
 
 /** Opens another tab behind the current one. */
 export const addTab = ({ all, nextId: id, ...tabs }: Tabs, route: Route): Tabs => ({

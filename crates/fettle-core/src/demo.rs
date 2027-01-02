@@ -267,7 +267,7 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
             ..Default::default()
         },
     )?;
-    let view = store.save_view(
+    let (view, _) = store.save_view(
         None,
         "Kettles in progress",
         &json!({
@@ -277,6 +277,25 @@ fn fill(store: &mut Store) -> Result<(), StoreError> {
                 "priority": [], "type": [], "label": [],
             },
             "arrangement": { "sort": "priority", "group": "assignee" },
+            "names": {},
+        }),
+    )?;
+    let finished = "statusCategory = Done ORDER BY updated DESC";
+    let query = ListId::Query(finished.into());
+    store.save_list(
+        &query,
+        &ids(&|details| details.issue.status.category == StatusCategory::Done)[..40],
+    )?;
+    store.save_list_state(&query, &synced)?;
+    store.save_view(
+        None,
+        "Finished lately",
+        &json!({
+            "list": query,
+            "filter": {
+                "text": "", "status": [], "assignee": [], "priority": [], "type": [], "label": [],
+            },
+            "arrangement": { "sort": "jira", "group": "none" },
             "names": {},
         }),
     )?;
@@ -870,8 +889,16 @@ mod tests {
         assert_eq!(releases.len(), 5);
         assert!(releases[..4].iter().all(|release| release.issues.done > 0));
         assert_eq!(releases[4].issues, Default::default());
-        assert_eq!(store.views().unwrap().len(), 1);
-        assert!(store.dashboards().unwrap().is_some());
+        assert_eq!(store.views().unwrap().len(), 2);
+        let dashboards = store.dashboards().unwrap().unwrap();
+        let kettles = &dashboards[0]["columns"][0][1]["source"]["id"];
+        assert!(
+            store
+                .views()
+                .unwrap()
+                .iter()
+                .any(|view| *kettles == view.id)
+        );
         assert_eq!(store.issue("3").unwrap().unwrap().details_from, None);
         let changes = store.changes().unwrap();
         assert_eq!((changes.waiting, changes.rejected.len()), (2, 1));

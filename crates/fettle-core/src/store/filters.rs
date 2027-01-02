@@ -2,12 +2,12 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{
     Changed, Store, StoreError, json,
-    lists::{account, remove_unused_lists},
+    lists::{account, remove_unused_issues, remove_unused_lists, remove_unused_queries},
     read_json, save_setting, setting,
 };
 use crate::{
@@ -126,13 +126,13 @@ impl Store {
         Ok(views)
     }
 
-    /// Saves a new filter, or replaces the one with this ID. Returns its ID.
+    /// Saves a new filter, or replaces the one with this ID. Returns its ID and what had to leave.
     pub fn save_view(
         &mut self,
         id: Option<i64>,
         name: &str,
         view: &Value,
-    ) -> Result<i64, StoreError> {
+    ) -> Result<(i64, Changed), StoreError> {
         let transaction = self.write()?;
         let account = account(&transaction)?;
         let saved = match id {
@@ -151,16 +151,21 @@ impl Store {
                 |row| row.get(0),
             )?,
         };
+        let changed = forget_queries(&transaction, &account)?;
         transaction.commit()?;
-        Ok(saved)
+        Ok((saved, changed))
     }
 
-    pub fn delete_view(&self, id: i64) -> Result<(), StoreError> {
-        self.db.execute(
-            "DELETE FROM views WHERE id = ?1 AND account = (SELECT account FROM sync)",
-            [id],
+    pub fn delete_view(&mut self, id: i64) -> Result<Changed, StoreError> {
+        let transaction = self.write()?;
+        let account = account(&transaction)?;
+        transaction.execute(
+            "DELETE FROM views WHERE id = ?1 AND account = ?2",
+            params![id, account],
         )?;
-        Ok(())
+        let changed = forget_queries(&transaction, &account)?;
+        transaction.commit()?;
+        Ok(changed)
     }
 
     /// Every dashboard of the user. Only the window reads what is in there.
@@ -173,4 +178,17 @@ impl Store {
     pub fn save_dashboards(&self, account: &str, dashboards: &Value) -> Result<(), StoreError> {
         save_setting(&self.db, account, DASHBOARDS, dashboards)
     }
+}
+
+/// One that is not saved any more can be one too many.
+fn forget_queries(db: &Connection, account: &str) -> Result<Changed, StoreError> {
+    let lists = remove_unused_queries(db, account)?;
+    if lists.is_empty() {
+        return Ok(Changed::default());
+    }
+    Ok(Changed {
+        issues: remove_unused_issues(db, account)?,
+        lists,
+        ..Default::default()
+    })
 }

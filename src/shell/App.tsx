@@ -36,6 +36,7 @@ import {
   type ListId,
   type NewVersion,
   type ProjectChoice,
+  type SavedFilter,
   type Session,
 } from "../backend";
 import { BoardPage } from "../board/BoardPage";
@@ -143,6 +144,7 @@ import { TabBar } from "./TabBar";
 import {
   addTab,
   alone,
+  changeRoutes,
   cleanTabs,
   closeTab,
   groupOf,
@@ -197,6 +199,16 @@ const TABS = "tabs";
 const startOf = (id: string | null | undefined): Route => ({
   place: id ? { kind: "dashboard", id } : MINE,
 });
+
+/** Another list, filter or visit is another page. */
+const visitKey = ({ place, filterId, visit }: Route) =>
+  [place && listKey(place), filterId, visit].join(" ");
+
+/** A list that the filter was saved for before does not belong to it any more. */
+const withoutOldFilter = (route: Route, { id, view }: SavedFilter): Route =>
+  route.filterId === id && route.place && listKey(route.place) !== listKey(view.list)
+    ? { ...route, filterId: undefined }
+    : route;
 
 const NOTICE_TIME = 4000;
 /** By then, the first list is on the screen. */
@@ -435,7 +447,7 @@ function Window({ savers, session, isNew }: Props) {
   const [actionsOf] = useState(() => {
     const openFilter = (task: FilterTask) => setFilterTask((current) => current ?? task);
     const toggle = (dialog: Dialog) => setDialog((open) => (open === dialog ? undefined : dialog));
-    /** Every visit to a saved filter gets another number. */
+    /** Every visit to a saved filter or a query gets another number. */
     let visits = 0;
     /** The same for all tabs. */
     const common = {
@@ -503,12 +515,10 @@ function Window({ savers, session, isNew }: Props) {
     } satisfies Partial<Shell>;
 
     function actionsFor(id: number) {
+      const visitHere = (next: (route: Route) => Route) =>
+        changeTabs((tabs) => visit(tabs, id, (history) => go(history, next(history.route))), true);
       const visitPlace = (route: Route, isInTab = false) =>
-        changeTabs(
-          (tabs) =>
-            isInTab ? openInTab(tabs, route) : visit(tabs, id, (history) => go(history, route)),
-          !isInTab,
-        );
+        isInTab ? changeTabs((tabs) => openInTab(tabs, route)) : visitHere(() => route);
       const change = (change: (history: History) => History) =>
         setTabs((tabs) => inTab(tabs, id, change));
       function showIssue(issue: Issue, takesFocus: boolean, commentId?: string, isFull?: boolean) {
@@ -523,7 +533,11 @@ function Window({ savers, session, isNew }: Props) {
       const keep = ({ id }: Issue) => void common.tell(keepOpened(memory, id));
       const actions: Actions = new Actions({
         ...common,
-        showList: (list, inTab) => visitPlace({ place: list }, inTab),
+        showList(list, inTab) {
+          // Its text field then starts again as well.
+          const visit = list.kind === "query" ? ++visits : undefined;
+          visitPlace({ place: list, visit }, inTab);
+        },
         showFilter({ id, view }, inTab) {
           const route: Route = { place: view.list, filterId: id, visit: ++visits };
           // A tab that shows it already keeps what the user has changed there.
@@ -536,6 +550,8 @@ function Window({ savers, session, isNew }: Props) {
           }
           visitPlace(route, inTab);
         },
+        runQuery: (jql) =>
+          visitHere((route) => ({ ...withoutIssue(route), place: { kind: "query", id: jql } })),
         showDashboard: (id, inTab) => visitPlace({ place: { kind: "dashboard", id } }, inTab),
         open: (issue, takesFocus, commentId) => showIssue(issue, takesFocus, commentId),
         openFull(issue, commentId) {
@@ -902,7 +918,7 @@ function Window({ savers, session, isNew }: Props) {
       );
     }
     // Another list or filter needs another page.
-    const key = `${pageKey(place, filterId)} ${visit}`;
+    const key = visitKey({ place, filterId, visit });
     const list = { ...shared, list: place, savedFilter: filter, rank: rank! };
     const release = place.kind === "release" ? findRelease(projects, place.id) : undefined;
     return place.kind === "board" ? (
@@ -913,6 +929,7 @@ function Window({ savers, session, isNew }: Props) {
         key={key}
         release={release}
         projectName={release && projectOf(place, projects)?.name}
+        site={session.site}
         statusOrder={statusOrder.own}
         isWithoutProjects={allProjects !== undefined && projects.length === 0}
       />
@@ -947,7 +964,7 @@ function Window({ savers, session, isNew }: Props) {
             <main className="page" inert={isCovered}>
               <Rescue
                 part="list"
-                subject={[listKey(place), filterId, visit].join(" ")}
+                subject={visitKey({ place, filterId, visit })}
                 fallback={(retry) => (
                   <BrokenPage
                     name={name}
@@ -1064,7 +1081,12 @@ function Window({ savers, session, isNew }: Props) {
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
       {dialog === "search" && (
-        <SearchDialog actions={searchable} projects={allProjects} onClose={closeDialog} />
+        <SearchDialog
+          actions={searchable}
+          projects={allProjects}
+          site={session.site}
+          onClose={closeDialog}
+        />
       )}
       {dialog === "firstProjects" && (
         <FirstProjects projects={allProjects} sync={sync} onClose={closeDialog} />
@@ -1123,8 +1145,11 @@ function Window({ savers, session, isNew }: Props) {
         <FilterDialog
           task={filterTask}
           filters={filters}
-          // An updated one is on the screen already.
-          onSaved={(saved) => saved.id !== filterId && actions.shell.showFilter(saved)}
+          onSaved={(saved) => {
+            if (saved.id !== filterId) return actions.shell.showFilter(saved);
+            // It is on the screen already, but can have had another query before.
+            setTabs((tabs) => changeRoutes(tabs, (route) => withoutOldFilter(route, saved)));
+          }}
           onDeleted={({ id }) => {
             setTabs((tabs) =>
               inTab(tabs, activeId, (history) =>

@@ -126,6 +126,11 @@ impl Login {
         self.jira.find_filters(query).await
     }
 
+    /// Whether Jira can answer this JQL query. The error says why not.
+    pub async fn check_query(&self, jql: &str) -> Result<(), JiraError> {
+        self.jira.check_query(jql).await
+    }
+
     /// Searches all of Jira. An issue whose key was typed comes first, then those with the words
     /// in their summary. `project_id` limits the words to one project, but not the key.
     pub async fn find(

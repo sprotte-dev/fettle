@@ -465,6 +465,8 @@ export type ListId =
   | { kind: "board"; id: string }
   /** What a filter that is saved in Jira finds, in its own order. */
   | { kind: "filter"; id: string }
+  /** What a JQL query finds, in its own order. The query is the ID, and empty until there is one. */
+  | { kind: "query"; id: string }
   /** The releases of a project. It has a state but no issues, see `ProjectChoice`. */
   | { kind: "releases"; id: string }
   /** Every issue with this fix version, however long ago it was done. */
@@ -798,7 +800,7 @@ export interface SyncEvent {
 }
 
 /**
- * Boards and Jira filters keep Jira's order. Recent starts with the last issue opened.
+ * Boards, Jira filters and queries keep Jira's order. Recent starts with the last issue opened.
  * Other lists start with the last issue updated.
  */
 export const readList = (list: ListId) => invoke<IssueList>("read_list", { list });
@@ -862,6 +864,9 @@ export const chooseField = (id: string, isChosen: boolean) =>
 
 /** The favourites from Jira and the chosen filters, by name. */
 export const listFilters = () => invoke<FilterChoice[]>("list_filters");
+
+/** Fails when Jira cannot answer the query, and says why. Needs a connection. */
+export const checkQuery = (jql: string) => invoke<void>("check_query", { jql });
 
 /** Searches the names of all filters in Jira that the user can see. Needs a connection. */
 export const findFilters = (query: string) => invoke<FilterChoice[]>("find_filters", { query });

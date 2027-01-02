@@ -8,7 +8,7 @@ export interface Route {
   place?: Place;
   /** The saved filter through which the user looks at it. */
   filterId?: number;
-  /** Another number for every visit to a saved filter, which then starts as it was saved. */
+  /** Another number for every visit to a saved filter or a query, which then starts afresh. */
   visit?: number;
   issue?: OpenIssue;
 }
@@ -73,6 +73,17 @@ export function clean(history: History, settle: (route: Route) => Route): Histor
     route: settle(route),
     past: past.filter(isThere),
     future: future.filter(isThere),
+  });
+}
+
+/** Changes every route. `change` returns the same one when it stays. */
+export function rewrite(history: History, change: (route: Route) => Route): History {
+  const { route, past, future } = history;
+  if ([route, ...past, ...future].every((route) => change(route) === route)) return history;
+  return withoutRepeats({
+    route: change(route),
+    past: past.map(change),
+    future: future.map(change),
   });
 }
 

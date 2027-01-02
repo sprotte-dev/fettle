@@ -25,6 +25,8 @@ pub enum ListId {
     Board(String),
     /// What a filter that is saved in Jira finds, in its own order.
     Filter(String),
+    /// What this JQL finds, in its own order.
+    Query(String),
     /// The releases of a project, by its ID. It contains no issues, see `ProjectChoice`.
     Releases(String),
     /// Every issue with this fix version, however long ago it was done.
@@ -50,8 +52,9 @@ pub struct ListState {
     /// The last time all issues were loaded instead of only the changed ones.
     #[serde(default)]
     pub fully_synced: Option<Timestamp>,
-    /// When Fettle first began to load the list, or the user last changed a release in it. A new time
-    /// makes the sync drop an answer from before that.
+    /// When Fettle first began to load the list, or the user last changed a release in it. For a query,
+    /// when Fettle last began to load it on the screen. A new time makes the sync drop an answer from
+    /// before that.
     #[serde(default)]
     pub touched: Option<Timestamp>,
     /// Issues that can be older than `synced` or missing, because they were saved before they joined

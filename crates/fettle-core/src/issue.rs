@@ -489,7 +489,11 @@ pub fn find_key(text: &str) -> Option<String> {
         key = key.or_else(|| key_in(plain));
         for link in parts {
             let path = link.trim_start_matches(|c| !matches!(c, '/' | '?' | '#'));
-            if let Some(linked) = key_in(path) {
+            // A query can contain keys, but leads to none of them.
+            let mut parts = path.split(['?', '&', '#']);
+            if let Some(linked) =
+                parts.find_map(|part| key_in(part).filter(|_| !part.starts_with("jql=")))
+            {
                 return Some(linked);
             }
         }
@@ -557,6 +561,15 @@ mod tests {
         assert_eq!(
             find_key("https://team-2.atlassian.net?selectedIssue=TEA-12"),
             Some("TEA-12".into())
+        );
+        let site = "https://a.atlassian.net";
+        assert_eq!(
+            find_key(&format!("{site}/issues/?jql=key%20in%20(TEA-12)")),
+            None
+        );
+        assert_eq!(
+            find_key(&format!("{site}/browse/TEA-7?jql=key%20in%20(TEA-12)")),
+            Some("TEA-7".into())
         );
         assert_eq!(find_key("order tea"), None);
         assert_eq!(find_key("well-known 12-3"), None);
